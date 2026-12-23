@@ -73,6 +73,7 @@ const SHELL_FILES = [
   "/js/app/bookmark-select.js",
   "/js/app/bookmark-menu.js",
   "/js/app/bookmark-verse-select.js",
+  "/js/app/bookmark-ribbon.js",
   // bookmark-modals.js 와 bookmark.js 가 import 로 끌어오는 가져오기 계산(2026-12-05).
   "/js/app/bookmark-import.js",
   "/js/app/citations.js",

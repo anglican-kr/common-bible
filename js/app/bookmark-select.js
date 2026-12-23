@@ -2,9 +2,9 @@
 "use strict";
 
 // Bookmark select-delete mode — extracted from bookmark.js (ADR-034 후속). In-place
-// multi-select over the mobile /bookmarks full view (ADR-029 개정 / ADR-010): rows
-// reveal a leading selection circle, the tab dock yields to #bm-select-bar
-// (공유·이동·삭제 + 취소 + count chip), and the title row swaps ⋯/🛈 for a 전체 선택 toggle.
+// multi-select in the bookmark list (ADR-029 개정, ADR-096 §5): rows reveal a leading
+// selection circle, #bm-select-bar (공유·이동·삭제 + 취소 + count chip) shows at the list's
+// bottom, and the list's header swaps 새 폴더/⋯ for a 전체 선택 toggle.
 // Owns the select state (_bmSelectMode / _bmSelected), the cascade math
 // (BOOKMARK_SELECT marker block, unit-tested), the lifecycle/toggle/chrome sync,
 // and the 삭제·공유·이동 actions.
@@ -16,7 +16,7 @@
 //   - select → orchestrator: the post-mutation re-render + header refresh are
 //     INJECTED via initBookmarkSelect(), so select never imports bookmark.js back.
 // All per-row DOM the chrome touches is reached by SELECTOR (.bm-select-circle, the
-// #bookmarks-view-tree root), so this module stays self-contained. Deps: appStorage,
+// #bookmark-drawer-body root), so this module stays self-contained. Deps: appStorage,
 // appHelpers, bookmark-core, bookmark-modals, bookmark-gestures, window.announce.
 
 /** @typedef {import("../types.js").BookmarkTreeNode} BookmarkTreeNode */
@@ -152,8 +152,8 @@ function _collectSelectedBookmarks(store) {
 
 // The 읽던 위치 folder (bookmark-tree.js) does nothing in select mode and CSS dims it (ADR-069 §5). aria-disabled on
 // the folder treeitem and its links tells assistive technology the same (WCAG 1.3.1, 4.1.2). Not `inert`: that would
-// drop the folder, still on screen, from the screen reader's tree. The mode's start and end mark the whole page (drawer
-// and full view); renderBookmarkTree marks a tree rebuilt during the mode (a sync merge re-renders).
+// drop the folder, still on screen, from the screen reader's tree. The mode's start and end mark the whole page;
+// renderBookmarkTree marks a tree rebuilt during the mode (a sync merge re-renders).
 /** @param {ParentNode} scope @param {boolean} disabled */
 function _markReadingFolderDisabled(scope, disabled) {
   for (const node of scope.querySelectorAll(".bm-reading-folder, .bm-reading-folder .bm-bookmark-link")) {
@@ -172,11 +172,18 @@ function enterBookmarkSelectMode() {
   _markReadingFolderDisabled(document, true);
   $bmSelectBar.hidden = false;
   _syncBmSelectChrome();
+  // 「더 보기」 hides in this mode: focus goes to 전체 선택, which takes its place in the list's header (ADR-096 §5).
+  /** @type {HTMLElement | null} */ (document.querySelector("#bookmark-drawer .bm-select-allbtn"))?.focus();
   announce("선택 모드. 항목을 누르세요.");
 }
 
 function exitBookmarkSelectMode() {
   if (!_bmSelectMode) return;
+  // The focused control (전체 선택, a button of the bar) hides with the mode. While the list stays open, focus goes to
+  // 「더 보기」 that shows again. A closing list gives focus back itself (body.bm-list-open is gone by then).
+  const drawer = document.getElementById("bookmark-drawer");
+  const refocus = document.body.classList.contains("bm-list-open")
+    && (!drawer?.contains(document.activeElement) || !!document.activeElement?.closest("#bm-select-bar, .bm-select-allbtn"));
   _bmSelectMode = false;
   _bmSelected.clear();
   document.body.classList.remove("bm-select-active");
@@ -186,6 +193,7 @@ function exitBookmarkSelectMode() {
   document.querySelectorAll(".bm-select-circle.is-selected, .bm-select-circle.is-covered")
     .forEach((c) => c.classList.remove("is-selected", "is-covered"));
   _syncSelectAllBtn("none");
+  if (refocus) /** @type {HTMLElement | null} */ (document.querySelector("#bookmark-drawer-actions .title-actions .title-action-btn"))?.focus();
 }
 
 // Toggle one node's explicit selection. Ticking a folder subsumes any already-
@@ -219,10 +227,9 @@ function _bmToggleSelectAll() {
 }
 
 // Reflect the current selection into the DOM circles + dock count/button + the
-// 전체 선택 toggle. Only the full-view tree carries circles (select mode is mobile-
-// only); a missing root just means there's nothing to paint.
+// 전체 선택 toggle. The list in the sheet carries the circles; a missing root just means there's nothing to paint.
 function _syncBmSelectChrome() {
-  const root = document.getElementById("bookmarks-view-tree");
+  const root = document.getElementById("bookmark-drawer-body");
   const store = loadBookmarks();
   const parentMap = _bmBuildParentMap(store);
   let marked = 0;
@@ -249,8 +256,7 @@ function _syncBmSelectChrome() {
   _syncSelectAllBtn(_selectAllState(marked, parentMap.size));
 }
 
-// Update the title-row 전체 선택 toggle label/pressed state. It's rebuilt on each
-// renderBookmarksView, so query it fresh rather than hold a stale reference.
+// Update the list header's 전체 선택 toggle label/pressed state, queried fresh rather than held.
 /** @param {"none" | "some" | "all"} state */
 function _syncSelectAllBtn(state) {
   const btn = document.querySelector(".bm-select-allbtn");

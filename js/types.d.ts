@@ -31,6 +31,8 @@ export interface BookmarkTreeBookmark {
   label?: string;
   note?: string;
   name?: string;
+  /** The verse being read when the ribbon saved this whole chapter; the list opens there (`?at=`, ADR-096 §2). */
+  at?: number;
   createdAt?: number;
   updatedAt?: number;
   children?: BookmarkTreeNode[];
@@ -61,6 +63,7 @@ export interface SyncFlatItem {
   color?: string;
   label?: string;
   note?: string;
+  at?: number;
   createdAt?: number;
   updatedAt?: number;
   expanded?: boolean;
@@ -2114,11 +2117,13 @@ export interface AppBookmark {
   _setupDragHandle: (li: HTMLElement, row: HTMLElement) => void;
   resetSwipedRow: () => void;
   closeSwipedRowIfOutside: (target: EventTarget | null) => void;
-  buildBookmarkHeaderBtn: (bookId: string | null, chapter: number | null) => HTMLButtonElement;
-  openBookmarkDrawer: (bookId: string | null, chapter: number | null) => void;
+  buildBookmarkHeaderBtn: (bookId?: string | null, chapter?: number | null) => HTMLButtonElement;
+  buildBookmarkListBtn: (bookId?: string | null, chapter?: number | null) => HTMLButtonElement;
+  /** Show the chapter screen's ribbon for this chapter, or hide it (null) — ADR-096 §1. */
+  setRibbonChapter: (chapter: { bookId: string, chapter: number } | null) => void;
+  openBookmarkDrawer: (bookId: string | null, chapter: number | null, returnFocusEl?: HTMLElement | null) => void;
   closeBookmarkDrawer: () => void;
   renderBookmarkTree: (target?: HTMLElement) => void;
-  renderBookmarksView: () => void;
   refreshBookmarkHeaderBtn: () => void;
   enterVerseSelectMode: (bookId: string, chapter: number) => void;
   exitVerseSelectMode: () => void;
@@ -2234,7 +2239,7 @@ declare global {
     // 로 홈·검색·캘린더 탭(데스크톱은 헤더의 캘린더 단추) 재진입 시 마지막 경로를 복원한다.
     // "calendar" 는 /calendar · /lectionary 의 탭(ADR-038 §1 · §3).
     tabHistory?: {
-      tabOf: (path: string) => "home" | "bible" | "search" | "bookmarks" | "calendar";
+      tabOf: (path: string) => "home" | "bible" | "search" | "calendar";
       fullPath: () => string;
       shownPath: () => string;
       onRouteStart: () => void;
@@ -2248,7 +2253,7 @@ declare global {
       // 라우트가 끝날 때 이 주소의 기억된 스크롤을 되살릴 것인가(뒤로 가기, 탭 전환, 업데이트). 장 화면이 `?at=`의 절로 옮기지 않는다.
       restoresScroll: () => boolean;
       requestRestore: () => void;
-      lastPath: (tab: "home" | "bible" | "search" | "bookmarks" | "calendar") => string;
+      lastPath: (tab: "home" | "bible" | "search" | "calendar") => string;
       recordPath: (path: string) => void;
       rememberCalendarView: () => void;
       rememberReadingDate: (date: string) => void;
@@ -2258,7 +2263,7 @@ declare global {
       isCalendarListPath: (path: string) => boolean;
       calendarTabDest: () => string;
       _scrollMemory: Map<string, number>;
-      _lastPathForTab: Record<"home" | "bible" | "search" | "bookmarks" | "calendar", string>;
+      _lastPathForTab: Record<"home" | "bible" | "search" | "calendar", string>;
     };
 
     // Cross-module globals set by drive-sync.js / state-machine.js.
@@ -2392,7 +2397,8 @@ declare global {
     renderBookmarkReadView: (folderId?: string | null) => Promise<string>;
     // Mobile tab-bar full-screen views (ADR-029 / P2). Always assigned at
     // module load; route() in views.js calls them on the mobile branch.
-    renderBookmarksView: () => void;
+    // The chapter screen's ribbon (bookmark-ribbon.js through bookmark.js, ADR-096 §1).
+    setRibbonChapter?: (chapter: { bookId: string, chapter: number } | null) => void;
     renderSettingsView: () => void;
     renderSearchView: (state?: { filterBooks?: string[] }) => Promise<void>;
     applyFontSize?: (size: number | string) => void;
@@ -2482,10 +2488,9 @@ declare global {
   // trackPageView can `typeof gtag === "function"` guard + call directly.
   function gtag(...args: any[]): void;
   const dataLayer: any[];
-  function buildHomeBtn(target: string, ariaLabel: string): HTMLButtonElement;
   function setPendingBookFocus(bookId: string): void;
-  function buildBookmarkHeaderBtn(bookId: string | null, chapter: number | null): HTMLButtonElement;
-  function openBookmarkDrawer(bookId: string | null, chapter: number | null): void;
+  function buildBookmarkHeaderBtn(bookId?: string | null, chapter?: number | null): HTMLButtonElement;
+  function openBookmarkDrawer(bookId: string | null, chapter: number | null, returnFocusEl?: HTMLElement | null): void;
   function closeBookmarkDrawer(): void;
   function closeSaveModal(): void;
   function closeNewFolderModal(): void;
@@ -2493,7 +2498,6 @@ declare global {
   function closeImportModal(): void;
   function closeConfirmModal(): void;
   function renderBookmarkTree(target?: HTMLElement): void;
-  function renderBookmarksView(): void;
   function enterVerseSelectMode(bookId: string, chapter: number): void;
   function exitVerseSelectMode(): void;
   function updateVerseSelectionBoundaries(article: Element | null): void;

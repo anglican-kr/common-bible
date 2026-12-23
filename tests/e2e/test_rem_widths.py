@@ -131,10 +131,11 @@ def test_dialog_width_follows_the_font_size_inside_the_screen(browser, viewport,
         page = ctx.new_page()
         page.goto(f"{BASE_URL}/gen/1")
         page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
-        page.locator(".title-bookmark-btn").click()
-        if not phone:  # the large layout's button opens the drawer; its "save this chapter" opens the dialog
-            page.wait_for_selector("#bookmark-drawer:not([hidden])")
-            page.locator("#bm-save-chapter-btn").click()
+        # The dialog opens from the verse select bar's 북마크 button on every layout (the ribbon saves without it).
+        page.evaluate("() => enterVerseSelectMode('gen', 1)")
+        page.wait_for_selector("#verse-select-bar:not([hidden])")
+        page.click("#v1")
+        page.click("#verse-select-bookmark-btn")
         page.wait_for_selector("#bm-save-modal:not([hidden])", timeout=2_000)
         page.wait_for_timeout(300)
         box = _box(page, "#bm-save-modal")

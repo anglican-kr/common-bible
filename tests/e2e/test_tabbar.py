@@ -1,16 +1,16 @@
 """E2E: 모바일 모핑 탭 바 (ADR-029 + ADR-030).
 
 Covers:
-  - 탭 바 존재 + 탭 5개(홈·성서·캘린더·북마크·노트(숨김), 아이콘 전용, 설정 탭 없음 — ADR-090 §1) + 분리된 검색 원형
+  - 탭 바 존재 + 탭 4개(홈·성서·캘린더·노트(숨김), 아이콘 전용, 설정 탭과 북마크 탭 없음 — ADR-090 §1, ADR-096) + 분리된 검색 원형
   - 탭 네비게이션 + active 상태(aria-current="page" / .active)
-  - /bookmarks · /settings 전체 화면 뷰 렌더(설정은 홈의 설정 단추로 연다)
+  - /settings 전체 화면 뷰 렌더(설정은 홈의 설정 단추로 연다)
   - 검색 원형: 검색 화면이 아니면 검색 화면으로 가고, 검색 화면이면 위쪽 입력창에 포커스(ADR-048). 위쪽 입력창의 검색어 지우기와
     그 대비책(홈 탭), Esc
   - 스크롤 축소(#tab-dock.collapsed) + 축소 시 남은 성서 탭 = 펼치기(이동 아님, ADR-090 §1)
   - 홈 탭은 늘 홈(「/」), 성서 탭은 마지막으로 본 성서 화면(ADR-090 §3)
   - 읽기 라우트에서 성서 탭 active 유지
   - 구분 탭이 없는 책(전례시편)에서 성서 탭 → 성서 목록 첫 구분(PR #353 리뷰)
-  - 슬라이딩 인디케이터 크기 — 축소에서 펼칠 때 그대로 · 320px 에서 줄어든 슬롯에 맞춤(PR #348 리뷰)
+  - 슬라이딩 인디케이터 크기 — 축소에서 펼칠 때 그대로 · 240px 에서 줄어든 슬롯에 맞춤(PR #348 리뷰)
   - 수정 키(⌘ · Ctrl) 탭 클릭은 새 탭 몫 — 이 화면에 스크롤 복원 요청을 남기지 않는다(PR #348 리뷰)
   - 장, 머리말, 뒤로 가기로 되살린 위치는 움직이지 않고 바로 그 자리에서 열린다(known-issues §128)
   - 고정 위치의 기준 영역이 창보다 긴 동안 탭 바를 그 차이만큼 올린다(known-issues §93)
@@ -26,18 +26,20 @@ from .conftest import ADD_STYLE_RULE, BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, op
 
 
 def test_tab_bar_present_and_search_separated(mobile_context):
-    """모바일: #tab-bar 5탭(보이는 것 넷 — 아이콘 전용, 홈·성서·캘린더·북마크의 차례) + 분리된 #tab-search 원형, FAB 0개."""
+    """모바일: #tab-bar 4탭(보이는 것 셋 — 아이콘 전용, 홈·성서·캘린더의 차례) + 분리된 #tab-search 원형, FAB 0개."""
     page = mobile_context.new_page()
     page.goto(BASE_URL)
     wait_app_ready(page)
 
     page.wait_for_selector("#tab-bar", timeout=5_000)
     assert page.locator("#tab-bar").is_visible(), "tab bar must be visible on mobile"
-    # ADR-030 · ADR-090 §1: 홈·성서·캘린더·북마크·노트(숨김) = 5개 .tab-item. 검색은 탭에서 분리됨. 설정 탭은 없앴다.
-    assert page.locator("#tab-bar .tab-item").count() == 5, "expected 5 tab items"
-    assert page.locator("#tab-bar .tab-item:not([hidden])").count() == 4, "expected 4 visible tab items"
+    # ADR-030 · ADR-090 §1: 홈·성서·캘린더·노트(숨김) = 4개 .tab-item. 검색은 탭에서 분리됨. 설정 탭은 없앴고, 북마크는
+    # 성서 화면의 목록 단추로 연다(ADR-096).
+    assert page.locator("#tab-bar .tab-item").count() == 4, "expected 4 tab items"
+    assert page.locator("#tab-bar .tab-item:not([hidden])").count() == 3, "expected 3 visible tab items"
     shown = page.eval_on_selector_all("#tab-bar .tab-item:not([hidden])", "els => els.map((e) => e.dataset.tab)")
-    assert shown == ["home", "bible", "calendar", "bookmarks"], shown
+    assert shown == ["home", "bible", "calendar"], shown
+    assert page.locator("#tab-bar [data-tab='bookmarks']").count() == 0, "bookmarks tab removed (ADR-096)"
     assert page.locator("#tab-bar [data-tab='home']").get_attribute("href") == "/"
     assert page.locator("#tab-bar [data-tab='bible']").get_attribute("href") == "/old_testament"
     assert page.locator("#tab-bar [data-tab='settings']").count() == 0, "settings tab removed (ADR-090 §1)"
@@ -60,26 +62,6 @@ def test_home_tab_active_on_root(mobile_context):
     home = page.locator("#tab-bar .tab-item[data-tab='home']")
     page.wait_for_selector("#tab-bar .tab-item[data-tab='home'][aria-current='page']", timeout=5_000)
     assert "active" in (home.get_attribute("class") or "")
-
-
-def test_bookmarks_tab_navigates_and_renders_view(mobile_context):
-    """북마크 탭 클릭 → /bookmarks 로 이동, 탭 active, 전체 뷰 렌더."""
-    page = mobile_context.new_page()
-    page.goto(BASE_URL)
-    wait_app_ready(page)
-
-    page.locator("#tab-bar .tab-item[data-tab='bookmarks']").click()
-    page.wait_for_url("**/bookmarks", timeout=5_000)
-    assert page.evaluate("() => location.pathname") == "/bookmarks"
-
-    page.wait_for_selector(
-        "#bookmarks-view-tree, #bookmarks-view, .bookmarks-view", timeout=5_000
-    )
-    page.wait_for_selector(
-        "#tab-bar .tab-item[data-tab='bookmarks'][aria-current='page']", timeout=5_000
-    )
-    bookmarks = page.locator("#tab-bar .tab-item[data-tab='bookmarks']")
-    assert "active" in (bookmarks.get_attribute("class") or "")
 
 
 def test_home_settings_link_opens_settings_in_the_home_tab(mobile_context):
@@ -135,8 +117,8 @@ def test_search_button_goes_to_search_then_focuses_the_input(mobile_context):
     page.wait_for_function("() => window.scrollY < 5", timeout=3_000)
 
     # 다른 탭에 갔다가 돌아오면 마지막 검색 화면이고, 입력창에 포커스를 주지 않는다(ADR-031)
-    page.locator('#tab-bar [data-tab="bookmarks"]').click()
-    page.wait_for_url("**/bookmarks", timeout=5_000)
+    page.locator('#tab-bar [data-tab="calendar"]').click()
+    page.wait_for_url("**/calendar**", timeout=5_000)
     page.locator("#tab-search").click()
     page.wait_for_function("() => new URLSearchParams(location.search).get('q') === '사랑'", timeout=5_000)
     page.wait_for_selector(".search-result-item", timeout=20_000)
@@ -430,7 +412,7 @@ def test_scroll_collapse_and_bible_tab_expands_without_nav(mobile_context):
 def test_home_tab_returns_to_root(mobile_context):
     """다른 탭에서 home 탭 클릭 → `/`(홈) 복귀 + home 탭 active."""
     page = mobile_context.new_page()
-    page.goto(f"{BASE_URL}/bookmarks")
+    page.goto(f"{BASE_URL}/calendar")
     wait_app_ready(page)
 
     page.locator("#tab-bar .tab-item[data-tab='home']").click()
@@ -587,10 +569,10 @@ def test_indicator_keeps_its_size_while_the_collapsed_bar_expands(mobile_context
     assert min(widths) == 56, widths
 
 
-def test_indicator_fits_the_shrunk_slot_at_320px(browser):
-    """320px — 탭 넷 + 검색이 dock 을 넘어 슬롯이 60px 아래로 준다. 인디케이터는 슬롯의 활성 원과 같은 크기(DESIGN.md §7),
+def test_indicator_fits_the_shrunk_slot_at_240px(browser):
+    """240px — 탭 셋 + 검색이 dock 을 넘어 슬롯이 60px 아래로 준다(탭 넷이던 때는 320px에서 줄었다). 인디케이터는 슬롯의 활성 원과 같은 크기(DESIGN.md §7),
     축소했다 펼친 뒤에도."""
-    ctx = browser.new_context(viewport={"width": 320, "height": 640}, user_agent=IPHONE_UA)
+    ctx = browser.new_context(viewport={"width": 240, "height": 640}, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     try:
         page = ctx.new_page()
@@ -654,10 +636,10 @@ def test_indicator_ignores_a_measure_taken_before_the_stylesheet(mobile_context)
     assert (ind, wrap, offset) == (56, 56, 0), (ind, wrap, offset)
 
 
-def test_indicator_measures_again_once_the_stylesheet_arrives_at_320px(browser):
-    """320px처럼 슬롯이 줄어드는 폭에서는 CSS 기본값(56px)이 아니라 줄어든 활성 원에 맞춰야 한다. 처음 로드의 측정을
+def test_indicator_measures_again_once_the_stylesheet_arrives_at_240px(browser):
+    """240px처럼 슬롯이 줄어드는 폭에서는 CSS 기본값(56px)이 아니라 줄어든 활성 원에 맞춰야 한다. 처음 로드의 측정을
     건너뛰었으면 스타일시트까지 받은 뒤 다시 잰다."""
-    ctx = browser.new_context(viewport={"width": 320, "height": 640}, user_agent=IPHONE_UA)
+    ctx = browser.new_context(viewport={"width": 240, "height": 640}, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     try:
         page = _open_with_late_css(ctx, "/")
@@ -694,7 +676,7 @@ SCROLL_LOG = """
 
 
 def test_modifier_click_on_tab_leaves_no_scroll_restore_behind(mobile_context):
-    """⌘ · Ctrl-클릭으로 북마크 탭을 새 탭에 열어도 이 화면은 그대로이고, 다음 링크 이동(PUSH)은 뷰가 정한 스크롤(장 최상단)을
+    """⌘ · Ctrl-클릭으로 캘린더 탭을 새 탭에 열어도 이 화면은 그대로이고, 다음 링크 이동(PUSH)은 뷰가 정한 스크롤(장 최상단)을
     지킨다 — 그전엔 탭 처리기가 복원 요청을 먼저 세워 두어 그것이 남아, 다음 이동이 옛 스크롤 위치로 튀었다."""
     page = mobile_context.new_page()
     page.add_init_script(SCROLL_LOG)
@@ -706,7 +688,7 @@ def test_modifier_click_on_tab_leaves_no_scroll_restore_behind(mobile_context):
     page.wait_for_url("**/settings")
     page.wait_for_selector("#tab-dock:not(.collapsed)", timeout=5_000)
     with mobile_context.expect_page(timeout=5_000) as opened:
-        page.locator("#tab-bar [data-tab='bookmarks']").click(modifiers=["ControlOrMeta"])
+        page.locator("#tab-bar [data-tab='calendar']").click(modifiers=["ControlOrMeta"])
     opened.value.close()
     assert page.url.endswith("/settings")
     page.evaluate("window.__scrollLog.length = 0")   # 장을 다시 연 뒤의 기록만 남긴다

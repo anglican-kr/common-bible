@@ -17,9 +17,8 @@
 /** @typedef {import("../types.js").BooksData} BooksData */
 /** @typedef {import("../types.js").AppBookmark} AppBookmark */
 
-const { _$, el, headerIcon, HEADER_ICON_PATHS } = window.appHelpers;
+const { _$, el, SHEET_INERT_SELECTORS } = window.appHelpers;
 const { createOverlay, attachSheetDrag, attachSheetResize } = window.appOverlay;
-const { loadBookmarks, generateId } = window.appStorage;
 const { readingContext } = window;
 
 // Verse-spec utilities split out to verse-spec.js (ADR-034 후속). Imported for
@@ -29,10 +28,9 @@ import {
 } from "./verse-spec.js";
 
 // Bookmark logic split out to bookmark-core.js (ADR-034 후속 PR2~4). After the tree
-// rendering round most core helpers are consumed by bookmark-tree.js / -menu / -select
-// directly; the orchestrator only needs findExistingChapterBookmarks (header button
-// "is this chapter bookmarked?" check).
-import { findExistingChapterBookmarks, migrateStoredBookmarks, migrateLegacyBookmarkDoc, commitBookmarks } from "./bookmark-core.js";
+// rendering round most core helpers are consumed by bookmark-tree.js / -menu / -select / -ribbon
+// directly; the orchestrator only needs the startup and sync moves of old verse ranges.
+import { migrateStoredBookmarks, migrateLegacyBookmarkDoc } from "./bookmark-core.js";
 
 // Modal dialogs split out to bookmark-modals.js (ADR-034 후속 PR5). They own
 // their overlays + DOM refs + Escape stack (closeTopmostModal); bookmark.js
@@ -42,11 +40,8 @@ import {
   initBookmarkModals, closeTopmostModal,
   openConfirmModal,
   openNoticeModal,
-  openNewFolderModal, openSaveModal,
-  openImportFilePicker, openMoveModal,
+  openNewFolderModal,
 } from "./bookmark-modals.js";
-// The folder-name limit is the import's too, so it lives with the import's checks (bookmark-import.js).
-import { FOLDER_NAME_MAX } from "./bookmark-import.js";
 
 // Gesture engine (drag-to-reorder + swipe-to-reveal) split out to
 // bookmark-gestures.js (ADR-034 후속). It owns the pointer handler + swipe
@@ -78,19 +73,21 @@ import {
   updateVerseSelectionBoundaries, updateVerseSelectBar,
 } from "./bookmark-verse-select.js";
 
-// Tab-view ⋯ menu + JSON export helper split out to bookmark-menu.js (ADR-034 후속).
-// bookmark-tree.js's renderBookmarksView mounts buildBmViewActions; the orchestrator
-// only needs exportBookmarks (drawer #bm-export-btn) + initBookmarkMenu (inject re-render).
-import { initBookmarkMenu, exportBookmarks } from "./bookmark-menu.js";
+// The list's 「더 보기」 menu + JSON export helper split out to bookmark-menu.js (ADR-034 후속). The sheet's header
+// mounts the menu once (ADR-096 §5).
+import { initBookmarkMenu, buildBmViewActions } from "./bookmark-menu.js";
+
+// The chapter screen's ribbon and its undo notice (ADR-096 §1-§3).
+import { initBookmarkRibbon, setRibbonChapter, refreshRibbon } from "./bookmark-ribbon.js";
 
 // Tree rendering (per-row builders + renderBookmarkTree + the _rerenderActiveBookmarkTree
-// hub + renderBookmarksView + drawer-body keyboard nav) split out to bookmark-tree.js
+// hub + drawer-body keyboard nav) split out to bookmark-tree.js
 // (ADR-034 후속, 마지막 라운드). This module imports the renderers (openBookmarkDrawer +
 // the facade use them; the hub feeds the gesture/select/menu rerender hooks) and injects
 // the three drawer/header callbacks the tree reaches back for via initBookmarkTree.
 import {
   initBookmarkTree,
-  renderBookmarkTree, _rerenderActiveBookmarkTree, renderBookmarksView, collapseReadingFolder,
+  renderBookmarkTree, _rerenderActiveBookmarkTree, collapseReadingFolder,
 } from "./bookmark-tree.js";
 
 
@@ -113,8 +110,9 @@ import {
 /** @type {ReturnType<typeof setTimeout> | null} */
 let _bookmarkDrawerCloseTimer = null;
 // Drag/swipe state (_dragState, _swipedRow) + the pointer handler that owns it
-// moved to bookmark-gestures.js (ADR-034 후속).
-const BOOKMARK_INERT_SELECTORS = "#sticky-group, main#app, #audio-bar, #launch-screen, #install-scrim, #install-modal, #verse-select-bar, #bm-select-bar";
+// moved to bookmark-gestures.js (ADR-034 후속). The select bar (#bm-select-bar) is inside the sheet (ADR-096 §5).
+// The phone's tab dock is in SHEET_INERT_SELECTORS: behind the list it must take neither a tap nor focus (ADR-096 §5).
+const BOOKMARK_INERT_SELECTORS = `${SHEET_INERT_SELECTORS}, #install-scrim, #install-modal`;
 
 // Wire the split bookmark modules back to the orchestrator (ADR-034 후속).
 // gesture/select/menu reach back for the post-mutation re-render (select also for
@@ -139,19 +137,16 @@ initBookmarkTree({
   refreshHeaderBtn: () => refreshBookmarkHeaderBtn(),
   bookmarkBtnIcon: _setBookmarkBtnIcon,
 });
+initBookmarkRibbon({
+  rerenderTree: () => _rerenderActiveBookmarkTree(),
+});
 
 // ── Bookmark UI ──
-const $headerBookmarks = document.getElementById("header-bookmarks");   // 데스크톱 상단 바의 「북마크」 탭(ADR-043 §4)
-
 const $bookmarkScrim = _$("bookmark-scrim");
 const $bookmarkDrawer = _$("bookmark-drawer");
 const $bookmarkDrawerClose = _$("bookmark-drawer-close");
-const $bmSaveChapterBtn = /** @type {HTMLButtonElement} */ (_$("bm-save-chapter-btn"));
-const $bmSelectVersesBtn = /** @type {HTMLButtonElement} */ (_$("bm-select-verses-btn"));
+const $bookmarkDrawerActions = _$("bookmark-drawer-actions");
 const $bmAddFolderBtn = /** @type {HTMLButtonElement} */ (_$("bm-add-folder-btn"));
-const $bmOverflowBtn = _$("bm-overflow-btn");
-const $bmOverflowPanel = _$("bm-overflow-panel");
-const $bmExportBtn = _$("bm-export-btn");
 // $bmImportBtn / $bmImportInput + the import modal refs moved to bookmark-modals.js (PR5d).
 const $driveDisconnectScrim = _$("drive-disconnect-scrim");
 const $driveDisconnectModal = _$("drive-disconnect-modal");
@@ -200,98 +195,57 @@ $driveDisconnectDelete.addEventListener("click", async () => {
 // Move-to-folder modal (선택 모드 → 이동).
 // $bmMove* refs moved to bookmark-modals.js with the move picker (PR5e).
 
-// Build the title row's "up" button. It always navigates to a fixed destination, never history.back().
-// Only the bookmark reading view uses it now (back to the bookmark list); the way up to the book list is the
-// desktop top bar's 성서 tab and the mobile tab bar's home tab (ADR-043 §3), which also carry the book focus.
-// The glyph comes from helpers.js headerIcon — the header icon spec lives there.
-/** @param {string} target @param {string} ariaLabel @returns {HTMLButtonElement} */
-function buildHomeBtn(target, ariaLabel) {
-  const svg = headerIcon(HEADER_ICON_PATHS.home);
-  const btn = el("button", { className: "title-back-btn title-home-btn", "aria-label": ariaLabel }, svg);
-  btn.addEventListener("click", () => navigate(target));
-  return btn;
-}
-
-// Material Symbols "bookmarks" — outlined for the empty state, filled for the
-// has-bookmark state. The icon now uses var(--accent) in both states (matches
-// the other header icons); the outline ↔ fill swap is the only "this chapter
-// is bookmarked" visual cue.
+// Material Symbols "bookmarks" (two stacked bookmarks) — the list button's glyph. The empty list's icon adds a "+"
+// in the front bookmark (bookmark-tree.js _buildEmptyState, through _setBookmarkBtnIcon).
 const BOOKMARK_ICON_OUTLINE = "M160-80v-560q0-33 23.5-56.5T240-720h320q33 0 56.5 23.5T640-640v560L400-200 160-80Zm80-121 160-86 160 86v-439H240v439Zm480-39v-560H280v-80h440q33 0 56.5 23.5T800-800v560h-80ZM240-640h320-320Z";
-const BOOKMARK_ICON_FILLED = "M160-80v-560q0-33 23.5-56.5T240-720h320q33 0 56.5 23.5T640-640v560L400-200 160-80Zm560-160v-560H280v-80h440q33 0 56.5 23.5T800-800v560h-80Z";
-// "+" glyph centred in the front bookmark's hollow — composited as a second
-// <path> for the not-yet-bookmarked ("add this chapter") state. Same
-// 0 -960 960 960 coordinate system as the bookmark paths above.
+// "+" glyph centred in the front bookmark's hollow, composited as a second <path>. Same 0 -960 960 960 coordinates.
 const BOOKMARK_ICON_ADD_PLUS = "M372-555h56v57h57v56h-57v57h-56v-57h-57v-56h57v-57Z";
 
-// Paint the header bookmark button's glyph for the current state. Bookmarked =
-// filled (unchanged cue). Not bookmarked = outline + "+" badge so the affordance
-// reads as "add this chapter". Rebuilds children because the add state needs two
-// paths; both buildBookmarkHeaderBtn and refreshBookmarkHeaderBtn route through
-// here so the build and the live toggle stay in sync.
-/** @param {SVGElement} svg @param {boolean} hasBookmark */
-function _setBookmarkBtnIcon(svg, hasBookmark) {
+/** @param {SVGElement} svg @param {boolean} withPlus */
+function _setBookmarkBtnIcon(svg, withPlus) {
   while (svg.firstChild) svg.removeChild(svg.firstChild);
-  const mk = /** @param {string} d */ (d) => {
+  /** @param {string} d */
+  const mk = (d) => {
     const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
     p.setAttribute("d", d);
     return p;
   };
-  if (hasBookmark) {
-    svg.appendChild(mk(BOOKMARK_ICON_FILLED));
-  } else {
-    svg.appendChild(mk(BOOKMARK_ICON_OUTLINE));
-    svg.appendChild(mk(BOOKMARK_ICON_ADD_PLUS));
-  }
+  svg.appendChild(mk(BOOKMARK_ICON_OUTLINE));
+  if (withPlus) svg.appendChild(mk(BOOKMARK_ICON_ADD_PLUS));
 }
 
-// Build the bookmark icon SVG button for the chapter header
-/** @param {string | null} bookId @param {number | null} chapter  null on the chapter-list header @returns {HTMLButtonElement} */
-function buildBookmarkHeaderBtn(bookId, chapter) {
-  const btn = el("button", {
+/**
+ * The bookmark list button at the title row's end, on every screen of the 성서 tab (ADR-096 §5). It opens the list;
+ * 「절 선택」 in its menu needs the chapter, so a chapter screen passes it.
+ * @param {string | null} [bookId] @param {number | null} [chapter]  null outside a chapter screen
+ * @returns {HTMLButtonElement}
+ */
+function buildBookmarkListBtn(bookId = null, chapter = null) {
+  const btn = /** @type {HTMLButtonElement} */ (el("button", {
     className: "title-bookmark-btn",
-    "aria-label": "북마크",
+    "aria-label": "북마크 목록",
+    "aria-haspopup": "dialog",
+    "aria-controls": "bookmark-drawer",
+    "aria-expanded": "false",
     type: "button",
-  });
-  // No chapter, no chapter bookmark — the lookup would compare against a null chapter.
-  const hasBookmark = bookId != null && chapter != null && findExistingChapterBookmarks(bookId, chapter).length > 0;
-  if (hasBookmark) {
-    btn.classList.add("has-bookmark");
-  }
-  // No single-chapter context (book's chapter-list header): nothing to "add", so
-  // the mobile CSS hides it there (the tab bar's 북마크 탭 covers management).
-  if (chapter == null) {
-    btn.classList.add("is-list");
-  }
+  }));
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   // Size comes from CSS (.title-bookmark-btn svg) in rem — see style.css header-icon rule.
   svg.setAttribute("viewBox", "0 -960 960 960");
   svg.setAttribute("fill", "currentColor");
   svg.setAttribute("aria-hidden", "true");
-  _setBookmarkBtnIcon(svg, hasBookmark);
+  _setBookmarkBtnIcon(svg, false);
   btn.appendChild(svg);
-  // 작은 화면(탭 바가 있다, ADR-050 §2)에서는 헤더 북마크가 '이 장 추가' 단추로만 쓰인다.
-  // 이미 북마크된 장(.has-bookmark)과 장 목록(.is-list)에서는 CSS가 숨기므로 보이는 것은
-  // 저장하지 않은 장뿐이고, 누르면 폴더 위치를 고르는 저장 모달(openSaveModal)을 연다.
-  // 큰 화면(탭 바가 없다)이나 장 맥락이 없을 때는 북마크 시트(드로어)를 연다. 거기서는 헤더가
-  // 유일한 북마크 진입점이라 상태를 보이고 북마크를 관리하는 창구다.
-  // 보임과 숨김은 CSS 미디어 쿼리가 맡아, 창 크기가 바뀌어도 함께 따라온다.
-  btn.addEventListener("click", () => {
-    if (window.appHelpers.isSmallLayout() && bookId && chapter != null) {
-      openSaveModal("chapter");
-    } else {
-      openBookmarkDrawer(bookId, chapter);
-    }
-  });
+  btn.addEventListener("click", () => openBookmarkDrawer(bookId, chapter, btn));
   return btn;
 }
 
+// Kept under its old name for the callers that build a title row (views.js, bookmark-read.js).
+const buildBookmarkHeaderBtn = buildBookmarkListBtn;
+
+/** The stored list changed (a save, a delete, a sync): the ribbon follows it. */
 function refreshBookmarkHeaderBtn() {
-  const btn = document.querySelector(".title-bookmark-btn");
-  if (!btn || !readingContext.bookId || !readingContext.chapter) return;
-  const hasBookmark = findExistingChapterBookmarks(readingContext.bookId, readingContext.chapter).length > 0;
-  btn.classList.toggle("has-bookmark", hasBookmark);
-  const svg = btn.querySelector("svg");
-  if (svg) _setBookmarkBtnIcon(svg, hasBookmark);
+  refreshRibbon();
 }
 
 // The drawer's overlay lifecycle now runs through the shared controller
@@ -310,8 +264,10 @@ const drawerOverlay = createOverlay({
   scrim: $bookmarkScrim,
   inertSelectors: BOOKMARK_INERT_SELECTORS,
   initialFocus: () => $bookmarkDrawerClose,
-  ariaExpanded: "#header-bookmarks",   // 데스크톱 상단 바의 「북마크」 탭(ADR-043 §4)
+  ariaExpanded: ".title-bookmark-btn",   // 제목 줄의 북마크 목록 단추(ADR-096 §5)
   onOpen: () => {
+    // 시트가 열린 동안 리본을 숨긴다(ADR-096 §1)
+    document.body.classList.add("bm-list-open");
     if (_bookmarkDrawerCloseTimer) { clearTimeout(_bookmarkDrawerCloseTimer); _bookmarkDrawerCloseTimer = null; }
     $bookmarkDrawer.classList.remove("drawer-closing"); // cancel any in-flight close anim
     // Before the body is fixed: a scroll-stop still waiting would read the locked page's scroll of 0 (routing.js).
@@ -324,9 +280,10 @@ const drawerOverlay = createOverlay({
     document.body.dataset.scrollY = String(scrollY);
   },
   onClose: () => {
+    document.body.classList.remove("bm-list-open");
     closeSwipedRow(null);
-    $bmOverflowPanel.hidden = true;
-    $bmOverflowBtn.setAttribute("aria-expanded", "false");
+    // The select mode lives in the list: closing the list ends it (ADR-096 §5).
+    exitBookmarkSelectMode();
     const scrollY = parseInt(document.body.dataset.scrollY || "0", 10);
     document.body.style.overflow = "";
     document.body.style.position = "";
@@ -348,16 +305,16 @@ const drawerOverlay = createOverlay({
   },
 });
 
+/** The chapter the open list was opened on (its menu's 「절 선택」 needs it), or null. */
+/** @type {{ bookId: string, chapter: number } | null} */
+let _drawerChapter = null;
+
 /**
- * @param {string | null} bookId @param {number | null} chapter  both null outside a chapter (the 「이 장 저장」 · 「절 선택」 buttons disable)
+ * @param {string | null} bookId @param {number | null} chapter  both null outside a chapter screen (「절 선택」 is off)
  * @param {HTMLElement | null} [returnFocusEl]  where focus goes on close; by default the element focused just before opening
  */
 function openBookmarkDrawer(bookId, chapter, returnFocusEl) {
-  // Update toolbar visibility based on whether we're in a chapter, and render
-  // the tree before the controller reveals the drawer.
-  const inChapter = bookId && chapter;
-  $bmSaveChapterBtn.disabled = !inChapter;
-  $bmSelectVersesBtn.disabled = !inChapter;
+  _drawerChapter = bookId && chapter != null ? { bookId, chapter } : null;
   collapseReadingFolder();   // 목록을 열 때마다 「읽던 위치」 폴더를 접는다(ADR-069 §5)
   _rerenderActiveBookmarkTree();
   drawerOverlay.open(returnFocusEl);
@@ -365,19 +322,20 @@ function openBookmarkDrawer(bookId, chapter, returnFocusEl) {
 
 function closeBookmarkDrawer() { drawerOverlay.close(); }
 
-// 데스크톱 상단 바의 「북마크」 탭(ADR-043 §4) — 어느 화면에서나 패널을 연다. 「이 장 저장」과 「절 선택」은 지금 주소가 장일 때만
-// 켠다: readingContext 는 장을 떠나도 마지막 장을 그대로 두므로, 그것만 보면 캘린더에서 연 패널이 읽던 장을 저장한다.
-// 패널이 열려 있는 동안 상단 바는 눌리지 않으므로(inert) 이 처리기는 여는 일만 한다. 탭을 다시 눌러 닫는 것은 패널이 뒤 화면을
-// 덮지 않게 되는 2단계의 일이다. 닫은 뒤 포커스가 돌아올 곳으로 탭을 넘긴다 — 마우스로 누른 단추에 포커스를 주지 않는 브라우저
-// (macOS Safari)에서는 열기 직전의 포커스가 body 라, 넘기지 않으면 닫은 뒤 Tab 이 페이지 맨 처음부터 시작한다.
-$headerBookmarks?.addEventListener("click", () => {
-  const p = window.parsePath?.();
-  // 주소가 장이어도 그리지 못한 장(없는 장, 받지 못한 장)은 저장할 것이 없다 — 그린 장은 readingContext 와 주소가 같다.
-  const inChapter = !!p && p.view === "chapter"
-    && p.bookId === readingContext.bookId && p.chapter === readingContext.chapter;
-  openBookmarkDrawer(inChapter ? readingContext.bookId : null, inChapter ? readingContext.chapter : null, $headerBookmarks);
-});
-
+// The list's header: 「새 폴더」 and 「더 보기」 (ADR-096 §5). The menu holds 선택, 절 선택, 내보내기, 가져오기 and the sort; it
+// is built once, as the sheet is. 「전체 선택」 takes the buttons' place in the select mode (CSS, body.bm-select-active).
+$bookmarkDrawerActions.appendChild(buildBmViewActions({
+  canSelectVerses: () => _drawerChapter != null,
+  selectVerses: () => {
+    const target = _drawerChapter;
+    if (!target) return;
+    closeBookmarkDrawer();
+    enterVerseSelectMode(target.bookId, target.chapter);
+  },
+}));
+// 「전체 선택」 sits first, before 「새 폴더」; the menu cluster after it.
+const _selectAllBtn = $bookmarkDrawerActions.querySelector(".bm-select-allbtn");
+if (_selectAllBtn) $bookmarkDrawerActions.insertBefore(_selectAllBtn, $bmAddFolderBtn);
 
 // Save/edit + merge modals moved to bookmark-modals.js (PR5c); openSaveModal
 // imported above (openMergeDialog is reached only via openSaveModal, internal to
@@ -387,8 +345,8 @@ $headerBookmarks?.addEventListener("click", () => {
 // openConfirmModal moved to bookmark-modals.js (PR5a).
 
 // ── Export / Import bookmarks (Phase 2a) ──
-// exportBookmarks (plain JSON download) moved to bookmark-menu.js (ADR-034 후속) —
-// imported above for the #bm-export-btn listener below. The import's screen lives in bookmark-modals.js (PR5d), its
+// exportBookmarks (plain JSON download) moved to bookmark-menu.js (ADR-034 후속); the list's 「더 보기」 menu calls it.
+// The import's screen lives in bookmark-modals.js (PR5d), its
 // checks and sums in bookmark-import.js (2026-12-05); 가져오기 calls openImportFilePicker.
 
 // ── Drawer toolbar event handlers ──
@@ -409,78 +367,17 @@ initBookmarkModals({
 
 // new-folder modal listeners moved to bookmark-modals.js (PR5b).
 
-$bmSaveChapterBtn.addEventListener("click", () => {
-  openSaveModal("chapter");
-});
-
-$bmSelectVersesBtn.addEventListener("click", () => {
-  const { bookId, chapter } = readingContext;
-  if (!bookId || chapter == null) return;  // the button is disabled outside a chapter (openBookmarkDrawer)
-  closeBookmarkDrawer();
-  enterVerseSelectMode(bookId, chapter);
-});
-
 $bmAddFolderBtn.addEventListener("click", () => {
-  const toolbar = _$("bookmark-drawer-toolbar");
-  if (toolbar.querySelector(".bm-new-folder-form")) return; // already open
-  $bmAddFolderBtn.disabled = true;
-
-  const form = el("div", { className: "bm-new-folder-form" });
-  const input = el("input", {
-    type: "text",
-    className: "bm-new-folder-input",
-    placeholder: "예: 대림1주일",
-    maxlength: String(FOLDER_NAME_MAX),
-  });
-  const confirmBtn = el("button", { type: "button", className: "bm-toolbar-btn" }, "추가");
-  const cancelBtn = el("button", { type: "button", className: "bm-toolbar-btn" }, "취소");
-
-  function cleanup() {
-    form.remove();
-    $bmAddFolderBtn.disabled = false;
-  }
-  function commit() {
-    const name = input.value.trim();
-    if (!name) { cleanup(); return; }
-    const store = loadBookmarks();
-    store.push({ type: "folder", id: generateId(), name, children: [], expanded: false, createdAt: Date.now() });
-    if (!commitBookmarks(store)) return;   // refused: the form stays with the typed name
-    _rerenderActiveBookmarkTree();
-    cleanup();
-  }
-
-  confirmBtn.addEventListener("click", commit);
-  cancelBtn.addEventListener("click", cleanup);
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); commit(); }
-    // Consume Escape here so it cancels only this inline form — without
-    // stopPropagation it bubbles to the document Escape router, whose drawer
-    // fallback would also close the drawer underneath (ADR-032).
-    if (e.key === "Escape") { e.stopPropagation(); cleanup(); }
-  });
-
-  form.appendChild(input);
-  form.appendChild(confirmBtn);
-  form.appendChild(cancelBtn);
-  toolbar.appendChild(form);
-  requestAnimationFrame(() => input.focus());
+  openNewFolderModal(() => { _rerenderActiveBookmarkTree(); });
 });
-
-$bmOverflowBtn.addEventListener("click", () => {
-  const isOpen = !$bmOverflowPanel.hidden;
-  $bmOverflowPanel.hidden = isOpen;
-  $bmOverflowBtn.setAttribute("aria-expanded", String(!isOpen));
-});
-
-$bmExportBtn.addEventListener("click", exportBookmarks);
-// import file-input + change listener moved to bookmark-modals.js (PR5d).
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (closeTopmostModal(e)) return;  // all bookmark modals incl. move (bookmark-modals.js)
+    // The select mode is a layer inside the list: one Escape ends it, the next closes the list (ADR-096 §5).
+    if (_bmSelectMode) { exitBookmarkSelectMode(); return; }
     if (!$bookmarkDrawer.hidden) { closeBookmarkDrawer(); return; }
     if (readingContext.verseSelectMode) { exitVerseSelectMode(); return; }
-    if (_bmSelectMode) { exitBookmarkSelectMode(); return; }
   }
 });
 
@@ -513,7 +410,7 @@ function initBookmarkDrawerResize() {
 
 // ── Window facade ──
 // Both an `appBookmark` aggregate (for new ESM-style import-or-window
-// access) and per-name globals (so existing bare `buildHomeBtn(...)` /
+// access) and per-name globals (so existing bare
 // `openBookmarkDrawer(...)` calls in other modules resolve via globalThis
 // until those callers move to ESM imports). Also exposes
 // `renderBookmarkTree` for sync/state-machine.js's post-sync re-render.
@@ -524,9 +421,9 @@ const appBookmark = {
   moveBookmarkItem, closeSwipedRow, _setupDragHandle,
   resetSwipedRow, closeSwipedRowIfOutside,
   // Phase 6b UI
-  buildBookmarkHeaderBtn,
+  buildBookmarkHeaderBtn, buildBookmarkListBtn, setRibbonChapter,
   openBookmarkDrawer, closeBookmarkDrawer,
-  renderBookmarkTree, renderBookmarksView, refreshBookmarkHeaderBtn,
+  renderBookmarkTree, refreshBookmarkHeaderBtn,
   enterVerseSelectMode, exitVerseSelectMode,
   updateVerseSelectionBoundaries, updateVerseSelectBar,
   enterBookmarkSelectMode, exitBookmarkSelectMode,
@@ -552,8 +449,8 @@ window.resetSwipedRow = resetSwipedRow;
 window.closeSwipedRowIfOutside = closeSwipedRowIfOutside;
 
 // Phase 6b per-name globals
-window.buildHomeBtn = buildHomeBtn;
 window.buildBookmarkHeaderBtn = buildBookmarkHeaderBtn;
+window.setRibbonChapter = setRibbonChapter;
 window.openBookmarkDrawer = openBookmarkDrawer;
 window.closeBookmarkDrawer = closeBookmarkDrawer;
 // (window.closeMoveModal moved to bookmark-modals.js with the move picker, PR5e.)
@@ -561,7 +458,6 @@ window.renderBookmarkTree = renderBookmarkTree;
 // Re-render whichever bookmark surface is mounted (drawer OR /bookmarks full
 // view). Sync layer + mutation flows use this so the visible tree refreshes.
 window.rerenderActiveBookmarkTree = _rerenderActiveBookmarkTree;
-window.renderBookmarksView = renderBookmarksView;
 window.enterVerseSelectMode = enterVerseSelectMode;
 window.exitVerseSelectMode = exitVerseSelectMode;
 // Exposed so route() can drop select mode on any nav (its bottom bar would
@@ -583,9 +479,9 @@ window.migrateLegacyBookmarkDoc = migrateLegacyBookmarkDoc;
 export {
   moveBookmarkItem, closeSwipedRow, _setupDragHandle,
   resetSwipedRow, closeSwipedRowIfOutside,
-  buildBookmarkHeaderBtn,
+  buildBookmarkHeaderBtn, buildBookmarkListBtn, setRibbonChapter,
   openBookmarkDrawer, closeBookmarkDrawer,
-  renderBookmarkTree, renderBookmarksView, refreshBookmarkHeaderBtn,
+  renderBookmarkTree, refreshBookmarkHeaderBtn,
   enterVerseSelectMode, exitVerseSelectMode,
   updateVerseSelectionBoundaries, updateVerseSelectBar,
   openDriveDisconnectModal,

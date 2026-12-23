@@ -14,9 +14,9 @@ BASE = "http://localhost:8080"
 # 신뢰할 수 없으므로, Blob 생성자와 anchor 클릭을 동기로 가로채
 # JSON 문자열을 직접 캡처한다.
 #
-# ADR-018 모듈 분할 이후 exportBookmarks 는 전역 함수가 아니라
-# #bm-export-btn 클릭 핸들러로만 노출된다. 인터셉트 훅은 그대로 두고
-# 트리거만 버튼 클릭으로 바꿔 동일한 효과를 얻는다.
+# ADR-018 모듈 분할 이후 exportBookmarks 는 전역 함수가 아니라 목록 머리의
+# 「더 보기」 메뉴의 「내보내기」 항목으로만 노출된다(ADR-096 §5). 인터셉트 훅은
+# 그대로 두고 트리거만 메뉴 항목 클릭으로 바꿔 동일한 효과를 얻는다.
 _INSTALL_EXPORT_INTERCEPT_JS = """() => {
     window.__bmExportCaptured = { filename: null, data: null };
     const OrigBlob = window.Blob;
@@ -42,14 +42,21 @@ _INSTALL_EXPORT_INTERCEPT_JS = """() => {
 }"""
 
 
+_MORE_BTN = "#bookmark-drawer-actions .title-action-btn[aria-haspopup='menu']"
+_MENU = "#bookmark-drawer-actions .title-action-menu"
+
+
+def _open_more_menu(page):
+    page.locator(_MORE_BTN).click()
+    page.wait_for_selector(f"{_MENU}:not([hidden])")
+
+
 def _intercept_export(page) -> dict:
-    """#bm-export-btn 을 클릭해 exportBookmarks 핸들러를 트리거하고,
-    Blob 생성자와 anchor.appendChild 를 가로채 JSON 페이로드/파일명을 반환한다.
-    내보내기 버튼은 오버플로 패널 안에 숨겨져 있으므로 먼저 ⋯ 버튼을 연다."""
+    """「더 보기」 → 「내보내기」로 exportBookmarks 핸들러를 트리거하고,
+    Blob 생성자와 anchor.appendChild 를 가로채 JSON 페이로드/파일명을 반환한다."""
     page.evaluate(_INSTALL_EXPORT_INTERCEPT_JS)
-    page.locator("#bm-overflow-btn").click()
-    page.wait_for_selector("#bm-overflow-panel:not([hidden])")
-    page.locator("#bm-export-btn").click()
+    _open_more_menu(page)
+    page.get_by_role("menuitem", name="내보내기", exact=True).click()
     return page.evaluate("() => window.__bmExportCaptured")
 
 
@@ -106,15 +113,14 @@ def _open_bookmark_drawer(page) -> None:
 # ── 내보내기 ─────────────────────────────────────────────────────────────────
 
 
-def test_export_button_visible_in_toolbar(browser):
-    """내보내기 버튼이 툴바에 렌더링돼 있어야 한다."""
+def test_export_item_in_more_menu(browser):
+    """「더 보기」 메뉴에 「내보내기」 항목이 보여야 한다."""
     ctx = browser.new_context()
     page = ctx.new_page()
     _open_bookmark_drawer(page)
 
-    btn = page.locator("#bm-export-btn")
-    assert btn.count() == 1
-    assert btn.get_attribute("aria-label") == "내보내기"
+    _open_more_menu(page)
+    assert page.get_by_role("menuitem", name="내보내기", exact=True).is_visible()
 
     ctx.close()
 
@@ -187,15 +193,17 @@ def test_export_announces_success(browser):
 # ── 가져오기 버튼 / 파일 선택 ────────────────────────────────────────────────
 
 
-def test_import_button_visible_in_toolbar(browser):
-    """가져오기 버튼이 툴바에 렌더링돼 있어야 한다."""
+def test_import_item_opens_file_picker(browser):
+    """「더 보기」 → 「가져오기」는 파일 선택 창을 연다."""
     ctx = browser.new_context()
     page = ctx.new_page()
     _open_bookmark_drawer(page)
 
-    btn = page.locator("#bm-import-btn")
-    assert btn.count() == 1
-    assert btn.get_attribute("aria-label") == "가져오기"
+    _open_more_menu(page)
+    with page.expect_file_chooser() as fc:
+        page.get_by_role("menuitem", name="가져오기", exact=True).click()
+    assert fc.value.element.get_attribute("id") == "bm-import-input"
+    page.wait_for_selector(_MENU, state="hidden")
 
     ctx.close()
 
@@ -1194,65 +1202,74 @@ def test_import_merge_adds_new_folder(browser, tmp_path):
 # ── 내보내기 후 가져오기 (왕복) ───────────────────────────────────────────────
 
 
-# ── 오버플로 패널 토글 ────────────────────────────────────────────────────────
+# ── 「더 보기」 메뉴 열고 닫기 ────────────────────────────────────────────────
 
 
-def test_overflow_panel_hidden_by_default(browser):
-    """드로어를 열면 내보내기/가져오기 버튼이 포함된 패널이 기본적으로 숨겨져야 한다."""
+def test_more_menu_hidden_by_default(browser):
+    """목록을 열면 내보내기/가져오기가 든 「더 보기」 메뉴는 닫혀 있다."""
     ctx = browser.new_context()
     page = ctx.new_page()
     _open_bookmark_drawer(page)
 
-    assert page.locator("#bm-overflow-panel").get_attribute("hidden") is not None
+    assert page.locator(f"{_MENU}").get_attribute("hidden") is not None
+    assert page.locator(_MORE_BTN).get_attribute("aria-expanded") == "false"
     ctx.close()
 
 
-def test_overflow_button_shows_panel(browser):
-    """⋯ 버튼 클릭 시 오버플로 패널이 노출돼야 한다."""
+def test_more_button_shows_menu(browser):
+    """「더 보기」를 누르면 메뉴가 열린다."""
     ctx = browser.new_context()
     page = ctx.new_page()
     _open_bookmark_drawer(page)
 
-    page.locator("#bm-overflow-btn").click()
-    page.wait_for_selector("#bm-overflow-panel:not([hidden])")
+    _open_more_menu(page)
 
-    assert page.locator("#bm-export-btn").is_visible()
-    assert page.locator("#bm-import-btn").is_visible()
-    assert page.locator("#bm-overflow-btn").get_attribute("aria-expanded") == "true"
+    assert page.locator(_MORE_BTN).get_attribute("aria-expanded") == "true"
     ctx.close()
 
 
-def test_overflow_button_toggles_panel_closed(browser):
-    """⋯ 버튼을 두 번 클릭하면 패널이 다시 닫혀야 한다."""
+def test_more_menu_closes_on_outside_tap(browser):
+    """메뉴 밖(목록의 왼쪽 위 빈자리)을 누르면 메뉴가 닫힌다. 메뉴는 자기 단추와 목록 제목을 덮으며 열리므로 그것들은 누를 수 없다."""
     ctx = browser.new_context()
     page = ctx.new_page()
     _open_bookmark_drawer(page)
 
-    page.locator("#bm-overflow-btn").click()
-    page.wait_for_selector("#bm-overflow-panel:not([hidden])")
-    page.locator("#bm-overflow-btn").click()
-    page.wait_for_selector("#bm-overflow-panel", state="hidden")
+    _open_more_menu(page)
+    page.locator("#bookmark-drawer-body").click(position={"x": 48, "y": 16})
+    page.wait_for_selector(_MENU, state="hidden")
 
-    assert page.locator("#bm-overflow-btn").get_attribute("aria-expanded") == "false"
+    assert page.locator(_MORE_BTN).get_attribute("aria-expanded") == "false"
     ctx.close()
 
 
-def test_overflow_panel_closes_when_drawer_closes(browser):
-    """드로어를 닫으면 오버플로 패널도 닫혀야 한다."""
+def test_escape_closes_only_the_more_menu(browser):
+    """메뉴가 열린 채 Escape를 누르면 메뉴만 닫히고 목록은 남는다."""
     ctx = browser.new_context()
     page = ctx.new_page()
     _open_bookmark_drawer(page)
 
-    page.locator("#bm-overflow-btn").click()
-    page.wait_for_selector("#bm-overflow-panel:not([hidden])")
+    _open_more_menu(page)
+    page.keyboard.press("Escape")
+    page.wait_for_selector(_MENU, state="hidden")
+
+    assert page.locator("#bookmark-drawer").is_visible()
+    ctx.close()
+
+
+def test_more_menu_closes_when_drawer_closes(browser):
+    """목록을 닫았다 다시 열면 메뉴는 닫혀 있다."""
+    ctx = browser.new_context()
+    page = ctx.new_page()
+    _open_bookmark_drawer(page)
+
+    _open_more_menu(page)
 
     page.locator("#bookmark-drawer-close").click()
     page.wait_for_selector("#bookmark-drawer", state="hidden")
 
-    # 드로어가 다시 열릴 때 패널이 닫혀 있어야 한다
     page.locator(".title-bookmark-btn").click()
     page.wait_for_selector("#bookmark-drawer:not([hidden])")
-    assert page.locator("#bm-overflow-panel").get_attribute("hidden") is not None
+    assert page.locator(_MENU).get_attribute("hidden") is not None
     ctx.close()
 
 

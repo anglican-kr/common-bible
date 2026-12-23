@@ -79,7 +79,6 @@ const $bmMergeBody = _$("bm-merge-body");
 const $bmMergeYes = _$("bm-merge-yes");
 const $bmMergeNo = _$("bm-merge-no");
 const $bmMergeCancel = _$("bm-merge-cancel");
-const $bmImportBtn = _$("bm-import-btn");
 const $bmImportInput = /** @type {HTMLInputElement} */ (_$("bm-import-input"));
 const $bmImportScrim = _$("bm-import-scrim");
 const $bmImportModal = _$("bm-import-modal");
@@ -861,7 +860,6 @@ function _importStopped(msg) {
   $bmImportInput.value = "";
 }
 
-$bmImportBtn.addEventListener("click", openImportFilePicker);
 $bmImportInput.addEventListener("change", () => {
   const file = $bmImportInput.files?.[0];
   if (!file) return;

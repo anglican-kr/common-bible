@@ -30,9 +30,14 @@ def _ctx(browser, viewport, font=18, store=None):
 
 
 def _open_save(page, path="gen/1"):
+    # The save dialog opens only from the verse select bar's 북마크 button (ADR-096: the ribbon saves without a dialog).
     page.goto(f"{BASE_URL}/{path}")
     page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
-    page.locator(".title-bookmark-btn").click()
+    book, chapter = path.split("/")
+    page.evaluate(f"() => enterVerseSelectMode({book!r}, {int(chapter)})")
+    page.wait_for_selector("#verse-select-bar:not([hidden])")
+    page.click("#v1")
+    page.click("#verse-select-bookmark-btn")
 
 
 def _rect(page, sel):
@@ -128,13 +133,7 @@ def test_merge_dialog_fits_the_screen(browser, viewport):
     ctx = _ctx(browser, viewport, font=24, store=[_BM_GEN1])
     try:
         page = ctx.new_page()
-        # 이 장에 북마크가 있으면 작은 화면의 헤더 단추가 숨으므로, 절 선택에서 북마크를 누른다.
-        page.goto(f"{BASE_URL}/gen/1")
-        page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
-        page.evaluate("() => enterVerseSelectMode('gen', 1)")
-        page.wait_for_selector("#verse-select-bar:not([hidden])")
-        page.click("#v1")
-        page.click("#verse-select-bookmark-btn")
+        _open_save(page)
         page.wait_for_selector("#bm-merge-modal:not([hidden])")
         page.wait_for_timeout(300)
         vh, vw = viewport["height"], viewport["width"]

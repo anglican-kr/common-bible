@@ -64,6 +64,8 @@ const $searchBar = _$("search-bar");
  */
 function setTitle(text, mobileText) {
   clearNode($title);
+  // A plain title is no chapter screen (a chapter that failed to load draws one too): no ribbon (ADR-096 §1)
+  window.setRibbonChapter?.(null);
   document.title = text === APP_NAME ? text : `${text} — ${APP_NAME}`;
   announce(text);
   if (mobileText && mobileText !== text) {
@@ -246,7 +248,8 @@ function setTitleWithChapterPicker(book, currentCh) {
   $title.classList.remove("compact");
   // 송가는 번호 대신 송가 이름이고, 단위를 이름으로 쓰는 자리는 「송가 선택」이다(ADR-047 §2, §3)
   const unit = chUnitNoun(book.id);
-  // 머리말 화면의 제목도 장 고르기 패널을 연다(사용자 결정 2026-12-07, ADR-062 §6). 북마크는 장과 절에만 있어 북마크 단추는 두지 않는다
+  // 머리말 화면의 제목도 장 고르기 패널을 연다(사용자 결정 2026-12-07, ADR-062 §6). 북마크 목록 단추는 성서 탭의 모든 화면에 두지만,
+  // 리본은 장 화면에만 둔다. 북마크는 장과 절을 담는 형식이라 머리말을 저장할 수 없다(ADR-096 §1, §5)
   const isPrologue = currentCh === PROLOGUE_CH;
   /** @param {string} name */
   const titleOf = (name) => (isPrologue ? `${name} 머리말` : chapterLabel(book, currentCh, name));
@@ -283,7 +286,8 @@ function setTitleWithChapterPicker(book, currentCh) {
   });
 
   $title.appendChild(btn);
-  if (!isPrologue) $title.appendChild(buildBookmarkHeaderBtn(book.id, currentCh));
+  $title.appendChild(buildBookmarkHeaderBtn(isPrologue ? null : book.id, isPrologue ? null : currentCh));
+  window.setRibbonChapter?.(isPrologue ? null : { bookId: book.id, chapter: currentCh });
   if (mobileText) $title.setAttribute("aria-label", fullText);
   // Measured with or without a short name: a phone title that still does not fit takes a smaller font.
   applyTitleCompactness();
@@ -892,6 +896,8 @@ function setPendingBookFocus(bookId) {
  */
 function commitBookListTitle() {
   setTitle("공동번역성서");
+  // 북마크 목록 단추는 성서 탭의 모든 화면에 둔다(ADR-096 §5). 큰 화면에서 상단 바의 프로필 단추 왼쪽으로 옮기는 것은 #1009다
+  $title.appendChild(buildBookmarkHeaderBtn());
   hideAudioBar();
 }
 

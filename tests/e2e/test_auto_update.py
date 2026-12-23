@@ -639,8 +639,8 @@ def test_restore_keeps_the_reopened_screens_memory_when_another_tab_is_opened_fi
         with page.expect_navigation():
             page.evaluate("() => { window.tabHistory.saveForUpdate(); location.reload(); }")
         page.wait_for_function("() => typeof window.navigate === 'function' && window.routeSeq() >= 1")
-        page.evaluate("() => window.navigate('/bookmarks')")
-        page.wait_for_function("() => window.tabHistory.shownPath() === '/bookmarks'")
+        page.evaluate("() => window.navigate('/settings')")
+        page.wait_for_function("() => window.tabHistory.shownPath() === '/settings'")
         assert page.evaluate("() => window.tabHistory._scrollMemory.get('/john/3')") == pytest.approx(2500, abs=2)
         assert page.evaluate("() => window.tabHistory.lastPath('bible')") == "/john/3"
     finally:
@@ -849,9 +849,10 @@ def _select_verse(page):
     page.wait_for_selector("article.chapter-text .verse-selected")
 
 
-def _open_save_dialog(page):
+def _open_bookmark_list(page):
+    # 제목 줄의 목록 단추가 여는 북마크 목록도 열린 창이다(ADR-096 §5)
     page.locator(".title-bookmark-btn").click()
-    page.wait_for_selector("#bm-save-modal:not([hidden])")
+    page.wait_for_selector("#bookmark-drawer", state="visible")
 
 
 def _open_chapter_picker(page):
@@ -882,13 +883,16 @@ def _open_note_tooltip(page):
 _BOOKMARK = {"type": "bookmark", "id": "bm-root", "bookId": "gen", "chapter": 1, "label": "창세기 1장", "verseSpec": "all"}
 
 
+def _open_list_menu(page):
+    page.evaluate("() => window.openBookmarkDrawer(null, null)")
+    page.wait_for_selector("#bookmark-drawer", state="visible")
+    page.locator("#bookmark-drawer-actions .title-action-btn[aria-label='더 보기']").click()
+
+
 def _select_bookmark(page):
-    # 서랍 밖(작은 화면의 북마크 탭)의 선택 모드에서 하나를 골랐다
-    page.evaluate("() => window.navigate('/bookmarks')")
-    page.wait_for_selector("#bookmarks-view-tree")
+    # 북마크 목록의 선택 모드에서 하나를 골랐다
     page.evaluate(f"() => window.syncStoreV2.saveBookmarks({json.dumps([_BOOKMARK])})")
-    page.evaluate("() => window.rerenderActiveBookmarkTree()")
-    page.locator(".title-action-btn[aria-label='더 보기']").click()
+    _open_list_menu(page)
     page.wait_for_selector(".title-action-menu:not([hidden])")
     page.get_by_role("menuitem", name="선택", exact=True).click()
     page.wait_for_selector("#bm-select-bar:not([hidden])")
@@ -899,9 +903,7 @@ def _select_bookmark(page):
 def _open_file_picker(page):
     """북마크 「⋯」 메뉴의 「가져오기」로 파일 고르는 창을 연다. 창은 Playwright가 붙잡아 둔다(고르거나 취소하기 전). 스크립트로 입력을
     누르면 브라우저가 창을 열지 않고 곧 `cancel`을 보내, 열려 있는 동안을 볼 수 없다."""
-    page.evaluate("() => window.navigate('/bookmarks')")
-    page.wait_for_selector("#bookmarks-view-tree")
-    page.locator(".title-action-btn[aria-label='더 보기']").click()
+    _open_list_menu(page)
     page.wait_for_selector(".title-action-menu:not([hidden])")
     with page.expect_file_chooser() as chooser:
         page.get_by_role("menuitem", name="가져오기", exact=True).click()
@@ -909,7 +911,7 @@ def _open_file_picker(page):
     return chooser.value
 
 
-@pytest.mark.parametrize("busy", [_select_verse, _open_save_dialog, _open_chapter_picker, _audio_playing, _type_search,
+@pytest.mark.parametrize("busy", [_select_verse, _open_bookmark_list, _open_chapter_picker, _audio_playing, _type_search,
                                   _open_note_tooltip, _select_bookmark, _open_file_picker],
                          ids=["verse-selected", "dialog-open", "drop-panel-open", "audio-playing", "search-typed",
                               "note-tooltip", "bookmark-select-mode", "file-picker"])
@@ -943,6 +945,8 @@ def test_auto_update_goes_on_after_the_file_picker_closes(browser, ending):
             chooser.set_files({"name": "bookmarks.json", "mimeType": "application/json", "buffer": b"not json"})
         page.wait_for_function("() => !document.body.classList.contains('file-picker-open')")
         if ending != "change":      # 고른 파일은 가져오기 창이나 안내를 띄운다. 그것은 따로 막는다
+            page.evaluate("() => window.closeBookmarkDrawer()")   # 창을 연 북마크 목록도 열린 창이라 막는다
+            page.wait_for_selector("#bookmark-drawer", state="hidden")
             _hide(page)
             assert _sent(page) == ["SKIP_WAITING_IF_IDLE"]
     finally:

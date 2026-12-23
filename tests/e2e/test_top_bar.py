@@ -1,4 +1,4 @@
-"""E2E: 데스크톱의 한 줄 상단 바 (ADR-043 1단계 — §1, §2, §3, §8, §4의 「북마크」 탭. 탭은 홈, 성서, 캘린더, 북마크 — ADR-090 §1).
+"""E2E: 데스크톱의 한 줄 상단 바 (ADR-043 1단계 — §1, §2, §3, §8. 탭은 홈, 성서, 캘린더 — ADR-090 §1, ADR-096).
 
 유닛이 못 보는 배치와 배선을 본다.
 
@@ -10,7 +10,7 @@
      차례와 포커스의 차례가 같다
   ⑥ 좁은 데스크톱 폭 — 긴 제목은 짧은 제목으로, 탭은 아이콘만(이름은 남는다), 가로 넘침 없음
   ⑦ 모바일 — 탭과 검색창, 설정 단추는 숨고 탭 바가 맡는다
-  ⑧ 「북마크」 탭 — 어느 화면에서나 패널을 열고, 장 밖에서는 「이 장 저장」과 「절 선택」이 꺼져 있다
+  ⑧ 제목 줄의 북마크 목록 단추 — 성서 화면에서 패널을 열고, 장 밖에서는 더 보기 메뉴의 「절 선택」이 꺼져 있다(ADR-096 §5)
   ⑨ 창 폭이 바뀔 때 — 넓히면 전체 제목으로 돌아오고, 「오늘」은 그 레이아웃의 줄로 옮겨 간다. 제목 줄의 단추는 글자를 덮지 않는다
   ⑩ 가운데 칸이 들어가지 않을 때 — 탭을 아이콘으로, 달 이름을 짧은 표기로(ADR-062 §4), 긴 제목은 말줄임표로. 검색창은 누르면 제목 위로 넓어진다
 
@@ -55,7 +55,8 @@ def test_top_bar_is_one_row_across_the_window(desktop_context):
     assert nav["right"] <= title["left"] and title["right"] <= actions["left"]
     # 같은 줄 — 세 칸의 세로 범위가 겹친다
     assert max(nav["top"], title["top"], actions["top"]) < min(nav["bottom"], title["bottom"], actions["bottom"])
-    assert [t.strip() for t in page.locator("#header-nav .header-nav-link").all_inner_texts()] == ["홈", "성서", "캘린더", "북마크"]
+    assert [t.strip() for t in page.locator("#header-nav .header-nav-link").all_inner_texts()] == ["홈", "성서", "캘린더"]
+    assert page.locator("#header-bookmarks").count() == 0   # 북마크는 제목 줄의 목록 단추로 연다(ADR-096)
 
 
 def test_top_bar_stays_while_the_page_scrolls(desktop_context):
@@ -66,7 +67,7 @@ def test_top_bar_stays_while_the_page_scrolls(desktop_context):
     page.mouse.wheel(0, 900)
     page.wait_for_function("() => window.scrollY > 600")
     page.wait_for_timeout(400)   # 예전의 접힘 전환(0.25초)이 끝났을 시간
-    for selector in ("#header-home", "#header-bible", "#header-calendar", "#header-bookmarks", "#search-input", "#settings-anchor button"):
+    for selector in ("#header-home", "#header-bible", "#header-calendar", "#search-input", "#settings-anchor button"):
         box = _box(page, selector)
         assert box["width"] > 0 and 0 <= box["top"] < height, selector
     assert _box(page, "#app-header")["bottom"] == height
@@ -178,7 +179,7 @@ def test_wide_desktop_keeps_the_full_title_and_labels(desktop_context):
     assert not page.evaluate("() => document.getElementById('page-title').classList.contains('compact')")
     assert _box(page, "#header-bible .header-nav-label")["width"] > 10
     # 글자가 보이는 탭에는 같은 이름의 도움말을 한 번 더 달지 않는다
-    assert page.evaluate("() => [...document.querySelectorAll('.header-nav-link')].map((a) => a.getAttribute('title'))") == [None] * 4
+    assert page.evaluate("() => [...document.querySelectorAll('.header-nav-link')].map((a) => a.getAttribute('title'))") == [None] * 3
 
 
 def test_top_bar_controls_are_hidden_on_mobile(mobile_context):
@@ -191,55 +192,42 @@ def test_top_bar_controls_are_hidden_on_mobile(mobile_context):
     assert page.locator("#page-title").is_visible()
 
 
-# ── ⑧ 「북마크」 탭 (ADR-043 §4) ──
+# ── ⑧ 제목 줄의 북마크 목록 단추 (ADR-096 §5) ──
 
-def _panel_buttons(page):
-    return page.evaluate("""() => ({
-        save: document.getElementById('bm-save-chapter-btn').disabled,
-        select: document.getElementById('bm-select-verses-btn').disabled,
-    })""")
+def _select_verses_disabled(page):
+    """목록의 더 보기 메뉴를 열어 「절 선택」이 꺼져 있는지 읽고 메뉴를 닫는다. 메뉴를 열 때마다 켜고 끈다."""
+    more = page.locator("#bookmark-drawer-actions .title-actions .title-action-btn[aria-haspopup='menu']")
+    more.click()
+    item = page.locator("#bookmark-drawer-actions .title-action-menu .title-action-menu-item", has_text="절 선택")
+    item.wait_for(state="visible")
+    disabled = item.is_disabled()
+    page.keyboard.press("Escape")   # 메뉴만 닫는다. 펼친 메뉴가 더 보기 단추를 덮는다
+    page.wait_for_selector("#bookmark-drawer-actions .title-action-menu", state="hidden")
+    return disabled
 
 
-@pytest.mark.parametrize("path, ready", [
-    ("", "#app > .home"), ("old_testament", ".book-list"), ("calendar/2026-12", ".cal-grid"), ("lectionary/2026-12-24", ".lect-day"),
-    ("search?q=%EC%82%AC%EB%9E%91", "#app"),
+@pytest.mark.parametrize("path, ready, chapter", [
+    ("old_testament", ".book-list", False), ("gen", "#app a[href='/gen/1']", False), ("sir/prologue", "#app", False),
+    ("john/3", ".chapter-text .verse", True),
 ])
-def test_bookmark_tab_opens_the_panel_on_any_screen(desktop_context, path, ready):
-    """⑧ 그전에는 장 목록과 장 본문의 제목 옆 단추로만 열 수 있었다. 장 밖에서는 저장할 장이 없어 「이 장 저장」과 「절 선택」이 꺼져 있다."""
+def test_bookmark_list_button_opens_the_panel(desktop_context, path, ready, chapter):
+    """⑧ 성서 화면마다 제목 줄 끝의 목록 단추가 패널을 연다. 장 본문에서 열었을 때만 「절 선택」이 켜진다. 닫으면 포커스가 단추로 돌아오고
+    화면은 그대로다."""
     page = desktop_context.new_page()
     page.goto(f"{BASE}/{path}")
     page.wait_for_selector(ready, timeout=20_000)
-    tab = page.locator("#header-bookmarks")
-    assert tab.get_attribute("aria-expanded") == "false"
-    tab.click()
+    btn = page.locator("#page-title .title-bookmark-btn")
+    btn.wait_for(timeout=20_000)
+    assert btn.get_attribute("aria-expanded") == "false"
+    btn.click()
     page.wait_for_selector("#bookmark-drawer", state="visible")
-    assert tab.get_attribute("aria-expanded") == "true"
-    assert _panel_buttons(page) == {"save": True, "select": True}
+    assert btn.get_attribute("aria-expanded") == "true"
+    assert _select_verses_disabled(page) is not chapter
     page.keyboard.press("Escape")
     page.wait_for_selector("#bookmark-drawer", state="hidden")
-    assert tab.get_attribute("aria-expanded") == "false"
-    assert page.evaluate("() => document.activeElement.id") == "header-bookmarks"   # 포커스는 연 단추로 돌아온다
-    assert page.evaluate("() => location.pathname + location.search") == "/" + path   # 화면을 옮기지 않는다
-
-
-def test_bookmark_tab_in_a_chapter_offers_to_save_it(desktop_context):
-    """⑧ 장 본문에서 열면 「이 장 저장」과 「절 선택」이 켜져 있다 — 제목 옆 북마크 단추로 열 때와 같다."""
-    page = desktop_context.new_page()
-    _open_chapter(page, "john/3")
-    page.locator("#header-bookmarks").click()
-    page.wait_for_selector("#bookmark-drawer", state="visible")
-    assert _panel_buttons(page) == {"save": False, "select": False}
-
-
-def test_bookmark_tab_does_not_offer_the_chapter_left_behind(desktop_context):
-    """⑧ 장을 읽다가 캘린더로 가서 열면 읽던 장을 저장하지 않는다 — 읽던 장의 기록은 화면을 떠나도 남아 있다."""
-    page = desktop_context.new_page()
-    _open_chapter(page, "john/3")
-    page.locator("#header-calendar").click()
-    page.wait_for_selector(".cal-grid", timeout=20_000)
-    page.locator("#header-bookmarks").click()
-    page.wait_for_selector("#bookmark-drawer", state="visible")
-    assert _panel_buttons(page) == {"save": True, "select": True}
+    assert btn.get_attribute("aria-expanded") == "false"
+    assert page.evaluate("() => document.activeElement.classList.contains('title-bookmark-btn')")   # 포커스는 연 단추로 돌아온다
+    assert page.evaluate("() => location.pathname") == "/" + path   # 화면을 옮기지 않는다
 
 
 # ── ⑨ 창 폭이 바뀔 때, 제목 줄의 단추 (PR #564 리뷰) ──
@@ -286,8 +274,7 @@ def test_today_moves_with_the_layout_when_the_window_crosses_the_breakpoint(desk
 
 
 def test_title_row_buttons_do_not_cover_the_title(desktop_context):
-    """⑨ 북마크 모아 읽기의 「북마크로 돌아가기」 단추와 장의 북마크 단추는 제목 글자 옆에 선다 — 가운데 칸의 폭이 글자 폭이라
-    절대 위치로 두면 글자를 덮는다."""
+    """⑨ 북마크 모아 읽기와 장의 북마크 목록 단추는 제목 글자 옆에 선다 — 가운데 칸의 폭이 글자 폭이라 절대 위치로 두면 글자를 덮는다."""
     page = desktop_context.new_page()
     text_box = """() => {
         const title = document.getElementById('page-title');
@@ -297,34 +284,37 @@ def test_title_row_buttons_do_not_cover_the_title(desktop_context):
         const r = range.getBoundingClientRect(); return { left: r.left, right: r.right };
     }"""
     page.goto(f"{BASE}/read/none")
-    page.wait_for_selector("#page-title .title-back-btn", timeout=20_000)
-    assert _box(page, "#page-title .title-back-btn")["right"] <= page.evaluate(text_box)["left"] + 0.5
+    page.wait_for_selector("#page-title .title-bookmark-btn", timeout=20_000)
+    assert page.evaluate(text_box)["right"] <= _box(page, "#page-title .title-bookmark-btn")["left"] + 0.5
     _open_chapter(page, "john/3")
     assert page.evaluate(text_box)["right"] <= _box(page, "#page-title .title-bookmark-btn")["left"] + 0.5
 
 
-def test_bookmark_tab_takes_focus_back_even_when_the_click_gave_it_none(desktop_context):
-    """⑨ 마우스로 누른 단추에 포커스를 주지 않는 브라우저(macOS Safari)에서도 패널을 닫으면 포커스가 탭으로 돌아온다."""
+FOCUSED_ON_LIST_BUTTON = "() => document.activeElement === document.querySelector('#page-title .title-bookmark-btn')"
+
+
+def test_bookmark_list_button_takes_focus_back_even_when_the_click_gave_it_none(desktop_context):
+    """⑨ 마우스로 누른 단추에 포커스를 주지 않는 브라우저(macOS Safari)에서도 패널을 닫으면 포커스가 목록 단추로 돌아온다."""
     page = desktop_context.new_page()
     _open_chapter(page)
-    page.evaluate("() => { document.activeElement?.blur(); document.getElementById('header-bookmarks').dispatchEvent(new MouseEvent('click', { bubbles: true })); }")
+    page.evaluate("() => { document.activeElement?.blur(); document.querySelector('#page-title .title-bookmark-btn').dispatchEvent(new MouseEvent('click', { bubbles: true })); }")
     page.wait_for_selector("#bookmark-drawer", state="visible")
     page.keyboard.press("Escape")
     page.wait_for_selector("#bookmark-drawer", state="hidden")
-    assert page.evaluate("() => document.activeElement.id") == "header-bookmarks"
+    assert page.evaluate(FOCUSED_ON_LIST_BUTTON)
 
 
-def test_closing_the_bookmark_panel_before_the_next_frame_keeps_focus_on_the_tab(desktop_context):
-    """⑨ 패널을 연 다음 프레임에 하는 첫 포커스 옮기기는 그 전에 닫으면 하지 않는다(known-issues §129, overlay.js `open`). 그전에는 닫기가 탭으로
+def test_closing_the_bookmark_panel_before_the_next_frame_keeps_focus_on_the_button(desktop_context):
+    """⑨ 패널을 연 다음 프레임에 하는 첫 포커스 옮기기는 그 전에 닫으면 하지 않는다(known-issues §129, overlay.js `open`). 그전에는 닫기가 단추로
     돌려준 포커스를 그 프레임이 닫히는 패널의 닫기 단추로 옮기고, 패널이 숨으면 포커스가 페이지(body)로 떨어졌다. 여는 클릭과 닫는 Esc를 한 번에
     보내 늘 그 프레임 전에 닫는다."""
     page = desktop_context.new_page()
     _open_chapter(page)
     page.evaluate("""() => { document.activeElement?.blur();
-        document.getElementById('header-bookmarks').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        document.querySelector('#page-title .title-bookmark-btn').dispatchEvent(new MouseEvent('click', { bubbles: true }));
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); }""")
     page.wait_for_selector("#bookmark-drawer", state="hidden")
-    assert page.evaluate("() => document.activeElement.id") == "header-bookmarks"
+    assert page.evaluate(FOCUSED_ON_LIST_BUTTON)
 
 
 # ── ⑩ 가운데 칸이 들어가지 않을 때 (PR #564 리뷰 2회차) ──
@@ -433,23 +423,6 @@ def test_search_field_widens_over_the_title_without_moving_it(browser):
         assert page.evaluate(room) >= 200
         assert after["title"] == before["title"] and after["actions"] == before["actions"], (before, after)
         assert _box(page, "#search-bar")["right"] <= 800
-    finally:
-        ctx.close()
-
-
-def test_bookmark_view_actions_stand_beside_the_title_after_widening(browser):
-    """⑩ 좁은 창에서 연 북마크 전체 화면을 넓혀도 새 폴더와 더 보기 단추가 제목 글자를 덮지 않는다."""
-    ctx = _sized(browser, 600)
-    try:
-        page = ctx.new_page()
-        page.goto(f"{BASE}/bookmarks")
-        page.wait_for_selector("#page-title .title-actions", timeout=20_000)
-        page.set_viewport_size({"width": 1100, "height": 700})
-        page.wait_for_timeout(400)
-        text_right = page.evaluate("""() => { const t = document.getElementById('page-title');
-            const n = [...t.childNodes].find((c) => c.nodeType === 3 && c.data.trim());
-            const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect().right; }""")
-        assert text_right <= _box(page, "#page-title .title-actions")["left"] + 0.5
     finally:
         ctx.close()
 

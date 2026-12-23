@@ -188,8 +188,7 @@ def test_phone_bookmark_sheet_is_the_reading_column_width(browser, viewport, ins
         emulate_side_safe_areas(page, inset, inset)
         page.goto(f"{BASE_URL}/gen/1")
         page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
-        # A small screen opens the sheet only where there is no chapter to save (the header button saves the chapter).
-        page.evaluate("() => window.openBookmarkDrawer(null, null)")
+        page.locator(".title-bookmark-btn").click()
         page.wait_for_selector("#bookmark-drawer:not([hidden])")
         page.wait_for_timeout(400)
         sheet, title = _box(page, "#bookmark-drawer"), _box(page, "#bookmark-drawer-title")
@@ -202,12 +201,13 @@ def test_phone_bookmark_sheet_is_the_reading_column_width(browser, viewport, ins
 
 @pytest.mark.only_browser("chromium")
 @pytest.mark.parametrize("viewport, inset, font, time_shown", [
-    ({"width": 812, "height": 375}, 50, 24, False),  # 안전 영역 때문에 좁아져 시간을 숨긴다. 전에는 속도 단추가 검색 원형에 겹쳤다
-    ({"width": 667, "height": 375}, 0, 18, True),    # 탭 넷
+    # 탭이 셋(ADR-096 §6)이 되어 막대가 넓어졌다. 812px, 안전 영역 50px, 24px은 이제 시간까지 들어가, 숨기는 경우는 760px로 쟀다
+    ({"width": 760, "height": 375}, 50, 24, False),  # 안전 영역 때문에 좁아져 시간을 숨긴다. 전에는 속도 단추가 검색 원형에 겹쳤다
+    ({"width": 667, "height": 375}, 0, 18, True),    # 탭 셋
     ({"width": 690, "height": 375}, 0, 18, True),
     (LANDSCAPE_IPHONE, 62, 22, True),
     (LANDSCAPE_IPHONE, 62, 16, True),                # 16px에서는 본문 칸이 640px이라 막대가 292px로 좁아진다
-], ids=["812px-50-24px", "667px-18px", "690px-18px", "874px-62-22px", "874px-62-16px"])
+], ids=["760px-50-24px", "667px-18px", "690px-18px", "874px-62-22px", "874px-62-16px"])
 def test_landscape_dock_audio_keeps_every_control(browser, viewport, inset, font, time_shown):
     """가로의 오디오 바는 늘 독 줄에 있어, 재생 단추, 장 이름, 펼침 표시를 모두 바 안에 둔다. 폭이 모자라면 시간 표시를 숨겨 장
     이름을 6rem 이상으로 둔다(설계 continuous-audio §4). 바는 검색 원형과 겹치지 않는다. 막대의 폭은 본문 글자의 폭에서 탭 바와 검색
@@ -240,11 +240,12 @@ def test_landscape_dock_audio_keeps_every_control(browser, viewport, inset, font
 
 @pytest.mark.only_browser("chromium")
 @pytest.mark.parametrize("viewport, inset, font, time_shown, badge_shown", [
+    # 탭이 셋(ADR-096 §6)이 되어 막대가 넓어졌다. 숨기는 경우는 그만큼 좁은 화면으로 쟀다(2026-12-23)
     ({"width": 812, "height": 375}, 50, 24, False, True),
-    ({"width": 667, "height": 375}, 0, 18, False, True),   # 타이머 표시가 없으면 시간을 보이는 폭이다
-    ({"width": 667, "height": 375}, 0, 24, False, False),  # 시간을 숨겨도 장 이름이 6rem보다 좁아져 타이머 표시도 숨긴다
-    (LANDSCAPE_IPHONE, 62, 16, False, True),
-], ids=["812px-50-24px", "667px-18px", "667px-24px", "874px-62-16px"])
+    ({"width": 740, "height": 375}, 44, 18, False, True),  # 타이머 표시가 없으면 시간을 보이는 폭이다
+    ({"width": 700, "height": 375}, 44, 24, False, False),  # 시간을 숨겨도 장 이름이 6rem보다 좁아져 타이머 표시도 숨긴다
+    ({"width": 760, "height": 375}, 50, 22, False, True),
+], ids=["812px-50-24px", "740px-44-18px", "700px-44-24px", "760px-50-22px"])
 def test_landscape_dock_audio_with_timer_drops_the_time_first(browser, viewport, inset, font, time_shown, badge_shown):
     """타이머가 켜진 가로의 오디오 바는 펼침 표시 앞에 달과 남은 분을 보인다. 폭이 모자라면 시간, 타이머 표시 순서로 숨겨 장 이름을
     6rem 이상으로 둔다(설계 continuous-audio §4). 표시는 가장 긴 「120분」이다."""

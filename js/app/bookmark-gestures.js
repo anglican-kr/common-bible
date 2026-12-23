@@ -137,11 +137,10 @@ let _swipedRow = null;
 let _dragState = null;
 
 function _canSwipeRows() {
-  // The small layout OR touch input (ADR-050 §3), the condition CSS draws the swipe rows under: an iPad keeps the swipe
-  // in the large layout's side panel, and the small layout keeps its one finger-shaped list for any pointer. Only a
-  // mouse in the large layout uses the hover buttons instead.
-  const { isSmallLayout, isTouchInput } = window.appHelpers;
-  return isSmallLayout() || isTouchInput();
+  // The small layout (ADR-050 §3, ADR-096 §8), the condition CSS draws the swipe rows under: the small layout keeps its
+  // one finger-shaped list for any pointer. In the large layout a touch screen uses each row's 「더 보기」 and a mouse
+  // the hover buttons.
+  return window.appHelpers.isSmallLayout();
 }
 
 // Clear any open-swipe state + inline slide transform on a row.

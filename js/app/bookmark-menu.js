@@ -1,27 +1,22 @@
 // @ts-check
 "use strict";
 
-// Bookmark tab-view title-row actions — extracted from bookmark.js (ADR-034 후속).
-// The "⋯" (더 보기) overflow menu (새 폴더·내보내기·가져오기·선택) + the 정렬 field /
-// 오름·내림 order radio groups + the "🛈" add-help popover + the 전체 선택 toggle, all
-// built into the #page-title row by renderBookmarksView. Plus exportBookmarks
-// (plain JSON download) — a leaf used by both this menu and the drawer's export
-// button, so it lives here and bookmark.js imports it back for that listener.
+// The bookmark list's 「더 보기」 menu — extracted from bookmark.js (ADR-034 후속). The "⋯" menu (선택, 절 선택, 내보내기,
+// 가져오기) + the 정렬 field / 오름·내림 order radio groups + the 전체 선택 toggle, built once into the list's header
+// (#bookmark-drawer-actions, ADR-096 §5). Plus exportBookmarks (plain JSON download), the menu's 내보내기.
 //
 // The only orchestrator callback is the post-sort re-render, injected via
 // initBookmarkMenu() (의존성 주입, like the gesture/select rounds) so this module
 // never imports bookmark.js back. Deps: appHelpers, appStorage, bookmark-core
-// (sort prefs + BOOKMARK_ADD_HELP), bookmark-modals (새 폴더/가져오기), bookmark-select
-// (선택 진입 + 전체 선택), window.announce.
+// (sort prefs), bookmark-modals (가져오기), bookmark-select (선택 진입 + 전체 선택), window.announce.
 
 const { el } = window.appHelpers;
 const { loadBookmarks } = window.appStorage;
 
 import {
   getBookmarkSort, getBookmarkSortDir, setBookmarkSort, setBookmarkSortDir,
-  BOOKMARK_ADD_HELP,
 } from "./bookmark-core.js";
-import { openNewFolderModal, openImportFilePicker } from "./bookmark-modals.js";
+import { openImportFilePicker } from "./bookmark-modals.js";
 import { enterBookmarkSelectMode, _bmToggleSelectAll } from "./bookmark-select.js";
 
 // ── Dependency injection ──
@@ -53,14 +48,16 @@ function _bmMenuIcon(paths) {
   return svg;
 }
 
-// Build the right-aligned action cluster for the bookmark tab view's title row.
-// Following Apple Music's pattern, the only header affordance is a single "⋯"
-// (더 보기) button; every global management action lives inside its dismissible
-// popup menu (새 폴더 / 내보내기 / 가져오기 / 삭제). Each menu row carries an SF-style
-// glyph (HIG). Returns a DocumentFragment with the 전체 선택 toggle (shown only in
-// select mode) + the .title-actions cluster (🛈 + ⋯), both appended into #page-title.
-// .title-action-btn mirrors the other header icon buttons (44px touch target).
-function buildBmViewActions() {
+// Build the list header's 「더 보기」 cluster (ADR-096 §5). Following Apple Music's pattern, every management action
+// lives inside the "⋯" popup menu (선택 / 절 선택 / 내보내기 / 가져오기) above the sort groups; 「새 폴더」 is its own
+// button beside it (index.html). Each menu row carries an SF-style glyph (HIG). Returns a DocumentFragment with the
+// 전체 선택 toggle (shown only in select mode) + the .title-actions cluster (⋯). .title-action-btn mirrors the other
+// header icon buttons (44px touch target).
+/**
+ * @param {{ canSelectVerses: () => boolean, selectVerses: () => void }} opts  「절 선택」 works on a list opened on a
+ *   chapter screen; the menu asks on each open
+ */
+function buildBmViewActions(opts) {
   const wrap = el("div", { className: "title-actions" });
 
   // ── "⋯" 더 보기 + menu ──
@@ -139,7 +136,11 @@ function buildBmViewActions() {
   }
   function closeMenu() {
     if (menu.hidden) return;
+    // A focused row goes with the menu: focus goes back to 「더 보기」, so it stays in the list (a modal dialog). An item
+    // that shows something else (the select mode's 전체 선택, a dialog) moves it on from there.
+    const hadFocus = menu.contains(document.activeElement);
     menu.hidden = true;
+    if (hadFocus) moreBtn.focus();
     moreBtn.setAttribute("aria-expanded", "false");
     document.removeEventListener("click", onDocClick, true);
     document.removeEventListener("keydown", onKeydown, true);
@@ -172,14 +173,16 @@ function buildBmViewActions() {
   function onKeydown(e) {
     if (!moreBtn.isConnected) { closeMenu(); return; }
     if (e.key === "Escape") {
+      // Only the menu closes: the list's Escape (bookmark.js) would close the list under it.
       e.preventDefault();
+      e.stopPropagation();
       closeMenu();
       moreBtn.focus();
     }
   }
 
   moreBtn.addEventListener("click", () => {
-    if (menu.hidden) { closeInfo(); openMenu(); }
+    if (menu.hidden) openMenu();
     else closeMenu();
   });
 
@@ -266,19 +269,28 @@ function buildBmViewActions() {
     item.appendChild(el("span", { className: "title-action-menu-label" }, label));
     item.addEventListener("click", () => {
       closeMenu();
+      // A pointer press may leave focus outside the menu (Safari does not focus a pressed button): 「더 보기」 takes it.
+      moreBtn.focus();
       onActivate();
     });
     actionGroup.appendChild(item);
     return item;
   }
 
-  // 새 폴더 — folder.badge.plus
-  addMenuItem("새 폴더", [
-    "M3 7.5a2 2 0 0 1 2-2h3.6l1.8 2H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7.5Z",
-    "M12 11.5v4",
-    "M10 13.5h4",
+  // 선택 — checkmark.circle. Enters the in-place select mode (ADR-029 개정): rows
+  // reveal a leading selection circle and #bm-select-bar (공유·이동·삭제 pill + 취소)
+  // shows at the list's bottom. It leads the action group (ADR-096 §5).
+  const selectItem = addMenuItem("선택", [
+    "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z",
+    "M8.5 12.5 11 15 15.5 9.5",
   ], () => {
-    openNewFolderModal((_newId) => { _rerenderTree(); });
+    enterBookmarkSelectMode();
+  });
+  // 절 선택 — the verse-select mode on the chapter the list was opened on (ADR-096 §5). Off elsewhere.
+  const selectVersesItem = addMenuItem("절 선택", [
+    "M4 6h10", "M4 12h10", "M4 18h6", "M15.5 15.5 18 18l3.5-4.5",
+  ], () => {
+    opts.selectVerses();
   });
   // 내보내기 — square.and.arrow.up. Arrow + tray are a true vertical mirror of
   // 가져오기, and both arrowheads stop one unit above the tray (y12 vs tray y13)
@@ -299,22 +311,14 @@ function buildBmViewActions() {
   ], () => {
     openImportFilePicker();
   });
-  // 선택 — checkmark.circle. Enters the in-place select mode (ADR-029 개정): rows
-  // reveal a leading selection circle and the tab dock yields to #bm-select-bar
-  // (공유·이동·삭제 pill + 취소). A neutral management action, so it sits in the
-  // action group right after 가져오기 (the destructive 삭제 lives in the dock, so
-  // there's no "destructive-last" reason to strand it at the bottom).
-  const selectItem = addMenuItem("선택", [
-    "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z",
-    "M8.5 12.5 11 15 15.5 9.5",
-  ], () => {
-    enterBookmarkSelectMode();
-  });
   // Reflect emptiness whenever the menu opens (the DOM outlives re-renders).
-  refreshSelectEnabled = () => { selectItem.disabled = loadBookmarks().length === 0; };
+  refreshSelectEnabled = () => {
+    selectItem.disabled = loadBookmarks().length === 0;
+    selectVersesItem.disabled = !opts.canSelectVerses();
+  };
 
-  // Three groups separated by hairlines: management actions (새 폴더·내보내기·
-  // 가져오기·선택), then the 정렬 field radios, then the 오름/내림 order radios —
+  // Three groups separated by hairlines: management actions (선택·절 선택·내보내기·
+  // 가져오기), then the 정렬 field radios, then the 오름/내림 order radios —
   // "do something" / "sort by what" / "in which direction" (Apple Music pattern).
   menu.appendChild(actionGroup);
   menu.appendChild(el("div", { className: "title-action-menu-sep", role: "separator" }));
@@ -322,85 +326,13 @@ function buildBmViewActions() {
   menu.appendChild(el("div", { className: "title-action-menu-sep", role: "separator" }));
   menu.appendChild(dirGroup);
 
-  // ── "🛈" 북마크 추가 방법 안내 팝오버 ──
-  // Sits to the LEFT of ⋯ (⋯ stays trailing-most as the overflow affordance).
-  // Reuses .title-action-btn so it shares the neutral charcoal (--accent) chrome
-  // — deliberately NOT a tinted / iOS-blue info glyph: ADR-028 froze chrome to
-  // neutral. Tap toggles a small text popover that reuses the empty-state guidance,
-  // so users who already have bookmarks still have a reminder of how adding works
-  // (reading-context only).
-  const infoSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  infoSvg.setAttribute("viewBox", "0 -960 960 960");
-  infoSvg.setAttribute("fill", "currentColor");
-  infoSvg.setAttribute("aria-hidden", "true");
-  const infoPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  // Material Symbols "info" (outlined).
-  infoPath.setAttribute("d", "M440-280h80v-240h-80v240Zm40-320q17 0 28.5-11.5T520-640q0-17-11.5-28.5T480-680q-17 0-28.5 11.5T440-640q0 17 11.5 28.5T480-600Zm0 520q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z");
-  infoSvg.appendChild(infoPath);
-  const infoBtn = el("button", {
-    className: "title-action-btn",
-    type: "button",
-    "aria-label": "북마크 추가 방법",
-    "aria-haspopup": "dialog",
-    "aria-expanded": "false",
-  }, infoSvg);
-
-  const infoPop = el("div", {
-    className: "title-action-popover",
-    role: "dialog",
-    "aria-labelledby": "bm-add-help-title",
-    hidden: "",
-  });
-  infoPop.appendChild(el("h2", { className: "title-action-popover-title", id: "bm-add-help-title" }, "북마크 추가하기"));
-  infoPop.appendChild(el("p", { className: "title-action-popover-text" }, BOOKMARK_ADD_HELP));
-
-  function closeInfo() {
-    if (infoPop.hidden) return;
-    infoPop.hidden = true;
-    infoBtn.setAttribute("aria-expanded", "false");
-    document.removeEventListener("click", onInfoDocClick, true);
-    document.removeEventListener("keydown", onInfoKeydown, true);
-  }
-  function openInfo() {
-    if (!infoPop.hidden) return;
-    infoPop.hidden = false;
-    infoBtn.setAttribute("aria-expanded", "true");
-    document.addEventListener("click", onInfoDocClick, true);
-    document.addEventListener("keydown", onInfoKeydown, true);
-  }
-  // Mirror the ⋯ menu's self-cleaning listeners: SPA nav can drop this DOM while
-  // the popover is open without calling closeInfo, so both handlers bail (and
-  // detach) once the trigger is disconnected.
-  /** @param {MouseEvent} e */
-  function onInfoDocClick(e) {
-    if (!infoBtn.isConnected) { closeInfo(); return; }
-    const t = /** @type {Node} */ (e.target);
-    if (wrap.contains(t)) return;
-    closeInfo();
-  }
-  /** @param {KeyboardEvent} e */
-  function onInfoKeydown(e) {
-    if (!infoBtn.isConnected) { closeInfo(); return; }
-    if (e.key === "Escape") {
-      e.preventDefault();
-      closeInfo();
-      infoBtn.focus();
-    }
-  }
-  infoBtn.addEventListener("click", () => {
-    if (infoPop.hidden) { closeMenu(); openInfo(); }
-    else closeInfo();
-  });
-
-  wrap.appendChild(infoBtn);
-  wrap.appendChild(infoPop);
   wrap.appendChild(moreBtn);
   wrap.appendChild(menu);
 
   // 전체 선택 toggle — shown only in select mode (CSS swaps it for the .title-actions
   // cluster via body.bm-select-active). iOS Mail/Files put Select All in the title
   // bar; "전체 삭제" is just 전체 선택 → 삭제 (no separate one-tap nuke). Label/pressed
-  // state are refreshed by _syncSelectAllBtn; built fresh on each renderBookmarksView.
+  // state are refreshed by _syncSelectAllBtn.
   const selectAllBtn = el("button", {
     className: "bm-select-allbtn",
     type: "button",
@@ -414,9 +346,8 @@ function buildBmViewActions() {
   return frag;
 }
 
-// Export the whole bookmark store as a timestamped JSON download. Used by the ⋯
-// menu's 내보내기 item and the drawer's #bm-export-btn (bookmark.js imports it for
-// that listener). Plain download — no dialog, so it stays a leaf here.
+// Export the whole bookmark store as a timestamped JSON download — the ⋯ menu's 내보내기 item.
+// Plain download — no dialog, so it stays a leaf here.
 function exportBookmarks() {
   const store = loadBookmarks();
   const payload = {

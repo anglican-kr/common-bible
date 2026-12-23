@@ -257,7 +257,11 @@ def test_note_counter_fits_320px_in_both_themes(browser):
             page.goto(f"{BASE}/gen/1")
             page.wait_for_selector("article.chapter-text .verse")
             page.wait_for_timeout(2500)                         # 시작 화면이 사라진 뒤
-            page.locator(".title-bookmark-btn").click()          # 작은 화면의 「이 장 추가」가 저장 대화상자를 연다
+            # 저장 대화상자는 절 선택 바의 북마크 단추로만 열린다(ADR-096).
+            page.evaluate("() => window.enterVerseSelectMode('gen', 1)")
+            page.wait_for_selector("#verse-select-bar:not([hidden])")
+            page.click("#v1")
+            page.click("#verse-select-bookmark-btn")
             page.wait_for_selector("#bm-save-modal:not([hidden])")
             page.locator("#bm-note-input").click()
             page.keyboard.insert_text("가" * 64)

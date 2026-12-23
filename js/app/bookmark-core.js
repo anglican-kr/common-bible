@@ -22,11 +22,10 @@ import { wholeVerseSpec } from "./verse-spec.js";
 const { chUnit, chapterTitle, verseRefLabel } = window.appHelpers;
 const { loadBookmarks, saveBookmarks, rewriteBookmarks } = window.appStorage;
 
-// Shared guidance copy for "how bookmarks are created" — used by the empty-state
-// placeholder (drawer + full view) and the ⋯ menu's 🛈 info popover (bookmark.js /
-// bookmark-menu.js). A DOM-free content constant, so it lives in core.
+// Guidance copy for "how bookmarks are created" — the empty list's placeholder (bookmark-tree.js). A DOM-free content
+// constant, so it lives in core. The first sentence names the ribbon (ADR-096 §5).
 const BOOKMARK_ADD_HELP =
-  "성서를 읽다가 오른쪽 위의 북마크 버튼을 누르면 이곳에 북마크가 기록됩니다. 읽던 구절을 누른 후, 여러 절을 선택해 북마크할 수도 있습니다.";
+  "성서를 읽다가 본문 오른쪽 위의 리본을 누르면 이곳에 북마크가 기록됩니다. 읽던 구절을 누른 후, 여러 절을 선택해 북마크할 수도 있습니다.";
 
 // ── BEGIN BOOKMARK_QUERY ──
 // Exercised by tests/unit/bookmark.test.js. Pure tree operations on the
@@ -202,13 +201,105 @@ function _descendantIds(node, out = []) {
 }
 // ── END BOOKMARK_QUERY ──
 
+// ── BEGIN BOOKMARK_RIBBON ──
+// Exercised by tests/unit/bookmark.test.js, with the BOOKMARK_QUERY block (_walkBookmarks, _findItemInStore). The
+// ribbon on the chapter screen saves and clears the chapter's whole-chapter bookmarks only (ADR-096 §1); clearing keeps
+// where each one was, so 되돌리기 puts it back at the same place (§3).
+
+/**
+ * The chapter's whole-chapter bookmarks, in list order — what the ribbon shows as filled and clears. A bookmark of
+ * chosen verses is not one of them.
+ * @param {BookmarkTreeNode[]} store @param {string} bookId @param {number} chapter
+ * @returns {BookmarkTreeBookmark[]}
+ */
+function chapterWholeBookmarks(store, bookId, chapter) {
+  /** @type {BookmarkTreeBookmark[]} */
+  const out = [];
+  _walkBookmarks(store, (item) => {
+    if (item.type === "bookmark" && item.bookId === bookId && item.chapter === chapter && item.verseSpec === "all") out.push(item);
+  });
+  return out;
+}
+
+/**
+ * @typedef {{ node: BookmarkTreeBookmark, parentId: string | null, index: number }} BookmarkPlace
+ *   a removed bookmark and where it was: its folder (null = the top level) and its index among that folder's items
+ */
+
+/**
+ * Take the bookmarks of these ids out of `store` (in place) and say where each was. The places are recorded before
+ * anything moves, in list order, so restoring them in that order puts every one back at its index.
+ * @param {BookmarkTreeNode[]} store @param {string[]} ids
+ * @returns {BookmarkPlace[]}
+ */
+function removeBookmarksWithPlaces(store, ids) {
+  /** @type {BookmarkPlace[]} */
+  const places = [];
+  const wanted = new Set(ids);
+  /** @param {BookmarkTreeNode[]} list @param {string | null} parentId */
+  const walk = (list, parentId) => {
+    list.forEach((item, index) => {
+      if (item.type === "bookmark" && wanted.has(item.id)) {
+        places.push({ node: JSON.parse(JSON.stringify(item)), parentId, index });
+      } else if (item.type === "folder") {
+        walk(item.children || [], item.id);
+      }
+    });
+  };
+  walk(store, null);
+  for (const { node } of places) {
+    const found = _findItemInStore(store, node.id);
+    if (found) found.parent.splice(found.index, 1);
+  }
+  return places;
+}
+
+/**
+ * Put removed bookmarks back (in place) with their ids, names, notes and times, each in its folder at its index.
+ * A folder that is gone since (deleted here or by a sync) gives the top level's end. An id the list already holds
+ * (a sync brought the bookmark back meanwhile) is not added twice (ADR-096 §3, §4).
+ * @param {BookmarkTreeNode[]} store @param {BookmarkPlace[]} places  as removeBookmarksWithPlaces gave them
+ * @returns {number} how many were put back
+ */
+function restoreBookmarkPlaces(store, places) {
+  let restored = 0;
+  // Ascending index per folder: an earlier one goes in first, so a later index counts it as it did before.
+  const ordered = [...places].sort((a, b) => a.index - b.index);
+  for (const { node, parentId, index } of ordered) {
+    if (_findItemInStore(store, node.id)) continue;
+    const copy = JSON.parse(JSON.stringify(node));
+    const folder = parentId == null ? null : _findItemInStore(store, parentId);
+    if (parentId != null && !(folder && folder.item.type === "folder")) {
+      store.push(copy);
+    } else {
+      const list = folder && folder.item.type === "folder" ? folder.item.children : store;
+      list.splice(Math.min(index, list.length), 0, copy);
+    }
+    restored++;
+  }
+  return restored;
+}
+// ── END BOOKMARK_RIBBON ──
+
 // ── BEGIN BOOKMARK_HREF ──
-// Exercised by tests/unit/bookmark.test.js. Pure URL builder — verseSpec="all"
+// Exercised by tests/unit/bookmark.test.js. Pure URL builders — verseSpec="all"
 // drops the verse segment so the link points at the whole chapter.
-/** @param {BookmarkTreeBookmark} bm @returns {string} */
-function _bookmarkHref(bm) {
+/** The bookmark's place: the chapter or its verses. Sharing and the "this is the screen" check use it. @param {BookmarkTreeBookmark} bm @returns {string} */
+function _bookmarkPath(bm) {
   if (bm.verseSpec === "all") return `/${bm.bookId}/${bm.chapter}`;
   return `/${bm.bookId}/${bm.chapter}/${bm.verseSpec}`;
+}
+
+/**
+ * The list's link. A whole chapter saved with the ribbon opens at the verse it was being read at (`at`, ADR-096 §2) —
+ * the address the book list gives a reading place (ADR-069 §4). A value that is no verse number is left out, as the
+ * router would drop it.
+ * @param {BookmarkTreeBookmark} bm @returns {string}
+ */
+function _bookmarkHref(bm) {
+  const path = _bookmarkPath(bm);
+  const at = bm.at;
+  return bm.verseSpec === "all" && typeof at === "number" && Number.isSafeInteger(at) && at >= 1 ? `${path}?at=${at}` : path;
 }
 
 // Public site origin used to build absolute shareable links. Deliberately a
@@ -232,10 +323,11 @@ const SITE_BASE = "https://bible.anglican.kr";
 function _buildSharePayload(bookmarks) {
   if (bookmarks.length === 1) {
     const bm = bookmarks[0];
-    return { title: bm.label ?? "공동번역성서", url: SITE_BASE + _bookmarkHref(bm) };
+    return { title: bm.label ?? "공동번역성서", url: SITE_BASE + _bookmarkPath(bm) };
   }
+  // The verse it was being read at stays out of a shared link: it means nothing to whoever receives it (ADR-096 §2).
   const text = bookmarks
-    .map((bm) => `${bm.label ?? ""}\n${SITE_BASE}${_bookmarkHref(bm)}`.trim())
+    .map((bm) => `${bm.label ?? ""}\n${SITE_BASE}${_bookmarkPath(bm)}`.trim())
     .join("\n\n");
   return { title: "공동번역성서 북마크", text };
 }
@@ -380,7 +472,7 @@ function sortBookmarkNodes(nodes) {
 // matches it. The `pathname` parameter defaults to the module-scoped tracker,
 // which the bookmark.js (UI) renderer sets via setRenderPathname() from
 // window.location.pathname; the explicit parameter lets tests call without
-// driving the full renderer. Depends on `_bookmarkHref` (HREF block above).
+// driving the full renderer. Depends on `_bookmarkPath` (HREF block above).
 let _renderPathname = "";
 
 /** @param {string} pathname */
@@ -390,7 +482,7 @@ function setRenderPathname(pathname) {
 
 /** @param {BookmarkTreeBookmark} bm @param {string} [pathname] @returns {boolean} */
 function _isActiveBookmark(bm, pathname = _renderPathname) {
-  return pathname === _bookmarkHref(bm);
+  return pathname === _bookmarkPath(bm);
 }
 
 /** @param {BookmarkTreeFolder} folder @param {string} [pathname] @returns {boolean} */
@@ -532,7 +624,8 @@ function commitBookmarks(store) {
 
 export {
   BOOKMARK_ADD_HELP,
-  _bookmarkHref, _buildSharePayload,
+  _bookmarkHref, _bookmarkPath, _buildSharePayload,
+  chapterWholeBookmarks, removeBookmarksWithPlaces, restoreBookmarkPlaces,
   getBookmarkSort, setBookmarkSort, getBookmarkSortDir, setBookmarkSortDir,
   markBookmarkViewed, _forgetViewed,
   sortBookmarkNodes,

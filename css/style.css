@@ -363,7 +363,6 @@ body:has(#app .calendar) #sticky-group.scrolled { box-shadow: none; }
 html.vv-shifted #sticky-group { top: var(--vv-shift); }
 html.vv-shifted .cal-week { top: calc(var(--top-bar-h, 0px) + var(--vv-shift)); }
 html.vv-shifted #tab-dock,
-html.vv-shifted #verse-select-bar,
 html.vv-shifted #bm-select-bar { translate: 0 var(--vv-bottom-shift); }
 /* 상단 바 아래에 두는 패널은 자리를 잡을 때 그 길이를 빼고(drop-panel.js `place`, settings-ui.js, bars.js `barShift`) 여기서
    상단 바와 같이 옮긴다. 그래야 스크롤해 길이가 바뀌어도 상단 바에 붙어 있다 */
@@ -755,7 +754,6 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
 }
 
 /* ── Mobile tab-bar full-screen views (ADR-029 P2) ── */
-.bookmarks-view,
 .settings-view,
 .search-view {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
@@ -764,22 +762,10 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   padding: var(--space-3) var(--space-4) var(--space-8);
 }
 
-/* The bookmark rows carry their own --space-4 inset, and swiped rows reach the screen edge. */
-.bookmarks-view {
-  padding-left: 0;
-  padding-right: 0;
-}
-
 /* The cards (ADR-092 §5) carry their own inset, so #app's margin alone keeps them 16px off the screen edge, as drawn. */
 .settings-view {
   padding-left: 0;
   padding-right: 0;
-}
-
-.bookmarks-view .bm-tree {
-  list-style: none;
-  margin: 0;
-  padding: 0;
 }
 
 /* ── 북마크 모아 읽기 (reading view, ADR-035) ── */
@@ -5431,14 +5417,6 @@ a.search-page:active,
   padding: var(--space-8) var(--space-4) var(--space-4);
 }
 
-/* The bookmark view sets its own insets: rows run full-bleed so a swipe action's color reaches the screen edge. */
-#app:has(.bookmarks-view) {
-  padding-left: 0;
-  padding-right: 0;
-  /* The page title sits directly above, so the list starts right under it. */
-  padding-top: 0;
-}
-
 /* ── 홈 (ADR-090 §5, ADR-088 §2) ──────────────────────────────────────────────
    인사말, 히어로, 읽던 위치, 최근 북마크. 값은 docs/design/seasonal-visual-system.md다(히어로의 색, 모서리, 카드의 그림자는 제안한 값).
    라우터가 홈을 그리는 동안 <html>에 .home-view를 붙인다(routing.js). */
@@ -6949,7 +6927,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   box-shadow: none;
 }
 #tab-bar {
-  /* 아이콘 슬롯 폭만큼만 차지하고 늘지 않는다. 340px보다 좁으면 탭 넷과 검색 원형이 들어가도록 줄어든다
+  /* 아이콘 슬롯 폭만큼만 차지하고 늘지 않는다. 화면이 좁으면 탭(지금은 셋, ADR-096 §6)과 검색 원형이 들어가도록 줄어든다
      (슬롯은 .tab-item, 원은 tabbar.js sizeTabIndicator). */
   display: flex;
   flex: 0 1 auto;
@@ -7137,8 +7115,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
 
 /* 탭 바 하단 공존 (ADR-029) */
 @media not all and (min-width: 700px) and (min-height: 600px) {
-  /* 절 선택 모드는 탭 바 대신 전용 하단 바가 차지해 reserve를 두지 않는다(빈 띠 방지). */
-  body:not(.verse-select-active) #app { padding-bottom: var(--tabbar-reserve); }
+  /* 절 선택 모드에서도 탭 바는 그대로다(ADR-096 §7). */
+  #app { padding-bottom: var(--tabbar-reserve); }
   /* 오디오 바는 탭 바 위에 쌓인다. body 접두와 `:not([hidden])`은 base `#audio-bar`와
      browser-mode 규칙보다 특이도를 높인다(소스 순서와 무관하게 이긴다). */
   body #audio-bar:not([hidden]) {
@@ -7166,7 +7144,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   /* 오디오 표시 중엔 오디오 바 높이만큼 하단 여유를 더 준다(절 선택 모드 제외). 컨트롤이 있는 바는 62px(재생 단추와 위아래
      --space-2와 테두리)라 이어 읽기 알약의 줄처럼 --dock-control + --space-2를 두고, 안내 글만 있는 바는 글자 크기를 따라
      커지므로 3.5rem과 비교해 큰 쪽을 둔다. 3.5rem만 두던 때는 글자 크기 16px에서 본문 끝이 바에 6px 가렸다(2026-12-07). */
-  body:not(.verse-select-active) #app:has(~ #audio-bar:not([hidden])) {
+  #app:has(~ #audio-bar:not([hidden])) {
     padding-bottom: calc(var(--tabbar-reserve) + max(3.5rem, var(--dock-control) + var(--space-2)));
   }
 
@@ -7207,7 +7185,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   }
   body.tabbar-collapsed #audio-bar:not([hidden]) .audio-player { width: 100%; gap: var(--space-2); }
   /* 축소 시 오디오는 dock 행에 들어오므로 #app 추가 하단 여유 불필요(탭 바 footprint 만). */
-  body.tabbar-collapsed:not(.verse-select-active) #app:has(~ #audio-bar:not([hidden])) {
+  body.tabbar-collapsed #app:has(~ #audio-bar:not([hidden])) {
     padding-bottom: var(--tabbar-reserve);
   }
 
@@ -7271,15 +7249,12 @@ body.cites-shown .note-anchor--variant:focus-visible {
       gap: var(--space-2);
     }
     /* 늘 dock 행이라 #app 하단 여유는 탭 바 몫만 둔다. 바의 폭은 탭 바, 검색 원형, 좌우 안전 영역이 남긴 만큼이다. */
-    body:not(.verse-select-active) #app:has(~ #audio-bar:not([hidden])) {
+    #app:has(~ #audio-bar:not([hidden])) {
       padding-bottom: var(--tabbar-reserve);
     }
   }
 
-  /* 선택 모드는 전용 하단 바가 탭 dock 자리를 차지한다. 북마크 선택 바는 탭 바와 높이가 같아
-     `#app`의 --tabbar-reserve를 그대로 둔다. */
-  body.verse-select-active #tab-dock,
-  body.bm-select-active #tab-dock { display: none; }
+  /* 북마크 선택 모드는 목록(시트) 안의 일이라 탭 바를 숨길 까닭이 없다. 절 선택 모드도 탭 바를 숨기지 않는다(ADR-096 §5, §7). */
 }
 
 /* ── Audio Bar ── */
@@ -7922,7 +7897,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   #page-title:has(> .title-back-btn) { padding-inline-start: calc(var(--icon-btn-touch) + var(--space-2)); }
   /* 오른쪽 단추는 --bar-icon-shift-sm만큼 바깥으로 밀려 있어 여백도 그만큼 줄인다. views.js measureTitleCompactness가
      재는 폭과 글이 실제로 꺾이는 폭이 같아야 긴 장 제목이 줄지 않은 채 두 줄로 꺾이지 않는다. */
-  #page-title:has(> .title-bookmark-btn:not(.has-bookmark, .is-list)) { padding-inline-end: calc(var(--icon-btn-touch) - var(--bar-icon-shift-sm)); }
+  #page-title:has(> .title-bookmark-btn) { padding-inline-end: calc(var(--icon-btn-touch) - var(--bar-icon-shift-sm)); }
   #page-title:has(> .title-actions) { padding-inline-end: calc(var(--icon-btn-touch) * 2 + var(--space-1) - var(--bar-icon-shift-sm)); }
 
   /* 캘린더와 전례독서(ADR-085 §1): 글자 칸이 남는 폭을 다 쓰고 그 안에 달이나 날짜와 ‹ ›가 왼쪽부터 선다. 그 뒤는 비고, 단추 칸(「오늘」, 월간
@@ -8096,6 +8071,35 @@ body.cites-shown .note-anchor--variant:focus-visible {
   animation: toast-in var(--duration-base) ease-out;
 }
 
+/* 단추가 있는 알림(리본의 되돌리기, ADR-096 §3): 글 오른쪽에 글자 단추 하나. 누르는 자리는 44px이다. */
+.snackbar-action {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+  padding-inline-end: var(--space-2);
+  text-align: start;
+}
+.snackbar-action-btn {
+  flex-shrink: 0;
+  min-height: var(--touch-target);
+  padding: 0 var(--space-3);
+  background: none;
+  border: none;
+  border-radius: var(--radius);
+  font: inherit;
+  font-weight: 700;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.snackbar-action-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.snackbar-action-btn:active { opacity: 0.6; }
+@media (hover: hover) {
+  .snackbar-action-btn:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+}
+
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(1rem); }
   to { opacity: 1; transform: translateY(0); }
@@ -8178,12 +8182,58 @@ body.cites-shown .note-anchor--variant:focus-visible {
   }
 }
 
-/* 모바일의 헤더 북마크는 이 장을 추가하는 단추일 뿐이다(목록과 관리는 탭 바의 북마크 탭).
-   이미 북마크된 장과 장 목록에서는 숨긴다(ADR-010). */
-@media not all and (min-width: 700px) and (min-height: 600px) {
-  .title-bookmark-btn.has-bookmark,
-  .title-bookmark-btn.is-list { display: none; }
+/* ── 장 화면의 리본(ADR-096 §1) ──
+   코드에서는 제목 표시줄 안(#app-header, 제목 다음)이고, 화면에서는 #sticky-group의 아래 끝에 매달린다. #app-header는 자리를
+   잡지 않으므로 기준은 #sticky-group(sticky)이고, 장 화면에서는 그 아래 끝이 제목 표시줄의 아래 끝이다(구분 탭과 전례독서 탭의 칸이
+   비어 있다). 오른쪽 끝은 읽기 칸의 오른쪽 끝(본문과 제목 표시줄이 같은 --max-width와 --space-4 여백을 쓴다)이고, 휴대폰에서는 곧 목록
+   단추 그림의 오른쪽 끝이다(그 단추는 그림이 제목의 왼쪽 여백과 같은 자리에서 끝나게 밀려 있다). 누르는 자리는 44px이고 리본(14×30)은
+   그 위쪽 가운데에 있다. 빈 리본은 윤곽선만 약한 표시 색, 채운 리본은 본문 색으로 채운다(ADR-088 §6). 둘은 채움으로도 다르다(WCAG 1.4.1). */
+#chapter-ribbon {
+  --ribbon-w: 14px;
+  --ribbon-right: calc((100% - var(--max-width)) / 2 + var(--space-4));
+  position: absolute;
+  top: 100%;
+  right: calc(var(--ribbon-right) - (var(--touch-target) - var(--ribbon-w)) / 2);
+  width: var(--touch-target);
+  height: var(--touch-target);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 0;
+  margin: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-tertiary);
+  -webkit-tap-highlight-color: transparent;
 }
+#chapter-ribbon[hidden] { display: none; }
+#chapter-ribbon svg {
+  display: block;
+  width: var(--ribbon-w);
+  height: 30px;
+  overflow: visible;
+}
+#chapter-ribbon .ribbon-shape {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+#chapter-ribbon[aria-pressed="true"] { color: var(--text); }
+#chapter-ribbon[aria-pressed="true"] .ribbon-shape { fill: currentColor; }
+#chapter-ribbon:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: var(--radius);
+}
+@media (hover: hover) {
+  #chapter-ribbon:hover { color: var(--text-secondary); }
+  #chapter-ribbon[aria-pressed="true"]:hover { color: var(--text); opacity: 0.8; }
+}
+/* 북마크 목록과 장 고르기 패널이 열린 동안 숨긴다(ADR-096 §1). 패널이 열리면 제목 단추가 aria-expanded="true"다 */
+body.bm-list-open #chapter-ribbon,
+#app-header:has(.title-picker-btn[aria-expanded="true"]) #chapter-ribbon { visibility: hidden; }
 
 /* ── Profile button placement (responsive, ADR-092 §1) ──
    Large layout: the top bar's right end (#settings-anchor). Small layout: the home's greeting row. */
@@ -8497,13 +8547,6 @@ body.verse-select-active {
   user-select: none;
 }
 
-/* 절 선택 모드는 전용 액션 바가 하단을 차지해 오디오 바를 숨긴다. !important는
-   `body.tabbar-collapsed #audio-bar:not([hidden])`(특이도 1,2,1)가 이 규칙(1,1,1)을
-   이기기 때문이다. */
-body.verse-select-active #audio-bar {
-  display: none !important;
-}
-
 /* No inline padding/margin in select mode: on iOS Safari, padding offset by a
    negative margin shifted text ~1px (subpixel rounding on inline boxes holding
    a `vertical-align: super` <sup>). The highlight's breathing room is a
@@ -8591,12 +8634,9 @@ body.verse-select-active .cite-chip {
   border-radius: 0;
 }
 
-/* ── Verse selection action bar (ADR-010, ADR-030) ──
-   탭 dock을 본뜬 투명 flex dock에 아이콘 pill과 취소 원형을 두고, 카운트는 그 위에 뜬
-   칩이다. 선택 모드에서 숨은 탭 dock과 오디오 바의 자리를 차지한다. */
-
-/* #bm-select-bar (북마크 선택 모드, ADR-029) shares this dock. */
-#verse-select-bar,
+/* ── Bookmark select bar (ADR-029, ADR-030) ──
+   탭 dock을 본뜬 투명 flex dock에 아이콘 pill과 취소 원형을 두고, 카운트는 그 위에 뜬 칩이다. 목록 안에서는 시트의 아래
+   끝에 놓인다(아래 「목록 안의 선택 바」). 절 선택 바는 따로다(아래 「절 선택 바」, ADR-096 §7). */
 #bm-select-bar {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   display: none;
@@ -8614,7 +8654,6 @@ body.verse-select-active .cite-chip {
   box-shadow: none;
 }
 
-#verse-select-bar:not([hidden]),
 #bm-select-bar:not([hidden]) {
   display: flex;
   animation: verse-bar-in var(--duration-base) var(--ease-standard);
@@ -8626,13 +8665,24 @@ body.verse-select-active .cite-chip {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #verse-select-bar:not([hidden]),
   #bm-select-bar:not([hidden]) { animation: none; }
 }
 
-/* 선택 카운트: 캡슐 위 가운데에 뜬 칩이고 위치 기준은 fixed인 dock이다. 글은
-   updateVerseSelectBar가 채운다. */
-#verse-select-count,
+/* 목록 안의 선택 바(ADR-096 §5): 시트의 아래 끝에 놓이는 줄이다. 시트가 화면 아래 끝에 있으므로 아래 안전 영역을 비운다. */
+#bookmark-drawer > #bm-select-bar {
+  position: relative;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  translate: none;
+  max-width: none;
+  margin: 0;
+  z-index: 2;
+  flex-shrink: 0;
+  padding: var(--space-2) var(--space-4) max(var(--space-3), env(safe-area-inset-bottom, 0px));
+}
+
+/* 선택 카운트: 캡슐 위 가운데에 뜬 칩이다. 글은 _syncBmSelectChrome이 채운다. */
 #bm-select-count {
   position: absolute;
   bottom: 100%;
@@ -8652,12 +8702,12 @@ body.verse-select-active .cite-chip {
   pointer-events: none;
 }
 
-/* 절 선택(#verse-select-bar)과 북마크 선택(#bm-select-bar) 바의 아이콘 알약. 각 바는 알약(왼쪽)과 취소 원형(오른쪽)을
+/* 북마크 선택(#bm-select-bar) 바의 아이콘 알약. 바는 알약(왼쪽)과 취소 원형(오른쪽)을
    양 끝에 둔다. 알약은 내용 폭이라 취소까지 늘어나지 않는다(iOS 관례).
 
    The pill width is set explicitly from the slot count: WebKit/iOS Safari ignores a flex item's flex-basis when
    computing its container's max-content width, so a content-sized pill collapsed and the 60px buttons overflowed
-   its right cap. Update the multiplier when an action is added or removed (#verse-select-bar overrides it below). */
+   its right cap. Update the multiplier when an action is added or removed. */
 .verse-action-pill {
   display: flex;
   flex: 0 0 auto;
@@ -8698,7 +8748,6 @@ body.verse-select-active .cite-chip {
 }
 
 /* 취소 원형 버튼(#tab-search 미러). */
-#verse-select-cancel-btn,
 #bm-select-cancel-btn {
   display: flex;
   flex: 0 0 auto;
@@ -8719,11 +8768,79 @@ body.verse-select-active .cite-chip {
   transition: transform var(--duration-fast) ease;
 }
 
-#verse-select-cancel-btn:active,
 #bm-select-cancel-btn:active { transform: scale(0.92); }
 
-#verse-select-bar,
 #bm-select-bar { justify-content: space-between; }
+
+/* ── 절 선택 바(ADR-096 §7) ──
+   마지막으로 고른 절 가까이에 뜨는 유리 알약 하나: 손잡이, 고른 절, 북마크, 복사, 모두 풀기. 자리(top)는
+   bookmark-verse-select.js가 잡고(고른 절의 아래, 자리가 없으면 위, 화면 밖이면 가까운 끝), 손잡이로 옮긴다. 가로는 읽기 칸의
+   가운데다. 탭 바와 제목 표시줄은 그대로 둔다. */
+#verse-select-bar {
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  align-items: center;
+  gap: 0;
+  height: var(--touch-target);
+  max-width: calc(100vw - 2 * var(--space-4));
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--glass-sheen), var(--glass-bg);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  box-shadow: var(--shadow-2), var(--glass-inset);
+  transition: top var(--duration-fast) var(--ease-standard);
+}
+#verse-select-bar:not([hidden]) { display: flex; }
+#verse-select-bar.dragging { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  #verse-select-bar { transition: none; }
+}
+#verse-select-bar .verse-action-btn,
+#verse-select-cancel-btn,
+#verse-select-handle {
+  display: flex;
+  flex: 0 0 var(--touch-target);
+  width: var(--touch-target);
+  height: var(--touch-target);
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: var(--radius-pill);
+  color: var(--text);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+#verse-select-bar .verse-action-btn[hidden] { display: none; }
+#verse-select-cancel-btn { color: var(--text-secondary); }
+#verse-select-handle {
+  color: var(--text-tertiary);
+  cursor: grab;
+  /* Own the gesture: a drag from the handle moves the bar instead of scrolling the page. */
+  touch-action: none;
+}
+#verse-select-bar.dragging #verse-select-handle { cursor: grabbing; }
+#verse-select-bar .va-icon { width: 1.4rem; height: 1.4rem; }
+#verse-select-cancel-btn .va-icon { width: 1.2rem; height: 1.2rem; }
+#verse-select-count {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
+#verse-select-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* 투명도 감소 / backdrop-filter 미지원 → 떠 있는 층(--glass-bg를 쓰는 곳 모두)을 불투명하게 그린다. 광택도 없앤다. --glass-inset은 유지한다.
    특이도가 같은 규칙을 이기도록 그 규칙들(탭 바, 오디오 바, 선택 바)의 뒤에 둔다. 다크는 투명할 때와 같이 그 절기의 바탕보다 조금 밝은 색이다(ADR-088 §4). */
@@ -8733,10 +8850,9 @@ body.verse-select-active .cite-chip {
   #tab-bar,
   #tab-search,
   #audio-bar,
-  #verse-select-count,
+  #verse-select-bar,
   #bm-select-count,
   .verse-action-pill,
-  #verse-select-cancel-btn,
   #bm-select-cancel-btn {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -8756,7 +8872,6 @@ body.verse-select-active .cite-chip {
    노트를 되살릴 때 index.html의 hidden과 아래 두 규칙을 지운다. */
 .tab-item[hidden],
 .verse-action-btn[hidden] { display: none; }
-#verse-select-bar .verse-action-pill { width: calc(var(--dock-control) * 2); }
 
 .va-icon {
   width: var(--dock-icon);
@@ -8767,6 +8882,7 @@ body.verse-select-active .cite-chip {
 /* 취소 X 는 약간 작게 — full-bleed 24 viewBox 라 광학적으로 커 보임. */
 #verse-select-cancel-btn .va-icon,
 #bm-select-cancel-btn .va-icon { width: 1.5rem; height: 1.5rem; }
+
 
 /* ── Bookmark drawer (right-side panel) ── */
 
@@ -8936,32 +9052,17 @@ body.verse-select-active .cite-chip {
   }
 }
 
+/* 목록의 머리(ADR-096 §5): 제목, 「새 폴더」와 「더 보기」, 「닫기」. 선택 모드에서는 두 단추 자리에 「전체 선택」이 선다. 머리의 아래에
+   상단 바와 같은 머리카락 선을 둔다(아래에 있던 도구 막대의 선이 옮겨 왔다). */
 #bookmark-drawer-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-4);
-  flex-shrink: 0;
-}
-
-#bookmark-drawer-title {
-  font-size: var(--font-sm);
-  font-weight: 600;
-  color: var(--text-secondary);
-  margin: 0;
-}
-
-#bookmark-drawer-toolbar {
-  display: flex;
   gap: var(--space-1);
-  padding: 0.5rem 0.75rem max(0.75rem, env(safe-area-inset-bottom, 0px));
+  padding: var(--space-1) var(--space-3) var(--space-2) var(--space-4);
   flex-shrink: 0;
-  justify-content: flex-end;
-  align-items: center;
   position: relative;
 }
-
-#bookmark-drawer-toolbar::after {
+#bookmark-drawer-header::after {
   content: "";
   position: absolute;
   bottom: 0;
@@ -8970,85 +9071,27 @@ body.verse-select-active .cite-chip {
   height: 1px;
   background: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent);
 }
-
-#bm-overflow-panel:not([hidden]) {
+#bookmark-drawer-title { flex: 1; min-width: 0; }
+#bookmark-drawer-actions {
   display: flex;
+  align-items: center;
   gap: var(--space-1);
-  align-items: center;
-  padding-left: var(--space-2);
-  margin-left: var(--space-0_5);
-  border-left: 1px solid var(--border);
 }
-
-/* Mobile: toolbar moves below the list */
-@media not all and (min-width: 700px) and (min-height: 600px) {
-  #bookmark-drawer-toolbar {
-    order: 1;
-  }
-
-  #bookmark-drawer-toolbar::after {
-    top: 0;
-    bottom: auto;
-  }
+/* 머리 안에서는 제목 줄의 겹쳐 놓는 자리(position: absolute)를 쓰지 않고 차례대로 선다 */
+#bookmark-drawer-actions .title-actions,
+#bookmark-drawer-actions .bm-select-allbtn {
+  position: relative;
+  top: auto;
+  right: auto;
+  transform: none;
 }
+body.bm-select-active #bm-add-folder-btn { display: none; }
 
-.bm-toolbar-btn {
-  width: 2.4rem;
-  height: 2.4rem;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: none;
-  border-radius: var(--radius);
-  cursor: pointer;
-  color: var(--text-secondary);
-  transition: color var(--duration-fast), background var(--duration-fast);
-}
-
-@media (hover: hover) {
-  .bm-toolbar-btn:hover {
-    color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
-  }
-}
-
-.bm-toolbar-btn:disabled {
-  color: var(--text-secondary);
-  opacity: 0.35;
-  cursor: default;
-  background: none;
-}
-
-.bm-new-folder-form {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  width: 100%;
-  padding: var(--space-1) 0;
-}
-
-.bm-new-folder-input {
-  flex: 1;
-  min-width: 0;
-  font-family: inherit;
+#bookmark-drawer-title {
   font-size: var(--font-sm);
-  padding: 0.28rem var(--space-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg);
-  color: var(--text);
-  outline: none;
-}
-
-.bm-new-folder-input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 10%, transparent);
-}
-
-[data-theme="dark"] .bm-new-folder-input:focus {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 15%, transparent);
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin: 0;
 }
 
 #bookmark-drawer-body {
@@ -9228,12 +9271,6 @@ body.verse-select-active .cite-chip {
 
 body.bm-select-active .bm-folder-read-btn { display: none; }
 
-/* Full view: the row gap (--space-3) to ≡ shrinks to the header's icon gap (--space-1), so 읽기 and ≡
-   line up under the header's 🛈 and ⋯ (ADR-035). */
-.bookmarks-view .bm-folder-read-btn {
-  margin-right: calc(var(--space-1) - var(--space-3));
-}
-
 /* Reorder handle (≡), shown only in manual-sort mode (.bm-sortable on the list). */
 .bm-drag-handle {
   display: none;
@@ -9263,7 +9300,7 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   height: 1.25rem;
 }
 
-/* Leading selection circle for select mode (ADR-029); the swipe @media block below shows it. */
+/* Leading selection circle for select mode (ADR-029): hidden until the mode starts (the rules after the swipe block). */
 .bm-select-circle {
   display: none;
 }
@@ -9950,10 +9987,11 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   border-radius: var(--radius);
 }
 
-/* ── Swipe-to-reveal bookmark actions (ADR-010; ADR-050 §3) ──
-   Small layout or touch input (select mode lives here too); only a mouse in the large layout gets the hover
-   buttons. JS gates the swipe with the same condition (bookmark-gestures.js `_canSwipeRows`). */
-@media not all and (min-width: 700px) and (min-height: 600px), (hover: none) and (pointer: coarse) {
+/* ── Swipe-to-reveal bookmark actions (ADR-010; ADR-050 §3, ADR-096 §8) ──
+   The small layout only (select mode lives here too). In the large layout a touch screen uses each row's 「더 보기」
+   and a mouse the hover buttons (below). JS gates the swipe with the same condition (bookmark-gestures.js
+   `_canSwipeRows`). */
+@media not all and (min-width: 700px) and (min-height: 600px) {
   .bm-folder-row .bm-item-actions,
   .bm-bookmark-row .bm-item-actions {
     display: none;
@@ -10099,55 +10137,95 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
     cursor: pointer;
   }
 
-  .bm-select-circle {
-    /* In the freed-up left gutter, above the sliding content (z-index 2 > content's 1). */
-    position: absolute;
-    left: var(--space-4);
-    top: 50%;
-    z-index: 2;
-    align-items: center;
-    justify-content: center;
-    width: 1.45rem;
-    height: 1.45rem;
-    border-radius: 50%;
-    border: 1.5px solid color-mix(in srgb, var(--text) 32%, transparent);
-    /* Checkmark on the --accent fill: --bg, not #fff, because --accent turns light gray in dark mode. */
-    color: var(--bg);
-    box-sizing: border-box;
-    opacity: 0;
-    transform: translateY(-50%) scale(0.7);
-    transition: opacity var(--duration-base) var(--ease-standard),
-                transform var(--duration-base) var(--ease-standard),
-                background var(--duration-fast), border-color var(--duration-fast);
-    pointer-events: none; /* the row owns the tap */
-  }
+}
 
-  body.bm-select-active .bm-select-circle {
-    display: flex;
-    opacity: 1;
-    transform: translateY(-50%) scale(1);
-  }
+/* The select mode's circles (ADR-029), on every layout: the list is the sheet's on a large screen too (ADR-096 §5). */
+.bm-select-circle {
+  /* In the freed-up left gutter, above the sliding content (z-index 2 > content's 1). */
+  position: absolute;
+  left: var(--space-4);
+  top: 50%;
+  z-index: 2;
+  align-items: center;
+  justify-content: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--text) 32%, transparent);
+  /* Checkmark on the --accent fill: --bg, not #fff, because --accent turns light gray in dark mode. */
+  color: var(--bg);
+  box-sizing: border-box;
+  opacity: 0;
+  transform: translateY(-50%) scale(0.7);
+  transition: opacity var(--duration-base) var(--ease-standard),
+              transform var(--duration-base) var(--ease-standard),
+              background var(--duration-fast), border-color var(--duration-fast);
+  pointer-events: none; /* the row owns the tap */
+}
 
-  .bm-select-circle svg {
-    width: 0.95rem;
-    height: 0.95rem;
-    opacity: 0; /* checkmark hidden until selected/covered */
-    transition: opacity var(--duration-fast);
-  }
+body.bm-select-active .bm-select-circle {
+  display: flex;
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+}
 
-  .bm-select-circle.is-selected {
-    background: var(--accent);
-    border-color: var(--accent);
-  }
+.bm-select-circle svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  opacity: 0; /* checkmark hidden until selected/covered */
+  transition: opacity var(--duration-fast);
+}
 
-  /* Covered by a ticked ancestor folder: filled but dimmed + non-toggle look. */
-  .bm-select-circle.is-covered {
-    background: color-mix(in srgb, var(--accent) 45%, transparent);
-    border-color: transparent;
-  }
+.bm-select-circle.is-selected {
+  background: var(--accent);
+  border-color: var(--accent);
+}
 
-  .bm-select-circle.is-selected svg,
-  .bm-select-circle.is-covered svg { opacity: 1; }
+/* Covered by a ticked ancestor folder: filled but dimmed + non-toggle look. */
+.bm-select-circle.is-covered {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  border-color: transparent;
+}
+
+.bm-select-circle.is-selected svg,
+.bm-select-circle.is-covered svg { opacity: 1; }
+
+/* The large layout (no swipe rows): in the select mode the row makes room for the circle and hides its buttons, as the
+   swipe layout does above. */
+@media (min-width: 700px) and (min-height: 600px) {
+  body.bm-select-active .bm-item-actions,
+  body.bm-select-active .bm-drag-handle,
+  body.bm-select-active .bm-row-more { display: none; }
+  body.bm-select-active .bm-folder-row,
+  body.bm-select-active .bm-bookmark-row { position: relative; cursor: pointer; }
+  body.bm-select-active .bm-row-content { padding-left: calc(var(--space-3) + 2.1rem); }
+  body.bm-select-active .bm-select-circle { left: var(--space-3); }
+}
+
+/* 큰 화면의 터치 기기(태블릿): 줄마다 「더 보기」를 누르면 수정과 삭제가 나온다(ADR-096 §8). 휴대폰은 줄을 밀고, 마우스는 올리면 나온다. */
+.bm-row-more { display: none; }
+@media (min-width: 700px) and (min-height: 600px) {
+  @media (hover: none) and (pointer: coarse) {
+    .bm-row-more {
+      display: inline-flex;
+      flex-shrink: 0;
+      align-items: center;
+      justify-content: center;
+      width: var(--touch-target);
+      height: var(--touch-target);
+      padding: 0;
+      background: none;
+      border: none;
+      border-radius: var(--radius);
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+    .bm-row-more svg { width: 1.25rem; height: 1.25rem; }
+    .bm-row-more:active { opacity: 0.6; }
+    .bm-folder-row .bm-item-actions,
+    .bm-bookmark-row .bm-item-actions { display: none; }
+    .bm-more-open .bm-item-actions { display: flex; opacity: 1; }
+  }
 }
 
 /* ── 「읽던 위치」 folder (ADR-069 §5) ──
@@ -10211,7 +10289,6 @@ body.bm-select-active .bm-reading-folder a {
 /* ── 누른 반응 (DESIGN.md 「활성 피드백」) ──
    호버를 마우스 기기로 한정해 터치에서 누른 반응이 없어진 단추 가운데, 눌러도 화면이 그대로인 것은 누르는 동안 흐리게 한다. */
 .settings-action-btn:active:not(:disabled),
-.bm-toolbar-btn:active:not(:disabled),
 .audio-sheet-speed:active,
 .audio-sheet-prev:active,
 .audio-sheet-next:active,

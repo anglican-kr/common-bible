@@ -150,20 +150,6 @@ function enterCalendarTab(e) {
 document.querySelector('#tab-bar [data-tab="calendar"]')?.addEventListener("click", enterCalendarTab);
 document.getElementById("header-calendar")?.addEventListener("click", enterCalendarTab);
 
-// ADR-031: 북마크 탭은 정적 href 로 충분하지만(단일 라우트), 다른 탭에서 전환해
-// 들어올 땐 스크롤 복원을 요청한다. 같은 탭 재탭(=pop-to-root)이면 요청하지 않아 최상단.
-// preventDefault 안 함 — 전역 <a> 인터셉터가 href 로 navigate, requestRestore 는 플래그만.
-// 수정 키 클릭은 인터셉터가 가로채지 않아(새 탭) 이 화면은 그대로다 — 요청하지 않는다.
-/** @param {Event} e @param {"bookmarks"} targetTab */
-function restoreOnTabSwitch(e, targetTab) {
-  if (isModifiedClick(e)) return;
-  const th = W.tabHistory;
-  if (th && th.tabOf(th.fullPath()) !== targetTab) th.requestRestore();
-}
-document
-  .querySelector('#tab-bar [data-tab="bookmarks"]')
-  ?.addEventListener("click", (e) => restoreOnTabSwitch(e, "bookmarks"));
-
 // ── 스크롤 축소 적용 ──
 /** @param {boolean} v */
 function applyCollapsed(v) {
@@ -226,7 +212,7 @@ const $tabBar = document.getElementById("tab-bar");
 // ── BEGIN HEADER_NAV ── (tests/unit/tabbar.test.js 가 슬라이스해 검증)
 /**
  * 큰 화면 상단 바의 목적지 탭에 지금 있는 곳을 표시한다(ADR-043 §3, ADR-090 §1). 홈과 설정은 「홈」, 캘린더와 전례독서는 「캘린더」, 성서 화면은
- * 「성서」다. 검색 결과와, 큰 화면에서 성서 목록 위에 패널로 여는 /bookmarks 는 「성서」다. 「북마크」는 패널을 여닫는 단추라 표시하지 않는다.
+ * 「성서」다. 검색 결과도 「성서」다. 북마크는 탭이 아니라 성서 탭의 목록이다(ADR-096 §6).
  * @param {string} active  syncTabBarActive 가 정한 탭 바의 탭
  */
 function syncHeaderNav(active) {

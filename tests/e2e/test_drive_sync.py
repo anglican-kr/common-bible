@@ -1466,7 +1466,7 @@ def test_leaving_reading_syncs_the_position(browser, fake_drive, fake_oauth):
         _scroll_to(page, 0.5)
         page.wait_for_timeout(500)
         assert _drive_writes(fake_drive) == writes, "스크롤이 멈춘 것만으로는 올리지 않는다"
-        page.evaluate("window.navigate('/bookmarks')")
+        page.evaluate("window.navigate('/old_testament')")
         _wait_writes(page, fake_drive, writes + 1)
         assert _own_data(fake_drive, page, "position")["v"]["verse"] == _last_read_verse(page)
     finally:
@@ -1488,7 +1488,7 @@ def test_leaving_right_after_a_scroll_uploads_the_new_position(browser, fake_dri
         first = _last_read_verse(page)
         writes = _drive_writes(fake_drive)
         _scroll_now(page, 0.7)
-        page.evaluate("window.navigate('/bookmarks')")
+        page.evaluate("window.navigate('/old_testament')")
         _wait_writes(page, fake_drive, writes + 1)
         saved = _last_read_verse(page)
         assert saved != first, f"떠나기 직전의 스크롤 위치가 저장되어야 한다: {first} → {saved}"
@@ -1764,7 +1764,7 @@ def test_leaving_reading_uploads_the_reading_record(browser, fake_drive, fake_oa
         page.wait_for_timeout(1_500)
         assert len(fake_drive.requests) == before, fake_drive.requests[before:]
         writes = _drive_writes(fake_drive)
-        page.evaluate("window.navigate('/bookmarks')")
+        page.evaluate("window.navigate('/old_testament')")
         _wait_writes(page, fake_drive, writes + 1)
         assert _own_data(fake_drive, page, "progress")["counts"][device]["gen"][23] == 1
     finally:
@@ -1781,7 +1781,7 @@ def test_signed_out_reading_sends_nothing(browser, fake_drive, fake_oauth):
         _load(page)
         _open_chapter(page, _LONG_CHAPTER)
         _scroll_to(page, 1.0)
-        page.evaluate("window.navigate('/bookmarks')")
+        page.evaluate("window.navigate('/old_testament')")
         page.wait_for_timeout(1_000)
         assert fake_drive.requests == []
         assert errors == []

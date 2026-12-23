@@ -1,8 +1,8 @@
-"""E2E: 북마크 선택-삭제 모드 — ⋯ 메뉴 → 삭제 → 행을 골라 하단 dock 삭제.
+"""E2E: 북마크 선택-삭제 모드 — 목록의 ⋯ 메뉴 → 선택 → 행을 골라 하단 바에서 삭제.
 
 ADR-029 개정: 별도 체크박스 모달 대신 in-place 선택 모드로 삭제한다.
-- ⋯ 메뉴의 "삭제" 가 선택 모드를 연다(탭 dock 숨김 + #bm-select-bar 노출 +
-  제목줄이 "전체 선택" 토글로 교체).
+- ⋯ 메뉴의 "선택" 이 목록 안에서 선택 모드를 연다(목록 아래 끝의 #bm-select-bar 노출 +
+  목록 머리의 ⋯ 가 "전체 선택" 토글로 교체, ADR-096 §5).
 - 행을 누르면 선행 선택 원(.bm-select-circle.is-selected)이 켜지고 카운트 칩이 갱신된다.
 - 폴더를 누르면 안의 항목이 cascade 로 covered(is-covered) 표시된다.
 - 하단 삭제(🗑)가 공유 확인 알림(bm-confirm)을 거쳐 실제로 지운다.
@@ -14,8 +14,8 @@ from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT, IPHONE_UA
 
 BASE = "http://localhost:8080"
 
-# The full /bookmarks view (renderBookmarksView → #bookmarks-view-tree) and select
-# mode are mobile only, so these tests need a mobile viewport.
+# /bookmarks opens the list sheet (#bookmark-drawer) over the book list (ADR-096).
+_MORE_BTN = "#bookmark-drawer-actions .title-action-btn[aria-haspopup='menu']"
 
 _BM_ROOT = {"type": "bookmark", "id": "bm-root", "bookId": "gen", "chapter": 1,
             "label": "창세기 1장", "verseSpec": "all"}
@@ -25,9 +25,9 @@ _FOLDER = {"type": "folder", "id": "folder-1", "name": "대림시기",
            "children": [_BM_NESTED], "expanded": True}
 
 
-def _open_bookmarks_view(page):
+def _open_bookmark_list(page):
     page.goto(f"{BASE}/bookmarks")
-    page.wait_for_selector("#bookmarks-view-tree", timeout=5_000)
+    page.wait_for_selector("#bookmark-drawer:not([hidden])", timeout=5_000)
 
 
 def _set_store(page, store):
@@ -40,9 +40,8 @@ def _get_store(page):
 
 
 def _enter_select_mode(page):
-    # Title row carries 🛈 (안내) + ⋯ (더 보기); target ⋯ by aria-label, then the
-    # neutral "선택" menu item (was "삭제"; the dock now offers 공유·이동·삭제).
-    page.locator(".title-action-btn[aria-label='더 보기']").click()
+    # The neutral "선택" menu item (was "삭제"; the bar offers 공유·이동·삭제).
+    page.locator(_MORE_BTN).click()
     page.wait_for_selector(".title-action-menu:not([hidden])")
     page.get_by_role("menuitem", name="선택", exact=True).click()
     page.wait_for_selector("#bm-select-bar:not([hidden])")
@@ -53,19 +52,19 @@ def _in_select_mode(page):
 
 
 def test_enter_select_mode_swaps_chrome(browser):
-    """삭제 진입 → body.bm-select-active, 하단 바 노출, 제목줄이 전체 선택 토글로 교체."""
+    """선택 진입 → body.bm-select-active, 하단 바 노출, 목록 머리가 전체 선택 토글로 교체."""
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         _set_store(page, [_BM_ROOT, dict(_BM_NESTED)])
         _enter_select_mode(page)
 
         assert _in_select_mode(page)
-        # The ⋯/🛈 cluster yields to the 전체 선택 toggle.
+        # The ⋯ cluster yields to the 전체 선택 toggle.
         assert page.locator(".bm-select-allbtn").is_visible()
-        assert page.locator(".title-actions").is_hidden()
+        assert page.locator("#bookmark-drawer-actions .title-actions").is_hidden()
         # Nothing selected yet: guidance prompt + all three pill actions disabled.
         assert page.locator("#bm-select-count").inner_text() == "항목을 선택하세요"
         assert page.locator("#bm-select-share-btn").is_disabled()
@@ -81,7 +80,7 @@ def test_select_one_bookmark_and_delete(browser):
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         _set_store(page, [_BM_ROOT, dict(_BM_NESTED)])
         _enter_select_mode(page)
 
@@ -110,7 +109,7 @@ def test_folder_tick_cascades_and_deletes_subtree(browser):
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         _set_store(page, [_BM_ROOT, dict(_FOLDER)])
         _enter_select_mode(page)
 
@@ -140,7 +139,7 @@ def test_select_all_then_delete_empties(browser):
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         _set_store(page, [_BM_ROOT, dict(_FOLDER)])
         _enter_select_mode(page)
 
@@ -166,7 +165,7 @@ def test_cancel_exits_without_deleting(browser):
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         _set_store(page, [_BM_ROOT, dict(_BM_NESTED)])
         _enter_select_mode(page)
 
@@ -177,8 +176,8 @@ def test_cancel_exits_without_deleting(browser):
 
         assert len(_get_store(page)) == 2
         assert not _in_select_mode(page)
-        # The ⋯/🛈 cluster is back.
-        assert page.locator(".title-actions").is_visible()
+        # The ⋯ cluster is back.
+        assert page.locator("#bookmark-drawer-actions .title-actions").is_visible()
     finally:
         ctx.close()
 
@@ -189,7 +188,7 @@ def test_confirm_cancel_keeps_store_and_stays_in_mode(browser):
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         _set_store(page, [_BM_ROOT, dict(_BM_NESTED)])
         _enter_select_mode(page)
 
@@ -213,9 +212,9 @@ def test_select_item_disabled_when_empty(browser):
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         _set_store(page, [])
-        page.locator(".title-action-btn[aria-label='더 보기']").click()
+        page.locator(_MORE_BTN).click()
         page.wait_for_selector(".title-action-menu:not([hidden])")
         assert page.get_by_role("menuitem", name="선택", exact=True).is_disabled()
     finally:
@@ -232,7 +231,7 @@ def test_share_invokes_native_share_with_links(browser):
     )
     page = ctx.new_page()
     try:
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         _set_store(page, [_BM_ROOT, dict(_BM_NESTED)])
         _enter_select_mode(page)
         page.locator("li.bm-bookmark[data-id='bm-root'] .bm-bookmark-row").click()
@@ -254,7 +253,7 @@ def test_move_into_folder(browser):
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         # bm-root at root + an empty target folder.
         _set_store(page, [dict(_BM_ROOT), {"type": "folder", "id": "folder-1",
                                             "name": "대림시기", "children": [], "expanded": True}])
@@ -291,7 +290,7 @@ def test_move_folder_into_folder(browser):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     try:
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         # folder-a(이동 대상, 안에 북마크 1개) + folder-b(목적지, 비어 있음).
         _set_store(page, [
             {"type": "folder", "id": "folder-a", "name": "이동대상",
@@ -328,7 +327,7 @@ def test_move_new_folder_with_parent(browser):
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         _set_store(page, [dict(_BM_ROOT), {"type": "folder", "id": "folder-1",
                                             "name": "대림시기", "children": [], "expanded": True}])
         _enter_select_mode(page)
@@ -367,7 +366,7 @@ def test_move_new_folder_excludes_selected_parent(browser):
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
-        _open_bookmarks_view(page)
+        _open_bookmark_list(page)
         # outer 폴더 안에 inner 폴더 — outer 를 선택해 이동한다.
         _set_store(page, [{
             "type": "folder", "id": "outer", "name": "바깥", "expanded": True,

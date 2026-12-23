@@ -75,8 +75,12 @@ def _open_book_filter(page):
 
 
 def _open_save_modal(page):
-    _ready(page, "gen/1", ".title-bookmark-btn")
-    page.locator(".title-bookmark-btn").click()
+    """The save dialog opens from the verse select bar's 북마크 button (the ribbon saves without it)."""
+    _ready(page, "gen/1", "article.chapter-text .verse")
+    page.evaluate("() => enterVerseSelectMode('gen', 1)")
+    page.wait_for_selector("#verse-select-bar:not([hidden])")
+    page.locator("article.chapter-text .verse[data-vref]").nth(8).click()
+    page.click("#verse-select-bookmark-btn")
     page.wait_for_selector("#bm-save-modal:not([hidden])")
 
 

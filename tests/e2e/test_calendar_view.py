@@ -101,13 +101,13 @@ def _wait_month(page, name):
 # ── ① 탭 ──
 
 def test_calendar_tab_is_second_and_opens_todays_row(mobile_context):
-    """탭 순서 홈 · 성서 · 캘린더 · 북마크 · (노트 숨김). 설정 탭은 없다(ADR-090 §1). 작은 화면에서 캘린더를 누르면 오늘 줄의 목록이다
+    """탭 순서 홈 · 성서 · 캘린더 · (노트 숨김). 설정 탭과 북마크 탭은 없다(ADR-090 §1, ADR-096). 작은 화면에서 캘린더를 누르면 오늘 줄의 목록이다
     (ADR-058 §1). 탭 활성 · 인디케이터."""
     page = mobile_context.new_page()
     page.goto(BASE)
     page.wait_for_selector(".home", timeout=20_000)
     tabs = page.eval_on_selector_all("#tab-bar .tab-item", "els => els.map(e => e.dataset.tab + (e.hidden ? ':hidden' : ''))")
-    assert tabs == ["home", "bible", "calendar", "bookmarks", "notes:hidden"], tabs
+    assert tabs == ["home", "bible", "calendar", "notes:hidden"], tabs
     assert page.get_attribute("#tab-bar [data-tab='calendar']", "aria-label") == "캘린더"
     page.locator("#tab-bar [data-tab='calendar']").click()
     page.wait_for_url(f"{BASE}/calendar/list")
@@ -469,7 +469,7 @@ def test_advent_sunday_marks_the_new_liturgical_year(desktop_context):
 # ── ⑤ 탭 복원 ──
 
 def test_calendar_tab_steps_from_another_tab_to_the_reading_its_day_and_today(mobile_context):
-    """작은 화면(ADR-038 §1, 사용자 결정 2026-11-30). 목록의 12.24 줄에서 독서를 열고 ›로 12.25까지 옮긴 뒤 북마크 탭에 다녀오면 캘린더 탭은
+    """작은 화면(ADR-038 §1, 사용자 결정 2026-11-30). 목록의 12.24 줄에서 독서를 열고 ›로 12.25까지 옮긴 뒤 홈 탭에 다녀오면 캘린더 탭은
     그 독서로 돌아온다. 다시 누르면 들어가기 전의 12.24 줄이 아니라 보던 독서의 날인 12.25 줄이 맨 위인 목록이고, 한 번 더 누르면 오늘 줄이다.
     스크롤한 목록을 두고 다른 탭에 다녀오면 그 줄로 돌아온다. 저장한 보기(2027-03-15)는 이 흐름에 끼어들지 않는다. 오늘을 2026-11-17로
     고정한다(12월 25일이 오늘이면 탭이 날짜 없는 오늘 줄로 간다)."""
@@ -490,8 +490,8 @@ def test_calendar_tab_steps_from_another_tab_to_the_reading_its_day_and_today(mo
     page.wait_for_url("**/lectionary/2026-12-25*")
     page.wait_for_selector(".lect-day:has-text('성탄 낮')", timeout=20_000)
     reading = page.url
-    page.locator("#tab-bar [data-tab='bookmarks']").click()
-    page.wait_for_url("**/bookmarks")
+    page.locator("#tab-bar [data-tab='home']").click()
+    page.wait_for_url(f"{BASE}/")
     tab()
     page.wait_for_url(reading)
     page.wait_for_selector(".lect-day:has-text('성탄 낮')", timeout=20_000)
@@ -530,7 +530,7 @@ def test_calendar_tab_from_todays_reading_goes_to_todays_row(mobile_context):
     page.wait_for_timeout(300)
     assert abs(_row_top_under_head(page, today)) <= 2
     # 앱을 다시 연다. 시작 스크립트가 저장한 보기를 다시 2027-03-15로 둔다. 전례독서는 앱을 쓰는 동안만 기억해, 다른 탭에서 누르면 저장한 보기다
-    page.goto(f"{BASE}/bookmarks")
+    page.goto(f"{BASE}/old_testament")
     page.wait_for_selector("#tab-bar [data-tab='calendar']")
     page.locator("#tab-bar [data-tab='calendar']").click()
     page.wait_for_url(f"{BASE}/calendar/list/2027-03-15")
@@ -591,20 +591,20 @@ def test_last_calendar_view_survives_reopening_the_app(desktop_context):
 
 
 def test_modifier_click_on_calendar_tab_leaves_this_page_alone(mobile_context):
-    """⌘ · Ctrl-클릭은 새 탭 몫 — 지금 화면(북마크)은 마지막 캘린더 화면으로 옮겨 가지 않는다(PR #348 리뷰: 그전엔
+    """⌘ · Ctrl-클릭은 새 탭 몫 — 지금 화면(홈)은 마지막 캘린더 화면으로 옮겨 가지 않는다(PR #348 리뷰: 그전엔
     preventDefault 뒤 같은 탭에서 독서 화면으로 이동해 새 탭 열기를 무시했다)."""
     page = mobile_context.new_page()
     _open_list(page, "calendar/list/2026-12-25")
     _press(page, 'li[data-date="2026-12-25"] a.cal-row')
     page.wait_for_url(f"{BASE}/lectionary/2026-12-25?rite=1")   # 성탄대축일은 예식문으로 연다(ADR-093 §6)
     page.wait_for_selector(".lect-day", timeout=20_000)
-    page.locator("#tab-bar [data-tab='bookmarks']").click()
-    page.wait_for_url("**/bookmarks")
+    page.locator("#tab-bar [data-tab='home']").click()
+    page.wait_for_url(f"{BASE}/")
     with mobile_context.expect_page(timeout=5_000) as opened:
         page.locator("#tab-bar [data-tab='calendar']").click(modifiers=["ControlOrMeta"])
     opened.value.close()
     page.wait_for_timeout(300)
-    assert page.url == f"{BASE}/bookmarks"
+    assert page.url == f"{BASE}/"
 
 
 # ── ⑥ 좁은 화면 ──
@@ -1499,7 +1499,7 @@ def test_tab_in_list_does_not_add_history_entries_at_the_same_address(mobile_con
     """이미 /calendar/list이면 캘린더 탭을 거듭 눌러도 방문 기록이 늘지 않아, 뒤로 가기가 앞 화면으로 간다. 다시 그려서 오늘 줄로 돌아온다.
     작은 화면에서 월간 주소로 들어와도 방문 기록은 하나다(주소만 목록으로 바꾼다)."""
     page = mobile_context.new_page()
-    page.goto(f"{BASE}/bookmarks")
+    page.goto(f"{BASE}/old_testament")
     page.wait_for_selector("#tab-bar [data-tab='calendar']")
     page.locator("#tab-bar [data-tab='calendar']").click()
     page.wait_for_url(f"{BASE}/calendar/list")
@@ -1512,7 +1512,7 @@ def test_tab_in_list_does_not_add_history_entries_at_the_same_address(mobile_con
     assert page.locator(".cal-list").count() == 1
     assert _row(page, TODAY.isoformat()).is_visible()
     page.go_back()
-    page.wait_for_url(f"{BASE}/bookmarks")
+    page.wait_for_url(f"{BASE}/old_testament")
 
 
 def test_list_continues_below_and_the_bar_follows_the_top_row(mobile_context):
@@ -2266,8 +2266,8 @@ def test_tab_does_not_reuse_the_scroll_value_of_the_list(mobile_context):
     page.wait_for_timeout(300)
     assert page.url == f"{BASE}/calendar/list/2026-12-15"
     assert len(_dates(page)) > 43   # 위쪽 줄이 늘었다
-    page.locator("#tab-bar [data-tab='bookmarks']").click()
-    page.wait_for_url(f"{BASE}/bookmarks")
+    page.locator("#tab-bar [data-tab='home']").click()
+    page.wait_for_url(f"{BASE}/")
     page.locator("#tab-bar [data-tab='calendar']").click()   # 다른 탭에서 누르면 보던 줄이다(ADR-038 §1)
     page.wait_for_url(f"{BASE}/calendar/list/2026-12-15")
     page.wait_for_selector(".cal-rows")
@@ -2409,7 +2409,7 @@ def test_calendar_tab_always_opens_the_list_on_small_screens(browser, width, sav
         ctx.add_init_script(f"localStorage.setItem('bible-calendar-last-view', '{saved}');")
     try:
         page = ctx.new_page()
-        page.goto(f"{BASE}/bookmarks")
+        page.goto(f"{BASE}/old_testament")
         page.locator("#tab-bar [data-tab='calendar']").click()
         page.wait_for_url(f"{BASE}{destination}")
         page.wait_for_selector(".cal-rows", timeout=20_000)

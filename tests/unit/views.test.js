@@ -252,8 +252,11 @@ function loadTitle() {
   const $title = new StubElement("h1");
   $title.id = "page-title";
   const announceCalls = [];
+  const ribbonCalls = [];
   const ctx = {
     Object, Array, String, Number, Boolean, JSON, console, Error,
+    // A plain title hides the chapter screen's ribbon (ADR-096 §1); the calls are recorded.
+    window: { setRibbonChapter: (c) => { ribbonCalls.push(c); } },
     document, $title, APP_NAME: "Via Media",
     announce: (msg) => { announceCalls.push(msg); },
     // setTitle fits the desktop top bar around every title (views.js fitTopBar); it measures rendered geometry,
@@ -265,7 +268,7 @@ function loadTitle() {
     filename: "views-title.js",
   });
   return {
-    ctx, document, $title, announceCalls,
+    ctx, document, $title, announceCalls, ribbonCalls,
     setTitle: ctx.setTitle,
   };
 }
@@ -708,6 +711,12 @@ test("setTitle: simple text — clears $title, appends text node, calls announce
   assert.deepEqual(h.announceCalls, ["창세기 1장"]);
 });
 
+test("setTitle: a plain title is no chapter screen — it hides the ribbon (ADR-096 §1)", () => {
+  const h = loadTitle();
+  h.setTitle("공동번역성서");
+  assert.deepEqual(h.ribbonCalls, [null]);
+});
+
 test("setTitle: the app name alone leaves document.title without suffix (ADR-090 §9)", () => {
   const h = loadTitle();
   h.setTitle("Via Media");
@@ -948,6 +957,8 @@ function loadPopover({ large = true, mobileNames = {} } = {}) {
   const trapFocusCalls = [];
   const trapFocusCleanups = [];
   const dropCalls = [];
+  const listBtnCalls = [];
+  const ribbonCalls = [];
   const mounted = [];
   // 판을 drop-panel.js `track`에 맡긴 것(상단 바의 크기를 따라가기, known-issues §98)을 기록한다
   /** @type {Array<{ panel: any, isOpen: () => boolean, replace: () => void }>} */
@@ -986,9 +997,12 @@ function loadPopover({ large = true, mobileNames = {} } = {}) {
     // 「성서 목록으로」 destination — the rule itself is the DIVISION block's (tested there); here only that the
     // home button takes it.
     bookListPath: (b) => `/list-for-${b.id}`,
-    buildBookmarkHeaderBtn: (_bookId, _chapter) => {
+    buildBookmarkHeaderBtn: (bookId, chapter) => {
+      listBtnCalls.push([bookId, chapter]);
       return new dom.RichElement("button");
     },
+    // The chapter screen's ribbon (ADR-096 §1): the calls are recorded.
+    setRibbonChapter: (c) => { ribbonCalls.push(c); },
     // setTitleWithChapterPicker reads from this map to emit the mobile-shortened
     // span; tests don't care about the swap mechanics, so an empty map (the default) means
     // every book takes the plain-text branch.
@@ -1030,7 +1044,7 @@ function loadPopover({ large = true, mobileNames = {} } = {}) {
   });
   return {
     ctx, dom, $title,
-    announceCalls, trapFocusCalls, trapFocusCleanups, dropCalls, trackCalls,
+    announceCalls, trapFocusCalls, trapFocusCleanups, dropCalls, trackCalls, listBtnCalls, ribbonCalls,
     setTitleWithChapterPicker: ctx.setTitleWithChapterPicker,
     /** The one chapter picker panel (mounted once, after the top bar). */
     panel: () => mounted[0],
@@ -1046,7 +1060,10 @@ test("setTitleWithChapterPicker: appends picker btn + bookmark btn — no home b
   // children: btn, bookmarkBtn — the way up to the book list is the 성서 tab, not a title button
   assert.equal(h.$title.children.length, 2);
   assert.equal(h.$title.children[0].tagName, "BUTTON"); // picker btn
-  assert.equal(h.$title.children[1].tagName, "BUTTON"); // bookmark btn
+  assert.equal(h.$title.children[1].tagName, "BUTTON"); // bookmark list btn
+  // The list button knows the chapter (its menu's 「절 선택」), and the ribbon stands for it (ADR-096 §1, §5)
+  assert.deepEqual(h.listBtnCalls, [["gen", 3]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.ribbonCalls)), [{ bookId: "gen", chapter: 3 }]);
 });
 
 test("setTitleWithChapterPicker: 장 고르기 판은 제목 칸 밖(상단 바 뒤)에 한 번만 만든다(ADR-062 §6)", () => {
@@ -1180,8 +1197,10 @@ test("setTitleWithChapterPicker: 머리말 화면의 제목도 장 고르기를 
   const h = loadPopover();
   const book = { id: "sir", name_ko: "집회서", chapter_count: 51, has_prologue: true, division: "deuterocanon" };
   h.setTitleWithChapterPicker(book, 0);
-  // 북마크는 장과 절에만 있어 북마크 단추가 없다
-  assert.equal(h.$title.children.length, 1);
+  // 북마크 목록 단추는 있지만 리본은 없다. 북마크는 장과 절을 담아 머리말을 저장할 수 없다(ADR-096 §1, §5)
+  assert.equal(h.$title.children.length, 2);
+  assert.deepEqual(h.listBtnCalls, [[null, null]]);
+  assert.deepEqual(h.ribbonCalls, [null]);
   const btn = h.$title.children[0];
   assert.equal(btn.textContent, "집회서 머리말");
   assert.equal(btn.getAttribute("aria-label"), "집회서 머리말, 장 선택");

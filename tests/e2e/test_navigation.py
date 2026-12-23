@@ -823,7 +823,8 @@ def test_chapter_picker_shows_the_prologue_as_a_cell_like_the_chapters(browser, 
 
 def test_prologue_title_opens_the_chapter_picker(browser):
     """머리말 화면의 제목도 장 고르기 판을 연다(사용자 결정 2026-12-07). 판에서는 머리말 칸이 지금 칸이고 그 칸이 보이며, 장을 누르면
-    그 장으로 간다. 북마크는 장과 절에만 있어 머리말 화면에는 북마크 단추가 없다. 머리말 본문은 장 본문과 같은 글자 크기다(사용자 보고
+    그 장으로 간다. 북마크는 장과 절에만 있어 머리말 화면에는 리본이 없고, 제목 줄에는 성서 화면마다 있는 북마크 목록 단추만 있다
+    (ADR-096 §5). 머리말 본문은 장 본문과 같은 글자 크기다(사용자 보고
     2026-12-07. 전에는 한 단계 작았다)."""
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, is_mobile=True, has_touch=True)
     page = ctx.new_page()
@@ -836,7 +837,8 @@ def test_prologue_title_opens_the_chapter_picker(browser):
         assert btn.inner_text().strip() == "집회서 머리말"
         # 보이는 제목이 단추의 이름 안에 있어 음성 제어가 「집회서 머리말」로 누를 수 있다(WCAG 2.5.3)
         assert page.get_by_role("button", name="집회서 머리말").count() == 1
-        assert page.locator("#page-title .title-bookmark-btn").count() == 0
+        assert page.locator("#page-title .title-bookmark-btn").count() == 1
+        assert page.locator("#chapter-ribbon").is_hidden()
         btn.click()
         page.wait_for_selector(".chapter-popover:not([hidden])", timeout=2_000)
         assert btn.get_attribute("aria-expanded") == "true"
@@ -1028,8 +1030,8 @@ FAKE_GTAG = """(() => {
 
 
 def _page_view_context(browser, mobile=False):
-    """서비스 워커를 막고(`_failure_context`와 같다) 구글 태그 대신 흉내를 싣는다. `mobile`이면 휴대폰 폭이다. 검색, 북마크, 설정은
-    휴대폰에서만 제 화면을 그린다."""
+    """서비스 워커를 막고(`_failure_context`와 같다) 구글 태그 대신 흉내를 싣는다. `mobile`이면 휴대폰 폭이다. 빈 검색은 휴대폰에서만
+    제 화면을 그린다."""
     ctx = browser.new_context(service_workers="block", **({"viewport": MOBILE_VIEWPORT} if mobile else {}))
     ctx.add_init_script(CLEAR_APP_STORAGE)
     ctx.route(re.compile(r"^https://www\.googletagmanager\.com/gtag/js"),
@@ -1088,8 +1090,6 @@ def test_each_screen_sends_one_page_view_with_its_title_and_address(browser):
     pytest.param("search", "Via Media", False, id="search-desktop"),   # 데스크톱의 빈 검색은 성서 목록이다
     pytest.param("search", "검색 — Via Media", True, id="search-recent"),
     pytest.param("search?q=%EC%82%AC%EB%9E%91", '"사랑" 검색 — Via Media', False, id="search-results"),
-    pytest.param("bookmarks", "북마크 — Via Media", False, id="bookmarks-desktop"),
-    pytest.param("bookmarks", "북마크 — Via Media", True, id="bookmarks"),
     pytest.param("settings", "설정 — Via Media", False, id="settings-desktop"),
     pytest.param("settings", "설정 — Via Media", True, id="settings"),
     pytest.param("read", "북마크 읽기 — Via Media", False, id="bookmark-read"),
@@ -1104,6 +1104,19 @@ def test_first_screen_sends_one_page_view(browser, path, title, mobile):
     try:
         page.goto(f"{BASE}/{path}")
         assert _sent(page, 1) == [{"title": title, "location": f"{BASE}/{path}"}]
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "mobile"])
+def test_bookmarks_address_sends_one_page_view_of_the_division(browser, mobile):
+    """`/bookmarks`는 제 화면이 없어 성서 목록의 첫 구분을 그리고 주소를 그 구분으로 바꾼 뒤 북마크 목록을 연다(ADR-096 §6). 방문은 1건이고
+    그린 화면의 제목과 바꾼 주소다."""
+    ctx = _page_view_context(browser, mobile)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/bookmarks")
+        assert _sent(page, 1) == [{"title": "구약 — Via Media", "location": f"{BASE}/old_testament"}]
     finally:
         ctx.close()
 

@@ -312,17 +312,20 @@ test("barsTopOf: 막대가 없으면 화면 높이 — 숨은 막대(빈 상자)
   assert.equal(barsTopOf([{ top: NaN, height: NaN }, box(700, 760)], 800), 700);
 });
 
-test("bottomBarsTop: 목록의 막대를 호출할 때마다 잰다 — 절 선택 바와 카운트 칩도 막대다(읽은 시간에서 그 뒤의 절을 뺀다, 2026-12-07)", () => {
+test("bottomBarsTop: 목록의 막대를 호출할 때마다 잰다 — 북마크 선택 바와 카운트 칩도 막대다(읽은 시간에서 그 뒤의 절을 뺀다, 2026-12-07)", () => {
   const h = loadHelpers();
   const rect = (el, top, bottom) => { el.getBoundingClientRect = () => box(top, bottom); return el; };
   const dock = rect(h.helpers.el("div", { id: "tab-dock" }), 740, 800);
   rect(h.helpers.el("div", { id: "audio-bar" }), 0, 0);                    // 숨은 오디오 바
   rect(h.helpers.el("div", { id: "sticky-group" }), 0, 60);                // 상단 바는 목록에 없다
   assert.equal(h.bars.bottomBarsTop(), 740);
-  // 절 선택 모드: 탭 독은 숨고 선택 바와 그 위의 카운트 칩이 뜬다
+  // 선택 바와 그 위의 카운트 칩도 막대다
   rect(dock, 0, 0);
-  rect(h.helpers.el("div", { id: "verse-select-bar" }), 736, 796);
-  rect(h.helpers.el("div", { id: "verse-select-count" }), 700, 728);
+  rect(h.helpers.el("div", { id: "bm-select-bar" }), 736, 796);
+  rect(h.helpers.el("div", { id: "bm-select-count" }), 700, 728);
+  assert.equal(h.bars.bottomBarsTop(), 700);
+  // 절 선택 바는 고른 절 가까이에 뜨는 바라 화면 아래의 막대가 아니다(ADR-096 §7)
+  rect(h.helpers.el("div", { id: "verse-select-bar" }), 600, 644);
   assert.equal(h.bars.bottomBarsTop(), 700);
   // 막대가 없으면 화면 높이
   assert.equal(loadHelpers().bars.bottomBarsTop(), 800);
@@ -459,7 +462,7 @@ test("style.css: 어긋난 동안(html.vv-shifted) 상단 바는 고정 자리�
     assert.ok(decl(bar).some((d) => /translate: 0 var\(--vv-shift\)/.test(d)), bar);
   }
   // 화면 아래의 막대는 아래 값으로 옮긴다. 상단 바의 값으로 옮기면 기준 영역이 긴 동안 그 차이만큼 화면 밖에 놓인다(known-issues §93).
-  for (const bar of ["#tab-dock", "#audio-bar", "#verse-select-bar", "#bm-select-bar"]) {
+  for (const bar of ["#tab-dock", "#audio-bar", "#bm-select-bar"]) {
     assert.ok(decl(bar).some((d) => /translate: 0 var\(--vv-bottom-shift\)/.test(d)), bar);
     assert.ok(!decl(bar).some((d) => /var\(--vv-shift\)/.test(d)), `${bar} must not read --vv-shift`);
   }

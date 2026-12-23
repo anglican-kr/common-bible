@@ -1,7 +1,8 @@
 """E2E: 모바일 북마크 행 스와이프 / 롱프레스 액션 — v1.3.0 신규 기능.
 
-줄 밀기는 작은 화면이거나 터치일 때 된다(ADR-050 §3, bookmark-gestures.js `_canSwipeRows`).
-휴대폰(390px)과 큰 화면의 iPad에서는 동작하고, 큰 화면에서 마우스를 쓰는 데스크톱에서는 동작하지 않는다.
+줄 밀기는 작은 화면에서만 된다(ADR-050 §3, ADR-096 §8, bookmark-gestures.js `_canSwipeRows`).
+휴대폰(390px)에서는 동작하고, 큰 화면에서는 터치(iPad)든 마우스(데스크톱)든 동작하지 않는다. 큰 화면의 터치는 줄마다
+「더 보기」를 쓴다(test_bookmark_ribbon.py).
 
 Playwright mouse API는 setPointerCapture와 함께 동작이 불안정하므로
 PointerEvent를 JS에서 직접 dispatch하는 방식을 사용한다.
@@ -100,9 +101,7 @@ _HANDLE_DRAG_UP_JS = """() => {
 def _open_drawer(page, bookmarks):
     """Gen 1 로드 → syncStoreV2로 북마크 주입 → 드로어 열기.
 
-    드로어는 직접 연다(window.openBookmarkDrawer). 모바일에서 헤더 북마크
-    버튼은 '이 장 저장/삭제' 토글로 동작하므로(#190 이후) 더 이상 드로어를
-    열지 않는다 — 스와이프 동작 자체를 검증하기 위해 드로어를 프로그램적으로 연다."""
+    스와이프 동작만 보려고 드로어를 프로그램으로 연다(window.openBookmarkDrawer)."""
     page.goto(f"{BASE}/gen/1")
     page.wait_for_selector("article.chapter-text .verse")
     page.evaluate(f"() => window.syncStoreV2.saveBookmarks({json.dumps(bookmarks)})")
@@ -142,9 +141,9 @@ def test_swipe_left_reveals_delete(browser):
         ctx.close()
 
 
-def test_swipe_works_in_the_large_layout_with_touch(browser):
-    """가로로 든 iPad(1180×820, 터치)는 큰 화면이라 북마크가 오른쪽 옆 패널로 열린다. 그 안에서도 줄을 밀어 동작을 연다(ADR-050 §3).
-    줄 밀기가 레이아웃 조건을 따르면 큰 화면에서 꺼진다."""
+def test_swipe_no_effect_in_the_large_layout_with_touch(browser):
+    """가로로 든 iPad(1180×820, 터치)는 큰 화면이라 북마크가 오른쪽 옆 패널로 열린다. 줄 밀기는 작은 화면에서만 되므로
+    여기서는 줄이 밀리지 않는다(ADR-096 §8). 수정과 삭제는 줄마다 「더 보기」가 연다."""
     ctx = browser.new_context(viewport={"width": 1180, "height": 820}, is_mobile=True, has_touch=True, user_agent=IPAD_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -152,8 +151,8 @@ def test_swipe_works_in_the_large_layout_with_touch(browser):
         _open_drawer(page, [_BM_A])
         assert page.evaluate("() => window.appHelpers.isLargeLayout()") is True
         _swipe(page, idx=0, dx=-160)
-        page.wait_for_selector(".bm-bookmark-row.bm-swiped-delete", timeout=2_000)
-        assert page.locator(".bm-swipe-delete").count() > 0
+        page.wait_for_timeout(200)
+        assert page.locator(_SWIPED_SEL).count() == 0
     finally:
         ctx.close()
 

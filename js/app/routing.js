@@ -756,9 +756,10 @@ async function route(opts) {
   // 다시 높아진다. 새 화면이 탭을 다시 그리고, 실패 화면은 비운다(views.js `commitLiturgicalTitle`)
   if (target.view !== "lectionary") clearNode($lectTabsSlot);
   if (readingContext.verseSelectMode) exitVerseSelectMode();
-  // Leaving the bookmarks view mid-select must drop the select bar too (self-
-  // guards when not in select mode).
+  // The list's select mode ends with the list, which the overlay sweep below closes (self-guards when not in it).
   window.exitBookmarkSelectMode?.();
+  // 리본은 장 화면에만 있다(ADR-096 §1). 다른 장으로 가는 동안은 그 장을 그릴 때 바꾸므로 깜박이지 않게 그대로 둔다
+  if (target.view !== "chapter") window.setRibbonChapter?.(null);
   // Route changes dismiss every open overlay through its controller (ADR-034
   // PR5b / ADR-032): scrims, focus traps, body scroll locks and focus
   // restoration all unwind consistently, and animated-dismiss panels (cite
@@ -844,30 +845,21 @@ async function route(opts) {
       return;
     }
 
-    // Tab-bar destinations (ADR-029 / P2). On mobile, render full-screen views
-    // into #app. On desktop (no tab bar yet — these routes are mobile-driven)
-    // fall back to the least-surprising behavior: open the existing overlay
-    // over the book list so a deep-link / resize-down never dead-ends.
+    // `/bookmarks` (ADR-096 §6): the bookmark list is no screen of its own any more but the sheet of the 성서 tab. The
+    // address — shared or saved before — draws the book list's first division and opens the list over it. The address
+    // becomes that division's, so the 성서 tab's memory and a reload do not open the list again.
     if (view === "bookmarks") {
-      if (isMobile()) {
-        // Ensure the books cache is populated so bookmark refs resolve to the
-        // Korean short name (창세) instead of falling back to the raw id (gen).
-        await loadBooks();
-        if (isStale()) return;
-        window.renderBookmarksView();
-        dismissLaunchScreen();
-        updatePageMeta({ title: "북마크", description: "공동번역성서 북마크 목록" });
-        trackPageView(pageView);
-        return;
-      }
-      // Desktop fallback: show the book list, then open the bookmark drawer
-      // (the established desktop affordance) over it.
       const books = await loadBooks();
       if (isStale()) return;
-      renderBookList(books, divisionOrder()[0]);
+      const division = divisionOrder()[0];
+      history.replaceState(history.state, "", `/${division}`);
+      renderBookList(books, division);
       dismissLaunchScreen();
-      updatePageMeta({ title: "북마크", description: "공동번역성서 북마크 목록" });
-      openBookmarkDrawer(null, null);
+      // The address is the division's now, so the title and the visit are the division's too (as when it is opened).
+      const divLabel = DIVISION_LABELS[division] ?? division;
+      updatePageMeta({ title: divLabel, description: `공동번역성서 ${divLabel} 목록` });
+      // Closing the list gives focus to the book list's list button (commitBookListTitle has just drawn it).
+      openBookmarkDrawer(null, null, /** @type {HTMLElement | null} */ (document.querySelector("#page-title .title-bookmark-btn")));
       trackPageView(pageView);
       return;
     }

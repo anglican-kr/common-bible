@@ -367,7 +367,7 @@ def test_update_dialog_follows_a_newer_version_that_comes_while_it_is_open(brows
 
 
 def test_manual_check_dialog_waits_for_a_window_opened_while_installing(browser):
-    """「지금 확인」을 눌렀을 때 새 버전이 아직 설치 중이면, 설치가 끝나기 전에 연 창(북마크 서랍) 밑에 모달을 열지 않는다. 그 창이
+    """「지금 확인」을 눌렀을 때 새 버전이 아직 설치 중이면, 설치가 끝나기 전에 연 창(북마크 목록) 밑에 모달을 열지 않는다. 그 창이
     닫힌 뒤에 연다(코드 리뷰 2026-12-11)."""
     ctx, page = _page(browser, _SW_INSTALL_STUB, viewport={"width": 1280, "height": 800})
     try:
