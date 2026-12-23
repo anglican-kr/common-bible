@@ -114,12 +114,12 @@ def test_audio_bar_hidden_after_navigating_to_home(browser):
 
 
 def test_audio_bar_replaced_on_chapter_nav_link(browser):
-    """Clicking the chapter-nav 'next' link replaces the audio player without JS errors."""
+    """Clicking the title's 'next' step (ADR-099 §1; the chapter-end links are phone-only) replaces the audio player without JS errors."""
     ctx, page = _open_chapter(browser, "gen/1")
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
 
-    next_link = page.locator(".chapter-nav a").last
+    next_link = page.locator('#page-title a.title-step[data-dir="next"]')
     assert next_link.count() == 1, "next chapter link must exist for gen/1"
     next_link.click()
     page.wait_for_selector("article.chapter-text .verse")
@@ -545,7 +545,7 @@ def test_머리말의_오디오는_들은_구간을_모으지_않는다(browser)
     page = ctx.new_page()
     page.route("**/data/audio/**", lambda route: route.fulfill(status=404))
     page.goto(f"{BASE}/sir/prologue")
-    page.wait_for_selector("#app a[href='/sir/1']")
+    page.wait_for_selector("#page-title a.title-step[href='/sir/1']")
     page.wait_for_function("() => !!window.__audio")
     _continuous_off(page)
     page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
@@ -700,7 +700,7 @@ def test_넘어간_뒤_바가_재생_중으로_보인다(browser):
 
 
 def test_재생_중에_장_링크로_가면_새_장은_멈춘_채다(browser):
-    """재생하는 중에 장 아래의 다음 장 링크로 가면 앞 장은 멈추고 새 장은 멈춘 채 준비된다. 연속 재생으로 넘어가는 길과 다르다."""
+    """재생하는 중에 제목의 다음 장 단추로 가면 앞 장은 멈추고 새 장은 멈춘 채 준비된다. 연속 재생으로 넘어가는 길과 다르다."""
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
     page.evaluate("""() => {
       const a = window.__audio;
@@ -711,7 +711,7 @@ def test_재생_중에_장_링크로_가면_새_장은_멈춘_채다(browser):
       a.pause = function () { window.__pauses++; paused = true; return pause.call(this); };
       a.dispatchEvent(new Event('play'));
     }""")
-    page.locator(".chapter-nav a").last.click()
+    page.locator('#page-title a.title-step[data-dir="next"]').click()
     page.wait_for_function("() => location.pathname === '/gen/2'")
     page.wait_for_selector("article.chapter-text .verse")
     page.wait_for_timeout(200)

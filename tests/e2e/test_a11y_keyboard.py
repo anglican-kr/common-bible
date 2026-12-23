@@ -7,13 +7,13 @@ from .conftest import CLEAR_APP_STORAGE, open_settings
 BASE = "http://localhost:8080"
 
 
-def _open(browser, path=""):
-    ctx = browser.new_context()
+def _open(browser, path="", viewport=None):
+    ctx = browser.new_context(**({"viewport": viewport} if viewport else {}))
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     url = f"{BASE}/{path}".rstrip("/") or BASE
     page.goto(url)
-    page.wait_for_selector("#search-input")
+    page.wait_for_selector("#search-input", state="attached")   # 휴대폰 폭에서는 상단 바의 검색 창이 숨는다
     return ctx, page
 
 
@@ -169,8 +169,9 @@ def _mark_focused_for_redraw(page):
 def test_division_tab_redraw_keeps_keyboard_focus_on_the_pressed_tab(browser):
     """구분 탭(구약 · 외경 · 신약)을 Enter 로 누르면 route() 가 탭 줄과 목록을 통째로 다시 그린다 — 그전엔 누른 탭이 사라져
     포커스가 body 로 빠졌다(main 부터, known-issues §10). 탭 줄은 #app 밖(머리 · sticky)이고 목록은 await 뒤에 그려져 화면마다
-    다는 방식으로는 못 덮던 곳 — 라우터가 새 탭 줄의 같은 탭으로 돌려준다. 같은 주소(지금 탭)를 다시 눌러도 같다."""
-    ctx, page = _open(browser, "old_testament")
+    다는 방식으로는 못 덮던 곳 — 라우터가 새 탭 줄의 같은 탭으로 돌려준다. 같은 주소(지금 탭)를 다시 눌러도 같다.
+    구분 탭은 휴대폰에만 있다(큰 화면은 탭 없이 모든 묶음, ADR-099 §5). 키보드를 붙인 휴대폰 폭의 창이다."""
+    ctx, page = _open(browser, "old_testament", viewport={"width": 390, "height": 844})
     try:
         page.wait_for_selector("#division-tabs-slot .top-tab.is-active", timeout=20_000)
         page.locator("#division-tabs-slot .top-tab", has_text="신약").focus()
