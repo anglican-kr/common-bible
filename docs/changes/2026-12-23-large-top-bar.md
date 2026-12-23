@@ -1,6 +1,7 @@
 ---
 date: 2026-12-23
 branch: feat/large-top-bar-1009
+pr: 1042
 title: "feat: 큰 화면의 상단 바, 제목 줄, 떠 있는 오른쪽 패널"
 ---
 
