@@ -1099,8 +1099,8 @@ def test_offline_save_row_sits_above_backup_and_shows_the_total(browser):
         _open(page)
         pop = open_settings(page)
         system = pop.locator(".settings-section", has=page.locator("h2", has_text="시스템"))
-        # 브라우저 탭이라 「앱 설치」가 맨 위에 있고, 그 아래가 「오프라인 저장」이다(ADR-045 §2)
-        assert system.locator(".settings-label").all_inner_texts()[:3] == ["앱 설치", "오프라인 저장", "백업 & 동기화"]
+        # 브라우저 탭이라 「앱 설치」가 맨 위에 있고, 「키보드 단축키」(ADR-092 §5) 아래가 「오프라인 저장」이다(ADR-045 §2)
+        assert system.locator(".settings-label").all_inner_texts()[:4] == ["앱 설치", "키보드 단축키", "오프라인 저장", "백업 & 동기화"]
         switch = system.get_by_role("switch", name=OFFLINE_SWITCH)
         assert switch.is_checked() is False
         page.wait_for_function("() => /MB$/.test(document.querySelector('.settings-popover .offline-caption').textContent)")
@@ -2102,8 +2102,8 @@ def test_debug_send_leaves_the_text_to_select_when_copying_is_refused(browser):
 
 
 @pytest.mark.parametrize("width", [320, 390])
-def test_key_shortcuts_switch_is_in_system_between_cache_and_debug(browser, width):
-    """「키보드 단축키」 스위치는 「시스템」의 「캐시」와 「디버그 모드」 사이에 있고 처음에는 켜져 있다. 설명은 한 줄이다. 키보드를 붙였는지
+def test_key_shortcuts_switch_is_right_under_app_install(browser, width):
+    """「키보드 단축키」 스위치는 「시스템」의 「앱 설치」 바로 아래에 있고 처음에는 켜져 있다. 설명은 한 줄이다. 키보드를 붙였는지
     가려낼 수 없어 모든 기기에 둔다(ADR-091 §8, ADR-092 §5). 폭 320px에서도 줄이 넘치지 않는다."""
     ctx = browser.new_context(viewport={"width": width, "height": 700}, user_agent=IPHONE_UA, is_mobile=True, has_touch=True)
     ctx.add_init_script(CLEAR_APP_STORAGE)
@@ -2114,7 +2114,7 @@ def test_key_shortcuts_switch_is_in_system_between_cache_and_debug(browser, widt
         system = page.locator(".settings-view .settings-section", has=page.locator("h2", has_text="시스템"))
         labels = system.locator(".settings-label:visible").all_inner_texts()
         at = labels.index("키보드 단축키")
-        assert labels[at - 1] == "캐시" and labels[at + 1] == "디버그 모드", labels
+        assert labels[:2] == ["앱 설치", "키보드 단축키"], labels
         switch = system.get_by_role("switch", name="키보드 단축키")
         assert switch.is_checked() is True
         row = switch.locator("xpath=ancestor::div[contains(@class, 'settings-toggle-row')]")
@@ -2150,5 +2150,28 @@ def test_key_shortcuts_switch_follows_another_tab(browser):
         a.wait_for_function("() => document.documentElement.classList.contains('key-shortcuts-off')", timeout=5_000)
         assert switch.is_checked() is False
         assert a.evaluate("getComputedStyle(document.querySelector('#search-bar > .search-key-hint')).display") == "none"
+    finally:
+        ctx.close()
+
+
+def test_key_shortcuts_switch_tops_system_when_installed(browser):
+    """설치한 앱에서는 「앱 설치」 줄이 없어 「키보드 단축키」가 그 자리, 곧 「시스템」의 맨 위다. 카드의 첫 줄이라 위에 구분선이 없고
+    카드의 둥근 모서리 안에 있다(ADR-092 §5)."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 800}, user_agent=IPHONE_UA, is_mobile=True, has_touch=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE + "\nObject.defineProperty(navigator, 'standalone', { get: () => true });")   # iOS 홈 화면 앱
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .settings-section")
+        assert page.evaluate("window.install.detectPlatform()") == "installed"
+        system = page.locator(".settings-view .settings-section", has=page.locator("h2", has_text="시스템"))
+        labels = system.locator(".settings-label:visible").all_inner_texts()
+        assert labels[0] == "키보드 단축키", labels
+        facts = system.evaluate("""(s) => { const card = s.querySelector('.settings-card'); const first = card.firstElementChild;
+            const cs = getComputedStyle(first); const cr = card.getBoundingClientRect(), fr = first.getBoundingClientRect();
+            return { isRow: !!first.querySelector('[aria-label="키보드 단축키"]'), borderTop: cs.borderTopWidth,
+                     inside: fr.top >= cr.top - 0.5 && fr.left >= cr.left - 0.5 && fr.right <= cr.right + 0.5 }; }""")
+        assert facts["isRow"] and facts["inside"], facts
+        assert facts["borderTop"] == "0px", facts
     finally:
         ctx.close()
