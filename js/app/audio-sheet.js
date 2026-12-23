@@ -701,6 +701,9 @@ function _ensureOverlay() {
       panel.classList.add("audio-sheet-closing");
       // Going out it takes no press and no focus, as a right panel going out (DESIGN.md §9).
       panel.inert = true;
+      // The screen moves back with the docked player's slide, as with a right panel's close (DESIGN.md §9); the panels
+      // stacked under it move up after it (`_syncDock` in done).
+      if (panel.dataset.place === "dock") window.appOverlay.setPlayerDocked(false);
       const done = () => {
         if (_closeTimer) { clearTimeout(_closeTimer); _closeTimer = null; }
         if (_closeDone) { panel.removeEventListener("animationend", _closeDone); _closeDone = null; }

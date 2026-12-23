@@ -513,3 +513,20 @@ def test_헤드폰_단추를_누른_뒤_본문을_누르면_다음_장이_포커
     page.wait_for_timeout(300)
     assert not page.evaluate("() => document.activeElement.matches('.title-audio-btn')")
     ctx.close()
+
+
+def test_붙인_플레이어를_숨기면_화면은_플레이어와_함께_돌아온다(browser):
+    """오른쪽 패널을 닫을 때처럼, 화면은 플레이어가 미끄러져 나가는 동안 함께 돌아온다(DESIGN.md §9). 다시 보이면 다시 옮겨 간다."""
+    ctx, page = _open(browser)
+    page.locator(MOVE).click()
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    page.wait_for_timeout(400)
+    state = """() => [document.documentElement.classList.contains('side-docked'),
+      document.getElementById('audio-sheet').classList.contains('audio-sheet-closing')]"""
+    assert page.evaluate(state) == [True, False]
+    page.locator(HEADPHONE).click()
+    assert page.evaluate(state) == [False, True], "the screen moves back while the player slides out"
+    page.wait_for_timeout(400)
+    page.locator(HEADPHONE).click()
+    assert page.evaluate(state) == [True, False]
+    ctx.close()
