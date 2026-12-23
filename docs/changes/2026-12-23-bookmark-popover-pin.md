@@ -1,6 +1,7 @@
 ---
 date: 2026-12-23
 branch: feat/bookmark-popover-1009
+pr: 1061
 title: "feat: 태블릿의 북마크 팝오버와 핀"
 ---
 
