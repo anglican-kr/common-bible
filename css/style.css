@@ -305,6 +305,9 @@
 @media (min-width: 700px) and (min-height: 600px) {
   .drop-panel { --bg: var(--paper); }
 }
+/* 시트와 큰 화면의 떠 있는 오른쪽 패널의 바탕은 절기의 바탕색이다(이슈 #1037, ADR-097 §3). 문서 뿌리에서 정해, 위에서 종이 색으로 되돌린 --bg와
+   상관없이 절기의 바탕을 물려받는다. */
+:root { --sheet-bg: var(--bg); }
 
 html {
   font-size: 18px;
@@ -10401,7 +10404,7 @@ body.bm-select-active .bm-reading-folder a {
   --bg: var(--paper);
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   position: fixed;
-  z-index: 60;
+  z-index: 73;   /* over the covering profile editor panel (72, ADR-097 §5) */
   display: flex;
   flex-direction: column;
   min-width: 11rem;
@@ -10556,12 +10559,20 @@ body.bm-select-active .bm-reading-folder a {
   max-height: none;
   padding-bottom: 0;
   z-index: 19;   /* under the top bar (#sticky-group, 20): a panel beside the screen never covers the bar or its popovers */
-  background: var(--paper);
+  /* The season's background (issue #1037): the panel is told from the screen by its border, shadow and the 12px gap. */
+  background: var(--sheet-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-modal);
   box-shadow: var(--shadow-drawer);
   overflow: hidden;
-  --bg: var(--paper);
+  --bg: var(--sheet-bg);
+}
+/* Dark: the season's background alone left only a thin border between the panel and the screen (over the month table it
+   read as one surface). The panel takes the floating layers' colour instead, the season's background with 10% white
+   (ADR-088 §4, ADR-097 §3). */
+[data-theme="dark"] :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode] {
+  background: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
+  --bg: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
 }
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode="cover"] {
   top: calc(var(--side-panel-gap) + env(safe-area-inset-top));

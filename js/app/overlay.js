@@ -61,6 +61,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * @property {(() => boolean) | null} [staysOnNavigate]  Asked by a route change (closeAllOverlays) with the new address
    *   already in place: true keeps the open panel open over the new screen. The PC's bookmark panel stays while the reader
    *   moves inside the Bible tab (ADR-097 §7).
+   * @property {(() => (HTMLElement | null)) | null} [returnFocusFallback]  Where focus goes on close when the element it
+   *   would go back to has left the page or is hidden (a screen redrawn under a panel that stayed open).
    * @property {SidePanelOptions | null} [sidePanel]  On the large layout the panel is the floating right panel (ADR-097 §3-§6).
    *   Its mode follows the window, not `modal`: beside the screen as a second column ("dock", 1180px and wider), over the
    *   screen without dimming it ("float"), or over a dimmed screen ("cover", when `cover` says so). Only "cover" blocks the
@@ -74,8 +76,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * @property {(() => boolean) | null} [asSheet]  True where the large layout opens it as its bottom sheet after all (the
    *   citations on a tablet held upright, ADR-097 §5). Asked again when the window turns.
    * @property {(() => void) | null} [onLayoutChange]  Runs after the mode was set again on a crossing of either width, with
-   *   the panel still open — or, when the window became the small layout, instead of setting it (the caller decides
-   *   whether the panel goes on as a sheet, is closed, or becomes a screen).
+   *   the panel still open. When the window became the small layout the panel is its sheet again by then (no mode); the
+   *   hook decides whether it goes on as the sheet, is closed, or becomes a screen.
    */
 
   /** @typedef {"dock" | "float" | "cover"} SidePanelMode */
@@ -99,7 +101,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * `followsAudio` marks a sheet that stays open while the audio engine moves the screen along (ADR-073 §3).
    * `relayout` is set for a side panel (ADR-097): it sets the mode again when the window crosses a width.
    * `staysOnNavigate` keeps an open panel over the new screen when it says so (closeAllOverlays).
-   * @type {{ panel: HTMLElement, controller: { close: () => void, readonly isOpen: boolean }, onNavigateAway: (() => void) | null, blocking: () => boolean, followsAudio: boolean, relayout: (() => void) | null, staysOnNavigate: (() => boolean) | null }[]}
+   * @type {{ panel: HTMLElement, controller: { close: () => void, readonly isOpen: boolean, readonly sideMode: SidePanelMode | null }, onNavigateAway: (() => void) | null, blocking: () => boolean, followsAudio: boolean, relayout: (() => void) | null, staysOnNavigate: (() => boolean) | null }[]}
    */
   const _overlayRegistry = [];
 
@@ -200,6 +202,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       onNavigateAway = null,
       followsAudio = false,
       staysOnNavigate = null,
+      returnFocusFallback = null,
       sidePanel = null,
     } = opts;
     // The right panel's own role and modality, put back on the small layout (a sheet keeps what the markup says).
@@ -301,9 +304,13 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       // calendar sits above every sheet and scrim, so a sheet opened from the screen it pushed down (a citation chip in
       // the lectionary) would otherwise open under it and leave it usable (ADR-058 §3). Before the focus capture below,
       // so focus the closing one hands back is what this one returns to.
+      // A right panel beside or over a usable screen is not such a layer: the dialogs it opens (a confirmation, a new
+      // folder, the chapter picker) open over it and leave it open (ADR-097 §9).
       if (_modal) {
         for (const entry of _overlayRegistry) {
-          if (entry.controller !== controller && entry.controller.isOpen && !entry.blocking()) entry.controller.close();
+          if (entry.controller !== controller && entry.controller.isOpen && !entry.blocking() && !entry.controller.sideMode) {
+            entry.controller.close();
+          }
         }
       }
 
@@ -377,10 +384,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       if (!_open || !sidePanel) return;
       const next = sidePanelMode(sidePanel);
       // Several queries change at one resize (and a turn changes the orientation alone): only a new mode does anything.
+      // Becoming the small layout the panel is its sheet again first (no mode, the markup's role, `modal`); the caller's
+      // hook then decides whether it stays as the sheet, closes or becomes a screen.
       if (next === _sideMode) return;
-      if (!next) {
-        if (sidePanel.onLayoutChange) { sidePanel.onLayoutChange(); return; }
-      }
       const wasModal = _modal;
       // Free what the old mode blocked before the mode (and with it the inert list) changes.
       if (wasModal) setBlocking(false);
@@ -394,7 +400,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
         const target = resolveInitialFocus() ?? panel;
         if (typeof target.focus === "function") target.focus();
       }
-      if (next) sidePanel.onLayoutChange?.();
+      sidePanel.onLayoutChange?.();
     }
 
     function close() {
@@ -417,9 +423,13 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
       if (onClose) onClose();
 
-      if (_returnTarget && typeof _returnTarget.focus === "function") {
+      // A panel kept open over a redrawn screen (staysOnNavigate) finds the button it was opened from gone or hidden: the
+      // caller names where focus goes then (the new screen's button), so it does not fall to <body> (ADR-097 §9).
+      let target = _returnTarget;
+      if (target && (!target.isConnected || !target.getClientRects?.().length) && returnFocusFallback) target = returnFocusFallback();
+      if (target && typeof target.focus === "function") {
         // Guard: a re-render in onClose may have detached the element.
-        try { _returnTarget.focus(); } catch { /* element gone — ignore */ }
+        try { target.focus(); } catch { /* element gone — ignore */ }
       }
       _returnTarget = null;
 

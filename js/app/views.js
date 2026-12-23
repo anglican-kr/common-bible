@@ -815,6 +815,11 @@ function fitTopBar(bar, barStyle) {
   bar.classList.remove("tight");
   const side = () => (bar.clientWidth - widthOf("search-bar")) / 2 - gap;
   if (Math.max(widthOf("header-nav"), widthOf("header-end")) > side() + 0.5) bar.classList.add("tight");
+  syncTabTitles(bar);
+  $title.classList.remove("compact");
+  // The home and the book list have no title row (ADR-097 §2): their heading is only for screen readers, not fitted.
+  const rootClasses = document.documentElement.classList;
+  if (rootClasses.contains("home-view") || rootClasses.contains("book-list-view")) return;
   // The title row's ends, at their drawn widths.
   const endWidth = (/** @type {string} */ sel) =>
     Array.from($title.querySelectorAll(sel)).reduce((w, n) => Math.max(w, n.getBoundingClientRect().width), 0);
@@ -836,7 +841,6 @@ function fitTopBar(bar, barStyle) {
     return text ? Math.max($title.scrollWidth - (parseFloat(titleStyle.paddingLeft) || 0) - (parseFloat(titleStyle.paddingRight) || 0), span) : span;
   };
   const fits = () => contentWidth() <= inner + 0.5;
-  $title.classList.remove("compact");
   const dateText = $title.querySelector(".lect-date .fit-text");
   if (dateText instanceof HTMLElement) {
     for (const len of [0, 1, 2]) {
@@ -846,7 +850,10 @@ function fitTopBar(bar, barStyle) {
   } else if (!fits()) {
     $title.classList.add("compact");
   }
-  // A tab whose label is hidden shows its name on hover; one whose label is visible needs no second copy of it.
+}
+
+/** A tab whose label is hidden shows its name on hover; one whose label is visible needs no second copy of it. @param {HTMLElement} bar */
+function syncTabTitles(bar) {
   for (const tab of bar.querySelectorAll(".header-nav-link")) {
     const label = tab.querySelector(".header-nav-label");
     if (!label) continue;

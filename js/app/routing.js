@@ -862,7 +862,8 @@ async function route(opts) {
       const divLabel = DIVISION_LABELS[division] ?? division;
       updatePageMeta({ title: divLabel, description: `공동번역성서 ${divLabel} 목록` });
       // Closing the list gives focus to the book list's list button (commitBookListTitle has just drawn it).
-      openBookmarkDrawer(null, null, /** @type {HTMLElement | null} */ (document.querySelector("#page-title .title-bookmark-btn")));
+      // The large layout's book list shows its button in the top bar (ADR-097 §2), the phone's in the title.
+      openBookmarkDrawer(null, null, window.visibleBookmarkListBtn?.() ?? null);
       trackPageView(pageView);
       return;
     }

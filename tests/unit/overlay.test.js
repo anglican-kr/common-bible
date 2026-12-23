@@ -1095,3 +1095,28 @@ test("staysOnNavigate: a route change keeps the panel open while it says so", ()
   env.closeAllOverlays();
   assert.equal(ov.isOpen, false);
 });
+
+test("sidePanel: a dialog opened over a panel that does not block leaves it open (ADR-097 §9); a drop-down still closes", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  const panel = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false } });
+  const drop = env.createOverlay({ panel: new env.StubEl(), modal: false });
+  panel.open();
+  drop.open();
+  const confirm = env.createOverlay({ panel: new env.StubEl() });
+  confirm.open();
+  assert.equal(panel.isOpen, true, "the right panel stays under the dialog");
+  assert.equal(drop.isOpen, false, "a non-blocking drop-down is still one layer and closes (ADR-058 §3)");
+});
+
+test("returnFocusFallback: a button redrawn while the panel stayed open gets focus from the fallback", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  const oldBtn = new env.StubEl("button");
+  const newBtn = new env.StubEl("button");
+  const ov = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false }, returnFocusFallback: () => newBtn });
+  ov.open(oldBtn);
+  oldBtn.isConnected = false;   // the route drew the screen again
+  ov.close();
+  assert.equal(env.getActive(), newBtn);
+});

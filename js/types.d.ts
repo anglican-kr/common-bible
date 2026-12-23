@@ -1769,6 +1769,8 @@ export interface OverlayOptions {
   sidePanel?: { cover?: boolean | (() => boolean); asSheet?: (() => boolean) | null; onLayoutChange?: (() => void) | null } | null;
   // 주소가 바뀔 때(closeAllOverlays) 새 주소로 묻는다. 참이면 열린 패널을 새 화면 위에 그대로 둔다(PC의 북마크 패널, ADR-097 §7).
   staysOnNavigate?: (() => boolean) | null;
+  // 닫을 때 돌아갈 요소가 문서에서 빠졌거나 숨었으면(남은 패널 밑에서 화면을 다시 그렸을 때) 대신 포커스를 줄 곳.
+  returnFocusFallback?: (() => HTMLElement | null) | null;
 }
 
 export type SidePanelMode = "dock" | "float" | "cover";
@@ -2388,6 +2390,8 @@ declare global {
     /** 판이 열린 채 다시 그린 상단 바의 새 단추를 판의 단추로 삼는다(calendar.js `adoptPickerTrigger`). 캘린더 모듈을 받기 전에는 없다. */
     adoptCalendarPickerTrigger?: (trigger: HTMLElement, view: "month" | "list" | "lectionary") => boolean;
     closeBookmarkDrawer?: () => void;
+    // 지금 레이아웃에 보이는 북마크 목록 단추(제목 줄의 것, 큰 화면 성서 목록에서는 상단 바의 것, ADR-097 §2)
+    visibleBookmarkListBtn?: () => HTMLElement | null;
     closeSaveModal?: () => void;
     closeNewFolderModal?: () => void;
     closeMergeModal?: () => void;

@@ -3404,6 +3404,8 @@ function ensureBookSheet() {
     sidePanel: { cover: true, onLayoutChange: () => syncAtOnce() },
     // Beside the results it stays open while each pick searches again (the results screen is drawn anew).
     staysOnNavigate: () => atOnce(),
+    // A pick beside the results draws the results again, and the 「책 선택」 it was opened from with them.
+    returnFocusFallback: () => shownPickControl(),
     initialFocus: () => (atOnce() ? tabs.find((t) => t.tab.getAttribute("aria-selected") === "true")?.tab ?? closeBtn : applyBtn),
     onOpen: () => {
       syncAtOnce();

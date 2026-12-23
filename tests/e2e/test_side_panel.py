@@ -405,3 +405,76 @@ def test_lectionary_title_row_ends_with_today_list_and_month(browser):
     labels = page.evaluate("() => [...document.querySelectorAll('#page-title .lect-bar-end > *')].map((n) => n.getAttribute('aria-label') || '')")
     assert labels[1:] == ["목록으로 보기"]
     ctx.close()
+
+
+# ── 리뷰에서 찾은 경우 ──
+
+def test_a_dialog_opened_from_the_panel_leaves_it_open(browser):
+    """§9: 패널 안에서 여는 창(「새 폴더」)은 패널 위에 열리고, 덮지 않는 패널은 열린 채다."""
+    ctx = _ctx(browser, 1280, 800)
+    page = ctx.new_page()
+    _open_chapter(page)
+    _open_list(page)
+    page.click("#bm-add-folder-btn")
+    page.wait_for_selector("#bm-new-folder-modal:not([hidden])")
+    assert page.locator(DRAWER).is_visible()
+    assert page.evaluate("() => document.documentElement.classList.contains('side-docked')")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    assert page.locator("#bm-new-folder-modal").is_hidden()
+    assert page.locator(DRAWER).is_visible(), "Escape closes the dialog only"
+    ctx.close()
+
+
+def test_the_bookmark_panel_becomes_the_sheet_on_the_small_layout(browser):
+    """④ 두 열의 북마크 패널을 연 채 창이 작은 화면이 되면 휴대폰의 시트로 이어 보인다. 화면은 창 전체 폭으로 돌아온다."""
+    ctx = _ctx(browser, 1280, 800)
+    page = ctx.new_page()
+    _open_chapter(page)
+    _open_list(page)
+    page.set_viewport_size({"width": 600, "height": 800})
+    page.wait_for_timeout(400)
+    assert page.locator(DRAWER).is_visible()
+    assert _mode(page, DRAWER) is None
+    assert not page.evaluate("() => document.documentElement.classList.contains('side-docked')")
+    assert page.evaluate("() => getComputedStyle(document.body).paddingRight") == "0px"
+    assert page.get_attribute(DRAWER, "aria-modal") == "true"
+    assert page.locator("#bookmark-scrim").is_visible()
+    ctx.close()
+
+
+def test_verse_select_from_a_panel_kept_open_uses_the_chapter_on_screen(browser):
+    """§7: 패널을 연 채 장을 넘기면 「절 선택」은 지금 보는 장에서 시작한다."""
+    ctx = _ctx(browser, 1280, 800)
+    page = ctx.new_page()
+    _open_chapter(page)
+    _open_list(page)
+    page.evaluate("() => window.navigate('/gen/2')")
+    page.wait_for_function("() => location.pathname === '/gen/2' && document.querySelector('.chapter-text .verse')")
+    page.wait_for_timeout(300)
+    page.click(f"{DRAWER} [aria-label='더 보기']")
+    page.click("text=절 선택")
+    page.wait_for_function("() => window.readingContext.verseSelectMode")
+    assert page.evaluate("() => [window.readingContext.bookId, window.readingContext.chapter]") == ["gen", 2]
+    ctx.close()
+
+
+def test_closing_a_panel_kept_over_a_new_screen_gives_focus_to_its_new_button(browser):
+    """§9: 성서 목록의 상단 바에서 연 패널을 연 채 장으로 가면, 닫을 때 그 장의 목록 단추로 포커스가 간다. 그 단추는 열린 상태를 알린다."""
+    ctx = _ctx(browser, 1280, 800)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/old_testament")
+    page.wait_for_selector("#header-list-slot .title-bookmark-btn", timeout=20_000)
+    page.click("#header-list-slot .title-bookmark-btn")
+    page.wait_for_selector(f"{DRAWER}:not([hidden])")
+    page.evaluate("() => window.navigate('/gen/1')")
+    page.wait_for_selector(".chapter-text .verse", timeout=20_000)
+    page.wait_for_timeout(300)
+    assert page.get_attribute("#page-title .title-bookmark-btn", "aria-expanded") == "true"
+    page.focus(f"{DRAWER} #bookmark-drawer-close")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(400)
+    assert page.locator(DRAWER).is_hidden()
+    assert page.evaluate("() => document.activeElement.matches('#page-title .title-bookmark-btn')")
+    assert page.get_attribute("#page-title .title-bookmark-btn", "aria-expanded") == "false"
+    ctx.close()

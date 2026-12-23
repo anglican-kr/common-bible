@@ -1910,8 +1910,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // Re-render keeps focus on the panel; action buttons dismiss the panel via closeSettings before opening modals /
     // OAuth.
     function rebuild() {
+      // Beside a usable screen (ADR-097 §5) focus may be elsewhere — the reader typing in the search field when a sync redraws
+      // the panel: only focus that was in the panel is kept in it.
+      const hadFocus = popover.contains(document.activeElement);
       buildSettingsSections(body, { rerender: rebuild, dismiss: closeSettings });
-      if (!popover.hidden) {
+      if (!popover.hidden && hadFocus) {
         // Move focus to the popover container so re-renders (e.g. drive sync
         // state updates) don't leave focus on a removed node. Pointer-driven
         // programmatic focus on a tabindex="-1" container does not match

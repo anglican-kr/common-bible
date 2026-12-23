@@ -223,12 +223,15 @@ function _setBookmarkBtnIcon(svg, withPlus) {
  * @returns {HTMLButtonElement}
  */
 function buildBookmarkListBtn(bookId = null, chapter = null) {
+  // The list stayed open while the screen changed (ADR-097 §7): its 「절 선택」 is for the chapter drawn now.
+  if (drawerOverlay.isOpen) _drawerChapter = bookId && chapter != null ? { bookId, chapter } : null;
   const btn = /** @type {HTMLButtonElement} */ (el("button", {
     className: "title-bookmark-btn",
     "aria-label": "북마크 목록",
     "aria-haspopup": "dialog",
     "aria-controls": "bookmark-drawer",
-    "aria-expanded": "false",
+    // A list that stayed open over this new screen (the PC's panel, ADR-097 §7) is open for its button too.
+    "aria-expanded": drawerOverlay.isOpen ? "true" : "false",
     type: "button",
   }));
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -295,6 +298,13 @@ function unlockPage() {
 function drawerStays() {
   return drawerStaysFor(location.pathname);
 }
+/** The list button the layout shows now: the title row's, or the large book list's in the top bar. @returns {HTMLElement | null} */
+function visibleListBtn() {
+  const btn = Array.from(document.querySelectorAll(".title-bookmark-btn")).find((b) => b.getClientRects().length > 0);
+  return btn instanceof HTMLElement ? btn : null;
+}
+window.visibleBookmarkListBtn = visibleListBtn;
+
 /** @param {string} path */
 function drawerStaysFor(path) {
   const mode = drawerOverlay.sideMode;
@@ -312,15 +322,18 @@ const drawerOverlay = createOverlay({
     cover: false,
     // Crossing into or out of the small layout: the sheet locks the page, the panel frees it.
     onLayoutChange: () => {
-      document.body.classList.toggle("bm-list-open", !drawerOverlay.sideMode);
+      document.body.classList.toggle("bm-list-open", drawerOverlay.sideMode !== "dock");
       if (drawerOverlay.sideMode) unlockPage();
       else lockPage();
     },
   },
   staysOnNavigate: () => drawerStays(),
+  // Kept open over a redrawn screen, the button it was opened from is gone: the new screen's visible list button.
+  returnFocusFallback: () => visibleListBtn(),
   onOpen: () => {
-    // 목록이 열린 동안 리본을 숨긴다(ADR-096 §1). 큰 화면의 패널은 본문 옆에 있으므로 그대로 둔다(ADR-097 §7)
-    document.body.classList.toggle("bm-list-open", !drawerOverlay.sideMode);
+    // 목록이 열린 동안 리본을 숨긴다(ADR-096 §1). 두 열의 패널은 본문 옆에 있으므로 그대로 둔다(ADR-097 §7). 두 열이 아닌 큰 화면의
+    // 패널은 읽기 칸의 오른쪽 위를 덮어 리본이 패널의 모서리 위에 걸린다
+    document.body.classList.toggle("bm-list-open", drawerOverlay.sideMode !== "dock");
     if (_bookmarkDrawerCloseTimer) { clearTimeout(_bookmarkDrawerCloseTimer); _bookmarkDrawerCloseTimer = null; }
     $bookmarkDrawer.classList.remove("drawer-closing"); // cancel any in-flight close anim
     if (!drawerOverlay.sideMode) lockPage();
