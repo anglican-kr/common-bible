@@ -770,3 +770,51 @@ def test_재생_기록은_살아_있는_앞_페이지가_새_페이지의_줄을
     assert len(starts) == 2 and starts[0].split()[1] != starts[1].split()[1], lines   # two pages, two marks
     assert "앞 페이지가 나중에 적은 줄" in lines[-1]
     ctx.close()
+
+
+@pytest.mark.parametrize("shortcuts", [True, False])
+def test_스페이스_키의_재생은_키보드_단축키_설정을_따른다(browser, shortcuts):
+    """스페이스 키로 재생하는 것은 글자 키 하나로 된 단축키다. 설정 「키보드 단축키」를 끄면 동작하지 않는다(ADR-091 §8, WCAG 2.1.4)."""
+    off = "" if shortcuts else "\nlocalStorage.setItem('bible-key-shortcuts', '0');"
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO + off)
+    page.evaluate(_NATURAL_PLAYER)
+    page.evaluate("() => document.activeElement?.blur()")
+    page.keyboard.press("Space")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => window.__audio.paused") is (not shortcuts)
+    ctx.close()
+
+
+def test_스페이스_키의_재생은_ctrl과_함께_누르면_동작하지_않는다(browser):
+    """Ctrl+Space는 입력기를 바꾸는 키다. 글자 키 단축키는 수식 키 없이 눌렀을 때만 동작한다(ADR-091 §8)."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate(_NATURAL_PLAYER)
+    page.evaluate("() => document.activeElement?.blur()")
+    page.keyboard.press("Control+Space")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => window.__audio.paused") is True
+    ctx.close()
+
+
+def test_스페이스_키는_초점을_받은_칩에서는_재생을_바꾸지_않는다(browser):
+    """주석 칩(span role=button)처럼 스페이스 키를 스스로 받는 곳에 초점이 있으면 그 키는 칩의 것이다. 재생을 함께 바꾸지 않는다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate(_NATURAL_PLAYER)
+    page.evaluate("""() => { const s = document.createElement('span'); s.setAttribute('role', 'button'); s.tabIndex = 0;
+        s.id = 'probe-chip'; s.textContent = 'x'; document.querySelector('article.chapter-text').appendChild(s); s.focus(); }""")
+    page.keyboard.press("Space")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => window.__audio.paused") is True
+    ctx.close()
+
+
+def test_스페이스_키는_링크에_초점이_있어도_재생을_바꾼다(browser):
+    """링크는 스페이스 키를 스스로 받지 않는다. 다음 장 링크에 초점이 남아 있어도 스페이스 키는 재생을 바꾼다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate(_NATURAL_PLAYER)
+    page.evaluate("""() => { const a = document.createElement('a'); a.href = '/gen/2'; a.id = 'probe-link'; a.textContent = 'x';
+        document.querySelector('article.chapter-text').appendChild(a); a.focus(); }""")
+    page.keyboard.press("Space")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => window.__audio.paused") is False
+    ctx.close()

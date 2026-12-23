@@ -3772,6 +3772,8 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   .search-kbd,
   .search-keys { display: none; }
 }
+/* 설정 「키보드 단축키」를 끄면 글자 키 하나로 된 단축키의 표시(「/」, 「?」)를 숨긴다(ADR-091 §8). 「Enter」, 「Esc」, 「↑↓」는 그대로다 */
+.key-shortcuts-off .key-shortcut-hint { display: none; }
 
 /* ── The panel under a search field (ADR-091 §1) ──
    상단 바의 검색 창 아래에서는 떠 있는 팝오버(.search-panel-popover), 휴대폰의 위쪽 입력창 아래에서는 화면 안의 줄(.search-panel-inline)이다. */

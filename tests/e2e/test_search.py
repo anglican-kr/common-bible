@@ -20,7 +20,7 @@ import pytest
 
 from .conftest import (
     ADD_STYLE_RULE, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, RECORD_ANNOUNCEMENTS, assert_sheet_close_button, emulate_status_bar,
-    pseudo_session, style_in_state, wait_app_ready,
+    open_settings, pseudo_session, style_in_state, wait_app_ready,
 )
 
 BASE_URL = "http://localhost:8080"
@@ -2817,6 +2817,78 @@ def test_slash_and_question_keys_open_the_search_field(desktop_context):
     page.wait_for_selector("#search-panel:not([hidden]) .search-guide-head", timeout=5_000)
     assert page.evaluate("document.activeElement.id") == "search-input"
 
+
+
+def _set_key_shortcuts(page, on: bool):
+    """큰 화면의 설정 패널에서 「키보드 단축키」 스위치를 켜거나 끄고 패널을 닫는다."""
+    popover = open_settings(page)
+    switch = popover.get_by_role("switch", name="키보드 단축키")
+    if switch.is_checked() is not on:
+        switch.click()
+    assert switch.is_checked() is on
+    page.keyboard.press("Escape")
+    popover.wait_for(state="hidden")
+
+
+def test_key_shortcuts_switch_turns_off_slash_and_question_keys(desktop_context):
+    """설정 「키보드 단축키」를 끄면 「/」와 「?」가 동작하지 않고, 검색 창의 「/」 표시와 검색 방법의 「?」 표시를 숨긴다. 「Enter」, 「Esc」
+    표시와 Esc, 화살표 키는 그대로다. 다시 켜면 돌아온다. 값은 이 기기에만 저장한다(ADR-091 §8, WCAG 2.1.4)."""
+    page = desktop_context.new_page()
+    page.goto(f"{BASE_URL}/gen/1")
+    page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
+    hint = "() => getComputedStyle(document.querySelector('#search-bar > .search-key-hint')).display"
+    assert page.evaluate(hint) != "none"
+    shown = "(s) => getComputedStyle(document.querySelector(s)).display"
+    page.evaluate("localStorage.setItem('bible-search-history', JSON.stringify([{ q: '사랑', ts: Date.now() }]))")
+    page.locator("#search-input").click()
+    page.wait_for_selector("#search-panel:not([hidden]) .search-guide-link", timeout=5_000)
+    assert page.evaluate(shown, "#search-panel .search-guide-link > kbd") != "none"   # 키보드가 있는 기기에서는 보인다
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#search-panel", state="hidden", timeout=5_000)
+    _set_key_shortcuts(page, False)
+    assert page.evaluate("localStorage.getItem('bible-key-shortcuts')") == "0"
+    assert page.evaluate(hint) == "none"
+    page.evaluate("document.activeElement.blur()")
+    for key in ("/", "?"):
+        page.locator("body").press(key)
+        page.wait_for_timeout(150)
+        assert page.evaluate("document.activeElement.id") != "search-input", key
+        assert page.locator("#search-panel").is_hidden(), key
+    # 검색 창은 눌러서 열고, 패널의 「검색 방법」 줄과 그 제목 옆의 「?」 표시는 숨는다. 화살표 키와 Esc는 그대로 동작한다
+    page.locator("#search-input").click()
+    page.wait_for_selector("#search-panel:not([hidden]) .search-guide-link", timeout=5_000)
+    assert page.evaluate(shown, "#search-panel .search-guide-link > kbd") == "none"
+    page.locator("#search-panel .search-guide-link").click()
+    page.wait_for_selector("#search-panel .search-guide-head", timeout=5_000)
+    assert page.evaluate(shown, "#search-panel .search-guide-head > kbd") == "none"
+    page.locator("#search-input").focus()
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("!!document.activeElement.closest('#search-panel')")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#search-panel", state="hidden", timeout=5_000)
+    # 다시 켜면 「/」가 검색 창으로 간다
+    _set_key_shortcuts(page, True)
+    assert page.evaluate("localStorage.getItem('bible-key-shortcuts')") is None
+    assert page.evaluate(hint) != "none"
+    page.evaluate("document.activeElement.blur()")
+    page.locator("body").press("/")
+    assert page.evaluate("document.activeElement.id") == "search-input"
+
+
+def test_key_shortcuts_off_hides_the_inpage_slash_hint(mobile_context):
+    """휴대폰의 위쪽 입력창도 「키보드 단축키」를 끄면 「/」 표시를 숨긴다(ADR-091 §8)."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE_URL}/settings")
+    page.wait_for_selector(".settings-view .settings-section", timeout=20_000)
+    hint = "() => getComputedStyle(document.querySelector('#search-inpage-bar .search-key-hint')).display"
+    page.evaluate("window.navigate('/search')")
+    page.wait_for_selector("#search-inpage-bar .search-key-hint", state="attached", timeout=10_000)
+    assert page.evaluate(hint) != "none"
+    page.evaluate("window.navigate('/settings')")
+    page.locator(".settings-view").get_by_role("switch", name="키보드 단축키").click()
+    page.evaluate("window.navigate('/search')")
+    page.wait_for_selector("#search-inpage-bar .search-key-hint", state="attached", timeout=10_000)
+    assert page.evaluate(hint) == "none"
 
 def test_pagination_shows_page_numbers_and_jumps(desktop_context):
     """쪽 넘기기는 「이전」, 쪽 번호, 「다음」이다. 첫 쪽, 마지막 쪽, 지금 쪽의 앞뒤 두 쪽(큰 화면)을 보이고 사이는 「…」로 줄인다. 번호를

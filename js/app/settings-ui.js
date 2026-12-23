@@ -45,6 +45,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     loadAudioContinuous, saveAudioContinuous,
     loadKeepAwakeMinutes, saveKeepAwakeMinutes, loadKeepAwakeChosen, saveKeepAwakeChosen,
     loadAutoUpdate, saveAutoUpdate,
+    loadKeyShortcuts, saveKeyShortcuts,
     loadDebug, saveDebug, watchDebug,
   } = window.appStorage;
 
@@ -323,6 +324,27 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     document.body.classList.toggle("cites-shown", !!on);
     window.appCitations?.setNoteAnchorsActive(!!on);
   }
+
+  // ── Single-key shortcuts (ADR-091 §8, WCAG 2.1.4) ──
+  // The keys themselves read `loadKeyShortcuts` when pressed (search.js, app.js). This only shows or hides their key
+  // hints (the 「/」 in the search fields, the 「?」 in the search panel): CSS hides `.key-shortcut-hint` under
+  // `html.key-shortcuts-off`. Applied at boot (app.js), by the switch, and when another tab changes the setting.
+  /** @param {boolean} on */
+  function applyKeyShortcuts(on) {
+    document.documentElement.classList.toggle("key-shortcuts-off", !on);
+  }
+  window.addEventListener("storage", (e) => {
+    if (e.key !== null && e.key !== "bible-key-shortcuts") return;
+    const on = loadKeyShortcuts();
+    applyKeyShortcuts(on);
+    // A settings surface open in this tab shows the other tab's choice too, as 「자동 업데이트」 does.
+    for (const sw of document.querySelectorAll('input[role="switch"][aria-label="키보드 단축키"]')) {
+      if (sw instanceof HTMLInputElement) sw.checked = on;
+    }
+  });
+
+  // 「키보드 단축키」 줄의 설명. 켜고 끈 상태와 상관없이 같은 한 줄이다.
+  const KEY_SHORTCUTS_CAPTION = "‘/’와 ‘?’로 검색, 스페이스로 재생";
 
   // ── Launch screen ──
   // Gate fade-out on font readiness so a cold-cache visit does not show
@@ -1757,7 +1779,19 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         systemSection.appendChild(installRow);
       }
 
-      // 「백업 & 동기화」 위, 「앱 설치」가 있으면 그 아래(ADR-045 §2).
+      // 「앱 설치」 바로 아래(ADR-092 §5). 「앱 설치」가 없으면(설치했거나 설치할 수 없는 브라우저) 그 자리, 곧 섹션의 맨 위다. 모든 기기에 둔다(ADR-091 §8). 기기마다 따로라 동기화하지 않는다(사용자 결정 2026-12-23).
+      systemSection.appendChild(makeToggleRow({
+        labelText: "키보드 단축키",
+        checked: loadKeyShortcuts(),
+        getCaption: () => KEY_SHORTCUTS_CAPTION,
+        onToggle: (on) => {
+          saveKeyShortcuts(on);
+          applyKeyShortcuts(on);
+          announce(on ? "키보드 단축키 켜기" : "키보드 단축키 끄기");
+        },
+      }));
+
+      // 「백업 & 동기화」 위, 「키보드 단축키」 아래(ADR-045 §2).
       if (showOffline) {
         for (const node of makeOfflineRows(dismiss)) systemSection.appendChild(node);
       }
@@ -1995,6 +2029,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     applySeasonBg,
     applyCiteShow,
     applyKeepAwake,
+    applyKeyShortcuts,
     dismissLaunchScreen,
     updateThemeMetaColor,
     loadParishOptions,
