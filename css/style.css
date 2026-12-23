@@ -10832,7 +10832,6 @@ a.title-step:focus-visible { background: var(--bg-card); }
   .book-group[data-div="new_testament"] .book-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .book-group .book-list-named { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   @media (min-width: 1180px) {
-    #app:has(> .division-panel) { max-width: 66rem; }
     .division-panel {
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr);

@@ -515,8 +515,7 @@ def test_one_escape_closes_the_chapter_picker_above_the_panel_only(browser):
     page.click("#page-title .title-picker-btn")
     page.wait_for_selector(".chapter-popover:not([hidden])")
     page.keyboard.press("Escape")
-    page.wait_for_timeout(400)
-    assert page.locator(".chapter-popover").is_hidden()
+    page.locator(".chapter-popover").wait_for(state="hidden")   # fades out in 0.4s, as a popover (ADR-099 §3)
     assert page.locator(DRAWER).is_visible()
     page.focus("#bookmark-drawer-close")
     page.keyboard.press("Escape")
@@ -859,11 +858,14 @@ def test_two_columns_leave_a_wide_screen_and_centre_the_column_with_the_panel(br
 
 @pytest.mark.parametrize("width", [1330, 1720])
 def test_the_rows_under_the_title_row_keep_their_line_across_the_window(browser, width):
-    """§4: 패널이 열려도 성서 목록의 구분 탭 줄과 전례독서의 탭 줄은 창 전체 폭이고 아래의 가로선이 끊기지 않는다(사용자 요청 2026-12-23).
-    탭은 화면을 따르고, 패널은 그 줄 아래에서 시작한다."""
+    """§4: 패널이 열려도 전례독서의 탭 줄은 창 전체 폭이고 아래의 가로선이 끊기지 않는다(사용자 요청 2026-12-23).
+    탭은 화면을 따르고, 패널은 그 줄 아래에서 시작한다. 큰 화면의 성서 목록에는 구분 탭 줄이 없다(ADR-099 §5)."""
     ctx = _ctx(browser, width, 820)
     page = ctx.new_page()
-    for path, slot in (("new_testament", "#division-tabs-slot"), ("lectionary", "#lect-tabs-slot")):
+    page.goto(f"{BASE}/new_testament")
+    page.wait_for_selector("#app .book-list", timeout=20_000)
+    assert not page.locator("#division-tabs-slot").is_visible()
+    for path, slot in (("lectionary", "#lect-tabs-slot"),):
         page.goto(f"{BASE}/{path}")
         page.wait_for_selector(f"{slot} .top-tabs", timeout=20_000)
         page.wait_for_timeout(300)
