@@ -342,3 +342,66 @@ def test_mp3를_불러오지_못하면_헤드폰_단추를_빼고_안내를_처�
     assert bar["width"] > 0 and abs(bar["bottom"] - (PC["height"] - 12)) < 1, bar
     assert abs((bar["left"] + bar["right"]) / 2 - PC["width"] / 2) < 1, bar
     ctx.close()
+
+
+def test_떠_있는_바의_Tab_차례는_보이는_차례와_같다(browser):
+    """WCAG 2.4.3, 1.3.2: 손잡이, 앞 장, 재생, 다음 장, 재생 위치, 재생 속도, 타이머, 숨기기. 붙이면 시트의 차례로 돌아간다."""
+    ctx, page = _open(browser)
+    order = """() => [...document.querySelectorAll('#audio-sheet button, #audio-sheet input')]
+      .filter((e) => e.getClientRects().length).map((e) => e.id || e.className.split(' ')[0])"""
+    float_order = ["audio-sheet-move", "audio-sheet-prev", "audio-sheet-play", "audio-sheet-next", "audio-sheet-progress",
+                   "audio-sheet-speed", "audio-sheet-timer", "audio-sheet-close"]
+    assert page.evaluate(order) == float_order
+    lefts = page.evaluate("""(ids) => ids.map((c) => document.querySelector('#audio-sheet #' + c + ', #audio-sheet .' + c)
+      .getBoundingClientRect().left)""", float_order)
+    assert lefts == sorted(lefts), lefts
+    page.locator(MOVE).click()
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    assert page.evaluate(order) == ["audio-sheet-move", "audio-sheet-close", "audio-sheet-progress", "audio-sheet-prev",
+                                    "audio-sheet-play", "audio-sheet-next", "audio-sheet-speed", "audio-sheet-timer"]
+    ctx.close()
+
+
+def test_헤드폰_단추의_포커스는_장을_다시_그려도_남는다(browser):
+    """숨긴 채 재생하다 소리를 따라 다음 장으로 넘어가면 제목 줄을 다시 그린다. 포커스는 새 헤드폰 단추로 간다(WCAG 2.4.3)."""
+    ctx, page = _open(browser)
+    page.locator(HEADPHONE).click()
+    page.wait_for_selector(SHEET, state="hidden")
+    assert page.evaluate("() => document.activeElement.matches('.title-audio-btn')")
+    page.evaluate("() => window.__audio.dispatchEvent(new Event('ended'))")
+    page.wait_for_function("() => location.pathname === '/gen/2'")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => document.activeElement.matches('.title-audio-btn') && document.activeElement.isConnected")
+    ctx.close()
+
+
+def test_두_열이_아닌_창에서_오른쪽_패널을_열면_바는_남은_폭으로_비킨다(browser):
+    """창 1000px에서 북마크 패널은 본문 위에 뜬다. 바는 남은 폭의 가운데로 가고 패널과 겹치지 않는다(ADR-100 §4)."""
+    ctx, page = _open(browser, viewport={"width": 1000, "height": 800})
+    page.locator(".title-bookmark-btn").click()
+    page.wait_for_selector("#bookmark-drawer[data-side-mode='float']:not([hidden])")
+    page.wait_for_timeout(400)
+    bar, drawer = _box(page, SHEET), _box(page, "#bookmark-drawer")
+    assert bar["right"] <= drawer["left"], (bar, drawer)
+    assert page.locator(SHEET).is_visible()
+    ctx.close()
+
+
+def test_타이머_고르기의_바탕은_플레이어의_바탕이다(browser):
+    ctx, page = _open(browser)
+    page.locator("#audio-sheet .audio-sheet-timer").click()
+    colours = page.evaluate("""() => [getComputedStyle(document.querySelector('.audio-timer-picker')).backgroundColor,
+      getComputedStyle(document.getElementById('audio-sheet')).backgroundColor]""")
+    assert colours[0] == colours[1] and colours[0] != "rgba(0, 0, 0, 0)", colours
+    ctx.close()
+
+
+def test_작은_화면이_되면_플레이어_안의_포커스는_바의_열기_단추로_간다(browser):
+    ctx, page = _open(browser)
+    page.locator("#audio-sheet .audio-sheet-next").focus()
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_selector(SHEET, state="hidden")
+    assert page.evaluate("() => document.activeElement.matches('#audio-bar .audio-open-btn')"), \
+        page.evaluate("() => document.activeElement.outerHTML.slice(0, 80)")
+    ctx.close()

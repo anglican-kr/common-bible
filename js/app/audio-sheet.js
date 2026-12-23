@@ -432,6 +432,27 @@ function _paintMoveLabel() {
 }
 
 /**
+ * Put the controls in the order they are drawn, so Tab and a screen reader go the way the eye does (WCAG 2.4.3, 1.3.2).
+ * The sheet and the docked panel: the title and 「닫기」 at the head, then the position, the times, the chapter steps
+ * with play, the speed and the timer. The floating bar is one row from the left: the handle, the chapter steps with play,
+ * the position with its times, the speed, the timer and the hide button, so 「닫기」 moves to the row's end.
+ * @param {PlayerPlace | null} place
+ */
+function _orderForPlace(place) {
+  const body = document.getElementById("audio-sheet-body");
+  const header = document.getElementById("audio-sheet-header");
+  const close = document.getElementById("audio-sheet-close");
+  if (!body || !header || !close || !_ui) return;
+  const transport = /** @type {HTMLElement} */ (_ui.play.parentElement);
+  const times = /** @type {HTMLElement} */ (_ui.elapsed.parentElement);
+  if (place === "float") body.append(transport, _ui.progress, times, _ui.controls, _ui.picker, close);
+  else {
+    body.append(_ui.progress, times, transport, _ui.controls, _ui.picker);
+    header.append(close);
+  }
+}
+
+/**
  * Set the panel up for where it stands now: the small layout's bottom sheet (a non-modal dialog named by its title) or the
  * large layout's player (a named region, ADR-100 §7), floating or docked.
  */
@@ -454,6 +475,7 @@ function _applyPlace() {
   }
   // The timer's choices open in the row's place or over the bar: fold them for the new place.
   _closePicker(false);
+  _orderForPlace(place);
   _positionFloat();
   _paintMoveLabel();
   _syncDock();
@@ -594,12 +616,24 @@ function _attachMoveDrag(move) {
 }
 
 /** The window crossed the large layout, the touch input or the two columns: the player takes the new place. */
+/** The next close is a layout change's: the panel hides at once, with no slide in the new layout's shape. */
+let _instantClose = false;
+
+function _closeAtOnce() {
+  _instantClose = true;
+  _overlay?.close();
+  _instantClose = false;
+}
+
 function _onLayoutChange() {
-  if (!_overlay) return;
+  const open = !!_overlay?.isOpen;
   if (!isLargeLayout()) {
     // The phone has the bar: the player leaves the screen with the large layout. A sheet the user opened stays.
-    if (_overlay.isOpen && _sheetEl().dataset.place) _overlay.close();
-  } else if (!_overlay.isOpen && !_prefs.hidden && document.querySelector("#audio-bar .audio-player")) {
+    if (open && _sheetEl().dataset.place) _closeAtOnce();
+  } else if (open && !_sheetEl().dataset.place && _prefs.hidden) {
+    // The phone's sheet was open, but the user hid the large layout's player (ADR-100 §2).
+    _closeAtOnce();
+  } else if (!open && !_prefs.hidden && document.querySelector("#audio-bar .audio-player")) {
     openPlayerSheet(_headphone());
   }
   _applyPlace();
@@ -645,15 +679,15 @@ function _ensureOverlay() {
       // large layout it goes to the headphone button (ADR-100 §7).
       const active = document.activeElement;
       if (!active || active === document.body || sheet.contains(active)) {
-        const target = sheet.dataset.place
-          ? _headphone()
-          : _returnEl?.isConnected
-            ? _returnEl
-            : /** @type {HTMLElement | null} */ (document.querySelector("#audio-bar .audio-open-btn"));
+        const barOpen = /** @type {HTMLElement | null} */ (document.querySelector("#audio-bar .audio-open-btn"));
+        const headphone = _headphone();
+        // The headphone button is hidden on the small layout: a close for a layout change gives focus to the bar.
+        const target = sheet.dataset.place && headphone?.getClientRects().length
+          ? headphone
+          : _returnEl?.isConnected && _returnEl.getClientRects().length ? _returnEl : barOpen;
         target?.focus();
       }
       _returnEl = null;
-      _syncDock();
     },
     closeTransition: (panel, finalizeHide) => {
       panel.classList.add("audio-sheet-closing");
@@ -664,7 +698,10 @@ function _ensureOverlay() {
         panel.classList.remove("audio-sheet-closing");
         panel.style.height = "";
         panel.style.width = "";
+        // The panels under a docked player move up once it is gone, not under its slide.
+        _syncDock();
       };
+      if (_instantClose) { done(); return; }
       _closeDone = done;
       panel.addEventListener("animationend", done, { once: true });
       _closeTimer = setTimeout(done, 350);
@@ -690,22 +727,24 @@ function _ensureOverlay() {
   if (handle) attachSheetDrag(handle, sheet, { onClose: closePlayerSheet, fitContent: true });
   const move = document.getElementById("audio-sheet-move");
   if (move) _attachMoveDrag(move);
-  if (typeof window.matchMedia === "function") {
-    for (const q of [LARGE_LAYOUT_QUERY, TOUCH_INPUT_QUERY, TWO_COLUMN_QUERY]) {
-      window.matchMedia(q).addEventListener?.("change", _onLayoutChange);
-    }
-  }
-  // A moved bar stays inside a window that shrank or turned (ADR-100 §5); its first place and the top follow by CSS.
-  let resizeFrame = 0;
-  window.addEventListener("resize", () => {
-    if (resizeFrame) return;
-    resizeFrame = requestAnimationFrame(() => {
-      resizeFrame = 0;
-      if (_overlay?.isOpen) { _positionFloat(); _paintMoveLabel(); }
-    });
-  });
   return _overlay;
 }
+
+// From the start, not from the first open: a window that starts small and is widened shows the player at once.
+if (typeof window.matchMedia === "function") {
+  for (const q of [LARGE_LAYOUT_QUERY, TOUCH_INPUT_QUERY, TWO_COLUMN_QUERY]) {
+    window.matchMedia(q).addEventListener?.("change", _onLayoutChange);
+  }
+}
+// A moved bar stays inside a window that shrank or turned (ADR-100 §5); its first place and the top follow by CSS.
+let _resizeFrame = 0;
+window.addEventListener("resize", () => {
+  if (_resizeFrame) return;
+  _resizeFrame = requestAnimationFrame(() => {
+    _resizeFrame = 0;
+    if (_overlay?.isOpen) { _positionFloat(); _paintMoveLabel(); }
+  });
+});
 
 /** @param {HTMLElement | null} [returnFocusEl]  the bar's open button: focus goes back to it on close when it was in the sheet */
 function openPlayerSheet(returnFocusEl) {

@@ -251,6 +251,14 @@ window.addEventListener("audio-timer", (e) => {
 
 const $pageTitle = _$("page-title");
 
+// Whether keyboard focus was last given to the headphone button. Drawing a chapter clears the title row (views.js) and
+// takes the focused button with it, which drops focus to <body> without a focus event anywhere: the new button takes it
+// back (WCAG 2.4.3), as the bar's controls do (focusedBarControl).
+let _headphoneHadFocus = false;
+document.addEventListener("focusin", (e) => {
+  _headphoneHadFocus = e.target instanceof Element && e.target.classList.contains("title-audio-btn");
+});
+
 /**
  * Put the headphone button at the title row's left end (ADR-097 §2, ADR-100 §2), once per drawn title: the large layout's
  * way to show and hide the player. CSS hides it on the small layout, where the bar does that.
@@ -264,6 +272,8 @@ function _ensureHeadphone() {
   }, icon);
   btn.addEventListener("click", toggleLargePlayer);
   $pageTitle.prepend(btn);
+  const active = document.activeElement;
+  if (_headphoneHadFocus && (!active || active === document.body)) btn.focus({ preventScroll: true });
   // The title row keeps its middle clear of its ends (views.js fitTopBar): measure it with the button.
   window.applyTitleCompactness?.();
 }

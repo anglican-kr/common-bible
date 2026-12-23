@@ -10460,7 +10460,7 @@ html.side-docked #chapter-ribbon {
 /* ── 큰 화면의 플레이어(ADR-100) ──
    큰 화면에는 오디오 바가 없다. 제목 줄 왼쪽 끝의 헤드폰 단추(audio-player.js)가 플레이어(#audio-sheet)를 보이고 숨긴다. audio-sheet.js가
    자리를 `data-place`에 적는다: 떠 있는 한 줄짜리 바(float, 태블릿과 PC), PC의 오른쪽 끝에 붙인 패널(dock). 바탕은 시트의 규칙대로 절기의
-   바탕색이고(`--sheet-bg`), 다크에서는 오른쪽 패널처럼 흰색 10%를 섞는다(이슈 #1037, ADR-097 §3). 상단 바 아래(z 19)에 서서 그 위의 창과 시트가 덮는다. */
+   바탕색이고(`--sheet-bg`), 다크에서는 오른쪽 패널처럼 흰색 10%를 섞는다(이슈 #1037, ADR-097 §3). 오른쪽 패널(z 19)과 상단 바 아래(z 18)에 서서 그 위의 창과 시트가 덮는다. */
 :root { --player-float-w: min(40rem, calc(100vw - 2 * var(--side-panel-gap))); }
 html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(--side-panel-gap)); }
 
@@ -10481,7 +10481,7 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
 /* Shown: lightly filled, as the top bar's tab that is on. */
 .title-audio-btn[aria-expanded="true"] { background: color-mix(in srgb, var(--text) 10%, transparent); }
 @media (hover: hover) {
-  .title-audio-btn:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+  .title-audio-btn:not([aria-expanded="true"]):hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 }
 .title-audio-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* The phone's bar shows and opens the player (ADR-100 §1). */
@@ -10514,7 +10514,7 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
     max-width: var(--player-float-w);
     margin: 0;
     padding: var(--space-1) var(--space-4);
-    z-index: 19;
+    z-index: 18;
     background: var(--sheet-bg);
     border: 1px solid var(--border);
     border-radius: var(--radius-pill);
@@ -10536,7 +10536,7 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
   #audio-sheet[data-place] {
     margin: 0;
     max-width: none;
-    z-index: 19;
+    z-index: 18;   /* under the right panels (19), which may stand over the floating bar's right end */
     padding-bottom: 0;
     border: 1px solid var(--border);
   }
@@ -10597,8 +10597,17 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
     box-shadow: var(--shadow-2);
     font-size: var(--font-2xs);
   }
-  /* The reading column's centre while a panel or the docked player stands beside it (ADR-097 §4). */
-  html.side-docked #audio-sheet[data-place="float"]:not([data-at="free"]) { left: calc((100% - var(--side-dock-space)) / 2); }
+  /* The reading column's centre while a panel or the docked player stands beside it (ADR-097 §4). A right panel that floats
+     over the screen (a window under two columns) takes the same room: the bar moves into what is left and narrows to it,
+     down to the width its controls need. Where even that is wider than what is left (a tablet held upright), the panel
+     stands over the bar's right end (z-index below), so the panel stays usable and the bar can be moved. */
+  html.side-docked #audio-sheet[data-place="float"]:not([data-at="free"]),
+  html:has(.side-panel[data-side-mode="float"]:not([hidden])) #audio-sheet[data-place="float"]:not([data-at="free"]) {
+    left: calc((100% - var(--side-dock-space)) / 2);
+  }
+  html:has(.side-panel[data-side-mode="float"]:not([hidden])) #audio-sheet[data-place="float"] {
+    width: min(40rem, max(27rem, calc(100vw - var(--side-dock-space) - 2 * var(--side-panel-gap))));
+  }
   #audio-sheet[data-place="float"][data-at="top"] { top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap)); bottom: auto; }
   #audio-sheet[data-place="float"][data-at="free"] { translate: none; bottom: auto; }
   #audio-sheet[data-place="float"].audio-sheet-dock-hint { outline: 2px dashed var(--accent); outline-offset: 4px; }
@@ -10654,7 +10663,13 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
     border-color: transparent;
     border-radius: var(--radius-pill);
   }
-  #audio-sheet[data-place="float"] .audio-sheet-speed { border-color: var(--border); min-height: 2rem; }
+  /* The speed's pill is drawn on its value, inside the 44px target. */
+  #audio-sheet[data-place="float"] .audio-sheet-speed { padding: 0; }
+  #audio-sheet[data-place="float"] .audio-sheet-speed-value {
+    padding: var(--space-0_5) var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+  }
   #audio-sheet[data-place="float"] :is(.audio-sheet-speed-name, .audio-sheet-timer-name) { display: none; }
   #audio-sheet[data-place="float"] :is(.audio-sheet-speed-value, .audio-sheet-timer-value) { font-size: var(--font-sm); }
   #audio-sheet[data-place="float"] .audio-sheet-timer:not(.is-on) .audio-sheet-timer-value { display: none; }
@@ -10667,7 +10682,7 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
     width: min(26rem, calc(100vw - 2 * var(--side-panel-gap)));
     margin: 0;
     padding: var(--space-3) var(--space-4) var(--space-4);
-    background: inherit;
+    background: var(--bg);   /* the player's background (`--bg` is the sheet's there, the dark floating layer's in dark) */
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-2);

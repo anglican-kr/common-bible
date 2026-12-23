@@ -60,7 +60,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    *   (`route({ followsAudio })`), and that `anyOverlayShown({ exceptFollowsAudio })` does not count (ADR-073 §3).
    * @property {(() => boolean) | null} [staysOnNavigate]  Asked by a route change (closeAllOverlays) with the new address
    *   already in place: true keeps the open panel open over the new screen. The PC's bookmark panel stays while the reader
-   *   moves inside the Bible tab (ADR-097 §7).
+   *   moves inside the Bible tab (ADR-097 §7). Also asked when a blocking overlay opens: true keeps a non-blocking one
+   *   open under it (the large layout's player, ADR-100 §7).
    * @property {(() => (HTMLElement | null)) | null} [returnFocusFallback]  Where focus goes on close when the element it
    *   would go back to has left the page or is hidden (a screen redrawn under a panel that stayed open).
    * @property {SidePanelOptions | null} [sidePanel]  On the large layout the panel is the floating right panel (ADR-097 §3-§6).
