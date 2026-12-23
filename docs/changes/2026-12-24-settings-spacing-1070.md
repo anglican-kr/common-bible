@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/settings-spacing-1070
+pr: 1073
 title: "style: 설정 줄의 간격을 iOS 설정만큼 넉넉하게"
 ---
 
