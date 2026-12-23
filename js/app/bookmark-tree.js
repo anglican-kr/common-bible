@@ -137,6 +137,46 @@ function _buildSelectCircle() {
   return el("span", { className: "bm-select-circle", "aria-hidden": "true" }, svg);
 }
 
+/**
+ * The row's 「더 보기」 for a touch screen in the large layout (ADR-096 §8): a tap shows the row's 수정 and 삭제
+ * (`.bm-item-actions`), another tap or a tap elsewhere in the list hides them. Hidden by CSS on a phone (rows swipe) and
+ * with a mouse (the buttons show on hover).
+ * @param {string} label @param {HTMLElement} row
+ */
+function _buildRowMore(label, row) {
+  const btn = el("button", { className: "bm-row-more", type: "button", "aria-label": `${label} 더 보기`, "aria-expanded": "false" });
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "currentColor");
+  svg.setAttribute("aria-hidden", "true");
+  for (const cx of [6, 12, 18]) {
+    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    dot.setAttribute("cx", String(cx));
+    dot.setAttribute("cy", "12");
+    dot.setAttribute("r", "1.6");
+    svg.appendChild(dot);
+  }
+  btn.appendChild(svg);
+  btn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();   // not the row's own tap (a folder opens, a bookmark goes to its chapter)
+    const open = !row.classList.contains("bm-more-open");
+    closeRowMore();
+    row.classList.toggle("bm-more-open", open);
+    btn.setAttribute("aria-expanded", String(open));
+  });
+  return btn;
+}
+
+/** Hide every row's revealed 수정 and 삭제 (the large layout's touch 「더 보기」). @param {EventTarget | null} [except] */
+function closeRowMore(except = null) {
+  for (const row of document.querySelectorAll(".bm-more-open")) {
+    if (except instanceof Node && row.contains(except)) continue;
+    row.classList.remove("bm-more-open");
+    row.querySelector(".bm-row-more")?.setAttribute("aria-expanded", "false");
+  }
+}
+
 /** @param {BookmarkTreeBookmark} bm @param {number} depth @returns {HTMLLIElement} */
 function _buildBookmarkItem(bm, depth) {
   const li = el("li", { role: "treeitem", className: "bm-bookmark", "data-id": bm.id, tabIndex: "-1" });
@@ -207,6 +247,7 @@ function _buildBookmarkItem(bm, depth) {
   content.appendChild(typeIcon);
   content.appendChild(link);
   content.appendChild(actions);
+  content.appendChild(_buildRowMore(bm.label ?? "", row));
   content.appendChild(_buildDragHandle());
   row.appendChild(del);
   row.appendChild(edit);
@@ -327,7 +368,7 @@ function _buildFolderItem(folder, depth) {
   const name = el("span", { className: "bm-folder-name" }, folder.name);
   row.addEventListener("click", (e) => {
     const t = e.target;
-    if (t instanceof Element && t.closest(".bm-item-actions, .bm-swipe-action, .bm-folder-read-btn")) return;
+    if (t instanceof Element && t.closest(".bm-item-actions, .bm-swipe-action, .bm-folder-read-btn, .bm-row-more")) return;
     // Select mode: tapping a folder row toggles its selection (cascades to its
     // subtree) rather than expanding/collapsing.
     if (_bmSelectMode) { _toggleBmSelect(folder.id); return; }
@@ -403,6 +444,7 @@ function _buildFolderItem(folder, depth) {
   content.appendChild(name);
   content.appendChild(_buildFolderReadBtn(folder));
   content.appendChild(actions);
+  content.appendChild(_buildRowMore(folder.name ?? "", row));
   content.appendChild(_buildDragHandle());
   row.appendChild(del);
   row.appendChild(edit);
@@ -644,6 +686,7 @@ function _toggleFolder(li) {
 // so app.js doesn't reach into the module's private `_swipedRow` state.
 $bookmarkDrawerBody.addEventListener("pointerdown", (e) => {
   closeSwipedRowIfOutside(e.target);
+  closeRowMore(e.target);
 });
 
 $bookmarkDrawerBody.addEventListener("keydown", (e) => {

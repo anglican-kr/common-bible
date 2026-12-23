@@ -379,26 +379,25 @@
     </div>
   </div>
 
-  <!-- ── Verse Selection Action Bar (ADR-010; ADR-030 형식 통일) ──
-       탭 dock 미러: 투명 flex dock = [아이콘 글래스 pill] + [취소 글래스 원형].
-       선택 카운트는 캡슐 위 부유 글래스 칩(aria-live). 기존 ID 는 e2e·inert 셀렉터
-       호환을 위해 모두 보존하고, pill 래퍼와 노트 슬롯만 새로 추가한다. 아이콘은
-       탭 아이콘과 동일 stroke 언어(round cap/join). 북마크·복사는 disabled 속성(선택 0
-       일 때), 노트는 후속 기능 placeholder 라 aria-disabled. -->
-  <div id="verse-select-bar" hidden>
+  <!-- ── 절 선택 바(ADR-096 §7) ──
+       마지막으로 고른 절 가까이에 뜨는 작은 바다. [손잡이][고른 절][북마크][복사][모두 풀기]가 한 줄의 유리 알약에 있다.
+       bookmark-verse-select.js가 자리(top)를 잡는다. 손잡이를 끌어 위아래로 옮기고, 누르면 고른 절의 아래와 위를 번갈아 간다
+       (WCAG 2.5.7). 고른 절은 라이브 영역이다. 북마크와 복사는 고른 절이 없으면 disabled, 노트는 뒤의 기능의 자리(hidden)다. -->
+  <div id="verse-select-bar" role="toolbar" aria-label="절 선택" hidden>
+    <button id="verse-select-handle" type="button" aria-label="선택 바 옮기기">
+      <svg class="va-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="7" r="1.4"/><circle cx="15" cy="7" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="17" r="1.4"/><circle cx="15" cy="17" r="1.4"/></svg>
+    </button>
     <span id="verse-select-count" aria-live="polite">구절을 눌러서 선택</span>
-    <div class="verse-action-pill">
-      <button id="verse-select-bookmark-btn" class="verse-action-btn" type="button" disabled aria-label="북마크에 저장">
-        <svg class="va-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4.5h12a1 1 0 0 1 1 1V21l-7-4.7L5 21V5.5a1 1 0 0 1 1-1Z"/></svg>
-      </button>
-      <button id="verse-select-copy-btn" class="verse-action-btn" type="button" disabled aria-label="복사">
-        <svg class="va-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
-      </button>
-      <!-- 노트 작성 슬롯 — 기능 보류로 1.7.0 까지 hidden(절 선택 pill 은 2슬롯으로 축소). -->
-      <button id="verse-select-note-btn" class="verse-action-btn" type="button" aria-disabled="true" aria-label="노트 (준비 중)" hidden>
-        <svg class="va-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="4" width="15" height="16" rx="2.2"/><path d="M8.5 9h7"/><path d="M8.5 12.5h7"/><path d="M8.5 16h4"/></svg>
-      </button>
-    </div>
+    <button id="verse-select-bookmark-btn" class="verse-action-btn" type="button" disabled aria-label="북마크에 저장">
+      <svg class="va-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4.5h12a1 1 0 0 1 1 1V21l-7-4.7L5 21V5.5a1 1 0 0 1 1-1Z"/></svg>
+    </button>
+    <button id="verse-select-copy-btn" class="verse-action-btn" type="button" disabled aria-label="복사">
+      <svg class="va-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+    </button>
+    <!-- 노트 작성 슬롯 — 기능 보류로 1.7.0 까지 hidden(절 선택 pill 은 2슬롯으로 축소). -->
+    <button id="verse-select-note-btn" class="verse-action-btn" type="button" aria-disabled="true" aria-label="노트 (준비 중)" hidden>
+      <svg class="va-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="4" width="15" height="16" rx="2.2"/><path d="M8.5 9h7"/><path d="M8.5 12.5h7"/><path d="M8.5 16h4"/></svg>
+    </button>
     <button id="verse-select-cancel-btn" type="button" aria-label="선택 취소">
       <svg class="va-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6 18 18M18 6 6 18"/></svg>
     </button>
