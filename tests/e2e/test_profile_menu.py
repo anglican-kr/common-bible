@@ -364,7 +364,7 @@ def test_logout_opens_the_logout_dialog(browser):
             "이 기기에서 Google 계정 연결을 끊고 동기화를 멈춥니다. 이 기기의 북마크와 기록은 남습니다."
         assert modal.locator("#drive-disconnect-file-question").inner_text() == \
             "이 기기의 동기화 파일도 Drive에서 삭제할까요? 다른 기기의 파일은 남습니다."
-        assert [b.strip() for b in modal.locator("button").all_inner_texts()] == ["파일도 삭제", "파일 유지", "취소"]
+        assert [b.strip() for b in modal.locator("button").all_inner_texts()] == ["파일 유지", "파일도 삭제", "취소"]
         page.locator("#drive-disconnect-cancel").click()
         page.goto(f"{BASE_URL}/settings")
         wait_app_ready(page)

@@ -122,7 +122,7 @@
   --radius: 8px;
   --radius-md: 10px;
   --radius-lg: 12px;
-  --radius-modal: 14px;
+  --radius-modal: 20px;   /* 가운데의 창. 시트와 팝오버와 같은 20px(seasonal-visual-system.md 「모양」, ADR-095 §2) */
   --radius-xl: 16px;
   --radius-pill: 999px;
 
@@ -2768,56 +2768,109 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   left: 50%;
   transform: translate(-50%, -50%);
   z-index: 79;
-  width: min(92vw, 20rem);
   background: var(--bg-card);
   color: var(--text);
   border-radius: var(--radius-modal);
   box-shadow: var(--shadow-4);
-  padding: var(--space-6);
 }
 #drive-disconnect-modal:not([hidden]) { display: block; }
+
+/* ── 확인 창(ADR-095, seasonal-visual-system.md 「확인 창」) ──
+   짧은 글을 읽고 단추로 고르는 가운데 창. 폭 18.1rem(기본 글자 크기에서 326px, 글자 크기를 따른다, ADR-055. 좁은 화면에서는 양옆 24px), 모서리 20px, 안쪽 24px. 단추는 세로로 쌓고 폭을
+   채우며, 문서의 차례(주된 동작이 위, 「취소」가 아래)가 Tab과 스크린 리더의 차례다. 업데이트와 진단 정보 창은 글이 길어 제 폭(26rem)을
+   두고 단추만 같다. */
+#drive-disconnect-modal,
+#bm-merge-modal,
+#bm-confirm-modal,
+#bm-import-modal {
+  width: min(18.1rem, calc(100vw - 2 * var(--space-6)));
+  box-sizing: border-box;
+  padding: var(--space-6);
+}
 
 #drive-disconnect-title,
 #bm-merge-title,
 #bm-confirm-title,
 #bm-move-title,
-#bm-import-title { font-size: var(--font-md); font-weight: 700; margin: 0 0 var(--space-3); }
-#drive-disconnect-body  { font-size: var(--font-sm); margin: 0 0 var(--space-3); color: var(--text-secondary); line-height: var(--leading-snug); }
-#drive-disconnect-file-question { font-size: var(--font-sm); margin: 0 0 var(--space-4); color: var(--text); line-height: var(--leading-snug); font-weight: 500; }
+#bm-import-title { font-size: var(--font-md); font-weight: 700; line-height: var(--leading-snug); margin: 0 0 var(--space-3); }
+#drive-disconnect-body,
+#drive-disconnect-file-question { font-size: var(--font-sm); margin: 0 0 var(--space-3); color: var(--text); line-height: var(--leading-normal); }
 
-#drive-disconnect-actions,
-#bm-merge-actions,
-#bm-confirm-actions,
-#bm-import-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
-
-#drive-disconnect-delete,
-#drive-disconnect-cancel,
-#bm-merge-no,
-#bm-confirm-cancel,
-#bm-move-cancel,
-#bm-import-overwrite,
-#bm-import-cancel {
-  padding: var(--space-2) var(--space-4);
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  font-family: inherit;
-  font-size: var(--font-sm);
-  cursor: pointer;
-  color: var(--text);
+.confirm-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
-#drive-disconnect-cancel { color: var(--text-secondary); }
-
-#drive-disconnect-keep,
-#bm-merge-yes {
+.confirm-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 48px;
+  box-sizing: border-box;
   padding: var(--space-2) var(--space-4);
-  background: var(--accent);
-  color: var(--bg);
-  border: none;
-  border-radius: var(--radius);
+  border-radius: 14px;
   font-family: inherit;
-  font-size: var(--font-sm);
+  font-size: var(--font-base);
+  font-weight: 600;
+  line-height: var(--leading-snug);
+  text-align: center;
   cursor: pointer;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+/* 주된 동작: 채움 단추의 색(히어로의 단추와 같다). */
+.confirm-btn--fill {
+  background: var(--solid);
+  color: var(--on-solid);
+  border: 1.5px solid var(--solid);
+}
+/* 다른 선택: 본문 색의 테두리. */
+.confirm-btn--outline {
+  background: none;
+  color: var(--text);
+  border: 1.5px solid var(--text);
+}
+/* 되돌릴 수 없는 삭제: 삭제 색의 테두리와 글자. 채우지 않는다. 다크의 --danger-border는 카드 바탕과의 대비가 3:1에 못 미쳐 글자 색을 쓴다. */
+.confirm-btn--danger {
+  background: none;
+  color: var(--danger-text);
+  border: 1.5px solid var(--danger-text);
+}
+/* 「취소」, 「나중에」: 글자만, 44px. */
+.confirm-btn--text {
+  min-height: 44px;
+  background: none;
+  color: var(--text);
+  border: 1.5px solid transparent;
+}
+/* 큰 화면과 가로로 든 휴대폰(ADR-095 §3): 단추를 가로 한 줄에 글자에 맞는 폭으로 오른쪽에 모은다. 「취소」가 왼쪽, 주된 동작이 오른쪽 끝이고,
+   그 차례는 overlay.js가 문서의 차례로 놓는다(CONFIRM_ROW_QUERY는 이 조건과 같다). 326px에는 단추 셋이 한 줄에 들어가지 않아 창을
+   26rem으로 넓힌다. 가로로 든 휴대폰은 세로로 쌓으면 단추가 화면 밖으로 밀렸다(844×390의 가져오기 창). */
+@media (min-width: 700px) and (min-height: 600px), (orientation: landscape) and (max-height: 500px) {
+  #drive-disconnect-modal,
+  #bm-merge-modal,
+  #bm-confirm-modal,
+  #bm-import-modal { width: min(26rem, calc(100vw - 2 * var(--space-6))); }
+  .confirm-actions { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; }
+  .confirm-btn { flex: 0 0 auto; width: auto; min-width: 5.5rem; padding-inline: var(--space-5); white-space: nowrap; }
+}
+/* A hidden button stays hidden (the one-button notice hides 「취소」): display: flex above would show it. */
+.confirm-btn[hidden] { display: none; }
+.confirm-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.confirm-btn--fill:active { opacity: 0.88; }
+.confirm-btn--outline:active,
+.confirm-btn--danger:active,
+.confirm-btn--text:active { background: var(--selected-tint); }
+@media (hover: hover) {
+  .confirm-btn--fill:hover { opacity: 0.88; }
+  .confirm-btn--outline:hover,
+  .confirm-btn--danger:hover,
+  .confirm-btn--text:hover { background: var(--selected-tint); }
 }
 
 .settings-row {
@@ -4622,38 +4675,7 @@ a.search-tab:active { opacity: 0.7; }
   align-self: flex-start;
   font-size: var(--font-sm);
 }
-#update-modal-actions {
-  display: flex;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-#update-modal-later,
-#update-modal-update {
-  min-height: 44px;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius);
-  font-family: inherit;
-  font-size: var(--font-sm);
-  cursor: pointer;
-}
-#update-modal-later {
-  background: none;
-  border: 1px solid var(--border);
-  color: var(--text);
-}
-#update-modal-update {
-  background: var(--accent);
-  color: var(--bg);
-  border: 1px solid var(--accent);
-  font-weight: 600;
-}
-@media (hover: hover) {
-  #update-modal-update:hover {
-    background: var(--accent-light);
-    border-color: var(--accent-light);
-  }
-}
+/* 단추는 확인 창의 것이다(.confirm-actions, ADR-095 §3): 「업데이트」가 위, 「나중에」가 아래. */
 
 /* ── 진단 정보 보내기 확인 (ADR-077 §4) ──
    업데이트 모달과 같은 카드다. 보내는 것, 보내지 않는 것, 목적, 받는 곳, 보관을 두 칸의 표로 보이고, 「보낼 내용 보기」를 누르면 보낼 글을
@@ -4782,38 +4804,7 @@ a.search-tab:active { opacity: 0.7; }
 #diag-modal-preview[hidden] {
   display: none;
 }
-#diag-modal-actions {
-  display: flex;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-#diag-modal-cancel,
-#diag-modal-send {
-  min-height: 44px;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius);
-  font-family: inherit;
-  font-size: var(--font-sm);
-  cursor: pointer;
-}
-#diag-modal-cancel {
-  background: none;
-  border: 1px solid var(--border);
-  color: var(--text);
-}
-#diag-modal-send {
-  background: var(--accent);
-  color: var(--bg);
-  border: 1px solid var(--accent);
-  font-weight: 600;
-}
-@media (hover: hover) {
-  #diag-modal-send:hover {
-    background: var(--accent-light);
-    border-color: var(--accent-light);
-  }
-}
+/* 단추는 확인 창의 것이다(.confirm-actions, ADR-095 §3): 「동의하고 보내기」가 위, 「취소」가 아래. */
 
 /* ── Install guide screenshot slider ── */
 .install-slider-wrap {
@@ -9670,12 +9661,10 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   left: 50%;
   transform: translate(-50%, -50%);
   z-index: 75;
-  width: min(92vw, 20rem);
   background: var(--bg-card);
   color: var(--text);
   border-radius: var(--radius-modal);
   box-shadow: var(--shadow-4);
-  padding: var(--space-6);
 }
 
 #bm-merge-modal:not([hidden]) {
@@ -9686,9 +9675,11 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 #bm-confirm-body,
 #bm-import-body {
   font-size: var(--font-sm);
-  margin: 0 0 var(--space-4);
-  color: var(--text-secondary);
-  line-height: var(--leading-snug);
+  margin: 0 0 var(--space-3);
+  color: var(--text);
+  line-height: var(--leading-normal);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .bm-merge-desc {
@@ -9724,17 +9715,6 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   flex-shrink: 0;
 }
 
-#bm-merge-cancel {
-  padding: var(--space-2) var(--space-4);
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  font-family: inherit;
-  font-size: var(--font-sm);
-  cursor: pointer;
-  color: var(--text-secondary);
-}
-
 /* ── Destructive confirm modal ── */
 
 #bm-confirm-scrim:not([hidden]) {
@@ -9750,56 +9730,31 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   left: 50%;
   transform: translate(-50%, -50%);
   z-index: 77;
-  width: min(92vw, 20rem);
   background: var(--bg-card);
   color: var(--text);
   border-radius: var(--radius-modal);
   box-shadow: var(--shadow-4);
-  padding: var(--space-6);
 }
 
 #bm-confirm-modal:not([hidden]) {
   display: block;
 }
 
-#bm-confirm-ok {
-  padding: var(--space-2) var(--space-4);
-  background: var(--danger);
-  color: #fff;
-  border: 1px solid var(--danger);
-  border-radius: var(--radius);
-  font-family: inherit;
-  font-size: var(--font-sm);
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  #bm-confirm-ok:hover {
-    background: var(--danger-strong);
-    border-color: var(--danger-strong);
-  }
-}
-
 /* One-button notice (openNoticeModal): the message keeps its line breaks (통독 축하의 두 문장, ADR-069 §3) and wraps
    between words (DESIGN.md의 한국어 줄바꿈); a word wider than the dialog still breaks */
 #bm-confirm-modal.bm-notice #bm-confirm-body {
   white-space: pre-line;
-  word-break: keep-all;
-  overflow-wrap: anywhere;
 }
 
-/* One-button notice (openNoticeModal): neutral button instead of the danger one */
+/* One-button notice (openNoticeModal): its one button is the dialog's main action, filled (ADR-095 §3), not a delete. */
 #bm-confirm-modal.bm-notice #bm-confirm-ok {
-  background: var(--accent);
-  color: var(--bg);
-  border-color: var(--accent);
+  background: var(--solid);
+  color: var(--on-solid);
+  border-color: var(--solid);
 }
-
+#bm-confirm-modal.bm-notice #bm-confirm-ok:active { background: var(--solid); opacity: 0.88; }
 @media (hover: hover) {
-  #bm-confirm-modal.bm-notice #bm-confirm-ok:hover {
-    background: var(--accent-light);
-    border-color: var(--accent-light);
-  }
+  #bm-confirm-modal.bm-notice #bm-confirm-ok:hover { background: var(--solid); opacity: 0.88; }
 }
 
 /* ── Move-to-folder modal (선택 모드 → 이동) ──
@@ -9817,11 +9772,11 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   z-index: 79;
   width: min(92vw, 21.1rem);
   max-height: 80vh;
+  padding: var(--space-6);
   background: var(--bg-card);
   color: var(--text);
   border-radius: var(--radius-modal);
   box-shadow: var(--shadow-4);
-  padding: var(--space-6);
 }
 
 #bm-move-modal:not([hidden]) { display: flex; flex-direction: column; }
@@ -9901,10 +9856,8 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 }
 .bm-move-newfolder:active { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 
-#bm-move-actions {
-  display: flex;
-  justify-content: flex-end;
-}
+/* 「취소」는 확인 창의 글자만 단추다(.confirm-actions, ADR-095 §3). */
+#bm-move-actions { margin-top: 0; }
 
 /* ── Import bookmarks modal ── */
 
@@ -9945,28 +9898,6 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   max-height: min(calc(100dvh - var(--dialog-gap-top) - var(--dialog-gap-bottom)), max(70dvh, 22rem));
 }
 
-#bm-import-merge {
-  padding: var(--space-2) var(--space-4);
-  background: var(--accent);
-  color: var(--bg);
-  border: none;
-  border-radius: var(--radius);
-  font-family: inherit;
-  font-size: var(--font-sm);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  #bm-import-merge:hover {
-    opacity: 0.88;
-  }
-
-  #bm-import-overwrite:hover,
-  #bm-import-cancel:hover {
-    background: color-mix(in srgb, var(--text) 6%, transparent);
-  }
-}
 
 /* ── Drag & drop ── */
 
