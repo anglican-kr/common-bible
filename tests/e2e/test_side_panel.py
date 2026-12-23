@@ -835,3 +835,23 @@ def test_two_columns_stand_the_reading_column_nearer_the_panel(browser, width):
         const p = document.getElementById('bookmark-drawer').getBoundingClientRect(); return [a.left, p.left - 16 - a.right]; }""")
     assert abs(gaps[0] - gaps[1]) <= 1, gaps
     ctx.close()
+
+
+def test_the_docked_reading_column_stays_by_the_panel_while_the_next_chapter_loads(browser):
+    """§4: PC에서 패널을 연 채 장을 넘기면, 새 장을 받는 동안의 「불러오는 중」 화면도 읽기 칸의 자리(패널 쪽)에 있다. 자리는 화면의 내용이 아니라
+    주소로 정한다(`reading-view`). 내용으로 정하면 그 화면이 가운데로 갔다가 돌아온다."""
+    ctx = _ctx(browser, 1330, 820)
+    held = []
+    ctx.route("**/data/bible/gen-2.json", lambda route: held.append(route))
+    page = ctx.new_page()
+    _open_chapter(page, "gen/1")
+    _open_list(page)
+    docked = _box(page, "main#app")["left"]
+    page.evaluate("() => window.navigate('/gen/2')")
+    page.wait_for_selector("main#app .loading")
+    assert abs(_box(page, "main#app")["left"] - docked) <= 1, "the loading screen stands where the chapters do"
+    for r in held:   # let it go without unroute: unroute after a held request leaves module requests hanging
+        r.continue_()
+    page.wait_for_selector(".chapter-text .verse", timeout=20_000)
+    assert abs(_box(page, "main#app")["left"] - docked) <= 1
+    ctx.close()
