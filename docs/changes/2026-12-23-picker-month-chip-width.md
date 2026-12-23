@@ -1,6 +1,7 @@
 ---
 date: 2026-12-23
 branch: fix/picker-month-chip-width-1013
+pr: 1038
 title: "fix: 날짜 고르기 머리의 달 단추를 고정 폭으로"
 ---
 
