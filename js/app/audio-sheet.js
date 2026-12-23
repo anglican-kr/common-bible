@@ -644,12 +644,24 @@ function _onLayoutChange() {
   _paintHeadphone();
 }
 
+/**
+ * How long the panel's exit animation runs, from the CSS it just took (`.audio-sheet-closing`): the wait's limit follows
+ * the tokens (DESIGN.md §9) instead of a number of its own.
+ * @param {HTMLElement} panel @returns {number} milliseconds
+ */
+function _exitMs(panel) {
+  const raw = getComputedStyle(panel).animationDuration.split(",")[0].trim();
+  const n = parseFloat(raw);
+  if (!Number.isFinite(n)) return 250;
+  return raw.endsWith("ms") ? n : n * 1000;
+}
+
 function _ensureOverlay() {
   if (_overlay) return _overlay;
   const sheet = _sheetEl();
   _ui = _buildBody(/** @type {HTMLElement} */ (document.getElementById("audio-sheet-body")));
   const { createOverlay, attachSheetDrag } = window.appOverlay;
-  // Same animated dismiss as the cite sheet: the panel hides after `.audio-sheet-closing` plays (350 ms fallback; under
+  // Same animated dismiss as the cite sheet: the panel hides after `.audio-sheet-closing` plays (a fallback a little after its length; under
   // reduced motion it hides at once), and the size a drag left inline resets after the slide (attachSheetDrag's contract).
   // closeOnEsc stays off and the sheet takes Escape on its own panel below: the page behind stays usable (a verse
   // selection, the note tooltip), and a document-level Escape would close the sheet together with that layer (app.js:
@@ -719,7 +731,8 @@ function _ensureOverlay() {
       if (_instantClose || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { done(); return; }
       _closeDone = done;
       panel.addEventListener("animationend", done, { once: true });
-      _closeTimer = setTimeout(done, 350);
+      // At the latest a little after the exit's own length (the floating bar's, or the right panels' token when docked).
+      _closeTimer = setTimeout(done, _exitMs(panel) + 100);
     },
   });
   // On the large layout 「닫기」 hides the player (ADR-100 §2).

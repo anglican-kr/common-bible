@@ -415,7 +415,7 @@ _MOTION = """() => { const s = document.getElementById('audio-sheet'); const cs 
 
 
 def test_나타나고_사라지는_움직임은_transform과_opacity만_쓴다(browser):
-    """나타날 때는 --duration-base(0.25초)와 감속 곡선, 사라질 때는 0.2초다. 사라지는 동안 누를 수 없고, 그사이 다시 열면 멈추지 않고 보인다(ADR-100 §8)."""
+    """나타날 때는 --duration-base(0.25초)와 감속 곡선, 사라질 때는 --duration-slow(0.4초)다(사용자 결정 2026-12-23). 사라지는 동안 누를 수 없고, 그사이 다시 열면 멈추지 않고 보인다(ADR-100 §9)."""
     ctx, page = _open(browser)
     page.locator(HEADPHONE).click()
     page.locator(HEADPHONE).click()
@@ -426,9 +426,9 @@ def test_나타나고_사라지는_움직임은_transform과_opacity만_쓴다(b
     page.wait_for_timeout(400)
     page.locator(HEADPHONE).click()
     going = page.evaluate(_MOTION)
-    assert going["closing"] and going["name"] == "player-out" and going["duration"] == "0.2s", going
+    assert going["closing"] and going["name"] == "player-out" and going["duration"] == "0.4s", going
     assert going["pointer"] == "none" and going["inert"] and sorted(going["props"]) == ["opacity", "transform"], going
-    page.wait_for_timeout(350)
+    page.wait_for_timeout(550)
     assert page.evaluate(_MOTION)["hidden"]
     # Opened again halfway through the closing: it comes back and stays.
     page.locator(HEADPHONE).click()

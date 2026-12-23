@@ -10808,7 +10808,7 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
   #audio-sheet[data-place="dock"] #audio-sheet-header { padding: var(--space-2) var(--space-2) var(--space-2) var(--space-1); }
 
   /* Coming and going (ADR-100 §9): transform and opacity only, so a frame repaints the player alone. The floating bar
-     comes in with the decelerating curve over --duration-base and goes in 0.2s: it rises a little from below, or comes
+     comes in with the decelerating curve over --duration-base and goes in --duration-slow (0.4s, user decision 2026-12-23): it rises a little from below, or comes
      down from above at the top of the screen. The docked player stands at the right edge with the right panels and moves
      as they do (DESIGN.md §9, ADR-097 §11): it slides in and out with their keyframes and tokens. The position is the
      `translate` property, which adds to `transform` (the vv-shifted rules above), so the motion does not undo it. A place
@@ -10817,7 +10817,7 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
   #audio-sheet[data-place] { --player-enter: translateY(var(--space-3)); }
   #audio-sheet[data-place="float"][data-at="top"] { --player-enter: translateY(calc(-1 * var(--space-3))); }
   #audio-sheet[data-place="float"]:not([hidden]):not(.audio-sheet-closing) { animation: player-float-in var(--duration-base) var(--ease-out) both; }
-  #audio-sheet[data-place="float"].audio-sheet-closing { animation: player-out calc(var(--duration-base) * 0.8) ease-in both; }
+  #audio-sheet[data-place="float"].audio-sheet-closing { animation: player-out var(--duration-slow) ease-in both; }
   #audio-sheet[data-place="dock"]:not([hidden]):not(.audio-sheet-closing) { animation: side-panel-in var(--side-panel-in-duration) var(--side-panel-in-ease) both; }
   #audio-sheet[data-place="dock"].audio-sheet-closing { animation: side-panel-out var(--side-panel-out-duration) var(--side-panel-out-ease) both; }
   #audio-sheet[data-place].audio-sheet-still:not([hidden]):not(.audio-sheet-closing) { animation: none; }
