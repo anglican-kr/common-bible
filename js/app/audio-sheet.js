@@ -1,10 +1,13 @@
 // @ts-check
 "use strict";
 
-// Player sheet (ADR-073 §5, 설계 continuous-audio §4). The audio bar's open button shows it: a bottom sheet on the small
-// layout and the right side panel on the large one, like the cite sheet. It does not block the page behind it (no scrim,
-// no focus trap), and it stays open while the audio engine moves the screen to the next chapter (`followsAudio`,
-// ADR-073 §3). It holds the playback position and the speed that used to sit in the bar, and the timer (ADR-073 §4).
+// Player sheet (ADR-073 §5, 설계 continuous-audio §4) and the large layout's player (ADR-100). On the small layout the audio
+// bar's open button shows it as a bottom sheet. On the large layout the same panel is the player itself, shown and hidden
+// by the title row's headphone button (audio-player.js): a one-line bar floating over the screen (`data-place="float"`, the
+// tablet and the PC), or on the PC a panel docked where the bookmark panel stands (`data-place="dock"`, ADR-100 §6). It
+// never blocks the page behind it (no scrim, no focus trap), and it stays open while the audio engine moves the screen to
+// the next chapter (`followsAudio`, ADR-073 §3); on the large layout it also stays over every chapter the user goes to
+// (`staysOnNavigate`). It holds the playback position, the chapter steps, the speed and the timer (ADR-073 §4).
 //
 // The markup is static in index.html; the body is built here on the first open. While open, the sheet listens to the
 // player (audio-engine.js `element()`) under its own AbortController and lets go on close.
@@ -15,7 +18,9 @@
 import { element, spot, chapterName, seek, setRate, savePosition, go, toggle, setSleepTimer, sleepTimerLeftSec } from "./audio-engine.js";
 import { timerChoices, timerChoiceLabel, timerClock, timerSpeech, timerSetSpeech } from "./audio-timer.js";
 
-const { el, headerIcon, HEADER_ICON_PATHS, isDevHost } = window.appHelpers;
+const { el, headerIcon, HEADER_ICON_PATHS, isDevHost, isLargeLayout, isTouchInput, LARGE_LAYOUT_QUERY, TOUCH_INPUT_QUERY,
+  TWO_COLUMN_QUERY } = window.appHelpers;
+const { loadAudioPlayerPrefs, saveAudioPlayerPrefs } = window.appStorage;
 
 // ── BEGIN PLAYER_LABELS ── (tests/unit/audio-sheet.test.js가 이 블록을 잘라 내어 검증한다)
 // 바와 시트의 시간 표시, 스크린 리더가 읽는 바의 플레이어 열기 단추의 이름(설계 continuous-audio §4). 바(audio-player.js)가 가져다 쓴다.
@@ -191,11 +196,16 @@ function _pressChosen() {
   }
 }
 
-/** Show the timer's choices in the bottom row's place, the one now in effect pressed, and focus it. */
+/**
+ * Show the timer's choices, the one now in effect pressed, and focus it: in the bottom row's place on the sheet and the
+ * docked panel, above the floating bar (below it while the bar is in the window's upper half, ADR-100 §4).
+ */
 function _openPicker() {
   if (!_ui) return;
   _pressChosen();
-  _ui.controls.hidden = true;
+  const floating = _placeNow() === "float";
+  if (floating) _sheetEl().dataset.pickerBelow = String(_inUpperHalf());
+  else _ui.controls.hidden = true;
   _ui.picker.hidden = false;
   _ui.timer.setAttribute("aria-expanded", "true");
   // The picker is taller than the row it replaces: on a short screen with large text its last choices would sit below
@@ -212,6 +222,7 @@ function _closePicker(focusCell = true) {
   if (!_ui || _ui.picker.hidden) return;
   _ui.picker.hidden = true;
   _ui.controls.hidden = false;
+  delete _sheetEl().dataset.pickerBelow;
   _ui.timer.setAttribute("aria-expanded", "false");
   if (focusCell) _ui.timer.focus();
 }
@@ -307,13 +318,351 @@ function _listen() {
   audio.addEventListener("waiting", _paintWaiting, { signal });
 }
 
+// ── The large layout's player (ADR-100) ──
+
+/** @typedef {"float" | "dock"} PlayerPlace */
+
+/** The large layout's player as the user left it on this device: hidden, docked, moved (storage.js). */
+let _prefs = loadAudioPlayerPrefs();
+
+/** How near the window's right edge a drag must end to dock the PC's player (ADR-100 §6). */
+const DOCK_ZONE_PX = 64;
+
+/** How far an arrow key moves the floating bar (ADR-100 §5). */
+const ARROW_STEP_PX = 32;
+
+/** @returns {HTMLElement} */
+function _sheetEl() {
+  return /** @type {HTMLElement} */ (document.getElementById("audio-sheet"));
+}
+
+/** @returns {HTMLElement | null} the title row's headphone button (audio-player.js), when the chapter has one */
+function _headphone() {
+  return /** @type {HTMLElement | null} */ (document.querySelector("#page-title .title-audio-btn"));
+}
+
+/** @returns {boolean} whether the PC's player may dock: the large layout with a mouse, not a tablet (ADR-100 §6) */
+function _canDock() {
+  return isLargeLayout() && !isTouchInput();
+}
+
+/**
+ * Where the player stands now: null on the small layout (the bottom sheet), docked on the PC's right edge when so left,
+ * floating otherwise (ADR-100 §4, §6).
+ * @returns {PlayerPlace | null}
+ */
+function _placeNow() {
+  if (!isLargeLayout()) return null;
+  return _canDock() && _prefs.docked ? "dock" : "float";
+}
+
+/** @returns {boolean} whether the floating bar's centre is in the window's upper half */
+function _inUpperHalf() {
+  const r = _sheetEl().getBoundingClientRect();
+  return r.top + r.height / 2 < window.innerHeight / 2;
+}
+
+function _savePrefs() {
+  saveAudioPlayerPrefs(_prefs);
+}
+
+/**
+ * Put the floating bar with its centre at (cx, cy), kept inside the window below the top bar and the title row.
+ * @param {number} cx @param {number} cy
+ * @returns {{ x: number, y: number }} its centre as fractions of the window, as stored
+ */
+function _setFreeAt(cx, cy) {
+  const sheet = _sheetEl();
+  sheet.dataset.at = "free";
+  const { width, height } = sheet.getBoundingClientRect();
+  const gap = 12;
+  const topBar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--top-bar-h")) || 0;
+  const maxLeft = Math.max(gap, window.innerWidth - width - gap);
+  const maxTop = Math.max(topBar + gap, window.innerHeight - height - gap);
+  const left = Math.min(maxLeft, Math.max(gap, cx - width / 2));
+  const top = Math.min(maxTop, Math.max(topBar + gap, cy - height / 2));
+  sheet.style.left = `${Math.round(left)}px`;
+  sheet.style.top = `${Math.round(top)}px`;
+  return { x: (left + width / 2) / window.innerWidth, y: (top + height / 2) / window.innerHeight };
+}
+
+/** Place the floating bar where it was left: its first place, the top, or a moved centre kept inside the window. */
+function _positionFloat() {
+  const sheet = _sheetEl();
+  const at = _placeNow() === "float" ? _prefs.at : null;
+  sheet.style.left = "";
+  sheet.style.top = "";
+  if (at === null || _placeNow() !== "float") delete sheet.dataset.at;
+  else if (at === "top") sheet.dataset.at = "top";
+  else if (!sheet.hidden) _setFreeAt(at.x * window.innerWidth, at.y * window.innerHeight);
+}
+
+/** @type {ResizeObserver | null} Mirrors the docked player's height for the panels stacked under it. */
+let _dockObserver = null;
+
+/**
+ * The docked player stands above the right panels (ADR-100 §6): the root gets `player-docked` and its height
+ * (`--player-dock-h`) while it is open and docked, and the screen moves into the left column as for a docked panel.
+ */
+function _syncDock() {
+  const root = document.documentElement;
+  const docked = !!_overlay?.isOpen && _placeNow() === "dock";
+  root.classList.toggle("player-docked", docked);
+  window.appOverlay.setPlayerDocked(docked);
+  if (docked && !_dockObserver && typeof ResizeObserver === "function") {
+    const sheet = _sheetEl();
+    _dockObserver = new ResizeObserver(() => root.style.setProperty("--player-dock-h", `${sheet.offsetHeight}px`));
+    _dockObserver.observe(sheet);
+  } else if (!docked && _dockObserver) {
+    _dockObserver.disconnect();
+    _dockObserver = null;
+    root.style.removeProperty("--player-dock-h");
+  }
+}
+
+/** The move handle's name says what a press does now (ADR-100 §5). */
+function _paintMoveLabel() {
+  const move = document.getElementById("audio-sheet-move");
+  if (!move) return;
+  const place = _placeNow();
+  const label = place === "dock" ? "플레이어 떼기"
+    : _canDock() ? "플레이어를 오른쪽에 붙이기"
+      : _inUpperHalf() ? "플레이어를 아래로 옮기기" : "플레이어를 위로 옮기기";
+  move.setAttribute("aria-label", label);
+}
+
+/**
+ * Put the controls in the order they are drawn, so Tab and a screen reader go the way the eye does (WCAG 2.4.3, 1.3.2).
+ * The sheet and the docked panel: the title and 「닫기」 at the head, then the position, the times, the chapter steps
+ * with play, the speed and the timer. The floating bar is one row from the left: the handle, the chapter steps with play,
+ * the position with its times, the speed, the timer and the hide button, so 「닫기」 moves to the row's end.
+ * @param {PlayerPlace | null} place
+ */
+function _orderForPlace(place) {
+  const body = document.getElementById("audio-sheet-body");
+  const header = document.getElementById("audio-sheet-header");
+  const close = document.getElementById("audio-sheet-close");
+  if (!body || !header || !close || !_ui) return;
+  const transport = /** @type {HTMLElement} */ (_ui.play.parentElement);
+  const times = /** @type {HTMLElement} */ (_ui.elapsed.parentElement);
+  if (place === "float") body.append(transport, _ui.progress, times, _ui.controls, _ui.picker, close);
+  else {
+    body.append(_ui.progress, times, transport, _ui.controls, _ui.picker);
+    header.append(close);
+  }
+}
+
+/**
+ * Set the panel up for where it stands now: the small layout's bottom sheet (a non-modal dialog named by its title) or the
+ * large layout's player (a named region, ADR-100 §7), floating or docked.
+ */
+function _applyPlace() {
+  const sheet = _sheetEl();
+  const place = _placeNow();
+  const close = document.getElementById("audio-sheet-close");
+  if (place) {
+    sheet.dataset.place = place;
+    sheet.setAttribute("role", "region");
+    sheet.setAttribute("aria-label", "오디오 플레이어");
+    sheet.removeAttribute("aria-labelledby");
+    close?.setAttribute("aria-label", "플레이어 숨기기");
+  } else {
+    delete sheet.dataset.place;
+    sheet.setAttribute("role", "dialog");
+    sheet.removeAttribute("aria-label");
+    sheet.setAttribute("aria-labelledby", "audio-sheet-title");
+    close?.removeAttribute("aria-label");
+  }
+  // The timer's choices open in the row's place or over the bar: fold them for the new place.
+  _closePicker(false);
+  _orderForPlace(place);
+  _positionFloat();
+  _paintMoveLabel();
+  _syncDock();
+}
+
+/** Remember the large layout's player shown or hidden, and show the headphone button's state (ADR-100 §2). */
+function _paintHeadphone() {
+  _headphone()?.setAttribute("aria-expanded", String(!!_overlay?.isOpen));
+}
+
+/**
+ * Hide the large layout's player because the user asked (the hide button, Escape, the headphone button): remembered on
+ * this device, playback goes on (ADR-100 §2), and focus that was in the player goes to the headphone button.
+ */
+function _hideByUser() {
+  _prefs.hidden = true;
+  _savePrefs();
+  closePlayerSheet();
+}
+
+/** The headphone button (audio-player.js): show or hide the large layout's player (ADR-100 §2). Focus stays on the button. */
+function toggleLargePlayer() {
+  if (_overlay?.isOpen) { _hideByUser(); return; }
+  _prefs.hidden = false;
+  _savePrefs();
+  openPlayerSheet(_headphone());
+}
+
+/**
+ * The bar has drawn a chapter (audio-player.js): on the large layout the player shows unless the user hid it, and takes
+ * no focus (ADR-100 §7). On the small layout the bar opens the sheet.
+ */
+function syncLargePlayer() {
+  if (!isLargeLayout()) return;
+  if (_prefs.hidden) closePlayerSheet();
+  else if (!_overlay?.isOpen) openPlayerSheet(_headphone());
+  _paintHeadphone();
+}
+
+/** @type {boolean} A drag of the move handle has just ended: the click that follows it is not a press. */
+let _dragged = false;
+
+/** Press the move handle (ADR-100 §5): the tablet's bar goes to the other half, the PC's player docks or undocks. */
+function _pressMove() {
+  if (_dragged) return;
+  const place = _placeNow();
+  if (!place) return;
+  if (place === "dock") {
+    _prefs.docked = false;
+    announce("플레이어를 뗐습니다.");
+  } else if (_canDock()) {
+    _prefs.docked = true;
+    announce("플레이어를 오른쪽에 붙였습니다.");
+  } else {
+    const up = !_inUpperHalf();
+    _prefs.at = up ? "top" : null;
+    announce(up ? "플레이어를 위로 옮겼습니다." : "플레이어를 아래로 옮겼습니다.");
+  }
+  _savePrefs();
+  // The new place shows its coming in, also after a drag left the player still (ADR-100 §9).
+  _sheetEl().classList.remove("audio-sheet-still");
+  _applyPlace();
+}
+
+/**
+ * Drag the move handle (ADR-100 §5): the floating bar follows the pointer, the docked player comes off as a floating bar
+ * under it, and on the PC a release at the window's right edge docks it. A press without a drag is `_pressMove`.
+ * @param {HTMLElement} move
+ */
+function _attachMoveDrag(move) {
+  move.addEventListener("pointerdown", (e) => {
+    if (!_placeNow() || e.button !== 0) return;
+    const sheet = _sheetEl();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const start = sheet.getBoundingClientRect();
+    let dragging = false;
+    let offX = startX - start.left;
+    let offY = startY - start.top;
+    move.setPointerCapture?.(e.pointerId);
+    /** @param {PointerEvent} ev */
+    const onMove = (ev) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!dragging) {
+        if (dx * dx + dy * dy < 64) return;   // a press drifts a few pixels
+        dragging = true;
+        // The player follows the pointer without its coming in, now (undocking changes its place) and after the release.
+        sheet.classList.add("audio-sheet-dragging", "audio-sheet-still");
+        if (_placeNow() === "dock") {
+          // Off the edge: the floating bar takes over under the pointer, held by its handle.
+          _prefs.docked = false;
+          _applyPlace();
+          const bar = sheet.getBoundingClientRect();
+          const handle = move.getBoundingClientRect();
+          offX = handle.left - bar.left + handle.width / 2;
+          offY = bar.height / 2;
+        }
+      }
+      const { width, height } = sheet.getBoundingClientRect();
+      _setFreeAt(ev.clientX - offX + width / 2, ev.clientY - offY + height / 2);
+      sheet.classList.toggle("audio-sheet-dock-hint", _canDock() && ev.clientX >= window.innerWidth - DOCK_ZONE_PX);
+    };
+    /** @param {PointerEvent} ev */
+    const onEnd = (ev) => {
+      move.removeEventListener("pointermove", onMove);
+      move.removeEventListener("pointerup", onEnd);
+      move.removeEventListener("pointercancel", onEnd);
+      if (!dragging) return;
+      sheet.classList.remove("audio-sheet-dragging", "audio-sheet-dock-hint");
+      // The click this pointerup fires is not a press.
+      _dragged = true;
+      setTimeout(() => { _dragged = false; }, 0);
+      if (ev.type === "pointerup" && _canDock() && ev.clientX >= window.innerWidth - DOCK_ZONE_PX) {
+        _prefs.docked = true;
+        sheet.classList.remove("audio-sheet-still");   // the dock shows its coming in
+      } else {
+        const r = sheet.getBoundingClientRect();
+        _prefs.at = _setFreeAt(r.left + r.width / 2, r.top + r.height / 2);
+      }
+      _savePrefs();
+      _applyPlace();
+    };
+    move.addEventListener("pointermove", onMove);
+    move.addEventListener("pointerup", onEnd);
+    move.addEventListener("pointercancel", onEnd);
+  });
+  // The arrow keys move the floating bar a step that way (ADR-100 §5); Enter and Space press it as a button does.
+  move.addEventListener("keydown", (e) => {
+    if (_placeNow() !== "float") return;
+    /** @type {Record<string, [number, number]>} */
+    const steps = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const step = steps[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const r = _sheetEl().getBoundingClientRect();
+    _prefs.at = _setFreeAt(r.left + r.width / 2 + step[0] * ARROW_STEP_PX, r.top + r.height / 2 + step[1] * ARROW_STEP_PX);
+    _savePrefs();
+    _paintMoveLabel();
+  });
+  move.addEventListener("click", _pressMove);
+}
+
+/** The window crossed the large layout, the touch input or the two columns: the player takes the new place. */
+/** The next close is a layout change's: the panel hides at once, with no slide in the new layout's shape. */
+let _instantClose = false;
+
+function _closeAtOnce() {
+  _instantClose = true;
+  _overlay?.close();
+  _instantClose = false;
+}
+
+function _onLayoutChange() {
+  const open = !!_overlay?.isOpen;
+  if (!isLargeLayout()) {
+    // The phone has the bar: the player leaves the screen with the large layout. A sheet the user opened stays.
+    if (open && _sheetEl().dataset.place) _closeAtOnce();
+  } else if (open && !_sheetEl().dataset.place && _prefs.hidden) {
+    // The phone's sheet was open, but the user hid the large layout's player (ADR-100 §2).
+    _closeAtOnce();
+  } else if (!open && !_prefs.hidden && document.querySelector("#audio-bar .audio-player")) {
+    openPlayerSheet(_headphone());
+  }
+  _applyPlace();
+  _paintHeadphone();
+}
+
+/**
+ * How long the panel's exit animation runs, from the CSS it just took (`.audio-sheet-closing`): the wait's limit follows
+ * the tokens (DESIGN.md §9) instead of a number of its own.
+ * @param {HTMLElement} panel @returns {number} milliseconds
+ */
+function _exitMs(panel) {
+  const raw = getComputedStyle(panel).animationDuration.split(",")[0].trim();
+  const n = parseFloat(raw);
+  if (!Number.isFinite(n)) return 250;
+  return raw.endsWith("ms") ? n : n * 1000;
+}
+
 function _ensureOverlay() {
   if (_overlay) return _overlay;
-  const sheet = /** @type {HTMLElement} */ (document.getElementById("audio-sheet"));
+  const sheet = _sheetEl();
   _ui = _buildBody(/** @type {HTMLElement} */ (document.getElementById("audio-sheet-body")));
-  const { createOverlay, attachSheetDrag, attachSheetResize } = window.appOverlay;
-  // Same animated dismiss as the cite sheet: the panel hides after `.audio-sheet-closing` plays (350 ms fallback, which
-  // reduced motion relies on), and the size a drag left inline resets after the slide (attachSheetDrag's contract).
+  const { createOverlay, attachSheetDrag } = window.appOverlay;
+  // Same animated dismiss as the cite sheet: the panel hides after `.audio-sheet-closing` plays (a fallback a little after its length; under
+  // reduced motion it hides at once), and the size a drag left inline resets after the slide (attachSheetDrag's contract).
   // closeOnEsc stays off and the sheet takes Escape on its own panel below: the page behind stays usable (a verse
   // selection, the note tooltip), and a document-level Escape would close the sheet together with that layer (app.js:
   // one Escape never closes two layers). Focus is not restored by the controller but in onClose, as the chapter picker
@@ -323,76 +672,122 @@ function _ensureOverlay() {
     modal: false,
     returnFocus: false,
     followsAudio: true,
-    initialFocus: () => document.getElementById("audio-sheet-close"),
+    // The large layout's player is part of every chapter screen it plays on (ADR-100 §4): the bar closes it when the
+    // screen is no chapter (hideAudioBar).
+    staysOnNavigate: () => isLargeLayout(),
+    ariaExpanded: "#page-title .title-audio-btn",
+    // The sheet takes focus; the large layout's player, shown with a chapter or by the headphone button, does not (ADR-100 §7).
+    initialFocus: () => (isLargeLayout() ? null : document.getElementById("audio-sheet-close")),
     onOpen: () => {
       if (_closeTimer) { clearTimeout(_closeTimer); _closeTimer = null; }
       // Opened again during the close animation: the next animation's end (the opening one) must not run the cleanup.
       if (_closeDone) { sheet.removeEventListener("animationend", _closeDone); _closeDone = null; }
-      sheet.classList.remove("audio-sheet-closing");
+      sheet.classList.remove("audio-sheet-closing", "audio-sheet-still");
+      sheet.inert = false;
     },
     onClose: () => {
       _unlisten();
       _seekingByUser = false;
       _closePicker(false);
-      // Focus goes back to the bar's open button only when it was in the sheet (or nowhere): focus the user moved out
-      // of this non-modal sheet stays where it is, also when another window's opening closes the sheet, so that window
-      // returns focus to its own button (WCAG 2.4.3). The bar is redrawn when the screen follows the player
-      // (ADR-073 §3): the button that opened the sheet may be gone, so the new bar's one takes focus.
+      // Focus goes back only when it was in the sheet (or nowhere): focus the user moved out of this non-modal sheet stays
+      // where it is, also when another window's opening closes the sheet, so that window returns focus to its own button
+      // (WCAG 2.4.3). On the small layout it goes to the bar's open button; the bar is redrawn when the screen follows the
+      // player (ADR-073 §3), so the button that opened the sheet may be gone and the new bar's one takes focus. On the
+      // large layout it goes to the headphone button (ADR-100 §7).
+      // The large layout's player also closes without the user (a screen with no chapter, a layout change, a redraw):
+      // focus that was nowhere stays nowhere then, or the next Tab would start at the title row (ADR-100 §7).
       const active = document.activeElement;
-      if (!active || active === document.body || sheet.contains(active)) {
-        const target = _returnEl?.isConnected
-          ? _returnEl
-          : /** @type {HTMLElement | null} */ (document.querySelector("#audio-bar .audio-open-btn"));
+      const nowhere = !active || active === document.body;
+      if (sheet.contains(active) || (nowhere && !sheet.dataset.place)) {
+        const barOpen = /** @type {HTMLElement | null} */ (document.querySelector("#audio-bar .audio-open-btn"));
+        const headphone = _headphone();
+        // The headphone button is hidden on the small layout: a close for a layout change gives focus to the bar.
+        const target = sheet.dataset.place && headphone?.getClientRects().length
+          ? headphone
+          : _returnEl?.isConnected && _returnEl.getClientRects().length ? _returnEl : barOpen;
         target?.focus();
       }
       _returnEl = null;
     },
     closeTransition: (panel, finalizeHide) => {
       panel.classList.add("audio-sheet-closing");
+      // Going out it takes no press and no focus, as a right panel going out (DESIGN.md §9).
+      panel.inert = true;
+      // The screen moves back with the docked player's slide, as with a right panel's close (DESIGN.md §9); the panels
+      // stacked under it move up after it (`_syncDock` in done).
+      if (panel.dataset.place === "dock") window.appOverlay.setPlayerDocked(false);
       const done = () => {
         if (_closeTimer) { clearTimeout(_closeTimer); _closeTimer = null; }
         if (_closeDone) { panel.removeEventListener("animationend", _closeDone); _closeDone = null; }
         finalizeHide();   // a no-op when the sheet was opened again meanwhile
         panel.classList.remove("audio-sheet-closing");
+        panel.inert = false;
         panel.style.height = "";
         panel.style.width = "";
+        // The panels under a docked player move up once it is gone, not under its slide.
+        _syncDock();
       };
+      // Reduced motion plays no animation: the panel hides at once, not after the fallback below.
+      if (_instantClose || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { done(); return; }
       _closeDone = done;
       panel.addEventListener("animationend", done, { once: true });
-      _closeTimer = setTimeout(done, 350);
+      // At the latest a little after the exit's own length (the floating bar's, or the right panels' token when docked).
+      _closeTimer = setTimeout(done, _exitMs(panel) + 100);
     },
   });
-  document.getElementById("audio-sheet-close")?.addEventListener("click", closePlayerSheet);
+  // On the large layout 「닫기」 hides the player (ADR-100 §2).
+  document.getElementById("audio-sheet-close")?.addEventListener("click", () => {
+    if (_placeNow()) _hideByUser(); else closePlayerSheet();
+  });
   // Escape closes the sheet only while focus is inside it, and the document's Escape handlers do not also run (the
   // APG's non-modal dialog). With focus outside, Escape is the page's (app.js, bookmark.js, citations.js). One Escape
-  // closes one layer: an open timer picker folds back to its cell first.
+  // closes one layer: an open timer picker folds back to its cell first. On the large layout it hides the player.
   sheet.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !_overlay?.isOpen) return;
     e.preventDefault();
     e.stopPropagation();
     if (_ui && !_ui.picker.hidden) _closePicker();
+    else if (_placeNow()) _hideByUser();
     else closePlayerSheet();
   });
   const handle = document.getElementById("audio-sheet-handle");
-  const resize = document.getElementById("audio-sheet-resize");
   // The sheet is as tall as its content: a release that does not close puts it back to that height.
   if (handle) attachSheetDrag(handle, sheet, { onClose: closePlayerSheet, fitContent: true });
-  if (resize) attachSheetResize(resize, sheet);
+  const move = document.getElementById("audio-sheet-move");
+  if (move) _attachMoveDrag(move);
   return _overlay;
 }
 
-/** @param {HTMLElement} [returnFocusEl]  the bar's open button: focus goes back to it on close when it was in the sheet */
+// From the start, not from the first open: a window that starts small and is widened shows the player at once.
+if (typeof window.matchMedia === "function") {
+  for (const q of [LARGE_LAYOUT_QUERY, TOUCH_INPUT_QUERY, TWO_COLUMN_QUERY]) {
+    window.matchMedia(q).addEventListener?.("change", _onLayoutChange);
+  }
+}
+// A moved bar stays inside a window that shrank or turned (ADR-100 §5); its first place and the top follow by CSS.
+let _resizeFrame = 0;
+window.addEventListener("resize", () => {
+  if (_resizeFrame) return;
+  _resizeFrame = requestAnimationFrame(() => {
+    _resizeFrame = 0;
+    if (_overlay?.isOpen) { _positionFloat(); _paintMoveLabel(); }
+  });
+});
+
+/** @param {HTMLElement | null} [returnFocusEl]  the bar's open button: focus goes back to it on close when it was in the sheet */
 function openPlayerSheet(returnFocusEl) {
   const overlay = _ensureOverlay();
   if (overlay.isOpen) return;
   _returnEl = returnFocusEl ?? null;
   overlay.open();
+  _applyPlace();
   _listen();
   drawPlayerSheet();
+  _paintHeadphone();
 }
 
 function closePlayerSheet() {
   _overlay?.close();
 }
 
-export { openPlayerSheet, closePlayerSheet, drawPlayerSheet, drawSheetTimer, formatTime, openLabel };
+export { openPlayerSheet, closePlayerSheet, drawPlayerSheet, drawSheetTimer, formatTime, openLabel, toggleLargePlayer, syncLargePlayer };

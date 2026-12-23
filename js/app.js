@@ -320,11 +320,20 @@ function updateBlocked(doc, audio, overlayShown, searchedQuery) {
 }
 // ── END AUTO_UPDATE ──
 
+/**
+ * The large layout's player is part of the chapter screen, open while the user reads (ADR-100 §2), not a window left open
+ * mid-task: it does not hold an update back. A playing chapter does (updateBlocked). The phone's player sheet still does.
+ * @returns {boolean}
+ */
+function largePlayer() {
+  return window.appHelpers?.isLargeLayout() ?? false;
+}
+
 /** @returns {boolean} the app is hidden and nothing is in progress, so it may reload now */
 function idleForUpdate() {
   return document.visibilityState === "hidden"
     && !updateBlocked(document, window.getCurrentAudio?.() ?? null,
-      window.appOverlay?.anyOverlayShown({ exceptPanel: $updateModal }) ?? false, searchedQuery());
+      window.appOverlay?.anyOverlayShown({ exceptPanel: $updateModal, exceptFollowsAudio: largePlayer() }) ?? false, searchedQuery());
 }
 
 /** @returns {string} the query the shown search screen searched; "" on any other screen (routing.js sets the fields so) */
@@ -755,7 +764,8 @@ window.addEventListener("DOMContentLoaded", () => {
       if (window.tabHistory?.saveForUpdate(false)) window.flushPageViews?.();
       window.audioLog?.note("상태 표시줄 자리가 흐린 방식이라 다시 불러옴", document.visibilityState);
       window.location.reload();
-    }, () => updateBlocked(document, window.getCurrentAudio?.() ?? null, window.appOverlay?.anyOverlayShown() ?? false, searchedQuery()));
+    }, () => updateBlocked(document, window.getCurrentAudio?.() ?? null,
+      window.appOverlay?.anyOverlayShown({ exceptFollowsAudio: largePlayer() }) ?? false, searchedQuery()));
   }
 
   // 1. Prioritize UI rendering — once the stored bookmarks' pre-#205 verse ranges are in today's form, so the first

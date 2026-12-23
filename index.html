@@ -507,14 +507,16 @@
     </header>
     <div id="type-sheet-body"></div>
   </aside>
-  <!-- ADR-073 §5: player sheet (bottom sheet on mobile, right side panel on desktop). It does not block the page behind
-       it (no aria-modal), and audio-sheet.js builds its body. -->
+  <!-- ADR-073 §5, ADR-100: the player sheet on the small layout (a bottom sheet the audio bar opens), and on the large
+       layout the player itself: a one-line bar floating over the screen, or on the PC a panel docked on the right edge. It
+       never blocks the page behind it (no aria-modal); audio-sheet.js builds its body and sets its role (a region on the
+       large layout). The move handle and the cross show on the large layout only. -->
   <aside id="audio-sheet" role="dialog" aria-labelledby="audio-sheet-title" hidden>
-    <div id="audio-sheet-resize" aria-hidden="true"></div>
     <div id="audio-sheet-handle" aria-hidden="true"><span></span></div>
     <header id="audio-sheet-header">
+      <button id="audio-sheet-move" type="button" aria-label="플레이어 옮기기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg></button>
       <h2 id="audio-sheet-title"></h2>
-      <button id="audio-sheet-close" class="sheet-close" type="button">닫기</button>
+      <button id="audio-sheet-close" class="sheet-close" type="button"><span class="audio-sheet-close-text">닫기</span><svg class="audio-sheet-close-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg></button>
     </header>
     <div id="audio-sheet-body"></div>
   </aside>
