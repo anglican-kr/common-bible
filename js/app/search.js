@@ -1766,7 +1766,7 @@ function buildInPageSearchInput(query) {
   const clear = el("button", { id: "search-inpage-clear", type: "button", "aria-label": "검색어 지우기" }, "×");
   clear.hidden = !query.trim();
   // 비어 있으면 오른쪽 끝에 「/」 키 표시(ADR-091 §1)
-  const hint = el("kbd", { className: "search-key-hint", "aria-hidden": "true" }, "/");
+  const hint = el("kbd", { className: "search-key-hint key-shortcut-hint", "aria-hidden": "true" }, "/");
   hint.hidden = !clear.hidden;
 
   input.addEventListener("input", () => {
@@ -2506,9 +2506,13 @@ function funnelIcon() {
   return svgIcon("search-pick-icon", ["M3 5h18l-7 8v6l-4 2v-8z"]);
 }
 
-/** A small key cap for the keyboard hints (shown on keyboard devices only, CSS `.search-kbd`). @param {string} key */
-function kbd(key) {
-  return el("kbd", { className: "search-kbd", "aria-hidden": "true" }, key);
+/**
+ * A small key cap for the keyboard hints (shown on keyboard devices only, CSS `.search-kbd`). A single-key shortcut's
+ * cap is hidden too while the 「키보드 단축키」 setting is off (ADR-091 §8).
+ * @param {string} key @param {boolean} [shortcut]
+ */
+function kbd(key, shortcut = false) {
+  return el("kbd", { className: shortcut ? "search-kbd key-shortcut-hint" : "search-kbd", "aria-hidden": "true" }, key);
 }
 
 /**
@@ -2764,7 +2768,7 @@ function createSearchPanel({ input, host, container, popover, results = false, f
     wrap.appendChild(ul);
     parent.appendChild(wrap);
     const guideBtn = el("button", { type: "button", className: "search-guide-link", "data-panel-key": "guide" }, "검색 방법");
-    guideBtn.appendChild(kbd("?"));
+    guideBtn.appendChild(kbd("?", true));
     guideBtn.addEventListener("click", () => {
       guide = true;
       render();
@@ -2787,7 +2791,7 @@ function createSearchPanel({ input, host, container, popover, results = false, f
     });
     head.appendChild(back);
     head.appendChild(el("h2", { className: "search-guide-title" }, "검색 방법"));
-    head.appendChild(kbd("?"));
+    head.appendChild(kbd("?", true));
     parent.appendChild(head);
     parent.appendChild(buildSearchExamples(false, currentSearchState().filterBooks.length > 0, false));
     parent.appendChild(el("p", { className: "search-guide-note" }, SEARCH_GUIDE_NOTE));
@@ -4332,7 +4336,8 @@ _searchFields.push(_headerField);
 // ── Single-key shortcuts (ADR-091 §8) ──
 // 「/」 moves focus to the search field and opens its panel, 「?」 opens the 검색 방법 there. Not while typing in a field,
 // composing Hangul, with Ctrl, Alt or Meta, or while a dialog or sheet is open: the key is a letter then. The setting
-// that turns these keys off (WCAG 2.1.4) comes with the settings screen (#939).
+// 「키보드 단축키」 turns these keys off (WCAG 2.1.4; `appStorage.keyShortcutAllowed` checks it with the modifiers), and CSS hides their key hints
+// (`.key-shortcut-hint` under `html.key-shortcuts-off`, settings-ui.js applyKeyShortcuts).
 
 /** @param {EventTarget | null} t */
 function isTypingTarget(t) {
@@ -4363,7 +4368,7 @@ function openSearchFromKey(guide) {
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "/" && e.key !== "?") return;
-  if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!window.appStorage.keyShortcutAllowed(e)) return;
   if (isTypingTarget(e.target) || isTypingTarget(document.activeElement)) return;
   if (window.appOverlay?.anyOverlayShown?.()) return;
   e.preventDefault();
