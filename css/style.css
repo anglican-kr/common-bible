@@ -11124,3 +11124,38 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
   #audio-sheet[data-place]:not([hidden]):not(.audio-sheet-closing),
   #audio-sheet[data-place].audio-sheet-closing { animation: none; }
 }
+
+/* ── 큰 화면에서 장 고르기 패널이 나타나고 사라지는 움직임(ADR-099 §3) ──
+   휴대폰은 위의 내려오는 패널(자르기가 펼쳐지는 drop-panel-*) 그대로다. 큰 화면은 패널이 넓어 자르기로 펼치면 빠르게 보여, 옮기기와 투명도만으로
+   8px 위에서 내려오며 나타나고(--duration-base, 감속 곡선) 같은 길로 사라진다(0.2초, 표준 곡선). 밀려나는 본문도 같은 시간과 곡선이다. 닫히는 동안
+   패널은 눌리지 않는다(.drop-closing). 움직임을 줄인 설정이면 바로 바뀐다(views.js `closeTransition`, 아래 조건). */
+@keyframes chapter-picker-in {
+  from { opacity: 0; transform: translateY(-8px); }
+}
+@keyframes chapter-picker-out {
+  to { opacity: 0; transform: translateY(-8px); }
+}
+@media (min-width: 700px) and (min-height: 600px) {
+  @media (prefers-reduced-motion: no-preference) {
+    .chapter-popover.drop-panel:not([hidden]):not(.drop-closing) {
+      animation: chapter-picker-in var(--duration-base) var(--ease-out) backwards;
+    }
+    .chapter-popover.drop-panel.drop-closing {
+      animation: chapter-picker-out calc(var(--duration-base) * 0.8) var(--ease-standard) both;
+    }
+    .chapter-popover.drop-panel:not([hidden]) > * { animation: none; }
+    /* 밀려난 본문은 패널이 접히는 시간(0.2초)에 올라오고, 펼칠 때는 패널과 같은 0.25초에 내려간다 */
+    main#app,
+    #lect-tabs-slot,
+    .drop-backing {
+      transition-duration: calc(var(--duration-base) * 0.8);
+      transition-timing-function: var(--ease-standard);
+    }
+    html.drop-push main#app,
+    html.drop-push #lect-tabs-slot,
+    html.drop-push .drop-backing {
+      transition-duration: var(--duration-base);
+      transition-timing-function: var(--ease-out);
+    }
+  }
+}
