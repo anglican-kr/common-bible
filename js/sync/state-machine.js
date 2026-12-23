@@ -68,8 +68,8 @@ const PULL_RECOVER_MS = 30_000;
 const REDIRECT_ATTEMPTS_KEY = "bible-drive-redirect-attempts";
 // The Web Lock one sync cycle holds from the account check to its last Drive request (2단계 계획 해석 4).
 const SYNC_LOCK_NAME = "bible-drive-sync";
-// `profile` gives userinfo the account's name and photo address (ADR-094 §1). A refresh token granted before it was added
-// still works: the token response's scope is kept but never checked.
+// `profile` gives userinfo the account's name (ADR-094 §1). A refresh token granted before it was added still works: the
+// token response's scope only tells the profile whether `profile` was granted (_noteAccountProfile), never whether to sync.
 const SCOPE = "https://www.googleapis.com/auth/drive.appdata email profile";
 
 // ── Factory ───────────────────────────────────────────────────────────────────
@@ -330,7 +330,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     }
 
     if (resp.ok) {
-      _storeToken(resp.access_token);
+      _storeToken(resp.access_token, resp.scope);
       // Rotation: Google may issue a new refresh token. Persist if present;
       // null means "keep existing" — caller of save would overwrite, so guard.
       if (resp.refresh_token) {
@@ -423,7 +423,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       return;
     }
     // The account is settled by the first cycle, which starts only below, after the refresh token is saved (ADR-082 §3).
-    _storeToken(resp.access_token);
+    _storeToken(resp.access_token, resp.scope);
     if (resp.refresh_token && window.refreshStore) {
       try {
         await window.refreshStore.saveRefreshToken(resp.refresh_token);
@@ -545,11 +545,11 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     try { sessionStorage.removeItem("bible-drive-back-nav-context"); } catch (_) {}
   }
 
-  /** @param {string} token */
-  function _storeToken(token) {
+  /** @param {string} token @param {string | null | undefined} [scope] the token response's scope ("" or missing: none) */
+  function _storeToken(token, scope) {
     _token = token;
     L.log({ kind: "ACTION", event: "TOKEN_STORED", token: L.mask("token", token) });
-    _session.gate = { token, info: null };
+    _session.gate = { token, info: null, scope: typeof scope === "string" && scope ? scope : null };
     _dropChangesToken();
     _fetchAccount(_session.gate);
   }
@@ -627,7 +627,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       if (!info.sub) { _hold("stopped", "no_sub"); return null; }
       const hash = await A.accountHash(info.sub);
       if (_leftSyncing("account_hash")) return null;
-      if (!_rememberAccount(hash, info)) return null;
+      if (!_rememberAccount(hash, info, gate.scope)) return null;
       _session.settledToken = gate.token;
       _session.settledHash = hash;
     }
@@ -637,8 +637,12 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   // Remembers the account under the sync lock, so two tabs do not settle at once (2단계 계획 해석 4). True when the cycle
   // goes on with this account: the same one, or another (or the first) one. Nothing about the previous account needs
   // clearing: the record of the Drive files names its account and is not read for another (drive-book.js, 해석 3).
-  /** @param {string} hash @param {import("../types.js").UserInfoResult} info the token's userinfo @returns {boolean} */
-  function _rememberAccount(hash, info) {
+  /**
+   * @param {string} hash @param {import("../types.js").UserInfoResult} info the token's userinfo
+   * @param {string | null} scope the token response's scope (ADR-094 §1)
+   * @returns {boolean}
+   */
+  function _rememberAccount(hash, info, scope) {
     const email = info.email;
     // Another tab remembered another account while this page waited (userinfo, the hash): this page's memory and token
     // are the previous account's. Settling now would put that account back and let this page upload the merged data to
@@ -660,16 +664,16 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       else                localStorage.removeItem(SYNC_EMAIL_KEY);
     } catch {}
     _refreshUI();   // the email may have changed
-    _noteAccountProfile(hash, info);
+    _noteAccountProfile(hash, info, scope);
     return true;
   }
 
   // The account's name and photo address go to the profile (js/app/profile.js, ADR-094 §2), which keeps them on this
   // device and fetches the photo when its address changed. Handed over, never logged (ADR-077 §5). A page whose profile
   // module has not run yet finds them in `window._pendingAccountInfo`.
-  /** @param {string} hash @param {import("../types.js").UserInfoResult} info */
-  function _noteAccountProfile(hash, info) {
-    const account = { hash, email: info.email ?? null, name: info.name ?? null, picture: info.picture ?? null };
+  /** @param {string} hash @param {import("../types.js").UserInfoResult} info @param {string | null} scope */
+  function _noteAccountProfile(hash, info, scope) {
+    const account = { hash, email: info.email ?? null, name: info.name ?? null, picture: info.picture ?? null, scope };
     try {
       if (window.appProfile) window.appProfile.onAccountInfo(account);
       else window._pendingAccountInfo = account;

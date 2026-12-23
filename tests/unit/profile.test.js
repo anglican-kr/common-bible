@@ -27,7 +27,8 @@ function extractBlock(name, source) {
 const ctx = { Object, Array, Number, String, Math, JSON, URL, RegExp };
 vm.createContext(ctx);
 vm.runInContext(`${extractBlock("PROFILE_VIEW", SOURCE)}
-  this.fns = { PROFILE_NAME_MAX, PROFILE_PHOTO_MAX, validName, validPhoto, nameToSave, sizedPictureUrl, profileView, greetingName };`,
+  this.fns = { PROFILE_NAME_MAX, PROFILE_PHOTO_MAX, validName, validPhoto, nameToSave, sizedPictureUrl, profileView, greetingName,
+    profileGranted };`,
 ctx, { filename: "profile.js" });
 const F = ctx.fns;
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -98,4 +99,19 @@ test("greetingName: the app's name, then the account's; never the email", () => 
   assert.equal(F.greetingName({ account: { name: "홍길동" }, app: { name: "요셉" } }), "요셉");
   assert.equal(F.greetingName({ account: { name: "홍길동" }, app: { name: null } }), "홍길동");
   assert.equal(F.greetingName({ account: null, app: {} }), "");
+});
+
+// #1026: Google's userinfo gives the picture to a token granted without `profile`, so the picture does not tell.
+test("profileGranted: the token response's scope decides; with no scope, a name does", () => {
+  const G = (scope, name) => F.profileGranted({ scope, name });
+  assert.equal(G("https://www.googleapis.com/auth/drive.appdata email profile", null), true);
+  assert.equal(G("https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/drive.appdata", null), true,
+    "URL 표기도 받는다");
+  assert.equal(G("https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email", "홍길동"), false,
+    "범위가 있으면 이름이 와도 범위를 따른다");
+  assert.equal(G("https://www.googleapis.com/auth/drive.appdata email profileX", null), false, "낱말 전체로 본다");
+  assert.equal(G("", "홍길동"), true, "범위가 없으면 이름으로");
+  assert.equal(G(null, "홍길동"), true);
+  assert.equal(G(null, null), false, "사진만 있고 이름이 없으면 받지 않은 것");
+  assert.equal(G(undefined, "  "), false);
 });
