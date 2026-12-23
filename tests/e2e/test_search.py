@@ -71,7 +71,7 @@ def test_book_filter_sheet_tabs(ctx_name, request):
     보인다(스크린 리더는 「신약 1권 선택」). 화살표, Home, End로 탭을 옮기고, 「초기화」는 모든 탭의 책을 비운다(ADR-033 「책 선택 시트의
     구분 탭」, 사용자 결정 2026-11-19). 전에는 모든 구분을 한 목록에 이어 그려 신약과 성시를 고르려면 한참 스크롤해야 했다."""
     page = request.getfixturevalue(ctx_name).new_page()
-    # 외경 탭은 설정 「외경」이 별도 섹션일 때다. 처음 값은 구약에 포함이다(ADR-092 §6)
+    # 외경 탭은 설정 「외경을 구약에 포함」이 꺼졌을 때다. 처음 값은 구약에 포함이다(ADR-092 §6)
     page.add_init_script("localStorage.setItem('bible-book-order', 'canonical')")
     page.goto(f"{BASE_URL}/search?q={quote('사랑')}&in=mark&in=lps")
     pick = page.locator(".search-pick-btn:visible").first
@@ -2820,9 +2820,9 @@ def test_slash_and_question_keys_open_the_search_field(desktop_context):
 
 
 def _set_key_shortcuts(page, on: bool):
-    """큰 화면의 설정 패널에서 「키보드 단축키」 스위치를 켜거나 끄고 패널을 닫는다."""
+    """큰 화면의 설정 패널에서 「‘/’와 ‘?’로 검색, 스페이스 재생」 스위치를 켜거나 끄고 패널을 닫는다."""
     popover = open_settings(page)
-    switch = popover.get_by_role("switch", name="키보드 단축키")
+    switch = popover.get_by_role("switch", name="‘/’와 ‘?’로 검색, 스페이스 재생")
     if switch.is_checked() is not on:
         switch.click()
     assert switch.is_checked() is on
@@ -2831,7 +2831,7 @@ def _set_key_shortcuts(page, on: bool):
 
 
 def test_key_shortcuts_switch_turns_off_slash_and_question_keys(desktop_context):
-    """설정 「키보드 단축키」를 끄면 「/」와 「?」가 동작하지 않고, 검색 창의 「/」 표시와 검색 방법의 「?」 표시를 숨긴다. 「Enter」, 「Esc」
+    """설정 「‘/’와 ‘?’로 검색, 스페이스 재생」를 끄면 「/」와 「?」가 동작하지 않고, 검색 창의 「/」 표시와 검색 방법의 「?」 표시를 숨긴다. 「Enter」, 「Esc」
     표시와 Esc, 화살표 키는 그대로다. 다시 켜면 돌아온다. 값은 이 기기에만 저장한다(ADR-091 §8, WCAG 2.1.4)."""
     page = desktop_context.new_page()
     page.goto(f"{BASE_URL}/gen/1")
@@ -2876,7 +2876,7 @@ def test_key_shortcuts_switch_turns_off_slash_and_question_keys(desktop_context)
 
 
 def test_key_shortcuts_off_hides_the_inpage_slash_hint(mobile_context):
-    """휴대폰의 위쪽 입력창도 「키보드 단축키」를 끄면 「/」 표시를 숨긴다(ADR-091 §8)."""
+    """휴대폰의 위쪽 입력창도 「‘/’와 ‘?’로 검색, 스페이스 재생」를 끄면 「/」 표시를 숨긴다(ADR-091 §8)."""
     page = mobile_context.new_page()
     page.goto(f"{BASE_URL}/settings")
     page.wait_for_selector(".settings-view .settings-section", timeout=20_000)
@@ -2885,7 +2885,7 @@ def test_key_shortcuts_off_hides_the_inpage_slash_hint(mobile_context):
     page.wait_for_selector("#search-inpage-bar .search-key-hint", state="attached", timeout=10_000)
     assert page.evaluate(hint) != "none"
     page.evaluate("window.navigate('/settings')")
-    page.locator(".settings-view").get_by_role("switch", name="키보드 단축키").click()
+    page.locator(".settings-view").get_by_role("switch", name="‘/’와 ‘?’로 검색, 스페이스 재생").click()
     page.evaluate("window.navigate('/search')")
     page.wait_for_selector("#search-inpage-bar .search-key-hint", state="attached", timeout=10_000)
     assert page.evaluate(hint) == "none"

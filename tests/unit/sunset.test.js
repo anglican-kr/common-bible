@@ -117,10 +117,10 @@ test("eveningStartOf: 시차는 그날의 것", () => {
 test("eveningCaption: 네 경우의 글", () => {
   const { ctx } = seoul;
   assert.equal(ctx.eveningCaption({ minutes: 1020, why: "off" }), "오후 5시부터");
-  assert.equal(ctx.eveningCaption({ minutes: 1034, why: "sunset" }), "오늘 오후 5시 14분부터");
-  assert.equal(ctx.eveningCaption({ minutes: 1080, why: "sunset" }), "오늘 오후 6시부터");
-  assert.equal(ctx.eveningCaption({ minutes: 1020, why: "zone" }), "오늘 오후 5시부터. 시간대가 바뀌었습니다");
-  assert.equal(ctx.eveningCaption({ minutes: 1020, why: "range" }), "오늘 오후 5시부터. 오늘은 해 지는 시각을 쓸 수 없습니다");
+  assert.equal(ctx.eveningCaption({ minutes: 1034, why: "sunset" }), "오후 5시 14분부터");
+  assert.equal(ctx.eveningCaption({ minutes: 1080, why: "sunset" }), "오후 6시부터");
+  assert.equal(ctx.eveningCaption({ minutes: 1020, why: "zone" }), "오후 5시부터. 시간대가 바뀌었습니다");
+  assert.equal(ctx.eveningCaption({ minutes: 1020, why: "range" }), "오후 5시부터. 해 지는 시각을 쓸 수 없는 날입니다");
 });
 
 // ── officeTabAt, homePrayersAt(ADR-074 §1, ADR-090 §6) ──
