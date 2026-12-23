@@ -804,3 +804,15 @@ def test_스페이스_키는_초점을_받은_칩에서는_재생을_바꾸지_�
     page.wait_for_timeout(300)
     assert page.evaluate("() => window.__audio.paused") is True
     ctx.close()
+
+
+def test_스페이스_키는_링크에_초점이_있어도_재생을_바꾼다(browser):
+    """링크는 스페이스 키를 스스로 받지 않는다. 다음 장 링크에 초점이 남아 있어도 스페이스 키는 재생을 바꾼다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate(_NATURAL_PLAYER)
+    page.evaluate("""() => { const a = document.createElement('a'); a.href = '/gen/2'; a.id = 'probe-link'; a.textContent = 'x';
+        document.querySelector('article.chapter-text').appendChild(a); a.focus(); }""")
+    page.keyboard.press("Space")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => window.__audio.paused") is False
+    ctx.close()

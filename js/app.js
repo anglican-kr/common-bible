@@ -114,10 +114,10 @@ document.addEventListener("keydown", (e) => {
   // 「키보드 단축키」 setting is on (ADR-091 §8, WCAG 2.1.4); otherwise the key scrolls the page as it does without audio.
   const audio = window.getCurrentAudio?.();
   const target = e.target;
-  // A focused control that takes Space itself (a span role=button such as a cite chip, a tree item, a link) is not
+  // A focused control that takes Space itself (a span role=button such as a cite chip, a tree item, a summary) is not
   // the page: its own handler may run after this one (citations.js, parallels.js register later), so skip it here.
   if (e.key === " " && audio && keyShortcutAllowed(e) && target instanceof Element && !["INPUT", "BUTTON", "TEXTAREA", "SELECT"].includes(target.tagName)
-    && !target.closest('#update-modal, #diag-modal, [role="button"], [role="switch"], [role="treeitem"], [role="tab"], [role="option"], [role="menuitem"], a[href], summary')) {
+    && !target.closest('#update-modal, #diag-modal, [role="button"], [role="switch"], [role="treeitem"], [role="tab"], [role="option"], [role="menuitem"], summary')) {
     e.preventDefault();
     // The bar's play button: the press is announced and stops an advance still waiting (audio-engine.js `toggle`).
     window.toggleAudio?.();
