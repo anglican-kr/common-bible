@@ -514,13 +514,12 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   // `side-docked` on the root while an open right panel stands beside the screen; CSS lays the screen out in what is left.
   // An open or a close moves the screen there and back in the time and curve the panel slides in and out with: the new
   // layout is set at once (the lines wrap once, not on every frame) and the screen is moved from where it was with a
-  // transform (FLIP). A resize or a turn of the tablet sets it at once. The line read at the top stays where it was without
-  // a scroll of ours: the reading column keeps its 720px in the left column (1180px and wider), and the month table, which
-  // takes the window's width, keeps its top row itself on a change of width (calendar.js). A scroll here on top of that one
-  // moved the month table by a week.
+  // transform (FLIP). A resize or a turn of the tablet sets it at once. Where the screen narrows beside the panel (a window
+  // under the bundle's width, a large font) the chapter and the lectionary keep the line read at the top (`layout:*`
+  // events, routing.js `holdReadingPlace`); the month table keeps its top row itself on a change of width (calendar.js).
   /** What moves with the screen: the screen, the tabs of the rows under the title row (their rows keep the window's left
    * edge), the ribbon at the reading column's right end. */
-  // While it moves (0.25s) the screen has a transform and so is the containing block of fixed elements inside it: none
+  // While it moves (0.25s in, 0.4s out) the screen has a transform and so is the containing block of fixed elements inside it: none
   // is shown then but the month table's preview of a day (calendar.js `.cal-peek`), which a hover shows.
   const SHIFTED = "main#app, #lect-tabs-slot .top-tabs, #division-tabs-slot .top-tabs, #chapter-ribbon, #audio-bar";
   /** @type {Animation[]} */
@@ -531,6 +530,10 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     const docked = _overlayRegistry.some(({ panel, controller, relayout }) =>
       relayout && controller.isOpen && panel.isConnected && panel.dataset.sideMode === "dock");
     const root = document.documentElement;
+    // The screen may wrap its lines anew where it narrows beside the panel: the chapter and the lectionary keep the line read
+    // at the top where it was (routing.js `holdReadingPlace`). Their move is horizontal only, so this works under it.
+    const wraps = root.classList.contains("side-docked") !== docked;
+    if (wraps) window.dispatchEvent?.(new Event("layout:before-change"));
     if (root.classList.contains("side-docked") === docked) {
       // Already beside the screen: a resize or another panel only places the two again, without a move.
       if (docked) placeTwoColumns();
@@ -546,6 +549,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     // Placed before the class goes on. Going off, the places stay: the panel slides out from where it stood.
     if (docked) placeTwoColumns();
     root.classList.toggle("side-docked", docked);
+    window.dispatchEvent?.(new Event("layout:change"));
     if (!moving.length) return;
     const { duration, easing } = sideMotion(docked ? "in" : "out");
     moving.forEach((el, i) => {
@@ -567,8 +571,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * own width (its `max-width`: the 720px reading column, the home's or the month table's) decides, with the window's:
    * - "still": the margin beside the centred screen holds the panel, its 12px from the window's edge and the least gap. The
    *   screen does not move; the panel stands at the window's right edge.
-   * - "bundle": it does not, but the screen, the gap and the panel together fit the window: the three stand in the middle
-   *   as one, the screen's left margin as wide as the panel's right one.
+   * - "bundle": it does not, but the screen, the gap and the panel together fit the window with the panel's 12px on both
+   *   sides: the three stand in the middle as one, the screen's left margin as wide as the panel's right one.
    * - "beside": not even those fit (a wide screen, a large font): the screen fills what is left beside the panel at the
    *   window's edge, in its middle.
    */
@@ -581,11 +585,12 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     const vw = root.clientWidth;
     const rootStyle = getComputedStyle(root);
     const edge = parseFloat(rootStyle.getPropertyValue("--side-panel-gap")) || 12;
-    // The panel is placed as it opens, before it shows: its width in CSS (rem, so it follows the font size), as wide as the
-    // window allows.
+    // The panel's width in CSS (rem, so it follows the font size), as wide as the window allows. Always this, not the shown
+    // panel's box: the panel is placed before it shows, and its rounded `offsetWidth` (401 for 400.5px) placed again a frame
+    // later narrowed the screen by half a pixel, enough to wrap a line anew under the reader.
     const raw = rootStyle.getPropertyValue("--side-panel-w").trim();
     const fromCss = raw.endsWith("rem") ? parseFloat(raw) * (parseFloat(rootStyle.fontSize) || 16) : parseFloat(raw);
-    const panelW = entry.panel.offsetWidth || Math.min(Number.isFinite(fromCss) ? fromCss : 400, vw - 2 * edge);
+    const panelW = Math.min(Number.isFinite(fromCss) ? fromCss : 400, vw - 2 * edge);
     const maxW = parseFloat(getComputedStyle(app).maxWidth);
     const width = Number.isFinite(maxW) ? Math.min(maxW, vw) : vw;
     const centred = (vw - width) / 2;
@@ -593,7 +598,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     let mode, left, panelRight;
     if (centred >= panelW + edge + TWO_COLUMN_GAP) {
       mode = "still"; left = centred; panelRight = edge;
-    } else if (bundle >= 0) {
+    } else if (bundle >= edge) {
       mode = "bundle"; left = bundle; panelRight = bundle;
     } else {
       // The old second column: the panel's space (its width, the edge and 16px to the screen) is taken off the window.
@@ -672,11 +677,14 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       for (const entry of [..._overlayRegistry]) if (entry.relayout && entry.controller.isOpen) entry.relayout();
       syncDockedRoot(false);
     };
-    // Between those widths the window and the screen's own width still move the two columns' places (at once).
+    // Between those widths the window, the screen's own width (another screen drawn under a panel kept open, its `max-width`
+    // set by what it holds) and the font size still move the two columns' places, at once. Not a ResizeObserver: with both
+    // margins fixed a wider `max-width` leaves the screen's box as it was, and it would see nothing.
     const replace = () => { if (document.documentElement.classList?.contains("side-docked")) placeTwoColumns(); };
     window.addEventListener?.("resize", replace);
+    window.addEventListener?.("font-size:change", replace);
     const app = typeof document.getElementById === "function" ? document.getElementById("app") : null;
-    if (app && typeof ResizeObserver === "function") new ResizeObserver(replace).observe(app);
+    if (app && typeof MutationObserver === "function") new MutationObserver(replace).observe(app, { childList: true });
     // Turning a tablet that stays below 1180px both ways (an iPad mini: 744 ↔ 1133px) crosses neither width.
     for (const q of [LARGE_LAYOUT_QUERY, TWO_COLUMN_QUERY, "(orientation: portrait)"]) window.matchMedia(q).addEventListener?.("change", relayoutAll);
   }

@@ -653,7 +653,8 @@ def test_reopening_or_swapping_a_panel_while_it_slides_out_never_leaves_it_stuck
     page.click("#profile-menu .profile-menu-item:has-text('설정')")
     assert _anims(page, "main#app") == []
     page.wait_for_timeout(500)
-    page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11) and page.locator(SETTINGS).is_visible()
+    page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
+    assert page.locator(SETTINGS).is_visible()
     assert _docked(page) and abs(_box(page, ".chapter-text")["left"] - docked_left) <= 1
     ctx.close()
 
@@ -670,7 +671,7 @@ def test_reduced_motion_switches_the_columns_and_panels_at_once(browser):
     assert _docked(page)
     page.click("#bookmark-drawer-close")
     page.wait_for_timeout(60)
-    page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
+    assert page.locator(DRAWER).is_hidden(), "no slide: gone at once"
     # The profile menu, a popover, also goes at once.
     page.click("#settings-anchor .profile-btn")
     page.wait_for_selector("#profile-menu:not([hidden])")
@@ -806,32 +807,46 @@ def test_a_screen_that_rewraps_in_two_columns_keeps_the_row_read_at_the_top(brow
 
 _PLACES = """() => { const a = document.getElementById('app').getBoundingClientRect();
     const p = document.getElementById('bookmark-drawer').getBoundingClientRect();
-    return { left: a.left, width: a.width, gap: p.left - a.right, panelRight: innerWidth - p.right, mode: document.documentElement.dataset.twoCol }; }"""
+    return { left: a.left, width: a.width, gap: p.left - a.right, panelLeft: p.left, panelRight: innerWidth - p.right,
+      mode: document.documentElement.dataset.twoCol }; }"""
+# The verse at the reading line (routing.js `itemAtReadingLine`: 20px under the top bar) and its distance from the bar.
+_READ = """() => { const bar = document.getElementById('sticky-group').getBoundingClientRect().bottom;
+    let found = null; for (const v of document.querySelectorAll('#app .verse[data-vref]')) { if (v.getBoundingClientRect().top > bar + 20) break; found = v; }
+    return [found.id, Math.round(found.getBoundingClientRect().top - bar)]; }"""
 
 
-@pytest.mark.parametrize("width,mode,left", [(1180, "bundle", 10), (1330, "bundle", 85), (1500, "bundle", 170), (1700, "still", None)])
+@pytest.mark.parametrize("width,mode,left", [(1180, "beside", 0), (1330, "bundle", 49), (1500, "bundle", 134), (1720, "still", None)])
 def test_two_columns_leave_a_wide_screen_and_centre_the_column_with_the_panel(browser, width, mode, left):
-    """§4: 두 열에서 화면은 폭이 그대로다(줄바꿈이 바뀌지 않는다). 가운데에 둔 화면의 오른쪽 여백이 패널, 창 가장자리와의 12px, 화면과의
-    40px을 담으면(1624px부터) 화면은 그 자리에 있고 패널은 창의 오른쪽 가장자리에 뜬다. 담지 못하면 화면, 40px, 패널을 더한 묶음이 창의
-    가운데에 서서 화면의 왼쪽 여백과 패널의 오른쪽 여백이 같다(사용자 결정 2026-12-23, 이슈 #1052). 리본은 패널에 닿지 않는다. 같은 폭의
-    성서 목록으로 옮겨도(PC에서 패널이 열려 있다) 화면은 같은 자리다."""
+    """§4: 읽기 칸(44rem, 792px)의 오른쪽 여백이 패널, 창 가장자리와의 12px, 화면과의 40px을 담으면(1697px부터) 화면은 그 자리에 있고 패널은
+    창의 가장자리에 뜬다. 담지 못하면 화면, 40px, 패널의 묶음이 창의 가운데에 서서(1257px부터) 화면의 왼쪽 여백과 패널의 오른쪽 여백이 같다.
+    묶음도 들어가지 않으면(1180px) 화면은 패널 옆의 남은 폭으로 좁아지고, 읽는 줄의 절은 그 자리에 있다(사용자 결정 2026-12-23, 이슈 #1052).
+    리본은 패널에 닿지 않는다. 같은 폭의 성서 목록으로 옮겨도(PC에서 패널이 열려 있다) 화면은 같은 자리다."""
     ctx = _ctx(browser, width, 820)
     page = ctx.new_page()
     _open_chapter(page, "mark/3")
+    page.wait_for_selector("#v20")
+    page.evaluate("""() => { const bar = document.getElementById('sticky-group').getBoundingClientRect().bottom;
+        scrollBy({ top: document.getElementById('v20').getBoundingClientRect().top - bar - 10, behavior: 'instant' }); }""")
+    page.wait_for_timeout(300)
     before = _box(page, "main#app")
+    read = page.evaluate(_READ)
     _open_list(page)
     c = page.evaluate(_PLACES)
     assert c["mode"] == mode, c
-    assert c["width"] == before["width"], "the screen keeps its width: its lines do not wrap anew"
+    assert page.evaluate(_READ) == read, "the verse read at the top stays where it was"
     if mode == "still":
-        assert abs(c["left"] - before["left"]) <= 0.5, "a wide window leaves the screen where it was"
+        assert c["width"] == before["width"] and abs(c["left"] - before["left"]) <= 0.5, "a wide window leaves the screen as it was"
         assert abs(c["panelRight"] - 12) <= 1, c
         assert c["gap"] >= 40 - 0.5, c
-    else:
+    elif mode == "bundle":
+        assert c["width"] == before["width"], "the screen keeps its width: its lines do not wrap anew"
         assert abs(c["left"] - left) <= 1 and abs(c["panelRight"] - left) <= 1, c
         assert abs(c["gap"] - 40) <= 1, c
+    else:
+        assert c["width"] < before["width"] and abs(c["left"] - left) <= 1, c
+        assert abs(c["panelRight"] - 12) <= 1 and abs(c["gap"] - 16) <= 1, c
     ribbon = page.evaluate("() => document.getElementById('chapter-ribbon').getBoundingClientRect().right")
-    assert ribbon <= width - c["panelRight"] - 400, "the ribbon's target keeps off the panel"
+    assert ribbon <= c["panelLeft"] + 0.5, "the ribbon's 44px target (the button's box) keeps off the panel"
     page.evaluate("() => window.navigate('/old_testament')")   # in the app: a reload would close the panel
     page.wait_for_function("() => location.pathname === '/old_testament'")
     page.wait_for_function("() => !document.querySelector('main#app .chapter-text')")
@@ -839,6 +854,40 @@ def test_two_columns_leave_a_wide_screen_and_centre_the_column_with_the_panel(br
     assert page.locator(DRAWER).is_visible()
     listed = page.evaluate(_PLACES)
     assert abs(listed["left"] - c["left"]) <= 1 and abs(listed["panelRight"] - c["panelRight"]) <= 1, (c, listed)
+    ctx.close()
+
+
+@pytest.mark.parametrize("width", [1330, 1720])
+def test_the_rows_under_the_title_row_keep_their_line_across_the_window(browser, width):
+    """§4: 패널이 열려도 성서 목록의 구분 탭 줄과 전례독서의 탭 줄은 창 전체 폭이고 아래의 가로선이 끊기지 않는다(사용자 요청 2026-12-23).
+    탭은 화면을 따르고, 패널은 그 줄 아래에서 시작한다."""
+    ctx = _ctx(browser, width, 820)
+    page = ctx.new_page()
+    for path, slot in (("new_testament", "#division-tabs-slot"), ("lectionary", "#lect-tabs-slot")):
+        page.goto(f"{BASE}/{path}")
+        page.wait_for_selector(f"{slot} .top-tabs", timeout=20_000)
+        page.wait_for_timeout(300)
+        _open_settings(page)
+        row = _box(page, slot)
+        assert abs(row["left"]) <= 0.5 and abs(row["right"] - width) <= 0.5, (path, row)
+        assert page.evaluate("(s) => getComputedStyle(document.querySelector(s)).borderBottomWidth", slot) == "1px"
+        assert _box(page, SETTINGS)["top"] >= row["bottom"], "the panel starts under the line"
+        assert abs(_box(page, f"{slot} .top-tabs")["left"] - _box(page, "main#app")["left"]) <= 1, "the tabs follow the screen"
+        page.keyboard.press("Escape")
+        page.locator(SETTINGS).wait_for(state="hidden")
+    ctx.close()
+
+
+def test_a_screen_too_wide_for_the_bundle_fills_the_room_beside_the_panel(browser):
+    """§4: 홈(58rem)은 1330px에서 화면, 40px, 패널의 묶음이 창에 들어가지 않아 패널 옆의 남은 폭을 채운다. 패널은 창의 가장자리에서 12px이다."""
+    ctx = _ctx(browser, 1330, 820)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/")
+    page.wait_for_timeout(1500)
+    _open_settings(page)
+    assert page.evaluate("() => document.documentElement.dataset.twoCol") == "beside"
+    app, panel = _box(page, "main#app"), _box(page, SETTINGS)
+    assert abs((1330 - panel["right"]) - 12) <= 1 and abs(panel["left"] - 16 - app["right"]) <= 1, (app, panel)
     ctx.close()
 
 

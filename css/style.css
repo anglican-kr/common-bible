@@ -236,6 +236,11 @@
   --switch-desktop-off-track: #cdcdd5;
   --switch-desktop-outline: #b5b5be;
 }
+/* The large layout's reading column is 44rem: 792px at the default 18px, 760px of text, about 42 letters a line (user
+   decision 2026-12-23, issue #1052, ADR-055 §2). The phone, upright or turned, keeps 40rem. */
+@media (min-width: 700px) and (min-height: 600px) {
+  :root { --max-width: min(44rem, 100vw - 2 * max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))); }
+}
 
 [data-theme="dark"] {
   /* 차콜(ADR-088 §4) */
@@ -10511,7 +10516,7 @@ body.bm-select-active .bm-reading-folder a {
    방식이 없으면 그 패널의 시트 규칙 그대로다. 창의 가장자리에서 12px 띄우고 네 모서리를 둥글게 한다. 덮지 않는 패널은 상단 바와 제목 줄
    (`--top-bar-h`) 아래에서 시작하고, 덮는 패널은 상단 바까지 덮는다. 아이디 선택자로 쓴 각 패널의 시트 규칙보다 앞서도록 `:is()`에 아이디를 둔다. */
 :root {
-  --side-panel-w: 22.25rem;   /* 400px at the default 18px root; the left column at 1180px is then 752px (ADR-097 §4) */
+  --side-panel-w: 22.25rem;   /* 400px at the default 18px root (ADR-097 §3) */
   --side-panel-gap: var(--space-3);   /* from the window's edges */
   /* The panel, its gap and 16px to the screen: what the panel takes off the window when the screen is too wide to stand
      beside it otherwise (overlay.js `placeTwoColumns`, "beside"). */

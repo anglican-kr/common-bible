@@ -133,28 +133,33 @@ function holdReadingPlace(selector) {
   _placeHold = hold;
   /** @type {(() => void) | null} */
   let restore = null;
-  window.addEventListener("font-size:before-change", () => {
+  const before = () => {
     const item = itemAtReadingLine(document.querySelectorAll(selector), (n) => n.getClientRects().length > 0);
     if (!item) {
       restore = null;
       return;
     }
     const box = item.getBoundingClientRect();
-    const before = box.top - barBottom();
+    const offset = box.top - barBottom();
     restore = () => {
       if (!item.isConnected) return;
       const now = item.getBoundingClientRect();
       // 상단 바 밑에서 시작한 절은 가린 몫(높이에 대한 비율)을 지킨다. 같은 px를 지키면 작아진 절의 끝을 지나 다음 절이 읽는 줄에 온다
-      const want = before < 0 && box.height > 0 ? before * (now.height / box.height) : before;
+      const want = offset < 0 && box.height > 0 ? offset * (now.height / box.height) : offset;
       const moved = now.top - barBottom() - want;
       if (moved) window.scrollBy({ top: moved, behavior: "instant" });
     };
-  }, { signal: hold.signal });
-  window.addEventListener("font-size:change", () => {
+  };
+  const after = () => {
     const back = restore;
     restore = null;
     back?.();
-  }, { signal: hold.signal });
+  };
+  // The font size, and the reading column's width when a right panel comes to stand beside it (overlay.js `syncDockedRoot`).
+  for (const [start, end] of [["font-size:before-change", "font-size:change"], ["layout:before-change", "layout:change"]]) {
+    window.addEventListener(start, before, { signal: hold.signal });
+    window.addEventListener(end, after, { signal: hold.signal });
+  }
 }
 
 // ── BEGIN SYNC_MOMENTS ──
