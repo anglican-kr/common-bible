@@ -728,7 +728,12 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   // Monotonic render token: a slow fetch from an older cite-sheet context must
   // not append into the body after the user opened another citation.
   let _sheetRenderSeq = 0;
-  /** @type {{ src: string, parallels: ReadonlyArray<CiteParallelRef> | null, tradition: string | null, expandedRefIndex: number | null } | null} */
+  /**
+   * `listPlace`: where the list stood when a ref was expanded — that ref's index and how far its header sat below the top
+   * of the body — so going back to the list puts it there again (`backToList`).
+   * @type {{ src: string, parallels: ReadonlyArray<CiteParallelRef> | null, tradition: string | null, expandedRefIndex: number | null,
+   *   listPlace: { index: number, offset: number } | null } | null}
+   */
   let _sheetState = null;
 
   const COACHMARK_KEY = "bible-cite-coachmark-seen";
@@ -1023,7 +1028,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
    * @param {string} src
    * @param {string | null} tradition  null when not the primary reference
    * @param {boolean} expanded  true → render full chapters, mark cited verses
-   * @param {(() => void) | null} onExpand  click handler for the per-ref
+   * @param {((e: Event) => void) | null} onExpand  click handler for the per-ref
    *   "더 보기" button. Pass null in expanded mode (button is hidden).
    */
   async function _renderRef(container, src, tradition, expanded, onExpand) {
@@ -1143,22 +1148,67 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
           if (i > 0) renderTarget.appendChild(el("hr", { className: "cite-sheet-divider" }));
           const idx = i;
           const r = refs[i];
-          await _renderRef(renderTarget, r.ref, r.tradition, false, () => {
+          await _renderRef(renderTarget, r.ref, r.tradition, false, (/** @type {Event} */ e) => {
             if (!_sheetState) return;
+            // 펼치기 전 목록의 자리: 이 인용의 머리가 본문 위 끝에서 떨어진 거리(ADR-092 §3의 원칙, #1062)
+            const header = /** @type {HTMLElement} */ (e.currentTarget).closest(".cite-sheet-ref-header");
+            _sheetState.listPlace = { index: idx, offset: header ? header.getBoundingClientRect().top - bodyEl.getBoundingClientRect().top : 0 };
             _sheetState.expandedRefIndex = idx;
             _updateSheetHeader();
             void _renderSheetBody();
           });
           if (renderSeq !== _sheetRenderSeq) return;
+          // Tag the ref's 「더 보기」 so going back can find it by index: a ref that failed to load has none, so the
+          // buttons' order alone does not give the index.
+          const expands = renderTarget.querySelectorAll(".cite-sheet-ref-expand");
+          const last = /** @type {HTMLElement | undefined} */ (expands[expands.length - 1]);
+          if (last && last.dataset.refIndex === undefined) last.dataset.refIndex = String(idx);
         }
         clearNode(bodyEl);
         while (renderTarget.firstChild) bodyEl.appendChild(renderTarget.firstChild);
+        const place = _sheetState?.listPlace ?? null;
+        if (place && _sheetState) {
+          _sheetState.listPlace = null;
+          _restoreListPlace(bodyEl, place);
+        }
       }
     } catch (_) {
       if (renderSeq !== _sheetRenderSeq) return;
       clearNode(bodyEl);
       bodyEl.appendChild(el("p", { className: "cite-sheet-error" }, "불러오는 데 실패했습니다."));
     }
+  }
+
+  /**
+   * Going back from an expanded ref to the list (the back button, Escape): the list is drawn again, its expanded ref's
+   * header at the same distance below the top of the body as when it was expanded, and focus on that ref's 「더 보기」.
+   * The distance, not the scroll value, is kept, so a list laid out again at another width (the window resized
+   * meanwhile) still opens at that ref. If that ref drew no 「더 보기」 this time (its chapter failed to load), focus goes
+   * to the nearest ref before it, then after it, and else to the sheet's 「닫기」 (ADR-092 §3의 원칙, #1062).
+   * @param {HTMLElement} bodyEl @param {{ index: number, offset: number }} place
+   */
+  function _restoreListPlace(bodyEl, place) {
+    /** @type {HTMLElement[]} */
+    const expands = [...bodyEl.querySelectorAll(".cite-sheet-ref-expand")].map((b) => /** @type {HTMLElement} */ (b));
+    const indexOf = (/** @type {HTMLElement} */ b) => Number(b.dataset.refIndex);
+    const target = expands.find((b) => indexOf(b) === place.index)
+      ?? [...expands].reverse().find((b) => indexOf(b) < place.index)
+      ?? expands.find((b) => indexOf(b) > place.index)
+      ?? null;
+    const header = target?.closest(".cite-sheet-ref-header");
+    if (header && target && indexOf(target) === place.index) {
+      bodyEl.scrollTop += header.getBoundingClientRect().top - bodyEl.getBoundingClientRect().top - place.offset;
+    }
+    const focusEl = target ?? /** @type {HTMLElement | null} */ (document.getElementById("cite-sheet-close"));
+    focusEl?.focus({ preventScroll: true });
+  }
+
+  /** The back button and Escape in an expanded ref: back to the list as it was (`_restoreListPlace`). */
+  function backToList() {
+    if (!_sheetState || _sheetState.expandedRefIndex === null) return;
+    _sheetState.expandedRefIndex = null;
+    _updateSheetHeader();
+    void _renderSheetBody();
   }
 
   /**
@@ -1219,7 +1269,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     const bodyEl = /** @type {HTMLElement | null} */ (document.getElementById("cite-sheet-body"));
     if (!sheet || !titleEl || !bodyEl || !_citeSheetOverlay) return;
 
-    _sheetState = { src, parallels: parallels || null, tradition: tradition || null, expandedRefIndex: null };
+    _sheetState = { src, parallels: parallels || null, tradition: tradition || null, expandedRefIndex: null, listPlace: null };
     titleEl.textContent = "인용된 구절";
     // Reset any drag-resize from a previous open. The body stays interactive
     // while the sheet is open (only a focus trap, no scrim) so cite chips
@@ -1289,12 +1339,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     const backBtn = document.getElementById("cite-sheet-back");
     // The chevron comes from the header icon spec (helpers.js headerIcon) — index.html keeps no static copy of it.
     backBtn?.appendChild(headerIcon(HEADER_ICON_PATHS.back));
-    backBtn?.addEventListener("click", () => {
-      if (!_sheetState || _sheetState.expandedRefIndex === null) return;
-      _sheetState.expandedRefIndex = null;
-      _updateSheetHeader();
-      void _renderSheetBody();
-    });
+    backBtn?.addEventListener("click", backToList);
     _initSheetDrag();
     _initSheetResize();
 
@@ -1307,9 +1352,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
           // before closing — mirrors the visual nav stack the back button
           // exposes.
           if (_sheetState && _sheetState.expandedRefIndex !== null) {
-            _sheetState.expandedRefIndex = null;
-            _updateSheetHeader();
-            void _renderSheetBody();
+            backToList();
             return;
           }
           closeCiteSheet();

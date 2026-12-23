@@ -123,3 +123,48 @@ def test_cite_sheet_back_button_draws_the_shared_chevron(browser):
         page.wait_for_selector(".cite-sheet-ref-expand", timeout=8_000)
     finally:
         ctx.close()
+
+
+# 시트 본문 안에서 n번째 인용의 머리가 본문 위 끝에서 떨어진 거리, 본문의 스크롤, 포커스가 그 인용의 「더 보기」인가
+_LIST_PLACE = """(n) => { const body = document.getElementById('cite-sheet-body');
+  const btn = body.querySelector(`.cite-sheet-ref-expand[data-ref-index="${n}"]`);
+  const head = btn.closest('.cite-sheet-ref-header');
+  return { offset: Math.round(head.getBoundingClientRect().top - body.getBoundingClientRect().top), top: Math.round(body.scrollTop),
+           focus: document.activeElement === btn }; }"""
+
+
+def test_back_to_the_list_restores_its_place_and_focus(browser):
+    """펼친 인용에서 뒤로 단추나 Esc로 목록에 돌아오면, 목록은 펼치기 전의 자리이고 포커스는 펼쳤던 인용의 「› 더 보기」다. 휴대폰의
+    시트와 큰 화면의 오른쪽 패널(ADR-097)이 같다. Esc는 한 번에 목록으로만 돌아가고 시트는 다음 Esc에 닫힌다(ADR-092 §3의 원칙, #1062)."""
+    for viewport in ({"width": 390, "height": 560}, {"width": 1280, "height": 800}):
+        ctx = browser.new_context(viewport=viewport)
+        ctx.add_init_script(CLEAR_APP_STORAGE)
+        ctx.add_init_script(_COACHMARK_SEEN)
+        page = ctx.new_page()
+        try:
+            page.goto(f"{BASE}/matt/16")
+            page.wait_for_selector(".cite-chip", timeout=10_000)
+            page.click(".cite-chip")
+            page.wait_for_selector("#cite-sheet:not([hidden]) .cite-sheet-ref-expand[data-ref-index='1']", timeout=8_000)
+            # 둘째 인용이 보이게 목록을 내린다. 내릴 것이 없으면(목록이 짧음) 0이다
+            page.evaluate("() => { const b = document.getElementById('cite-sheet-body'); b.scrollTop = b.scrollHeight; }")
+            page.wait_for_timeout(100)
+            before = page.evaluate(_LIST_PLACE, 1)
+            for how in ("back", "escape"):
+                # Playwright의 누름은 단추를 화면 안으로 스크롤해 잰 자리를 바꾸므로 click 이벤트를 바로 보낸다
+                page.locator(".cite-sheet-ref-expand[data-ref-index='1']").dispatch_event("click")
+                page.wait_for_selector("#cite-sheet-back:not([hidden])", timeout=8_000)
+                if how == "back":
+                    page.click("#cite-sheet-back")
+                else:
+                    page.keyboard.press("Escape")
+                page.wait_for_selector(".cite-sheet-ref-expand[data-ref-index='1']", timeout=8_000)
+                after = page.evaluate(_LIST_PLACE, 1)
+                where = (viewport, how, before, after)
+                assert abs(after["offset"] - before["offset"]) <= 2 and abs(after["top"] - before["top"]) <= 2, where
+                assert after["focus"], where
+                assert _sheet_open(page), where   # Esc 한 번은 목록으로만 돌아간다
+            page.keyboard.press("Escape")
+            page.wait_for_selector("#cite-sheet", state="hidden", timeout=8_000)
+        finally:
+            ctx.close()
