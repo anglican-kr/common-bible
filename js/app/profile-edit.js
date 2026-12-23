@@ -1,7 +1,7 @@
 // @ts-check
 "use strict";
 
-// 프로필 편집(ADR-094 §4). 휴대폰은 `/profile` 화면(홈 탭, 제목 표시줄 왼쪽의 ‹ 단추가 홈으로 간다), 큰 화면은 상단 바의 프로필 단추
+// 프로필 편집(ADR-094 §4). 휴대폰은 `/profile` 화면(홈 탭, 제목 표시줄 왼쪽의 ‹ 단추가 프로필 메뉴가 열린 홈으로 간다), 큰 화면은 상단 바의 프로필 단추
 // 아래에 여는 팝오버다. 둘 다 `buildEditor`로 같은 내용을 그린다: 사진과 카메라 표시, 이름 칸, Google 계정 줄, 「이름과 사진
 // 가져오기」, 「로그아웃」. 연결하지 않았으면 사진은 사람 아이콘이고 계정 줄들 대신 「Google 계정 연결」이다.
 // 카메라 표시는 터치 화면에서 「사진 고르기」와 「사진 찍기」 팝오버를, 마우스 화면에서 바로 사진 고르기 창을 연다. 고른 사진은
@@ -13,8 +13,10 @@ import {
   PROFILE_NAME_MAX, currentView, currentAccount, isConnected, appEntries, onProfileChange,
   importFromAccount, saveName, savePhoto, validName,
 } from "./profile.js";
+// profile-menu.js imports this module too. The cycle is safe: nothing here runs `makeBackButton` while the modules load.
+import { makeBackButton } from "./profile-menu.js";
 
-const { _$, el, clearNode, headerIcon, HEADER_ICON_PATHS } = window.appHelpers;
+const { _$, el, clearNode } = window.appHelpers;
 
 // ── BEGIN CROP_MODEL ──
 // Pure: tests/unit/profile-edit.test.js slices this block.
@@ -452,8 +454,9 @@ function renderProfileView() {
   const $app = _$("app");
   const $title = _$("page-title");
   window.setTitle("프로필 편집");
-  // 홈으로 돌아가는 ‹ 단추(ADR-094 §4, ADR-092 §3과 같다).
-  $title.appendChild(el("a", { className: "title-back-btn settings-back-btn", href: "/", "aria-label": "홈" }, headerIcon(HEADER_ICON_PATHS.back)));
+  // 들어온 화면으로 돌아가는 ‹ 단추(ADR-094 §4, ADR-092 §3, #1053). 프로필 메뉴에서 들어왔으면 메뉴가 열린 홈이다. 이름 칸은 칸을 떠날 때
+  // 저장하므로(`commit`), ‹ 단추를 누르면 그 누름으로 칸을 떠나 고친 이름이 먼저 저장된다
+  $title.appendChild(makeBackButton("/profile"));
   window.hideAudioBar();
   clearNode($app);
   const panel = el("div", { className: "settings-view profile-edit-view", role: "region", "aria-label": "프로필 편집", tabindex: "-1" });
