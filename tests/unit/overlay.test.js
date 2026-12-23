@@ -67,6 +67,7 @@ function makeEnv() {
       this._baseH = 0;
       this._baseW = 0;
       this._listeners = /** @type {Map<string, Set<Function>>} */ (new Map());
+      this.dataset = /** @type {Record<string,string>} */ ({});
       registry.push(this);
     }
     get offsetHeight() { const h = parseFloat(this.style.height); return Number.isNaN(h) ? this._baseH : h; }
@@ -132,11 +133,18 @@ function makeEnv() {
     add: (c) => classes.add(c),
     remove: (c) => classes.delete(c),
     contains: (c) => classes.has(c),
+    toggle: (c, on) => { if (on) classes.add(c); else classes.delete(c); },
   };
+  // matchMedia lists, so a test can cross a width with the panel open (fireMedia).
+  const mediaListeners = [];
+  const body = new StubEl("body");
+  body.isConnected = true;
 
   const document = {
     get activeElement() { return activeElement; },
     documentElement,
+    body,
+    createElement: (tag) => new StubEl(tag),
     addEventListener(type, fn) {
       if (!docListeners.has(type)) docListeners.set(type, new Set());
       docListeners.get(type).add(fn);
@@ -161,7 +169,7 @@ function makeEnv() {
     // Default small-layout viewport (drag is small-layout only; resize is large-layout only).
     innerWidth: 400,
     innerHeight: 800,
-    matchMedia: (q) => ({ media: q, matches: false }),
+    matchMedia: (q) => ({ media: q, matches: false, addEventListener: (_t, fn) => mediaListeners.push(fn) }),
     // Root font size = the app's font-size setting (html font-size); the side-panel resize floor is in rem.
     rootFontSize: "18px",
     getComputedStyle: (el) => ({ fontSize: el === document.documentElement ? ctx.rootFontSize : "16px" }),
@@ -175,6 +183,10 @@ function makeEnv() {
       // The sheet↔side-panel gate (ADR-050 §2), mirroring helpers.js LARGE_LAYOUT_QUERY on the stubbed viewport.
       // setViewport stays the control knob.
       isLargeLayout: () => ctx.innerWidth >= 700 && ctx.innerHeight >= 600,
+      isTwoColumn: () => ctx.innerWidth >= 1180 && ctx.innerHeight >= 600,
+      LARGE_LAYOUT_QUERY: "(min-width: 700px) and (min-height: 600px)",
+      TWO_COLUMN_QUERY: "(min-width: 1180px)",
+      SHEET_INERT_SELECTORS: "#sticky-group, main#app",
     },
   };
   vm.createContext(ctx);
@@ -197,6 +209,8 @@ function makeEnv() {
     flushRaf: () => { rafCbs.splice(0).forEach((cb) => cb()); },
     /** Override the stub viewport (drag is small-layout only, resize large-layout only). */
     setViewport: (w, h) => { ctx.innerWidth = w; ctx.innerHeight = h; },
+    /** The window crossed a width: run what overlay.js listens for (ADR-097 §6). */
+    fireMedia: () => { for (const fn of mediaListeners) fn({ matches: false }); },
     setRootFontSize: (px) => { ctx.rootFontSize = `${px}px`; },
     trapCalls,
     inertCalls,
@@ -934,4 +948,196 @@ test("whenNoOverlayOpen: 열린 창이 없으면 바로 실행하고, 있으면 
   a.close();
   await Promise.resolve();
   assert.deepStrictEqual(ran, ["now", "later"]);
+});
+
+// ── The large layout's floating right panel (ADR-097) ───────────────────────
+
+test("sidePanel: 1180px and wider is the second column — no scrim, no inert, no trap, a region, the root docked", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  const panel = new env.StubEl();
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-modal", "true");
+  const scrim = new env.StubEl();
+  scrim.hidden = true;
+  const ov = env.createOverlay({ panel, scrim, inertSelectors: "main", closeOnOutside: true, sidePanel: { cover: true } });
+
+  ov.open();
+  env.flushRaf();
+  assert.equal(ov.sideMode, "dock");
+  assert.equal(panel.dataset.sideMode, "dock");
+  assert.equal(panel.getAttribute("role"), "region");
+  assert.equal(panel.getAttribute("aria-modal"), null);
+  assert.equal(scrim.hidden, true);
+  assert.deepEqual(env.inertCalls, []);
+  assert.deepEqual(env.trapCalls, []);
+  assert.equal(env.document._listenerCount("click"), 0);   // a press beside it does not close it
+  assert.ok(env.classes.has("side-docked"));
+
+  ov.close();
+  assert.ok(!env.classes.has("side-docked"));
+  assert.equal(ov.sideMode, null);
+});
+
+test("sidePanel: without two columns `cover` decides — a covering panel is a modal dialog, the other floats", () => {
+  const env = makeEnv();
+  env.setViewport(820, 1180);
+  const covering = new env.StubEl();
+  const shared = env.createOverlay({ panel: covering, sidePanel: { cover: true } });
+  shared.open();
+  assert.equal(shared.sideMode, "cover");
+  assert.equal(covering.getAttribute("role"), "dialog");
+  assert.equal(covering.getAttribute("aria-modal"), "true");
+  // No scrim of its own: the shared one, and the sheets' inert list.
+  const shade = env.document.body._children.find((c) => c.className === "side-panel-scrim");
+  assert.ok(shade && shade.hidden === false);
+  assert.deepEqual(env.inertCalls.at(-1), [true, "#sticky-group, main#app"]);
+  assert.equal(env.trapCalls.at(-1), covering);
+  assert.ok(!env.classes.has("side-docked"));
+  shared.close();
+  assert.equal(shade.hidden, true);
+  assert.deepEqual(env.inertCalls.at(-1), [false, "#sticky-group, main#app"]);
+
+  const floating = new env.StubEl();
+  const ov = env.createOverlay({ panel: floating, sidePanel: { cover: false } });
+  const inertBefore = env.inertCalls.length;
+  ov.open();
+  assert.equal(ov.sideMode, "float");
+  assert.equal(floating.getAttribute("role"), "region");
+  assert.equal(env.inertCalls.length, inertBefore);
+});
+
+test("sidePanel: one right panel at a time — opening one closes the other", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  const a = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false } });
+  const b = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: true } });
+  a.open();
+  b.open();
+  assert.equal(a.isOpen, false);
+  assert.equal(b.isOpen, true);
+  assert.ok(env.classes.has("side-docked"));
+});
+
+test("sidePanel: crossing 1180px with the panel open sets the mode again and blocks or frees the screen (ADR-097 §6)", () => {
+  const env = makeEnv();
+  env.setViewport(1180, 820);   // an iPad held sideways
+  const panel = new env.StubEl();
+  const close = new env.StubEl("button");
+  panel.appendChild(close);
+  const changes = [];
+  const ov = env.createOverlay({
+    panel, initialFocus: () => close, sidePanel: { cover: true, onLayoutChange: () => changes.push(ov.sideMode) },
+  });
+  ov.open();
+  assert.equal(ov.sideMode, "dock");
+  const outside = new env.StubEl("button");
+  env.setActive(outside);
+
+  env.setViewport(820, 1180);   // turned upright: it covers now
+  env.fireMedia();
+  assert.equal(ov.isOpen, true);
+  assert.equal(ov.sideMode, "cover");
+  assert.equal(panel.getAttribute("role"), "dialog");
+  assert.equal(env.trapCalls.at(-1), panel);
+  assert.equal(env.getActive(), close, "focus moves into the panel that now blocks the rest");
+  assert.ok(!env.classes.has("side-docked"));
+
+  env.setViewport(1180, 820);   // and back
+  env.fireMedia();
+  assert.equal(ov.sideMode, "dock");
+  assert.equal(panel.getAttribute("role"), "region");
+  assert.equal(env.getTrapCleanupCount(), 1);
+  assert.deepEqual(env.inertCalls.at(-1)?.[0], false);
+  assert.ok(env.classes.has("side-docked"));
+  assert.deepEqual(changes, ["cover", "dock"]);
+});
+
+test("sidePanel: becoming the small layout leaves it to onLayoutChange; without one the panel is its sheet again", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  let asked = 0;
+  const settings = new env.StubEl();
+  const s = env.createOverlay({ panel: settings, sidePanel: { cover: false, onLayoutChange: () => { asked++; s.close(); } } });
+  s.open();
+  env.setViewport(400, 800);
+  env.fireMedia();
+  assert.equal(asked, 1);
+  assert.equal(s.isOpen, false);
+
+  env.setViewport(1280, 800);
+  const sheet = new env.StubEl();
+  sheet.setAttribute("role", "dialog");
+  sheet.setAttribute("aria-modal", "true");
+  const c = env.createOverlay({ panel: sheet, sidePanel: { cover: false } });
+  c.open();
+  assert.equal(sheet.getAttribute("aria-modal"), null);
+  env.setViewport(400, 800);
+  env.fireMedia();
+  assert.equal(c.isOpen, true);
+  assert.equal(c.sideMode, null);
+  assert.equal(sheet.dataset.sideMode, undefined);
+  assert.equal(sheet.getAttribute("role"), "dialog");
+  assert.equal(sheet.getAttribute("aria-modal"), "true");
+  assert.equal(env.trapCalls.at(-1), sheet, "the phone's sheet traps focus as before");
+});
+
+test("sidePanel: asSheet keeps the large layout's bottom sheet (the citations on an upright tablet)", () => {
+  const env = makeEnv();
+  env.setViewport(820, 1180);
+  const panel = new env.StubEl();
+  const ov = env.createOverlay({ panel, sidePanel: { cover: false, asSheet: () => true } });
+  ov.open();
+  assert.equal(ov.sideMode, null);
+  assert.equal(panel.dataset.sideMode, undefined);
+});
+
+test("staysOnNavigate: a route change keeps the panel open while it says so", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  let stays = true;
+  const ov = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false }, staysOnNavigate: () => stays });
+  ov.open();
+  env.closeAllOverlays();
+  assert.equal(ov.isOpen, true);
+  stays = false;
+  env.closeAllOverlays();
+  assert.equal(ov.isOpen, false);
+});
+
+test("sidePanel: a dialog opened over a panel that does not block leaves it open (ADR-097 §9); a drop-down still closes", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  const panel = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false } });
+  const drop = env.createOverlay({ panel: new env.StubEl(), modal: false });
+  panel.open();
+  drop.open();
+  const confirm = env.createOverlay({ panel: new env.StubEl() });
+  confirm.open();
+  assert.equal(panel.isOpen, true, "the right panel stays under the dialog");
+  assert.equal(drop.isOpen, false, "a non-blocking drop-down is still one layer and closes (ADR-058 §3)");
+});
+
+test("returnFocusFallback: a button redrawn while the panel stayed open gets focus from the fallback", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  const oldBtn = new env.StubEl("button");
+  const newBtn = new env.StubEl("button");
+  const ov = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false }, returnFocusFallback: () => newBtn });
+  ov.open(oldBtn);
+  oldBtn.isConnected = false;   // the route drew the screen again
+  ov.close();
+  assert.equal(env.getActive(), newBtn);
+});
+
+test("sidePanel: the large layout's player sheet and a right panel close each other (one surface on the right edge)", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  const player = env.createOverlay({ panel: new env.StubEl(), modal: false, followsAudio: true });
+  const panel = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false } });
+  player.open();
+  panel.open();
+  assert.equal(player.isOpen, false);
+  player.open();
+  assert.equal(panel.isOpen, false);
 });

@@ -740,7 +740,9 @@ def test_큰_화면에서는_시트가_오른쪽_패널이다(browser):
     page.wait_for_timeout(400)   # the slide-in ends
     box = page.evaluate("() => { const r = document.getElementById('audio-sheet').getBoundingClientRect(); return { top: r.top, right: r.right }; }")
     assert abs(box["right"] - 1024) < 1, box
-    assert abs(box["top"] - 768 * 0.025) < 2, box
+    # 상단 바와 제목 줄 아래 12px에서 시작한다. 제목 줄 오른쪽 끝의 단추를 가리지 않는다(ADR-097 §2. 자리는 #1012가 다시 정한다)
+    bar_bottom = page.evaluate("() => document.getElementById('sticky-group').getBoundingClientRect().bottom")
+    assert abs(box["top"] - (bar_bottom + 12)) < 2, (box, bar_bottom)
     ctx.close()
 
 

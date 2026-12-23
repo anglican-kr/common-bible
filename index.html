@@ -130,12 +130,13 @@
   <div id="scroll-sentinel" aria-hidden="true"></div>
   <div id="sticky-group">
     <header id="app-header">
-      <!-- ADR-043: 데스크톱의 한 줄 상단 바 — 왼쪽 목적지 탭, 가운데 제목, 오른쪽 검색창과 설정. 모바일은 탭 바가 목적지를
-           맡아 #header-nav 와 #header-actions 를 CSS 가 숨기고 제목만 남는다. 탭의 동작은 탭 바와 같다(tabbar.js 가 같은
-           클릭 처리기를 단다 — 성서는 enterHomeTab, 캘린더는 enterCalendarTab). 아이콘은 탭 바의 글리프를 가리킨다(<use> — 그림은
-           #tab-bar 에 한 벌만 있다). 글자가 숨는 좁은 폭에서는 views.js fitTopBar 가 탭에 title 을 단다. -->
+      <!-- ADR-097 §1, §2: 큰 화면의 상단 바는 왼쪽 목적지 탭, 가운데 검색 창, 오른쪽 끝 프로필 단추(성서 목록에서는 그 왼쪽에 북마크 목록 단추)이고,
+           그 아래 줄이 제목 줄(#page-title)이다. 휴대폰은 탭 바가 목적지를 맡아 CSS가 #header-nav, #header-actions를 숨기고 제목 표시줄만
+           남는다. 코드의 차례는 상단 바, 제목 줄이다(스크린 리더와 Tab). 탭의 동작은 탭 바와 같다. tabbar.js가 같은 클릭 처리기를 단다(성서는
+           enterHomeTab, 캘린더는 enterCalendarTab). 아이콘은 탭 바의 글리프를 가리킨다(<use>, 그림은 #tab-bar에 한 벌만 있다).
+           글자가 숨는 좁은 폭에서는 views.js의 fitTopBar가 탭에 title을 단다. -->
       <nav id="header-nav" aria-label="주 내비게이션">
-        <!-- ADR-090 §1, ADR-096 §6: 홈, 성서, 캘린더. 배치는 #1009에서 바꾼다 -->
+        <!-- ADR-090 §1, ADR-096 §6: 홈, 성서, 캘린더 -->
         <a id="header-home" class="header-nav-link" href="/" data-nav="home">
           <svg viewBox="3.55 3.80 16.91 16.91" fill="none" stroke="currentColor" stroke-width="1.27" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#tab-glyph-home"/></svg>
           <span class="header-nav-label">홈</span>
@@ -149,12 +150,6 @@
           <span class="header-nav-label">캘린더</span>
         </a>
       </nav>
-      <h1 id="page-title">Via Media</h1>
-      <!-- ADR-096 §1: 장 화면의 리본. 코드에서는 제목 표시줄 안, 제목과 목록 단추 다음이고(스크린 리더의 차례), 화면에서는 제목 표시줄의
-           아래 끝에 매달린다. views.js가 장을 그릴 때 보이고, bookmark.js가 상태(aria-pressed)와 누름을 맡는다. -->
-      <button id="chapter-ribbon" type="button" aria-pressed="false" aria-label="이 장 북마크" hidden>
-        <svg viewBox="0 0 14 20" aria-hidden="true"><path class="ribbon-shape" d="M0 0H14V17.8Q14 20 12.15 18.81L8.35 16.37Q7 15.5 5.65 16.37L1.85 18.81Q0 20 0 17.8Z"/></svg>
-      </button>
       <div id="header-actions">
           <!-- ADR-091 §1: 검색 창 안에는 돋보기, 입력 칸, 지우기만 둔다. 아래의 패널(#search-panel)은 포커스가 있는 동안 열린다(search.js) -->
           <div id="search-bar" role="search" data-clear-hidden="true">
@@ -164,8 +159,18 @@
             <button id="search-clear" type="button" aria-label="검색어 지우기" hidden>&times;</button>
             <div id="search-panel" class="search-panel search-panel-popover" role="group" aria-label="검색 도우미" hidden></div>
           </div>
-          <div id="settings-anchor"></div>
+          <!-- ADR-097 §1: 오른쪽 끝. 성서 목록의 북마크 목록 단추(views.js)와 프로필 단추(settings-ui.js) -->
+          <div id="header-end">
+            <span id="header-list-slot"></span>
+            <div id="settings-anchor"></div>
+          </div>
       </div>
+      <h1 id="page-title">Via Media</h1>
+      <!-- ADR-096 §1: 장 화면의 리본. 코드에서는 제목 표시줄 안, 제목과 목록 단추 다음이고(스크린 리더의 차례), 화면에서는 제목 표시줄의
+           아래 끝에 매달린다. views.js가 장을 그릴 때 보이고, bookmark.js가 상태(aria-pressed)와 누름을 맡는다. -->
+      <button id="chapter-ribbon" type="button" aria-pressed="false" aria-label="이 장 북마크" hidden>
+        <svg viewBox="0 0 14 20" aria-hidden="true"><path class="ribbon-shape" d="M0 0H14V17.8Q14 20 12.15 18.81L8.35 16.37Q7 15.5 5.65 16.37L1.85 18.81Q0 20 0 17.8Z"/></svg>
+      </button>
     </header>
     <!-- ADR-060 §1: 전례독서 화면의 감사성찬례, 아침기도, 저녁기도 탭. 상단 바의 둘째 줄이라 스크롤해도 보인다. lectionary.js가 그리고,
          다른 화면으로 가면 라우터가 비운다. -->
@@ -266,7 +271,7 @@
   </div>
   <!-- ── Bookmark Drawer ── -->
   <div id="bookmark-scrim" aria-hidden="true" hidden></div>
-  <div id="bookmark-drawer" role="dialog" aria-modal="true" aria-labelledby="bookmark-drawer-title" hidden>
+  <div id="bookmark-drawer" class="side-panel" role="dialog" aria-modal="true" aria-labelledby="bookmark-drawer-title" hidden>
     <div id="bookmark-drawer-resize" aria-hidden="true"></div>
     <div id="bookmark-drawer-handle" aria-hidden="true"><span></span></div>
     <!-- ADR-096 §5: 목록의 머리. 제목 옆에 「새 폴더」와 「더 보기」(bookmark.js가 bookmark-menu.js의 메뉴로 채운다), 「닫기」다 -->
@@ -474,7 +479,7 @@
   <script type="module" src="/js/app/bookmark-modals.js"></script>
   <script type="module" src="/js/app/bookmark.js"></script>
   <!-- ADR-022: cite sheet (bottom sheet on mobile, right side panel on desktop) -->
-  <aside id="cite-sheet" role="dialog" aria-modal="true" aria-labelledby="cite-sheet-title" hidden>
+  <aside id="cite-sheet" class="side-panel" role="dialog" aria-modal="true" aria-labelledby="cite-sheet-title" hidden>
     <div id="cite-sheet-resize" aria-hidden="true"></div>
     <div id="cite-sheet-handle" aria-hidden="true"><span></span></div>
     <header id="cite-sheet-header">
@@ -486,7 +491,7 @@
   </aside>
   <!-- ADR-086 §9: the eucharist rite's 「절기에 맞는 다른 …」 sheet (bottom sheet on mobile, right side panel on desktop, like the
        cite sheet). lectionary.js builds its body each time it opens. -->
-  <aside id="propers-sheet" role="dialog" aria-modal="true" aria-labelledby="propers-sheet-title" hidden>
+  <aside id="propers-sheet" class="side-panel" role="dialog" aria-modal="true" aria-labelledby="propers-sheet-title" hidden>
     <div id="propers-sheet-resize" aria-hidden="true"></div>
     <div id="propers-sheet-handle" aria-hidden="true"><span></span></div>
     <header id="propers-sheet-header">

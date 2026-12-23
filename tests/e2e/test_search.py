@@ -262,8 +262,10 @@ def test_typed_in_cannot_add_a_sixth_book(page, base_url):
 
 
 def test_book_filter_apply_is_blocked_past_five(desktop_context):
-    """주소로 다섯 권을 넘긴 채 책 선택 시트를 열면, 다섯 권 이하로 뺄 때까지 「적용」을 누를 수 없고 안내가 보인다(ADR-033 「책은 5권까지」)."""
+    """주소로 다섯 권을 넘긴 채 책 선택 시트를 열면, 다섯 권 이하로 뺄 때까지 「적용」을 누를 수 없고 안내가 보인다(ADR-033 「책은 5권까지」). 「적용」이 있는, 두 열이 아닌 큰 화면에서
+    본다(ADR-097 §8)."""
     page = desktop_context.new_page()
+    page.set_viewport_size({"width": 1000, "height": 800})
     page.goto(f"{BASE_URL}/search?q={quote('사랑')}&" + "&".join(f"in={b}" for b in FIVE_BOOKS + ["matt"]))
     page.wait_for_selector(".empty-state", timeout=20_000)
     assert "책은 5권까지 고를 수 있습니다." in page.locator(".empty-state").inner_text()
@@ -431,13 +433,14 @@ def test_book_filter_apply_from_the_in_page_bar_focuses_the_home_tab_when_the_ne
 
 
 @pytest.mark.parametrize("start, end, opener, shown", [
-    ({"width": 390, "height": 844}, {"width": 1280, "height": 800}, "#search-inpage-input", "#app .search-pick-btn"),
+    ({"width": 390, "height": 844}, {"width": 1000, "height": 800}, "#search-inpage-input", "#app .search-pick-btn"),
     ({"width": 1280, "height": 800}, {"width": 390, "height": 844}, "#search-input", "#app .search-pick-btn"),
 ])
 def test_book_filter_apply_after_the_layout_changed_uses_the_shown_field(start, end, opener, shown, desktop_context):
     """책 선택 시트를 연 채 창 폭이 휴대폰과 데스크톱 배치를 넘나든 뒤 「적용」을 누르면, 지금 배치가 보이는 검색창의 글자로 찾고 그
     결과의 「책 선택」 단추에 포커스를 준다(ADR-091 §9). 시트를 연 위쪽 입력창이 빠져 포커스가 페이지 맨 앞으로 떨어지고, 상단 바 검색창은 숨어 친 글자를 읽지
-    못하던 때가 있었다(#618 리뷰)."""
+    못하던 때가 있었다(#618 리뷰). 휴대폰에서 넓히는 쪽은 「적용」이 남는 1000px로 본다. 두 열에서는 「적용」 없이
+    바로 반영한다(ADR-097 §8, test_side_panel.py)."""
     page = desktop_context.new_page()
     page.set_viewport_size(start)
     page.goto(f"{BASE_URL}/search?q={quote('사랑')}")

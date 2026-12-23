@@ -3281,15 +3281,15 @@ function ensureBookSheet() {
   scrim.hidden = true;
   const panel = el("div", {
     id: "book-filter-sheet",
-    className: "book-filter-sheet",
+    className: "book-filter-sheet side-panel",
     role: "dialog",
     "aria-modal": "true",
     "aria-labelledby": "book-filter-title",
   });
   panel.hidden = true;
 
-  // Left-edge width-resize grip (desktop side-panel only, hidden on mobile via
-  // CSS) — mirrors #cite-sheet-resize / #bookmark-drawer-resize.
+  // Left-edge width-resize grip of the old desktop side panel. CSS hides it everywhere now (the floating panel has a set
+  // width, ADR-097 §3); attachSheetResize below stays wired to the hidden grip.
   const resize = el("div", { className: "book-filter-resize", "aria-hidden": "true" });
   const handle = el("div", { className: "book-filter-handle", "aria-hidden": "true" });
   const head = el("div", { className: "book-filter-head" });
@@ -3399,8 +3399,17 @@ function ensureBookSheet() {
     closeOnEsc: true,
     closeOnOutside: true,
     inertSelectors: SHEET_INERT_SELECTORS,
-    initialFocus: () => applyBtn,
+    // The large layout's floating right panel. Beside the results (two columns) a pick searches at once and there is no
+    // 「적용」; without two columns it covers the screen and 「적용」 searches, as the phone's sheet (ADR-097 §8, ADR-091 §2).
+    // Crossing into two columns beside the results, the books picked so far search at once: there is no 「적용」 left to press.
+    sidePanel: { cover: true, onLayoutChange: () => { syncAtOnce(); if (atOnce() && !sameScope()) applyAtOnce(); } },
+    // Beside the results it stays open while each pick searches again (the results screen is drawn anew).
+    staysOnNavigate: () => atOnce(),
+    // A pick beside the results draws the results again, and the 「책 선택」 it was opened from with them.
+    returnFocusFallback: () => shownPickControl(),
+    initialFocus: () => (atOnce() ? tabs.find((t) => t.tab.getAttribute("aria-selected") === "true")?.tab ?? closeBtn : applyBtn),
     onOpen: () => {
+      syncAtOnce();
       if (_bookSheetCloseTimer) { clearTimeout(_bookSheetCloseTimer); _bookSheetCloseTimer = null; }
       panel.classList.remove("book-filter-closing"); // cancel any in-flight close anim
     },
@@ -3495,7 +3504,41 @@ function ensureBookSheet() {
     else if (working.size >= MAX_SCOPE_BOOKS) return;
     else { working.add(id); row.setAttribute("aria-selected", "true"); }
     syncSelection();
+    if (atOnce()) applyAtOnce();
   });
+  resetBtn.addEventListener("click", () => { if (atOnce()) applyAtOnce(); });
+
+  /**
+   * Whether a pick searches at once: the panel stands beside the results of a search (two columns, ADR-097 §8). Opened
+   * from the top bar on another screen there are no results beside it, so 「적용」 searches as without two columns.
+   */
+  function atOnce() {
+    const q = currentSearchState().q;
+    if (overlay.sideMode !== "dock" || window.parsePath?.().view !== "search" || !q) return false;
+    // Opened from a field holding other text than the results' query (typed but not searched): 「적용」 searches that text.
+    // Read from the field it was opened from even when the layout has hidden it since: picks applied at once would search
+    // the results' query and the typed text would be gone.
+    const typed = _bookSheetReturnField?.input?.isConnected ? _bookSheetReturnField.input.value.trim() : "";
+    return !typed || typed === q;
+  }
+  /** Whether the picked books are the address's. */
+  function sameScope() {
+    const now = currentSearchState().filterBooks;
+    return now.length === working.size && now.every((id) => working.has(id));
+  }
+  /** CSS takes 「적용」 away while picks search at once. */
+  function syncAtOnce() {
+    panel.classList.toggle("book-filter-at-once", atOnce());
+  }
+
+  /**
+   * Beside the results (two columns) each pick searches the address's query in the chosen books at once (ADR-097 §8).
+   * Focus stays on the pressed book; the recents are not written for every pick, only by a search itself.
+   */
+  function applyAtOnce() {
+    if (working.size > MAX_SCOPE_BOOKS) return;
+    navigateSearch({ filterBooks: Array.from(working) });
+  }
 
   _bookSheet = { overlay, tabbar, body, working, tabs, syncSelection, showTab };
   return _bookSheet;

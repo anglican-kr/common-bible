@@ -1,18 +1,18 @@
-"""E2E: 데스크톱의 한 줄 상단 바 (ADR-043 1단계 — §1, §2, §3, §8. 탭은 홈, 성서, 캘린더 — ADR-090 §1, ADR-096).
+"""E2E: 큰 화면의 상단 바와 제목 줄 (ADR-097 §1, §2, ADR-043 §3, §8. 탭은 홈, 성서, 캘린더 — ADR-090 §1, ADR-096).
 
 유닛이 못 보는 배치와 배선을 본다.
 
-  ① 한 줄 — 탭은 왼쪽 끝, 검색창과 설정은 오른쪽 끝, 제목은 창의 가운데
+  ① 상단 바 — 탭은 왼쪽 끝, 검색 창은 창의 가운데, 프로필 단추는 오른쪽 끝. 그 아래 창 전체 폭의 제목 줄(ADR-097 §1, §2)
   ② 스크롤해도 탭, 검색창, 설정이 그대로 보이고 상단 바의 높이가 같다
-  ③ 지금 있는 목적지의 탭에 aria-current — 홈과 설정은 「홈」, 캘린더와 전례독서는 「캘린더」, 그 밖은 「성서」(ADR-090 §2)
+  ③ 지금 있는 목적지의 탭에 aria-current — 홈과 설정은 「홈」, 캘린더와 전례독서는 「캘린더」, 성서 화면은 「성서」, 검색 화면은 없음(ADR-090 §2, ADR-097 §1)
   ④ 「성서」 탭 — 캘린더에서 누르면 읽던 화면, 성서 화면에서 누르면 성서 목록(제목 줄의 집 단추는 없다, ADR-090 §3)
   ⑤ 「오늘」은 두 레이아웃 모두 › 오른쪽이다. 데스크톱은 ‹ 글자 › 오늘, 모바일은 오른쪽 칸의 ‹ › 오늘 다음이 월간 달력 단추다(ADR-062 §2) — 화면의
      차례와 포커스의 차례가 같다
-  ⑥ 좁은 데스크톱 폭 — 긴 제목은 짧은 제목으로, 탭은 아이콘만(이름은 남는다), 가로 넘침 없음
+  ⑥ 좁은 큰 화면 — 탭은 아이콘만(이름은 남는다), 긴 장 제목도 제목 줄에 그대로 들어가고 가로 넘침 없음
   ⑦ 모바일 — 탭과 검색창, 설정 단추는 숨고 탭 바가 맡는다
   ⑧ 제목 줄의 북마크 목록 단추 — 성서 화면에서 패널을 열고, 장 밖에서는 더 보기 메뉴의 「절 선택」이 꺼져 있다(ADR-096 §5)
   ⑨ 창 폭이 바뀔 때 — 넓히면 전체 제목으로 돌아오고, 「오늘」은 그 레이아웃의 줄로 옮겨 간다. 제목 줄의 단추는 글자를 덮지 않는다
-  ⑩ 가운데 칸이 들어가지 않을 때 — 탭을 아이콘으로, 달 이름을 짧은 표기로(ADR-062 §4), 긴 제목은 말줄임표로. 검색창은 누르면 제목 위로 넓어진다
+  ⑩ 제목 줄의 가운데 — 날짜 이동 줄은 양 끝의 단추를 덮지 않고, 긴 제목은 말줄임표로. 검색 창은 눌러도 넓어지지 않는다(ADR-097 §1)
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
@@ -43,18 +43,21 @@ def _current(page):
     )
 
 
-def test_top_bar_is_one_row_across_the_window(desktop_context):
-    """① 탭은 왼쪽 끝, 검색창과 설정은 오른쪽 끝, 제목은 창의 가운데 — 셋이 같은 줄에 있다."""
+def test_top_bar_has_tabs_search_and_profile_with_the_title_row_below(desktop_context):
+    """① 탭은 왼쪽 끝, 검색 창은 창의 가운데, 프로필 단추는 오른쪽 끝이고 셋이 같은 줄이다. 제목은 그 아래 창 전체 폭의 제목 줄 가운데다."""
     page = desktop_context.new_page()
     _open_chapter(page)
     width = page.evaluate("() => window.innerWidth")
-    nav, title, actions = _box(page, "#header-nav"), _box(page, "#page-title"), _box(page, "#header-actions")
+    nav, search, end, title = (_box(page, s) for s in ("#header-nav", "#search-bar", "#header-end", "#page-title"))
     assert not page.locator("#tab-dock").is_visible()
-    assert nav["left"] <= 32 and actions["right"] >= width - 32
-    assert abs((title["left"] + title["right"]) / 2 - width / 2) <= 1
-    assert nav["right"] <= title["left"] and title["right"] <= actions["left"]
+    assert nav["left"] <= 32 and end["right"] >= width - 32
+    assert abs((search["left"] + search["right"]) / 2 - width / 2) <= 1
+    assert nav["right"] <= search["left"] and search["right"] <= end["left"]
     # 같은 줄 — 세 칸의 세로 범위가 겹친다
-    assert max(nav["top"], title["top"], actions["top"]) < min(nav["bottom"], title["bottom"], actions["bottom"])
+    assert max(nav["top"], search["top"], end["top"]) < min(nav["bottom"], search["bottom"], end["bottom"])
+    assert title["top"] >= search["bottom"] and title["left"] <= 0.5 and title["right"] >= width - 0.5
+    picker = _box(page, "#page-title .title-picker-btn")
+    assert abs((picker["left"] + picker["right"]) / 2 - width / 2) <= 1
     assert [t.strip() for t in page.locator("#header-nav .header-nav-link").all_inner_texts()] == ["홈", "성서", "캘린더"]
     assert page.locator("#header-bookmarks").count() == 0   # 북마크는 제목 줄의 목록 단추로 연다(ADR-096)
 
@@ -79,16 +82,16 @@ def test_top_bar_stays_while_the_page_scrolls(desktop_context):
     ("old_testament", ".book-list", ["bible"]),
     ("gen", ".chapter-list, .chapter-grid, #app a[href='/gen/1']", ["bible"]),
     ("gen/1", ".chapter-text .verse", ["bible"]),
-    ("search?q=%EC%82%AC%EB%9E%91", ".search-results, .search-result, #app", ["bible"]),
+    ("search?q=%EC%82%AC%EB%9E%91", ".search-pick-btn", []),
     ("calendar", ".cal-grid", ["calendar"]),
     ("lectionary", ".lect-day", ["calendar"]),
 ])
 def test_current_destination_is_marked(desktop_context, path, ready, current):
-    """③ 홈과 설정은 「홈」, 캘린더와 전례독서는 「캘린더」, 그 밖의 화면은 「성서」 — 표시는 늘 하나다(ADR-090 §2)."""
+    """③ 홈과 설정은 「홈」, 캘린더와 전례독서는 「캘린더」, 성서 화면은 「성서」 — 표시는 하나다(ADR-090 §2). 검색 화면에는 없다(ADR-097 §1)."""
     page = desktop_context.new_page()
     page.goto(f"{BASE}/{path}")
     page.wait_for_selector(ready, timeout=20_000)
-    page.wait_for_function("() => document.querySelectorAll('#header-nav [aria-current]').length === 1")
+    page.wait_for_function("(n) => document.querySelectorAll('#header-nav [aria-current]').length === n", arg=len(current))
     assert _current(page) == current
 
 
@@ -151,18 +154,19 @@ def test_today_follows_the_next_step_on_mobile(mobile_context):
     assert order == ["prev", "next", "today", "date-picker-title"]
 
 
-def test_narrow_desktop_keeps_one_row(browser):
-    """⑥ 폭 800px — 긴 제목은 짧은 제목으로 바뀌고, 탭은 아이콘만 남되 이름은 그대로이며, 가로로 넘치지 않는다."""
-    ctx = browser.new_context(viewport={"width": 800, "height": 700})
-    ctx.add_init_script(CLEAR_APP_STORAGE)
+def test_narrow_large_window_keeps_icons_and_the_full_title(browser):
+    """⑥ 폭 700px, 글자 24px — 탭은 아이콘만 남되 이름은 그대로이고, 긴 장 제목은 제목 줄에 짧은 형식 없이 들어가며, 가로로 넘치지 않는다."""
+    ctx = _sized(browser, 700, 24)
     try:
         page = ctx.new_page()
         _open_chapter(page, "1thess/5")
-        page.wait_for_function("() => document.getElementById('page-title').classList.contains('compact')")
-        assert page.evaluate("() => document.documentElement.scrollWidth") == 800
-        nav, title, actions = _box(page, "#header-nav"), _box(page, "#page-title"), _box(page, "#header-actions")
-        assert nav["right"] <= title["left"] and title["right"] <= actions["left"]
-        assert abs((title["left"] + title["right"]) / 2 - 400) <= 1
+        page.wait_for_timeout(600)
+        assert page.evaluate("() => document.documentElement.scrollWidth") == 700
+        nav, search, end = _box(page, "#header-nav"), _box(page, "#search-bar"), _box(page, "#header-end")
+        assert nav["right"] <= search["left"] and search["right"] <= end["left"]
+        assert not page.evaluate("() => document.getElementById('page-title').classList.contains('compact')")
+        picker, ribbon_end = _box(page, "#page-title .title-picker-btn"), _box(page, "#page-title .title-bookmark-btn")
+        assert picker["right"] <= ribbon_end["left"] and abs((picker["left"] + picker["right"]) / 2 - 350) <= 1
         assert _box(page, "#header-bible .header-nav-label")["width"] <= 1
         assert page.get_by_role("link", name="성서", exact=True).count() == 1
         assert page.locator("#header-bible").get_attribute("title") == "성서"
@@ -216,7 +220,8 @@ def test_bookmark_list_button_opens_the_panel(desktop_context, path, ready, chap
     page = desktop_context.new_page()
     page.goto(f"{BASE}/{path}")
     page.wait_for_selector(ready, timeout=20_000)
-    btn = page.locator("#page-title .title-bookmark-btn")
+    # 성서 목록에는 제목 줄이 없어 단추가 상단 바의 프로필 단추 왼쪽에 있다(ADR-097 §2)
+    btn = page.locator("#header-list-slot .title-bookmark-btn" if path == "old_testament" else "#page-title .title-bookmark-btn")
     btn.wait_for(timeout=20_000)
     assert btn.get_attribute("aria-expanded") == "false"
     btn.click()
@@ -232,19 +237,19 @@ def test_bookmark_list_button_opens_the_panel(desktop_context, path, ready, chap
 
 # ── ⑨ 창 폭이 바뀔 때, 제목 줄의 단추 (PR #564 리뷰) ──
 
-def test_widening_the_window_brings_the_full_title_back(browser):
-    """⑨ 좁은 창에서 짧은 제목으로 바뀐 뒤 창을 넓히면 전체 제목으로 돌아온다. 폭 변화를 내용 폭을 따르는 제목 칸에서 보았을 때는
-    다른 화면으로 옮길 때까지 짧은 제목이 남았다."""
-    ctx = browser.new_context(viewport={"width": 800, "height": 700})
-    ctx.add_init_script(CLEAR_APP_STORAGE)
+def test_widening_the_window_brings_the_tab_labels_back(browser):
+    """⑨ 큰 글자에서 탭이 그 칸에 들어가지 않아 아이콘만 남은 뒤 창을 넓히면 글자가 돌아오고, 다시 좁히면 아이콘만 남는다. 창의 폭이 바뀔 때마다
+    다시 잰다(views.js `fitTopBar`)."""
+    ctx = _sized(browser, 900, 24)
+    tight = "() => document.getElementById('app-header').classList.contains('tight')"
     try:
         page = ctx.new_page()
         _open_chapter(page, "1thess/5")
-        page.wait_for_function("() => document.getElementById('page-title').classList.contains('compact')")
+        page.wait_for_function(tight)
         page.set_viewport_size({"width": 1700, "height": 700})
-        page.wait_for_function("() => !document.getElementById('page-title').classList.contains('compact')")
-        page.set_viewport_size({"width": 800, "height": 700})
-        page.wait_for_function("() => document.getElementById('page-title').classList.contains('compact')")
+        page.wait_for_function(f"() => !({tight})()")
+        page.set_viewport_size({"width": 900, "height": 700})
+        page.wait_for_function(tight)
     finally:
         ctx.close()
 
@@ -326,13 +331,14 @@ def _sized(browser, width, font=18):
 
 
 def _cells(page):
-    """세 칸의 자리와 가운데 칸 안에 그려진 것의 자리. 날짜 이동 줄은 가운데 맞춤이라 칸을 넘치면 양쪽으로 나온다."""
+    """제목 줄과 그 가운데에 그려진 것(양 끝의 단추는 빼고), 오른쪽 끝의 자리. 날짜 이동 줄은 가운데 맞춤이라 칸을 넘치면 양쪽으로 나온다."""
     return page.evaluate("""() => {
         const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right }; };
         const title = document.getElementById('page-title');
-        const drawn = [...title.children].filter((c) => c.getBoundingClientRect().width > 0).map(box);
-        return { nav: box(document.getElementById('header-nav')), title: box(title),
-                 actions: box(document.getElementById('header-actions')),
+        const ends = '.title-back-btn, .title-start, .title-bookmark-btn, .title-actions, .lect-bar-end, .bm-select-allbtn, .title-end';
+        const drawn = [...title.children].filter((c) => !c.matches(ends) && c.getBoundingClientRect().width > 0).map(box);
+        const end = title.querySelector(':scope > :is(' + ends + ')');
+        return { title: box(title), end: end ? box(end) : null,
                  drawnLeft: drawn.length ? Math.min(...drawn.map((d) => d.left)) : null,
                  drawnRight: drawn.length ? Math.max(...drawn.map((d) => d.right)) : null,
                  width: window.innerWidth, scrollWidth: document.documentElement.scrollWidth };
@@ -340,12 +346,11 @@ def _cells(page):
 
 
 @pytest.mark.parametrize("width, font, path, ready", [
-    (900, 18, "calendar/2027-12", ".cal-grid"), (900, 20, "calendar/2027-12", ".cal-grid"),
-    (1024, 24, "calendar/2027-12", ".cal-grid"), (900, 20, "lectionary/2026-12-24", ".lect-day"),
+    (700, 18, "calendar/2027-12", ".cal-grid"), (700, 24, "calendar/2027-12", ".cal-grid"),
+    (1024, 24, "calendar/2027-12", ".cal-grid"), (700, 24, "lectionary/2026-12-24", ".lect-day"),
 ])
-def test_date_row_stays_between_the_tabs_and_the_search_field(browser, width, font, path, ready):
-    """⑩ 캘린더와 전례독서의 날짜 이동 줄이 탭과 검색창을 덮지 않고 창의 가운데에 있다. 들어가지 않으면 탭이 아이콘만 남고
-    검색창이 좁아지며, 그래도 모자라면 달과 날짜가 짧은 표기(「27년 12월」, 「12월」)가 된다(ADR-062 §4)."""
+def test_date_row_stays_between_the_title_row_ends(browser, width, font, path, ready):
+    """⑩ 캘린더와 전례독서의 날짜 이동 줄은 제목 줄의 가운데에 서고, 오른쪽 끝의 「오늘」과 보기 단추를 덮지 않는다(ADR-097 §2, ADR-093 §7)."""
     ctx = _sized(browser, width, font)
     try:
         page = ctx.new_page()
@@ -353,7 +358,7 @@ def test_date_row_stays_between_the_tabs_and_the_search_field(browser, width, fo
         page.wait_for_selector(ready, timeout=20_000)
         page.wait_for_timeout(600)   # 웹 글꼴이 온 뒤 다시 잰다
         c = _cells(page)
-        assert c["nav"]["right"] <= c["drawnLeft"] + 0.5 and c["drawnRight"] <= c["actions"]["left"] + 0.5, c
+        assert c["drawnRight"] <= c["end"]["left"] + 0.5 and c["drawnLeft"] >= 0, c
         assert abs((c["drawnLeft"] + c["drawnRight"]) / 2 - width / 2) <= 1, c
         assert c["scrollWidth"] == width, c
     finally:
@@ -367,32 +372,31 @@ SHOWN_DATE = """() => {
 }"""
 
 
-def test_month_name_shortens_only_when_the_tighter_bar_is_not_enough(browser):
-    """⑩ 폭 900px의 기본 글자에서는 탭을 아이콘으로 바꾸는 것으로 충분해 달 이름이 그대로다. 글자 24px에서는 짧은 표기가 된다. 날짜 칸은
-    전례독서의 가장 긴 날짜의 폭이라(views.js `setDateRowLength`) 「27년 12월 28일」이 들어가지 않는 폭에서는 달도 연도를 뺀 「12월」이다(ADR-062 §4)."""
-    for font, shown in ((18, "2027년 12월"), (24, "12월")):
-        ctx = _sized(browser, 900, font)
+def test_month_name_keeps_its_full_form_in_the_title_row(browser):
+    """⑩ 날짜는 상단 바가 아니라 제목 줄에 있어, 탭이 아이콘만 남는 큰 글자에서도 달 이름은 그대로다(ADR-097 §2. 그전에는 폭 900px, 글자 24px에서
+    「12월」로 줄었다, ADR-062 §4)."""
+    for width, font in ((900, 24), (700, 24)):
+        ctx = _sized(browser, width, font)
         try:
             page = ctx.new_page()
             page.goto(f"{BASE}/calendar/2027-12")
             page.wait_for_selector(".cal-grid", timeout=20_000)
             page.wait_for_timeout(600)
-            assert page.evaluate("() => document.getElementById('app-header').classList.contains('tight')"), font
-            assert page.evaluate(SHOWN_DATE) == shown, font
+            assert page.evaluate(SHOWN_DATE) == "2027년 12월", (width, font)
         finally:
             ctx.close()
 
 
 def test_long_title_without_a_short_form_is_cut_instead_of_covering_the_bar(browser):
-    """⑩ 긴 검색어의 제목은 말줄임표로 자른다 — 그전에는 탭과 검색창 위로 넘쳤다."""
+    """⑩ 긴 검색어의 제목은 제목 줄에서 말줄임표로 자른다 — 창 밖으로 넘치지 않는다."""
     ctx = _sized(browser, 1000)
     try:
         page = ctx.new_page()
-        page.goto(f"{BASE}/search?q=" + "%EA%B0%80" * 40)
+        page.goto(f"{BASE}/search?q=" + "%EA%B0%80" * 70)   # 제목 줄은 창 전체 폭이라 40자는 들어간다
         page.wait_for_function("() => document.getElementById('page-title').textContent.includes('검색')")
         page.wait_for_timeout(600)
         c = _cells(page)
-        assert c["nav"]["right"] <= c["title"]["left"] and c["title"]["right"] <= c["actions"]["left"], c
+        assert c["title"]["left"] >= 0 and c["title"]["right"] <= 1000, c
         assert page.evaluate("() => { const t = document.getElementById('page-title'); return t.scrollWidth > t.clientWidth; }")
         assert page.evaluate("() => getComputedStyle(document.getElementById('page-title')).textOverflow") == "ellipsis"
         assert c["scrollWidth"] == 1000, c
@@ -405,9 +409,9 @@ def test_long_title_without_a_short_form_is_cut_instead_of_covering_the_bar(brow
         ctx.close()
 
 
-def test_search_field_widens_over_the_title_without_moving_it(browser):
-    """⑩ 좁은 창에서 검색창을 누르면 왼쪽으로 넓어져 「사랑 in:요한」을 칠 자리가 생긴다. 상단 바에서 차지하는 자리는 그대로라
-    제목이 밀리지 않는다."""
+def test_search_field_keeps_its_place_and_width_on_focus(browser):
+    """⑩ 검색 창은 상단 바의 가운데이고 눌러도 넓어지지 않는다. 넓어지며 덮던 제목은 제목 줄로 옮겨 갔다(ADR-097 §1). 폭 800px에서도 「사랑 요한」을
+    칠 자리가 있다."""
     ctx = _sized(browser, 800)
     try:
         page = ctx.new_page()
@@ -415,14 +419,13 @@ def test_search_field_widens_over_the_title_without_moving_it(browser):
         page.wait_for_timeout(400)
         room = """() => { const i = document.getElementById('search-input'); const s = getComputedStyle(i);
             return i.getBoundingClientRect().width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight); }"""
-        before = _cells(page)
+        before = _box(page, "#search-bar")
         page.locator("#search-input").click()
-        page.keyboard.type("사랑 in:요한")
-        page.wait_for_timeout(500)   # 넓어지는 전환
-        after = _cells(page)
-        assert page.evaluate(room) >= 200
-        assert after["title"] == before["title"] and after["actions"] == before["actions"], (before, after)
-        assert _box(page, "#search-bar")["right"] <= 800
+        page.keyboard.type("사랑 요한")
+        page.wait_for_timeout(500)
+        assert _box(page, "#search-bar") == before
+        assert abs((before["left"] + before["right"]) / 2 - 400) <= 1
+        assert page.evaluate(room) >= 150
     finally:
         ctx.close()
 

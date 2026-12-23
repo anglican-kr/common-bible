@@ -25,7 +25,7 @@ def _open_chapter(page, path="gen/2"):
 
 
 def test_folder_read_button_opens_reading_view(browser):
-    """폴더 모아 읽기 버튼 → /read/folder-1 로 이동, 읽기 뷰에 본문이 모인다."""
+    """폴더 모아 읽기 버튼 → /read/folder-1 로 이동, 읽기 뷰에 본문이 모인다. PC의 패널은 성서 탭 안에서는 열린 채다(ADR-097 §7)."""
     ctx = browser.new_context()
     page = ctx.new_page()
     page.add_init_script("localStorage.removeItem('bible-bookmarks');")
@@ -42,8 +42,8 @@ def test_folder_read_button_opens_reading_view(browser):
     page.wait_for_selector(".bookmark-read", timeout=5_000)
     # The folder's bookmark (창세기 1장) scripture is gathered into the view.
     assert page.locator(".bookmark-read .verse").count() > 0
-    # The drawer closed on navigation.
-    assert page.locator("#bookmark-drawer[hidden]").count() == 1
+    # The PC panel stays open inside the Bible tab.
+    assert page.locator("#bookmark-drawer:not([hidden])").count() == 1
     ctx.close()
 
 

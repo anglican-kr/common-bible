@@ -546,7 +546,7 @@ function applyTitleCompactness() {
     _titleResizeObs.observe($title.parentElement ?? $title);
     // The cells themselves change width without the window changing: a web font arriving after the first
     // measure, the font-size setting, a tab's weight when the destination changes.
-    for (const cell of [$title, document.getElementById("header-nav"), document.getElementById("header-actions")]) {
+    for (const cell of [$title, document.getElementById("header-nav"), document.getElementById("header-end")]) {
       if (cell) _titleResizeObs.observe(cell);
     }
     // On a phone the title row keeps its size when a web font arrives late, so the observer above does not see it — and
@@ -582,7 +582,7 @@ function clearPhoneTitleFit() {
 
 function measureTitleCompactness() {
   if (!$title) return;
-  // Desktop top bar (ADR-043): the title is the middle cell of a three-cell row — fitted as a whole (fitTopBar).
+  // Large layout (ADR-097 §1, §2): the top bar and the title row under it — fitted together (fitTopBar).
   const bar = $title.parentElement ?? null;
   const barStyle = bar && typeof getComputedStyle === "function" ? getComputedStyle(bar) : null;
   if (bar && barStyle && barStyle.display === "grid") {
@@ -592,6 +592,7 @@ function measureTitleCompactness() {
   }
   bar?.classList.remove("tight");
   $title.classList.remove("compact");
+  $title.style.removeProperty("--title-side");
   clearPhoneTitleFit();
 
   // The calendar's and the lectionary's bar (ADR-062 §2): its month or date takes the longest length that fits the cell left of the
@@ -792,52 +793,67 @@ function pickerNaturalWidth(picker) {
   return width;
 }
 
+/** The title row's ends (ADR-097 §2): what stands at its left and right edges, out of the middle's flow. */
+const TITLE_START = ":scope > :is(.title-back-btn, .title-start)";
+const TITLE_END = ":scope > :is(.title-bookmark-btn, .title-actions, .lect-bar-end, .bm-select-allbtn, .title-end)";
+
 /**
- * Fit the desktop top bar (ADR-043 §1, §8). The title cell is as wide as its content and both side cells take the
- * wider one's width, which keeps the title at the centre of the window; whatever is in the title cell — a chapter
- * title with its buttons, the date steps of the calendar and the lectionary, a search title — has the room that
- * is left. When it does not fit, the title takes its short form (`.compact` on the title — the short book name;
- * the calendar's month and the lectionary's date step through their lengths instead, ADR-062 §4). When that is not enough the bar gets tighter (`.tight` on the bar — the tabs keep
- * only their icons and the search field narrows), and the title goes back to its full form if the tighter bar
- * has room for it. A title with no short form that still does not fit is cut with an ellipsis by CSS. Measured from the laid-out bar, so every button, gap and margin is counted as drawn.
+ * Fit the large layout's top bar and title row (ADR-097 §1, §2, ADR-043 §8).
+ * - Top bar: the tabs, the centred search field and the right end share one row; when the tabs do not fit in their side
+ *   (the larger font sizes), the bar gets tighter (`.tight` — the tabs keep only their icons and the field narrows).
+ * - Title row: its two ends stand at its edges, and the middle is kept clear of the wider one on both sides
+ *   (`--title-side`), so it sits at the window's centre. When the middle does not fit, the title takes its short form
+ *   (`.compact` — the short book name; the calendar's month and the lectionary's date step through their lengths, ADR-062
+ *   §4). A title with no short form that still does not fit is cut with an ellipsis by CSS.
+ * Measured from the laid-out bar, so every button, gap and margin is counted as drawn.
  * @param {HTMLElement} bar  #app-header @param {CSSStyleDeclaration} barStyle
  */
 function fitTopBar(bar, barStyle) {
   const widthOf = (/** @type {string} */ id) => document.getElementById(id)?.getBoundingClientRect().width ?? 0;
   const gap = parseFloat(barStyle.columnGap) || 0;
-  const inner = bar.clientWidth - (parseFloat(barStyle.paddingLeft) || 0) - (parseFloat(barStyle.paddingRight) || 0);
-  // The content's own width, whether or not the cell has been squeezed below it. scrollWidth is that for a line
-  // of text; the date row is a centred flex row, which overflows to both sides while scrollWidth counts only
-  // the end side — so its width is taken from its first and last cells.
+  // The top bar: each side cell gets half of what the search field leaves.
+  bar.classList.remove("tight");
+  const side = () => (bar.clientWidth - widthOf("search-bar")) / 2 - gap;
+  if (Math.max(widthOf("header-nav"), widthOf("header-end")) > side() + 0.5) bar.classList.add("tight");
+  syncTabTitles(bar);
+  $title.classList.remove("compact");
+  // The home and the book list have no title row (ADR-097 §2): their heading is only for screen readers, not fitted.
+  const rootClasses = document.documentElement.classList;
+  if (rootClasses.contains("home-view") || rootClasses.contains("book-list-view")) return;
+  // The title row's ends, at their drawn widths.
+  const endWidth = (/** @type {string} */ sel) =>
+    Array.from($title.querySelectorAll(sel)).reduce((w, n) => Math.max(w, n.getBoundingClientRect().width), 0);
+  const titleSide = Math.max(endWidth(TITLE_START), endWidth(TITLE_END));
+  const sideGap = titleSide ? parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.5 : 0;
+  $title.style.setProperty("--title-side", `${Math.ceil(titleSide + sideGap)}px`);
+  const titleStyle = getComputedStyle($title);
+  const inner = $title.clientWidth - (parseFloat(titleStyle.paddingLeft) || 0) - (parseFloat(titleStyle.paddingRight) || 0);
+  // The middle's own width, whether or not it has been squeezed below it. scrollWidth is that for a line of text; the
+  // date row is a centred flex row, which overflows to both sides while scrollWidth counts only the end side — so its
+  // width is taken from its first and last cells. The ends stand out of the flow and are not counted.
+  const middle = () => Array.from($title.children).filter((c) =>
+    !c.matches(`${TITLE_START.replace(":scope > ", "")}, ${TITLE_END.replace(":scope > ", "")}`) && c.getBoundingClientRect().width > 0);
   const contentWidth = () => {
-    const cells = Array.from($title.children).filter((c) => c.getBoundingClientRect().width > 0);
+    const cells = middle();
     const span = cells.length
       ? cells[cells.length - 1].getBoundingClientRect().right - cells[0].getBoundingClientRect().left : 0;
-    return Math.max($title.scrollWidth, span);
+    const text = Array.from($title.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim());
+    return text ? Math.max($title.scrollWidth - (parseFloat(titleStyle.paddingLeft) || 0) - (parseFloat(titleStyle.paddingRight) || 0), span) : span;
   };
-  const fits = () =>
-    contentWidth() <= inner - 2 * Math.max(widthOf("header-nav"), widthOf("header-actions")) - 2 * gap + 0.5;
-  bar.classList.remove("tight");
-  $title.classList.remove("compact");
-  // The calendar's and the lectionary's row steps through the lengths of its month or date (ADR-062 §4) — the tighter bar first gets the
-  // full date back, as below.
+  const fits = () => contentWidth() <= inner + 0.5;
   const dateText = $title.querySelector(".lect-date .fit-text");
   if (dateText instanceof HTMLElement) {
-    for (const [tight, len] of /** @type {Array<[boolean, number]>} */ ([[false, 0], [false, 1], [true, 0], [true, 1], [true, 2]])) {
-      bar.classList.toggle("tight", tight);
+    for (const len of [0, 1, 2]) {
       setDateRowLength(dateText, len);
       if (fits()) break;
     }
   } else if (!fits()) {
     $title.classList.add("compact");
-    if (!fits()) {
-      bar.classList.add("tight");
-      // The tighter bar may have room for the full title after all — icons for tabs lose less than a short title.
-      $title.classList.remove("compact");
-      if (!fits()) $title.classList.add("compact");
-    }
   }
-  // A tab whose label is hidden shows its name on hover; one whose label is visible needs no second copy of it.
+}
+
+/** A tab whose label is hidden shows its name on hover; one whose label is visible needs no second copy of it. @param {HTMLElement} bar */
+function syncTabTitles(bar) {
   for (const tab of bar.querySelectorAll(".header-nav-link")) {
     const label = tab.querySelector(".header-nav-label");
     if (!label) continue;
@@ -896,8 +912,12 @@ function setPendingBookFocus(bookId) {
  */
 function commitBookListTitle() {
   setTitle("공동번역성서");
-  // 북마크 목록 단추는 성서 탭의 모든 화면에 둔다(ADR-096 §5). 큰 화면에서 상단 바의 프로필 단추 왼쪽으로 옮기는 것은 #1009다
+  // 북마크 목록 단추는 성서 탭의 모든 화면에 둔다(ADR-096 §5). 큰 화면의 성서 목록에는 제목 줄이 없어 상단 바의 프로필 단추 왼쪽에 둔다
+  // (ADR-097 §2). 두 자리에 하나씩 그리고, 보이지 않는 쪽은 CSS가 감춘다(창의 크기가 바뀌어도 다시 그리지 않는다). 라우터가 화면을 옮길 때
+  // 상단 바의 것과 `book-list-view`를 거둔다(routing.js)
   $title.appendChild(buildBookmarkHeaderBtn());
+  document.getElementById("header-list-slot")?.replaceChildren(buildBookmarkHeaderBtn());
+  document.documentElement.classList.add("book-list-view");
   hideAudioBar();
 }
 

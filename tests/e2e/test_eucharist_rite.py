@@ -803,15 +803,17 @@ def test_propers_sheet_320(browser):
 
 
 def test_propers_sheet_is_a_side_panel_on_desktop(desktop_context):
-    """큰 화면에서는 오른쪽 패널로 열린다(인용 시트와 같다)."""
+    """큰 화면에서는 떠 있는 오른쪽 패널로 열린다(인용 패널과 같다). 창의 오른쪽과 아래 가장자리에서 12px, 제목 줄 아래 12px에서 시작한다
+    (ADR-097 §3)."""
     page = desktop_context.new_page()
     _open_rite(page, f"{DAY}?rite=1")
     _open_sheet(page, "절기에 맞는 다른 축복문")
-    box = page.locator(SHEET).bounding_box()
-    width = page.evaluate("() => innerWidth")
-    height = page.evaluate("() => innerHeight")
-    assert abs(box["x"] + box["width"] - width) <= 1, box
-    assert box["width"] < width / 2 and box["height"] > height * 0.9, box
+    page.wait_for_function("s => document.querySelector(s).getAnimations().every((a) => a.playState === 'finished')", arg=SHEET)
+    place = page.evaluate("""s => { const p = document.querySelector(s).getBoundingClientRect();
+        const bar = document.getElementById('sticky-group').getBoundingClientRect();
+        return { right: innerWidth - p.right, top: p.top - bar.bottom, bottom: innerHeight - p.bottom, width: p.width, window: innerWidth }; }""", SHEET)
+    assert abs(place["right"] - 12) <= 1 and abs(place["top"] - 12) <= 2 and abs(place["bottom"] - 12) <= 1, place
+    assert place["width"] < place["window"] / 2, place
     assert page.locator("#propers-sheet-handle").is_hidden()
     assert page.inner_text("#propers-sheet-title") == "축복문"
 
@@ -853,16 +855,18 @@ def test_propers_and_cite_sheets_open_one_at_a_time(mobile_context):
     assert page.evaluate("() => document.activeElement.textContent") == "절기에 맞는 다른 축복문"
 
 
-def test_one_escape_closes_the_settings_above_the_propers_sheet_first(desktop_context):
-    """특정문 시트가 열린 채 연 설정 팝오버는 Esc 한 번에 팝오버만 닫히고 시트는 열린 채다. 다음 Esc가 시트를 닫고 포커스는 누른 말로 돌아간다.
-    시트의 틀이 Esc를 따로 받아 같은 Esc가 두 층을 닫았다(PR #981 리뷰). 이제 시트는 app.js의 Esc 차례에서 위의 층 다음에 닫힌다."""
+def test_one_escape_closes_the_profile_menu_above_the_propers_sheet_first(desktop_context):
+    """특정문 패널이 열린 채 연 프로필 메뉴는 Esc 한 번에 메뉴만 닫히고 패널은 열린 채다. 다음 Esc가 패널을 닫고 포커스는 누른 말로 돌아간다.
+    시트의 틀이 Esc를 따로 받아 같은 Esc가 두 층을 닫았다(PR #981 리뷰). 이제 패널은 app.js의 Esc 차례에서 위의 층 다음에 닫힌다. 설정은
+    특정문과 같은 오른쪽 패널이라 열면 특정문을 닫으므로(한 번에 하나, ADR-097 §3) 위의 층으로는 메뉴를 쓴다."""
     page = desktop_context.new_page()
     _open_rite(page, f"{DAY}?rite=1")
     _open_sheet(page, "절기에 맞는 다른 축복문")
-    page.evaluate("() => window.openSettings()")
-    page.locator(".settings-popover").wait_for(state="visible")
+    page.locator("#settings-anchor .profile-btn").click()
+    page.locator("#profile-menu").wait_for(state="visible")
+    assert page.locator(SHEET).is_visible()
     page.keyboard.press("Escape")
-    page.locator(".settings-popover").wait_for(state="hidden")
+    page.locator("#profile-menu").wait_for(state="hidden")
     page.wait_for_timeout(400)
     assert page.locator(SHEET).is_visible()
     assert not page.evaluate("() => document.getElementById('propers-sheet').classList.contains('propers-sheet-closing')")

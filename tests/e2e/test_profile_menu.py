@@ -424,9 +424,9 @@ def test_a_picked_photo_is_cropped_to_a_256_jpeg(browser, tmp_path):
         ctx.close()
 
 
-def test_large_screen_opens_the_profile_editor_below_the_profile_button(browser):
-    """큰 화면에서 메뉴의 「편집」은 프로필 단추 아래에 팝오버를 연다. 마우스 화면에서는 카메라 표시가 바로 사진 고르기 창을 연다. Esc로
-    닫으면 포커스는 프로필 단추로 돌아간다. `/profile` 주소로 열어도 같다(ADR-094 §4)."""
+def test_large_screen_opens_the_profile_editor_in_the_right_panel(browser):
+    """큰 화면에서 메뉴의 「편집」은 떠 있는 오른쪽 패널을 연다(ADR-097 §3, 1280px은 두 열이라 덮지 않는 영역이다). 마우스 화면에서는
+    카메라 표시가 바로 사진 고르기 창을 연다. Esc로 닫으면 포커스는 프로필 단추로 돌아간다. `/profile` 주소로 열어도 같다(ADR-094 §4)."""
     ctx, page = _desktop(browser)
     try:
         page.evaluate(ACCOUNT, ["joseph.kim@example.com", None, None])
@@ -434,13 +434,16 @@ def test_large_screen_opens_the_profile_editor_below_the_profile_button(browser)
         page.locator(MENU).locator(".profile-menu-edit").click()
         pop = page.locator(EDIT_POPOVER)
         pop.wait_for(state="visible")
-        b, p = _box(page, BAR_BTN), _box(page, EDIT_POPOVER)
-        assert b["y"] + b["height"] <= p["y"] <= b["y"] + b["height"] + 12, (b, p)
-        assert abs((b["x"] + b["width"]) - (p["x"] + p["width"])) <= 1, (b, p)
+        page.wait_for_function("s => document.querySelector(s).getAnimations().every((a) => a.playState === 'finished')", arg=EDIT_POPOVER)
+        place = page.evaluate("""s => { const p = document.querySelector(s).getBoundingClientRect();
+            const bar = document.getElementById('sticky-group').getBoundingClientRect();
+            return { right: innerWidth - p.right, top: p.top - bar.bottom, bottom: innerHeight - p.bottom, width: p.width, window: innerWidth }; }""", EDIT_POPOVER)
+        assert abs(place["right"] - 12) <= 1 and abs(place["top"] - 12) <= 2 and abs(place["bottom"] - 12) <= 1, place
+        assert pop.get_attribute("role") == "region" and pop.get_attribute("aria-modal") is None   # 두 열에서는 덮지 않는다
         with page.expect_file_chooser():
             pop.locator(".profile-edit-camera").click()
         assert page.locator(".profile-photo-menu:not([hidden])").count() == 0
-        assert pop.is_visible(), "사진 고르기 창을 열어도 팝오버는 남는다"
+        assert pop.is_visible(), "사진 고르기 창을 열어도 패널은 남는다"
         page.keyboard.press("Escape")
         pop.wait_for(state="hidden")
         assert page.evaluate("() => document.activeElement?.closest('.profile-btn') !== null")

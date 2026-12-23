@@ -466,10 +466,12 @@ function renderProfileView() {
   };
 }
 
-// ── The large layout's popover ──
+// ── The large layout's right panel (ADR-097 §3) ──
 
 /** @type {HTMLElement | null} */
 let _popover = null;
+/** @type {HTMLElement | null} */
+let _popoverBody = null;
 /** @type {ReturnType<typeof window.appOverlay.createOverlay> | null} */
 let _popoverOverlay = null;
 let _popoverKey = "";
@@ -484,26 +486,41 @@ function openProfileEdit(focusFirst = false) {
   const btn = barButton();
   if (!btn) return;
   if (!_popover) {
-    _popover = el("div", { className: "settings-popover profile-edit-popover", role: "dialog", "aria-label": "프로필 편집", tabindex: "-1" });
-    _popover.hidden = true;
+    const built = window.appHelpers.buildSidePanel({
+      className: "settings-popover profile-edit-popover", title: "프로필 편집", id: "profile-edit-panel",
+      onClose: () => _popoverOverlay?.close(),
+    });
+    _popover = built.panel;
+    _popoverBody = built.body;
+    // A rebuild (updateEditor) keeps focus in the editor by focusing the body it drew into.
+    _popoverBody.tabIndex = -1;
     _popover.addEventListener("click", (e) => e.stopPropagation());
     document.body.appendChild(_popover);
-    _popoverOverlay = window.appOverlay.createOverlay({
-      // As the settings popover (settings-ui.js): a press outside closes it. The photo menu, the file inputs (clicked by
-      // script) and the crop dialog it opens are outside it in the page, so they do not count.
+    const overlay = window.appOverlay.createOverlay({
+      // The floating right panel. Without two columns it covers and dims the screen: what it changes (the name, the
+      // photo, the account) is not on the screen behind it, and a half-typed name should not be left by a stray press
+      // (ADR-097 §5). Covering, a press outside closes it — the photo menu, the file inputs (clicked by script) and the
+      // crop dialog it opens are outside it in the page, so they do not count. On the small layout the profile screen
+      // takes its place.
       panel: _popover, closeOnOutside: true, outsideIgnore: ".profile-photo-menu, .profile-photo-input, .profile-crop, .profile-crop-scrim",
       returnFocus: btn,
+      sidePanel: {
+        cover: true,
+        onLayoutChange: () => {
+          if (window.appHelpers.isLargeLayout()) return;
+          overlay.close();
+          window.navigate?.("/profile");
+        },
+      },
     });
+    _popoverOverlay = overlay;
   }
-  if (_popoverOverlay?.isOpen) return;
+  if (_popoverOverlay?.isOpen || !_popoverBody) return;
   window.closeSettings?.();
-  buildEditor(_popover, "profile-popover");
+  buildEditor(_popoverBody, "profile-popover");
   _popoverKey = editorKey();
-  const rect = btn.getBoundingClientRect();
-  _popover.style.top = `${rect.bottom - window.appBars.barShift() + 4}px`;
-  _popover.style.right = `${window.innerWidth - rect.right}px`;
   _popoverOverlay?.open(btn);
-  const first = focusFirst ? /** @type {HTMLElement | null} */ (_popover.querySelector("button, input, a[href]")) : null;
+  const first = focusFirst ? /** @type {HTMLElement | null} */ (_popoverBody.querySelector("button, input, a[href]")) : null;
   (first ?? _popover).focus();
 }
 
@@ -520,7 +537,7 @@ function closeProfileEdit() {
 
 onProfileChange(() => {
   _viewRerender?.();
-  if (_popover && _popoverOverlay?.isOpen) _popoverKey = updateEditor(_popover, "profile-popover", _popoverKey);
+  if (_popoverBody && _popoverOverlay?.isOpen) _popoverKey = updateEditor(_popoverBody, "profile-popover", _popoverKey);
 });
 
 window.openProfileEdit = openProfileEdit;

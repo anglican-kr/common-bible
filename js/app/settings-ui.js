@@ -5,12 +5,11 @@ import { eveningStartOf, eveningCaption } from "./sunset.js";
 import { toKey, seasonOf, seasonStarts } from "./season.js";
 import { makeProfileButton, initProfileMenu, refreshProfile } from "./profile-menu.js";
 
-// Settings popover + theme/season/font apply + launch screen. Phase 3 of the app.js modularization (ADR-018).
+// Settings panel + theme/season/font apply + launch screen. Phase 3 of the app.js modularization (ADR-018).
 //
 // Module pattern: IIFE + window.appSettings, mirrors helpers/storage.
 // Cross-module dependencies:
 //   - window.appHelpers: el, clearNode, _$, trapFocus, versionFooter, SHEET_INERT_SELECTORS
-//   - window.appBars: barShift
 //   - window.viewportDiag (tabbar.js) and window.audioLog (audio-engine.js): the screen and play logs 「디버그 모드」 sends
 //     and clears (ADR-077); window.syncDebugLog (sync layer) the sync log
 //   - diagnostics.js (import() at the first 「보내기」): the report and the share sheet (ADR-077 §4)
@@ -28,8 +27,7 @@ import { makeProfileButton, initProfileMenu, refreshProfile } from "./profile-me
 window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @typedef {import("../types.js").LaunchPalette} LaunchPalette */
 
-  const { _$, el, clearNode, parishGroups, versionFooter, isDevHost, SHEET_INERT_SELECTORS, headerIcon, HEADER_ICON_PATHS } = window.appHelpers;
-  const { barShift } = window.appBars;
+  const { _$, el, clearNode, parishGroups, versionFooter, isDevHost, SHEET_INERT_SELECTORS, headerIcon, HEADER_ICON_PATHS, buildSidePanel } = window.appHelpers;
   const { createOverlay } = window.appOverlay;
   const {
     FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS,
@@ -1492,7 +1490,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @param {string} msg @param {boolean} [keepPlace] */
   async function redrawThenAnnounce(msg, keepPlace = false) {
     if (keepPlace) window.dispatchEvent(new Event("settings:before-redraw"));
-    const drawing = route();
+    // The same address is drawn again: the large layout's settings panel, which does not block the screen it changes,
+    // stays open over it (ADR-097 §5). A blocking window is closed as before.
+    const drawing = route({ keepNonBlocking: true });
     const seq = window.routeSeq?.();
     await drawing;
     if (window.routeSeq?.() === seq) announce(msg);
@@ -1900,20 +1900,23 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     document.documentElement.classList.remove("os-ios", "os-android", "os-desktop");
     document.documentElement.classList.add(`os-${os}`);
 
-    // The top bar's right end holds the profile button (ADR-092 §1); its menu's 「설정」 opens this popover below it (§3).
-    // On the small layout the bar's anchor is hidden and the home's own profile button opens the same menu.
+    // The top bar's right end holds the profile button (ADR-092 §1); its menu's 「설정」 opens this panel (§3), the large
+    // layout's floating right panel (ADR-097 §3). On the small layout the bar's anchor is hidden and the home's own
+    // profile button opens the same menu, whose 「설정」 is the settings screen.
     initProfileMenu();
     const btn = makeProfileButton();
-    const popover = el("div", { className: "settings-popover", tabindex: "-1" });
-    popover.hidden = true;
+    const { panel: popover, body } = buildSidePanel({ className: "settings-popover", title: "설정", id: "settings-panel", onClose: () => closeSettings() });
     popover.addEventListener("click", (e) => e.stopPropagation());
 
     // Thin wrapper around the shared section builder (buildSettingsSections).
-    // Re-render keeps focus on the popover container; action buttons dismiss
-    // the popover via closeSettings before opening modals / OAuth.
+    // Re-render keeps focus on the panel; action buttons dismiss the panel via closeSettings before opening modals /
+    // OAuth.
     function rebuild() {
-      buildSettingsSections(popover, { rerender: rebuild, dismiss: closeSettings });
-      if (!popover.hidden) {
+      // Beside a usable screen (ADR-097 §5) focus may be elsewhere — the reader typing in the search field when a sync redraws
+      // the panel: only focus that was in the panel is kept in it.
+      const hadFocus = popover.contains(document.activeElement);
+      buildSettingsSections(body, { rerender: rebuild, dismiss: closeSettings });
+      if (!popover.hidden && hadFocus) {
         // Move focus to the popover container so re-renders (e.g. drive sync
         // state updates) don't leave focus on a removed node. Pointer-driven
         // programmatic focus on a tabindex="-1" container does not match
@@ -1922,21 +1925,21 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       }
     }
 
-    function positionPopover() {
-      const rect = btn.getBoundingClientRect();
-      // The button sits in the top bar, which is moved down while iOS has slid the visible page (known-issues §88). Leave that
-      // out here: CSS moves the popover by the same `--vv-shift`, so it keeps following the bar as the shift changes.
-      popover.style.top = `${rect.bottom - barShift() + 4}px`;
-      popover.style.right = `${window.innerWidth - rect.right}px`;
-    }
-
-    // Overlay lifecycle (hidden toggle, focus-trap, outside-click, focus restore) is owned by the shared controller
-    // (ADR-032). closeOnEsc stays off: app.js's central Escape coordinator routes Escape here via window.closeSettings,
-    // keeping popover↔tab-search precedence in one place. A press on the profile button is outside too: it closes the
-    // popover and opens the menu. Focus goes back to the profile button, as the menu it was opened from is gone.
+    // Overlay lifecycle (hidden toggle, focus restore, the right panel's mode) is owned by the shared controller (ADR-032,
+    // ADR-097). The panel never dims the screen: beside it on a wide window, over it otherwise, so the setting just changed
+    // shows behind it at once (ADR-097 §5). closeOnEsc stays off: app.js's central Escape coordinator routes Escape here via
+    // window.closeSettings, keeping panel↔tab-search precedence in one place. Focus goes back to the profile button, as the
+    // menu it was opened from is gone. When the window becomes the small layout, the settings screen takes its place.
     const settingsOverlay = createOverlay({
       panel: popover,
-      closeOnOutside: true,
+      sidePanel: {
+        cover: false,
+        onLayoutChange: () => {
+          if (window.appHelpers.isLargeLayout()) return;
+          settingsOverlay.close();
+          window.navigate?.("/settings");
+        },
+      },
       // open() names where focus goes back (openSettings `returnTo`); this is the fallback.
       returnFocus: btn,
       // 팝오버에서 바꾼 소속교회가 뒤에 열린 화면(전례독서, 캘린더 목록)의 내용을 바꾸면 닫은 뒤 다시 그린다. 포커스가 프로필 단추로
@@ -1959,10 +1962,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     /** @param {boolean} [focusFirst] @param {HTMLElement | null} [returnTo] */
     function openSettings(focusFirst = false, returnTo = null) {
       if (settingsOverlay.isOpen) return;
+      window.closeProfileEdit?.();
       rebuild();
-      positionPopover();
       settingsOverlay.open(returnTo ?? btn);
-      const first = focusFirst ? /** @type {HTMLElement | null} */ (popover.querySelector("button, a[href], input, select")) : null;
+      const first = focusFirst ? /** @type {HTMLElement | null} */ (body.querySelector("button, a[href], input, select")) : null;
       (first ?? popover).focus();
     }
     window.openSettings = openSettings;

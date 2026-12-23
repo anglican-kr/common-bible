@@ -28,7 +28,7 @@ import re
 import pytest
 
 from .conftest import (
-    open_settings, open_settings_view,
+    open_settings_view,
     CLEAR_APP_STORAGE,
     IPHONE_UA,
     MOBILE_VIEWPORT,
@@ -209,6 +209,8 @@ def test_cell_opens_the_lectionary_of_the_day_and_the_tab_returns_to_its_month(d
     _wheel_weeks(page, 2)   # 스크롤이 멈추면 주의 경계에 맞추고 맨 위 주를 기록에 남긴다
     top = _top_week(page)
     assert top["date"] == "2026-12-13" and abs(top["gap"]) <= 2, top
+    page.mouse.move(640, 30)   # 휠을 돌린 자리의 칸에 뜬 미리 보기를 닫는다
+    page.wait_for_selector("#cal-peek", state="hidden")
     _cell(page, "2026-12-25").click()
     page.wait_for_url(f"{BASE}/lectionary/2026-12-25?rite=1")
     page.wait_for_selector(".lect-day", timeout=20_000)
@@ -566,8 +568,8 @@ def test_desktop_calendar_tab_keeps_the_month_view(desktop_context):
     page.wait_for_selector(".cal-month:has-text('2026년 11월')")
     page.evaluate("navigate('/lectionary/2026-11-20')")
     page.wait_for_selector(".lect-day", timeout=20_000)
-    # 머리의 오른쪽 단추는 그린 때의 달을 적는다. 날짜 없는 주소는 자정을 넘기면 다른 달을 연다
-    assert page.get_attribute("#page-title a.title-view-btn", "href") == "/calendar/2026-11"
+    # 제목 줄의 월간 단추는 그린 때의 달을 적는다. 날짜 없는 주소는 자정을 넘기면 다른 달을 연다
+    assert page.get_attribute("#page-title a.title-view-btn[aria-label='월간으로 보기']", "href") == "/calendar/2026-11"
     page.locator("#header-calendar").click()   # 탭은 누를 때 이번 달인지 본다
     page.wait_for_url(f"{BASE}/calendar")
     page.wait_for_selector(".cal-month:has-text('2026년 11월')")
@@ -933,18 +935,17 @@ def test_list_and_lectionary_share_the_head_row(mobile_context):
 
 
 def test_lectionary_view_button_goes_to_the_month_of_the_date_shown(desktop_context):
-    """전례독서 상단 바의 오른쪽 단추는 지금 보는 날짜가 있는 달로 간다. ‹ ›로 달을 넘겼으면 넘긴 날짜의 달이다. 탭 바의 캘린더 탭은 마지막으로
+    """전례독서 제목 줄의 월간 단추(ADR-097 §2)는 지금 보는 날짜가 있는 달로 간다. ‹ ›로 달을 넘겼으면 넘긴 날짜의 달이다. 탭 바의 캘린더 탭은 마지막으로
     본 보기로 가므로 다르다(ADR-038 §1). 큰 화면의 단추다. 작은 화면의 같은 자리는 달력을 내리는 단추다(ADR-058 §3)."""
     page = desktop_context.new_page()
     page.goto(f"{BASE}/lectionary/2027-01-01")
     page.wait_for_selector(".lect-day", timeout=20_000)
-    button = page.locator("#page-title .title-view-btn")
-    assert button.get_attribute("aria-label") == "월간으로 보기"
+    button = page.locator("#page-title .title-view-btn[aria-label='월간으로 보기']")
     assert button.get_attribute("title") == "월간으로 보기"
     assert button.get_attribute("href") == "/calendar/2027-01"
     page.locator("#page-title a.lect-datenav-btn[aria-label='전날']").click()
     page.wait_for_selector("#page-title .lect-date time[datetime='2026-12-31']")
-    page.locator("#page-title .title-view-btn").click()
+    button.click()
     page.wait_for_url(f"{BASE}/calendar/2026-12")
     page.wait_for_selector(".cal-month:has-text('2026년 12월')")
 
@@ -1153,8 +1154,9 @@ def test_keyboard_focus_in_the_bar_does_not_scroll_the_list(request, layout):
     page = request.getfixturevalue(f"{layout}_context").new_page()
     _open_list(page, "calendar/list/2026-12-15")
     page.wait_for_timeout(500)
-    first = "prev" if layout == "mobile" else "today"
-    page.evaluate("k => document.querySelector(`#sticky-group [data-focus-key='${k}']`).focus({ preventScroll: true })", first)
+    # 큰 화면의 Tab 차례는 탭, 검색 창, 프로필 단추, 제목 줄의 ‹ 날짜 › 「오늘」 보기다(ADR-097 §1, §2). 캘린더 탭에서 시작해야 다섯 번이 모두 상단 바 안이다
+    first = "#sticky-group [data-focus-key='prev']" if layout == "mobile" else "#header-calendar"
+    page.evaluate("s => document.querySelector(s).focus({ preventScroll: true })", first)
     before = _viewport_top(page, "2026-12-15")
     seen = []
     for key in ["Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab"]:
@@ -1448,18 +1450,17 @@ def test_row_marks_sunday_weight_year_start_and_keeps_alternate_colours_out(mobi
 
 
 def test_lectionary_button_returns_to_the_list_at_the_date_shown(desktop_context):
-    """목록에서 들어간 전례독서의 오른쪽 단추는 목록 모양이고, 지금 보는 날짜의 줄로 돌아간다."""
+    """목록에서 들어간 전례독서의 제목 줄의 목록 단추(ADR-097 §2)는 지금 보는 날짜의 줄로 돌아간다."""
     page = desktop_context.new_page()
     _open_list(page, "calendar/list/2026-12-15")
     _press(page, 'li[data-date="2026-12-15"] a.cal-row')
     page.wait_for_url("**/lectionary/2026-12-15")
     page.wait_for_selector(".lect-day", timeout=20_000)
-    button = page.locator("#page-title .title-view-btn")
-    assert button.get_attribute("aria-label") == "목록으로 보기"
+    button = page.locator("#page-title .title-view-btn[aria-label='목록으로 보기']")
     assert button.get_attribute("href") == "/calendar/list/2026-12-15"
     page.locator("#page-title a.lect-datenav-btn[aria-label='다음날']").click()
     page.wait_for_selector("#page-title .lect-date time[datetime='2026-12-16']")
-    page.locator("#page-title .title-view-btn").click()
+    button.click()
     page.wait_for_url(f"{BASE}/calendar/list/2026-12-16")
     page.wait_for_selector(".cal-rows")
     page.wait_for_timeout(100)
@@ -2145,7 +2146,7 @@ def test_desktop_list_from_the_month_keeps_the_address(desktop_context, anchorin
 
 
 def test_todays_date_uses_the_address_without_a_date(desktop_context):
-    """오늘 날짜의 줄을 날짜 있는 주소로 열어도, 전례독서의 오른쪽 단추로 돌아와도 주소에는 날짜가 없어 다음 날 그날의 오늘 줄이 열린다(사용자 결정 2026-11-07)."""
+    """오늘 날짜의 줄을 날짜 있는 주소로 열어도, 전례독서 제목 줄의 목록 단추로 돌아와도 주소에는 날짜가 없어 다음 날 그날의 오늘 줄이 열린다(사용자 결정 2026-11-07)."""
     today = TODAY.isoformat()
     page = desktop_context.new_page()
     page.goto(f"{BASE}/calendar/list/{today}")
@@ -2155,7 +2156,7 @@ def test_todays_date_uses_the_address_without_a_date(desktop_context):
     _row(page, today).click()
     page.wait_for_url(f"**/lectionary/{today}")
     page.wait_for_selector(".lect-day", timeout=20_000)
-    page.locator("#page-title .title-view-btn").click()
+    page.locator("#page-title .title-view-btn[aria-label='목록으로 보기']").click()
     page.wait_for_url(f"{BASE}/calendar/list")
     page.wait_for_selector(".cal-rows")
     assert page.evaluate("() => localStorage.getItem('bible-calendar-last-view')") == "/calendar/list"
@@ -2470,15 +2471,17 @@ def test_layout_redraw_sends_no_page_view(desktop_context):
 
 
 def test_layout_redraw_waits_for_an_open_overlay(desktop_context):
-    """월간 위에 설정이 열린 채 경계를 넘으면 설정을 닫지 않고, 닫은 뒤에 목록으로 다시 그린다."""
+    """월간 위에 뒤를 막는 창(여기서는 확인 창, ADR-095)이 열린 채 경계를 넘으면 창을 닫지 않고, 닫은 뒤에 목록으로 다시 그린다. 설정
+    패널은 뒤를 막지 않아 이 창이 아니다(ADR-097 §5)."""
     page = desktop_context.new_page()
     _open(page, "calendar/2027-03")
-    open_settings(page)
+    page.evaluate("() => window.appBookmark.openConfirmModal({ title: '확인', message: '확인 창', onConfirm() {} })")
     page.wait_for_timeout(300)
     assert page.evaluate("window.appOverlay.anyOverlayOpen()")
     page.set_viewport_size({"width": 500, "height": 800})
     page.wait_for_timeout(500)
     assert page.evaluate("window.appOverlay.anyOverlayOpen()")
+    assert page.url == f"{BASE}/calendar/2027-03"
     page.keyboard.press("Escape")
     page.wait_for_url(f"{BASE}/calendar/list/2027-03-01")
     page.wait_for_selector(".cal-rows")

@@ -89,18 +89,18 @@ def _open_book_filter(page):
     return "#book-filter-sheet"
 
 
-# (패널, 여는 함수, rem 폭, 전의 px 폭)
+# (패널, 여는 함수, rem 폭, 18px에서의 px 폭). 셋 다 떠 있는 오른쪽 패널이라 22.25rem이다(ADR-097 §3. 그전에는 20, 24.4, 23.3rem이었다)
 PANELS = [
-    ("bookmark", _open_bookmark_drawer, 20, 360),
-    ("cite", _open_cite_sheet, 24.4, 440),
-    ("book-filter", _open_book_filter, 23.3, 420),
+    ("bookmark", _open_bookmark_drawer, 22.25, 400.5),
+    ("cite", _open_cite_sheet, 22.25, 400.5),
+    ("book-filter", _open_book_filter, 22.25, 400.5),
 ]
 
 
 @pytest.mark.parametrize("opener, rem, old_px", [p[1:] for p in PANELS], ids=[p[0] for p in PANELS])
 @pytest.mark.parametrize("font", [16, 18, 24])
 def test_side_panel_width_follows_the_font_size(browser, opener, rem, old_px, font):
-    """큰 화면의 옆 패널은 rem 폭이라 글자 크기를 따라 커지고 작아진다. 18px에서는 전의 px 폭과 1px 안에서 같다."""
+    """큰 화면의 옆 패널은 rem 폭이라 글자 크기를 따라 커지고 작아진다. 18px에서는 400px쯤이다(ADR-097 §3)."""
     ctx = _ctx(browser, {"width": 1280, "height": 800}, font)
     try:
         page = ctx.new_page()

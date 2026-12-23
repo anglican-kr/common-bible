@@ -751,6 +751,9 @@ async function route(opts) {
   holdDivisionUnderline(target.view === "division");
   // 홈은 제목 표시줄과 바탕, `theme-color`가 다르다(ADR-090 §5, ADR-088 §2, §8). 그리기를 기다리지 않고 바로 바꾼다
   setHomeView(target.view === "home");
+  // 성서 목록의 모습(제목 줄 없음, 상단 바의 북마크 목록 단추, ADR-097 §2)은 그 화면이 그릴 때 다시 붙인다(views.js `commitBookListTitle`)
+  document.documentElement.classList.remove("book-list-view");
+  document.getElementById("header-list-slot")?.replaceChildren();
   clearNode($divisionTabsSlot);
   // 전례독서의 탭 줄은 그 화면 안에서 옮기는 동안(날짜, 탭) 그대로 둔다. 여기서 비우면 새 화면을 그릴 때까지 상단 바가 탭 줄만큼 낮아졌다가
   // 다시 높아진다. 새 화면이 탭을 다시 그리고, 실패 화면은 비운다(views.js `commitLiturgicalTitle`)
@@ -859,7 +862,8 @@ async function route(opts) {
       const divLabel = DIVISION_LABELS[division] ?? division;
       updatePageMeta({ title: divLabel, description: `공동번역성서 ${divLabel} 목록` });
       // Closing the list gives focus to the book list's list button (commitBookListTitle has just drawn it).
-      openBookmarkDrawer(null, null, /** @type {HTMLElement | null} */ (document.querySelector("#page-title .title-bookmark-btn")));
+      // The large layout's book list shows its button in the top bar (ADR-097 §2), the phone's in the title.
+      openBookmarkDrawer(null, null, window.visibleBookmarkListBtn?.() ?? null);
       trackPageView(pageView);
       return;
     }

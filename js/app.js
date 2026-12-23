@@ -78,12 +78,14 @@ document.addEventListener("keydown", (e) => {
     // 달력이 열린 채면 아래의 「aria-expanded」 정리도 건너뛴다. 달력 아이콘이 열린 상태를 그대로 알려야 한다
     if (document.querySelector("#note-tooltip:not([hidden])") && document.querySelector(".drop-panel:not([hidden]):not(.drop-closing)")) return;
     if (window.closeCalendarPicker?.()) return;
-    // The profile editor's layers (ADR-094 §4): the crop dialog, the photo menu, then the large layout's popover. Its
-    // popover is a .settings-popover too, so it goes before the settings check below.
-    if (window.closeProfileEdit?.()) return;
-    if (document.querySelector(".settings-popover:not([hidden])")) { window.closeSettings?.(); return; }
+    // The profile menu and the chapter picker open over the settings and profile-editor panels, which no longer block
+    // the screen (ADR-097 §9), so they close first. Neither can open over the editor's crop dialog or photo menu.
     if (window.closeProfileMenu?.()) return;
     if (document.querySelector(".chapter-popover:not([hidden])")) { window.closeChapterPopover?.(); return; }
+    // The profile editor's layers (ADR-094 §4): the crop dialog, the photo menu, then the large layout's panel. Its
+    // panel is a .settings-popover too, so it goes before the settings check below.
+    if (window.closeProfileEdit?.()) return;
+    if (document.querySelector(".settings-popover:not([hidden])")) { window.closeSettings?.(); return; }
     // The propers sheet (ADR-086 §9) sits under the layers above, so it closes only once they are gone. A note tooltip
     // opened from the rite behind it closes on this key in citations.js, so the sheet waits for the next Escape. Returning
     // here also keeps the same key from closing the ⓘ note under it.
@@ -94,9 +96,17 @@ document.addEventListener("keydown", (e) => {
     // Fold buttons that keep their own state (the rite parts and the reading list, ADR-086 §6, and the titles in the
     // propers sheet, §9) are not popups: Escape must not flip them, or every rite part shows a folded chevron and focus
     // jumps to the last one.
+    // A trigger whose panel is still open (a right panel beside the screen, ADR-097 §9, which this key left open because
+    // focus was elsewhere) keeps its state and does not take focus.
     /** @type {NodeListOf<HTMLElement>} */ (
       document.querySelectorAll("[aria-expanded='true']:not(.rite-part-fold):not(.lect-cards-fold):not(.propers-toggle)")
-    ).forEach((b) => { b.setAttribute("aria-expanded", "false"); b.focus(); });
+    ).forEach((b) => {
+      const controls = b.getAttribute("aria-controls");
+      const panel = controls ? document.getElementById(controls) : null;
+      if (panel && !panel.hidden) return;
+      b.setAttribute("aria-expanded", "false");
+      b.focus();
+    });
   }
   // Space to toggle audio playback (when not in an input/button). Audio
   // Player state lives in views.js (Phase 7b) — read via window

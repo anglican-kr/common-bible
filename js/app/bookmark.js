@@ -17,7 +17,7 @@
 /** @typedef {import("../types.js").BooksData} BooksData */
 /** @typedef {import("../types.js").AppBookmark} AppBookmark */
 
-const { _$, el, SHEET_INERT_SELECTORS } = window.appHelpers;
+const { _$, el, SHEET_INERT_SELECTORS, isTouchInput } = window.appHelpers;
 const { createOverlay, attachSheetDrag, attachSheetResize } = window.appOverlay;
 const { readingContext } = window;
 
@@ -133,7 +133,9 @@ initBookmarkMenu({
   rerenderTree: () => _rerenderActiveBookmarkTree(),
 });
 initBookmarkTree({
-  closeDrawer: () => closeBookmarkDrawer(),
+  // A bookmark picked from the list: the list closes, unless the PC's panel stays beside the new screen (ADR-097 §7). The
+  // address has not changed yet, so the question is asked with the bookmark's.
+  closeDrawer: (/** @type {string} */ href) => { if (!drawerStaysFor(href)) closeBookmarkDrawer(); },
   refreshHeaderBtn: () => refreshBookmarkHeaderBtn(),
   bookmarkBtnIcon: _setBookmarkBtnIcon,
 });
@@ -221,12 +223,15 @@ function _setBookmarkBtnIcon(svg, withPlus) {
  * @returns {HTMLButtonElement}
  */
 function buildBookmarkListBtn(bookId = null, chapter = null) {
+  // The list stayed open while the screen changed (ADR-097 §7): its 「절 선택」 is for the chapter drawn now.
+  if (drawerOverlay.isOpen) _drawerChapter = bookId && chapter != null ? { bookId, chapter } : null;
   const btn = /** @type {HTMLButtonElement} */ (el("button", {
     className: "title-bookmark-btn",
     "aria-label": "북마크 목록",
     "aria-haspopup": "dialog",
     "aria-controls": "bookmark-drawer",
-    "aria-expanded": "false",
+    // A list that stayed open over this new screen (the PC's panel, ADR-097 §7) is open for its button too.
+    "aria-expanded": drawerOverlay.isOpen ? "true" : "false",
     type: "button",
   }));
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -259,37 +264,88 @@ function refreshBookmarkHeaderBtn() {
 // closeOnEsc stays off — bookmark.js's stacked Escape router closes the drawer
 // (lowest priority). Background scroll-lock (iOS position:fixed) is drawer-
 // specific, handled via onOpen/onClose like the install modal.
+// The page behind the phone's sheet stays put while the sheet is open (iOS scrolls a page under a fixed sheet). The large
+// layout's floating panel leaves the page to read and scroll beside it (ADR-097 §3), so it does not lock it.
+let _pageLocked = false;
+function lockPage() {
+  if (_pageLocked) return;
+  _pageLocked = true;
+  // Before the body is fixed: a scroll-stop still waiting would read the locked page's scroll of 0 (routing.js).
+  window.flushReadingScroll?.();
+  const scrollY = window.scrollY;
+  document.body.style.overflow = "hidden";
+  document.body.style.position = "fixed";
+  document.body.style.top = `-${scrollY}px`;
+  document.body.style.width = "100%";
+  document.body.dataset.scrollY = String(scrollY);
+}
+function unlockPage() {
+  if (!_pageLocked) return;
+  _pageLocked = false;
+  const scrollY = parseInt(document.body.dataset.scrollY || "0", 10);
+  document.body.style.overflow = "";
+  document.body.style.position = "";
+  document.body.style.top = "";
+  document.body.style.width = "";
+  window.scrollTo({ top: scrollY, behavior: "instant" });   // 루트의 `smooth`를 따르면 페이지가 맨 위에서부터 움직인다(install.js와 같다, pitfalls §42)
+}
+
+/**
+ * Whether the open list stays open while the reader moves on (ADR-097 §7): the PC's panel (a mouse, not a finger) that does
+ * not cover the screen, while the new screen is still in the Bible tab. A bookmark picked from it opens beside it, and
+ * turning chapters keeps it; the home and the calendar close it. The tablet's popover and pin are a later step of #1009.
+ */
+function drawerStays() {
+  return drawerStaysFor(location.pathname);
+}
+/** The list button the layout shows now: the title row's, or the large book list's in the top bar. @returns {HTMLElement | null} */
+function visibleListBtn() {
+  const btn = Array.from(document.querySelectorAll(".title-bookmark-btn")).find((b) => b.getClientRects().length > 0);
+  return btn instanceof HTMLElement ? btn : null;
+}
+window.visibleBookmarkListBtn = visibleListBtn;
+
+/** @param {string} path */
+function drawerStaysFor(path) {
+  const mode = drawerOverlay.sideMode;
+  return !!mode && mode !== "cover" && !isTouchInput() && window.tabHistory?.tabOf(new URL(path, location.href).pathname) === "bible";
+}
+
 const drawerOverlay = createOverlay({
   panel: $bookmarkDrawer,
   scrim: $bookmarkScrim,
   inertSelectors: BOOKMARK_INERT_SELECTORS,
   initialFocus: () => $bookmarkDrawerClose,
   ariaExpanded: ".title-bookmark-btn",   // 제목 줄의 북마크 목록 단추(ADR-096 §5)
+  // The large layout's floating right panel, which never covers the screen (ADR-097 §5).
+  sidePanel: {
+    cover: false,
+    // Crossing into or out of the small layout: the sheet locks the page, the panel frees it.
+    onLayoutChange: () => {
+      document.body.classList.toggle("bm-list-open", drawerOverlay.sideMode !== "dock");
+      if (drawerOverlay.sideMode) unlockPage();
+      else lockPage();
+    },
+  },
+  staysOnNavigate: () => drawerStays(),
+  // Kept open over a redrawn screen, the button it was opened from is gone: the new screen's visible list button.
+  returnFocusFallback: () => visibleListBtn(),
   onOpen: () => {
-    // 시트가 열린 동안 리본을 숨긴다(ADR-096 §1)
-    document.body.classList.add("bm-list-open");
+    // 목록이 열린 동안 리본을 숨긴다(ADR-096 §1). 두 열의 패널은 본문 옆에 있으므로 그대로 둔다(ADR-097 §7). 두 열이 아닌 큰 화면의
+    // 패널은 읽기 칸의 오른쪽 위를 덮어 리본이 패널의 모서리 위에 걸린다
+    document.body.classList.toggle("bm-list-open", drawerOverlay.sideMode !== "dock");
+    // The list is open, in any of its forms (bookmark-select.js gives focus back into it when the select mode ends).
+    document.body.classList.add("bm-list-shown");
     if (_bookmarkDrawerCloseTimer) { clearTimeout(_bookmarkDrawerCloseTimer); _bookmarkDrawerCloseTimer = null; }
     $bookmarkDrawer.classList.remove("drawer-closing"); // cancel any in-flight close anim
-    // Before the body is fixed: a scroll-stop still waiting would read the locked page's scroll of 0 (routing.js).
-    window.flushReadingScroll?.();
-    const scrollY = window.scrollY;
-    document.body.style.overflow = "hidden";
-    document.body.style.position = "fixed";
-    document.body.style.top = `-${scrollY}px`;
-    document.body.style.width = "100%";
-    document.body.dataset.scrollY = String(scrollY);
+    if (!drawerOverlay.sideMode) lockPage();
   },
   onClose: () => {
-    document.body.classList.remove("bm-list-open");
+    document.body.classList.remove("bm-list-open", "bm-list-shown");
     closeSwipedRow(null);
     // The select mode lives in the list: closing the list ends it (ADR-096 §5).
     exitBookmarkSelectMode();
-    const scrollY = parseInt(document.body.dataset.scrollY || "0", 10);
-    document.body.style.overflow = "";
-    document.body.style.position = "";
-    document.body.style.top = "";
-    document.body.style.width = "";
-    window.scrollTo({ top: scrollY, behavior: "instant" });   // 루트의 `smooth`를 따르면 페이지가 맨 위에서부터 움직인다(install.js와 같다, pitfalls §42)
+    unlockPage();
   },
   closeTransition: (panel, finalizeHide) => {
     panel.classList.add("drawer-closing");
@@ -374,6 +430,11 @@ $bmAddFolderBtn.addEventListener("click", () => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (closeTopmostModal(e)) return;  // all bookmark modals incl. move (bookmark-modals.js)
+    // A panel beside or over a usable screen (ADR-097 §9) is not the top layer when focus is elsewhere: a chapter picker,
+    // the profile menu or a field above it takes this key (app.js), and one Escape must not close both.
+    const aside = !$bookmarkDrawer.hidden && !!drawerOverlay.sideMode && drawerOverlay.sideMode !== "cover";
+    const active = document.activeElement;
+    if (aside && active && active !== document.body && !$bookmarkDrawer.contains(active)) return;
     // The select mode is a layer inside the list: one Escape ends it, the next closes the list (ADR-096 §5).
     if (_bmSelectMode) { exitBookmarkSelectMode(); return; }
     if (!$bookmarkDrawer.hidden) { closeBookmarkDrawer(); return; }

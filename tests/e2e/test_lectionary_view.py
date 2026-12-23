@@ -1675,6 +1675,7 @@ def test_slow_redraw_keeps_the_pressed_control_in_place_on_desktop(desktop_conte
     그때는 접혔다 펼쳐지는 윗줄(약 46px)만큼 내려앉았다. 상단 바는 2026-11-14부터 접히지 않는 한 줄이다(ADR-043 §1). 맨 위 가까이로
     되돌아온 자리(스크롤 40px)에서도 본다."""
     page = desktop_context.new_page()
+    page.set_viewport_size({"width": 1280, "height": 800})   # 제목 줄만큼 상단이 높아 720px에서는 누를 자리가 모자란다(ADR-097 §2)
     for scroll_back in (None, 40):
         _open(page, "lectionary/2026-04-05")
         seg = page.locator(".lect-card >> nth=1")
@@ -2888,7 +2889,7 @@ def test_title_date_opens_the_picker_as_a_popover_on_desktop(desktop_context):
     assert page.get_attribute(btn, "aria-haspopup") == "dialog"
     assert page.locator(f"{btn} time[datetime='2027-05-02']").count() == 1
     assert page.evaluate("s => getComputedStyle(document.querySelector(s), '::after').content", btn) == "none"
-    assert page.get_attribute("#page-title a.title-view-btn", "href") == "/calendar/2027-05"
+    assert page.get_attribute("#page-title a.title-view-btn[aria-label='월간으로 보기']", "href") == "/calendar/2027-05"
     page.evaluate("s => document.querySelector(s).focus({ preventScroll: true })", btn)
     page.keyboard.press("Enter")
     page.wait_for_selector(".cal-picker:not([hidden])")

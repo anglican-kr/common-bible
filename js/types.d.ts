@@ -1683,6 +1683,12 @@ export interface AppHelpers {
   LARGE_LAYOUT_QUERY: string;
   isLargeLayout: () => boolean;
   isSmallLayout: () => boolean;
+  // Two columns (ADR-097 §4) — a large layout at least 1180px wide, where an open right panel stands beside the screen.
+  TWO_COLUMN_QUERY: string;
+  isTwoColumn: () => boolean;
+  // 큰 화면의 떠 있는 오른쪽 패널을 스크립트로 만든다: 제목과 「닫기」의 머리, 그 아래 스크롤하는 몸통(ADR-097 §3). 설정과 프로필 편집이 쓴다.
+  buildSidePanel: (o: { className: string, title: string, id: string, onClose: () => void }) =>
+    { panel: HTMLElement, head: HTMLElement, body: HTMLElement, close: HTMLButtonElement };
   // Touch input (ADR-050 §3) — a finger that cannot hover. Gestures follow this, not the layout.
   TOUCH_INPUT_QUERY: string;
   isTouchInput: () => boolean;
@@ -1758,12 +1764,23 @@ export interface OverlayOptions {
   onNavigateAway?: (() => void) | null;
   // 소리를 따라 화면이 옮겨 가도 닫지 않는 시트(플레이어 시트). `anyOverlayShown({ exceptFollowsAudio })`도 세지 않는다(ADR-073 §3).
   followsAudio?: boolean;
+  // 큰 화면에서 떠 있는 오른쪽 패널로 연다(ADR-097). 창이 1180px 이상이면 두 열("dock"), 아니면 `cover`대로 덮거나("cover") 덮지 않는다("float").
+  // 열린 채 창이 그 폭이나 큰 화면의 경계를 넘으면 방식을 다시 정하고 `onLayoutChange`를 부른다. 작은 화면이 되면 방식을 정하지 않고 그것만 부른다.
+  sidePanel?: { cover?: boolean | (() => boolean); asSheet?: (() => boolean) | null; onLayoutChange?: (() => void) | null } | null;
+  // 주소가 바뀔 때(closeAllOverlays) 새 주소로 묻는다. 참이면 열린 패널을 새 화면 위에 그대로 둔다(PC의 북마크 패널, ADR-097 §7).
+  staysOnNavigate?: (() => boolean) | null;
+  // 닫을 때 돌아갈 요소가 문서에서 빠졌거나 숨었으면(남은 패널 밑에서 화면을 다시 그렸을 때) 대신 포커스를 줄 곳.
+  returnFocusFallback?: (() => HTMLElement | null) | null;
 }
+
+export type SidePanelMode = "dock" | "float" | "cover";
 
 export interface OverlayController {
   open: (returnFocusEl?: HTMLElement | null) => void;
   close: () => void;
   readonly isOpen: boolean;
+  // 떠 있는 오른쪽 패널의 지금 방식. 작은 화면이거나 패널이 아니면 null이다(ADR-097 §4, §5).
+  readonly sideMode: SidePanelMode | null;
 }
 
 /** 상단 바와 화면 아래 막대의 자리를 재는 곳(js/app/bars.js). 상단 바의 아래 끝, 그 아래에 두는 스크롤, 크기 변화를 지켜보기, 화면 아래 막대가 가리기 시작하는 자리. */
@@ -2373,6 +2390,8 @@ declare global {
     /** 판이 열린 채 다시 그린 상단 바의 새 단추를 판의 단추로 삼는다(calendar.js `adoptPickerTrigger`). 캘린더 모듈을 받기 전에는 없다. */
     adoptCalendarPickerTrigger?: (trigger: HTMLElement, view: "month" | "list" | "lectionary") => boolean;
     closeBookmarkDrawer?: () => void;
+    // 지금 레이아웃에 보이는 북마크 목록 단추(제목 줄의 것, 큰 화면 성서 목록에서는 상단 바의 것, ADR-097 §2)
+    visibleBookmarkListBtn?: () => HTMLElement | null;
     closeSaveModal?: () => void;
     closeNewFolderModal?: () => void;
     closeMergeModal?: () => void;
