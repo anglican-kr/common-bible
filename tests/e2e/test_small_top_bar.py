@@ -318,10 +318,11 @@ def test_open_calendar_puts_its_head_in_the_bar(browser, path, ready, title):
     ctx.close()
 
 
-@pytest.mark.parametrize("width, shown", [(390, "2027년"), (320, "27년")], ids=["390px", "320px"])
+@pytest.mark.parametrize("width, shown", [(414, "2027년"), (320, "27년")], ids=["414px", "320px"])
 def test_year_picker_head_in_the_bar_stays_left_of_the_steps(browser, width, shown):
     """④ 글자 24px에서 해 판의 머리(해와 달의 두 단추, ADR-093 §5)도 한 줄로 ‹ › 앞에 들어간다. 폭이 모자라면 해를 두 자리(「27년」)로 줄이고, 그래도
-    넓으면 글씨를 줄인다(ADR-062 §4). 단추의 이름은 늘 전체 해다."""
+    넓으면 글씨를 줄인다(ADR-062 §4). 단추의 이름은 늘 전체 해다. 달 단추가 늘 「12월」의 폭이라 390px에서도 1월에 「27년」이다
+    (사용자 결정 2026-12-23)."""
     ctx = _context(browser, width=width, height=568, font=24)
     page = ctx.new_page()
     _open(page, "/lectionary/2027-01-02", ".lect-day")
