@@ -155,7 +155,8 @@ def test_today_follows_the_next_step_on_mobile(mobile_context):
 
 
 def test_narrow_large_window_keeps_icons_and_the_full_title(browser):
-    """⑥ 폭 700px, 글자 24px — 탭은 아이콘만 남되 이름은 그대로이고, 긴 장 제목은 제목 줄에 짧은 형식 없이 들어가며, 가로로 넘치지 않는다."""
+    """⑥ 폭 700px, 글자 24px — 탭은 아이콘만 남되 이름은 그대로이고, 긴 장 제목은 ‹ ›와 함께 제목 줄에 들어가며(앞뒤 단추의 자리만큼 짧은
+    형식이 된다, ADR-099 §1), 가로로 넘치지 않는다."""
     ctx = _sized(browser, 700, 24)
     try:
         page = ctx.new_page()
@@ -164,9 +165,10 @@ def test_narrow_large_window_keeps_icons_and_the_full_title(browser):
         assert page.evaluate("() => document.documentElement.scrollWidth") == 700
         nav, search, end = _box(page, "#header-nav"), _box(page, "#search-bar"), _box(page, "#header-end")
         assert nav["right"] <= search["left"] and search["right"] <= end["left"]
-        assert not page.evaluate("() => document.getElementById('page-title').classList.contains('compact')")
+        assert page.evaluate("() => document.getElementById('page-title').classList.contains('compact')")
         picker, ribbon_end = _box(page, "#page-title .title-picker-btn"), _box(page, "#page-title .title-bookmark-btn")
-        assert picker["right"] <= ribbon_end["left"] and abs((picker["left"] + picker["right"]) / 2 - 350) <= 1
+        nxt = _box(page, '#page-title .title-step[data-dir="next"]')
+        assert picker["right"] <= nxt["right"] <= ribbon_end["left"] and abs((picker["left"] + picker["right"]) / 2 - 350) <= 1
         assert _box(page, "#header-bible .header-nav-label")["width"] <= 1
         assert page.get_by_role("link", name="성서", exact=True).count() == 1
         assert page.locator("#header-bible").get_attribute("title") == "성서"
@@ -460,17 +462,19 @@ def _title_fit(page):
         const t = document.getElementById('page-title');
         const btn = t.querySelector('.title-picker-btn').getBoundingClientRect();
         const bm = t.querySelector('.title-bookmark-btn').getBoundingClientRect();
+        const next = t.querySelector('.title-step[data-dir="next"]').getBoundingClientRect();
         const s = getComputedStyle(t.querySelector('.title-picker-btn'));
-        return { btnLeft: btn.left, btnRight: btn.right, btnHeight: btn.height, bmLeft: bm.left,
+        return { btnLeft: btn.left, btnRight: btn.right, btnHeight: btn.height, bmLeft: bm.left, stepsRight: next.right,
                  lineHeight: parseFloat(s.lineHeight), classes: [...t.classList] };
     }""")
 
 
-# 제목이 왼쪽에서 시작하고 들어갈 자리를 왼쪽 단추와 오른쪽 단추 사이로 재면서(ADR-062 §1) 너비 320px에서는 글자 크기 24에서도 줄지 않는다.
-# 줄이는 폭은 2026-11-28에 잰 것이다. 글자 크기 24에서 「마카베오하 15장」은 284-260px에서 한 단계, 256-244px에서 두 단계, 240px부터 말줄임표다
+# 제목이 왼쪽에서 시작하고 들어갈 자리를 왼쪽 단추와 오른쪽 단추 사이로 잰다(ADR-062 §1). 장 이름 바로 오른쪽의 ‹ ›(ADR-099 §1)가 그 자리를
+# 함께 쓴다. 줄이는 폭은 2026-12-23에 잰 것이다. 글자 크기 24에서 「마카베오하 15장」은 360-354px에서 한 단계, 340-332px에서 두 단계,
+# 320px부터 말줄임표다(꺾쇠와 ‹ ›는 남는다)
 @pytest.mark.parametrize("font, width, path, step", [
-    (24, 272, "2macc/15", "title-shrink-1"), (22, 250, "2macc/15", "title-shrink-1"), (24, 250, "2macc/15", "title-shrink-2"),
-    (24, 252, "cant/4", "title-shrink-2"), (24, 250, "1thess/5", "title-shrink-2"),
+    (24, 354, "2macc/15", "title-shrink-1"), (22, 332, "2macc/15", "title-shrink-1"), (24, 332, "2macc/15", "title-shrink-2"),
+    (24, 320, "2macc/15", "title-clip"), (24, 340, "cant/4", "title-shrink-2"), (24, 340, "1thess/5", "title-shrink-2"),
 ])
 def test_long_chapter_title_shrinks_to_fit_a_narrow_phone(browser, font, width, path, step):
     """⑪ 너비 320px보다 좁은 화면에서 짧은 명칭으로도 들어가지 않거나 짧은 명칭이 없는 장 제목은 글씨만 줄여, 꺾쇠까지 한 줄로 북마크
@@ -483,7 +487,7 @@ def test_long_chapter_title_shrinks_to_fit_a_narrow_phone(browser, font, width, 
         page.wait_for_timeout(600)
         f = _title_fit(page)
         assert step in f["classes"], f
-        assert f["btnRight"] <= f["bmLeft"] + 0.5, f
+        assert f["btnRight"] <= f["stepsRight"] <= f["bmLeft"] + 0.5, f
         assert f["btnHeight"] <= f["lineHeight"] * 1.5, f   # 한 줄
     finally:
         ctx.close()

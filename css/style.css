@@ -303,12 +303,13 @@
 [data-theme="dark"][data-season="ordinary"] { --bg: #242a2b; --home-top: #273930; --season-mid: #283e31; }
 
 /* 팝오버, 메뉴, 대화상자의 바탕은 절기와 상관없다(ADR-088 §1). 안의 칸과 줄이 --bg를 그대로 쓰도록 여기서 종이 색으로 되돌린다.
-   작은 화면에서 제목 표시줄 아래로 내려오는 패널(.drop-panel)은 제목 표시줄과 이어지는 면이라 절기의 바탕을 쓰고, 큰 화면에서는 떠 있는 팝오버라 종이 색이다. */
+   작은 화면에서 제목 표시줄 아래로 내려오는 패널(.drop-panel)은 제목 표시줄과 이어지는 면이라 절기의 바탕을 쓰고, 큰 화면에서는 떠 있는 팝오버라 종이 색이다.
+   장 고르기 패널은 큰 화면에서도 제목 줄 아래로 내려오는 면이라 절기의 바탕 그대로다(ADR-099 §3). */
 [role="dialog"]:not(.drop-panel),
 [role="alertdialog"],
 .settings-popover { --bg: var(--paper); }
 @media (min-width: 700px) and (min-height: 600px) {
-  .drop-panel { --bg: var(--paper); }
+  .drop-panel:not(.chapter-popover) { --bg: var(--paper); }
 }
 /* 시트와 큰 화면의 떠 있는 오른쪽 패널의 바탕은 절기의 바탕색이다(이슈 #1037, ADR-088 §1, ADR-097 §3). 문서 뿌리에서 정해, 위에서 종이 색으로 되돌린 --bg와
    상관없이 절기의 바탕을 물려받는다. 설정 「절기에 맞춰 바탕색 적용」을 끄면 뿌리의 --bg가 종이 색이라 이것도 종이 색이다. */
@@ -2173,21 +2174,26 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   background: var(--bg);
   pointer-events: none;
 }
+/* 큰 화면에서 화면을 밀어 내는 패널은 장 고르기 패널뿐이다(ADR-099 §3). 큰 화면의 달력은 팝오버라 밀지 않는다(calendar.js) */
+main#app,
+.drop-backing { transition: transform var(--duration-base) ease-in; }
+#lect-tabs-slot { transition: transform var(--duration-base) ease-in, box-shadow var(--duration-fast) ease; }
+html.drop-push main#app,
+html.drop-push #lect-tabs-slot,
+html.drop-push .drop-backing {
+  transform: translateY(var(--drop-h, 0px));
+  transition-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
 @media not all and (min-width: 700px) and (min-height: 600px) {
-  main#app,
-  .drop-backing { transition: transform var(--duration-base) ease-in; }
-  #lect-tabs-slot { transition: transform var(--duration-base) ease-in, box-shadow var(--duration-fast) ease; }
-  html.drop-push main#app,
-  html.drop-push #lect-tabs-slot,
-  html.drop-push .drop-backing {
-    transform: translateY(var(--drop-h, 0px));
-    transition-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
-  }
   /* 키보드로 옮긴 포커스가 화면 아래로 밀려난 자리나 달력에 가려진 자리에 가지 않게 한다. 위쪽 여백은 포커스가 #app 안에 있을 때만 늘린다.
      상단 바의 단추는 여백 안에 있어, 포커스가 그 단추에 있을 때 늘리면 브라우저가 단추를 가려진 것으로 보고 페이지를 스크롤한다(known-issues §56) */
   html.drop-push { scroll-padding-bottom: var(--drop-h, 0px); }
   html.drop-push:has(main#app:focus-within) { scroll-padding-top: calc(var(--top-bar-h, 0px) + var(--drop-h, 0px)); }
   html.drop-push:has(main#app:focus-within):has(.cal-list) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week-h) + 8px + var(--drop-h, 0px)); }
+}
+@media (min-width: 700px) and (min-height: 600px) {
+  html.drop-push { scroll-padding-bottom: var(--drop-h, 0px); }
+  html.drop-push:has(main#app:focus-within) { scroll-padding-top: calc(var(--top-bar-h, 0px) + var(--drop-h, 0px)); }
 }
 .cal-picker[hidden],
 .cal-picker-title[hidden] { display: none; }
@@ -2233,18 +2239,33 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
      그림자는 패널이 아니라 밀려난 화면과 같이 움직이는 바탕(.drop-backing)에 둔다. 바탕의 아래 끝은 늘 밀려난 화면의 위 끝이라, 펼치고 접는 동안에도
      그림자가 본문 바로 위에서 본문과 같은 속도로 움직인다. 패널에 두고 패널의 자르기를 그림자만큼 늘리면 패널의 끝이 본문보다 앞서 간다(코드 리뷰
      2026-12-05). 바탕의 위쪽은 상단 바와 패널 뒤라 그림자는 아래로만 보인다. 밀어 낸 길이(--drop-h)가 없으면 그림자의 자리도 0이다 */
-  html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
-    box-shadow: var(--shadow-3);
-    clip-path: inset(0 0 calc(-1 * min(var(--drop-h, 0px), 32px)) 0);
-  }
-  .chapter-popover.drop-panel {
-    /* 본문 칸보다 넓은 화면(가로로 든 휴대폰)에서도 선이 화면의 양 끝까지 이어지게 패널을 화면 폭으로 두고, 칸은 안쪽 여백으로
-       본문 칸의 자리에 둔다 */
-    --drop-side: max(0px, (100% - var(--max-width)) / 2);
-    max-width: none;
-    padding-inline: calc(var(--drop-side) + max(var(--space-3), env(safe-area-inset-left))) calc(var(--drop-side) + max(var(--space-3), env(safe-area-inset-right)));
-  }
-  .chapter-popover.drop-panel::after { background: var(--border); }
+}
+/* 장 고르기 패널(ADR-099 §3)은 모든 화면에서 제목 아래로 내려온다. 아래 선은 양 끝까지 이어지고, 패널 아래에 스크롤한 상단 바와 같은 그림자를 둔다
+   (사용자 결정 2026-12-05). 달력은 위와 같다. 그림자는 패널이 아니라 밀려난 화면과 같이 움직이는 바탕(.drop-backing)에 둔다. 바탕의 아래 끝은 늘
+   밀려난 화면의 위 끝이라, 펼치고 접는 동안에도 그림자가 본문 바로 위에서 본문과 같은 속도로 움직인다. 패널에 두고 패널의 자르기를 그림자만큼 늘리면
+   패널의 끝이 본문보다 앞서 간다(코드 리뷰 2026-12-05). 바탕의 위쪽은 상단 바와 패널 뒤라 그림자는 아래로만 보인다. 밀어 낸 길이(--drop-h)가 없으면
+   그림자의 자리도 0이다 */
+html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
+  display: block;
+  box-shadow: var(--shadow-3);
+  clip-path: inset(0 0 calc(-1 * min(var(--drop-h, 0px), 32px)) 0);
+}
+.chapter-popover.drop-panel {
+  /* 본문 칸보다 넓은 화면에서도 선이 창의 양 끝까지 이어지게 패널을 창 폭으로 두고, 칸은 안쪽 여백으로 본문 칸의 자리에 둔다. 큰 화면은 격자가
+     본문 칸보다 넓어(20칸) 창의 가운데에 선다(아래) */
+  --drop-side: max(0px, (100% - var(--max-width)) / 2);
+  max-width: none;
+  padding-inline: calc(var(--drop-side) + max(var(--space-3), env(safe-area-inset-left))) calc(var(--drop-side) + max(var(--space-3), env(safe-area-inset-right)));
+}
+.chapter-popover.drop-panel::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--border);
+  pointer-events: none;
 }
 .cal-picker-head { flex-shrink: 0; }
 /* 칸의 포커스 테두리가 스크롤 상자에 잘리지 않게 안쪽 여백을 두고, 같은 크기의 바깥 여백을 음수로 두어 자리는 그대로 둔다. 좌우는 패널의 여백만큼이라
@@ -2541,7 +2562,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
    (DESIGN.md §6). 자리(top, left)는 drop-panel.js `place`가 제목 단추로 잰다. */
 @media (min-width: 700px) and (min-height: 600px) {
   .drop-backing { display: none; }
-  .drop-panel {
+  .drop-panel:not(.chapter-popover) {
     right: auto;
     bottom: auto;
     max-width: calc(100vw - 16px);
@@ -2557,8 +2578,9 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
     width: 22rem;
     padding: var(--space-2) var(--picker-pad-right) var(--space-3) var(--picker-pad-left);
   }
-  .drop-panel:not([hidden]):not(.drop-closing),
-  .drop-panel:not([hidden]):not(.drop-closing) > * { animation: none; }
+  .drop-panel:not(.chapter-popover):not([hidden]):not(.drop-closing),
+  .drop-panel:not(.chapter-popover):not([hidden]):not(.drop-closing) > * { animation: none; }
+  .chapter-popover.drop-panel { --drop-side: 0px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3497,7 +3519,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 .chapter-popover[hidden] { display: none; }
 /* 칸의 포커스 테두리가 스크롤 상자에 잘리지 않게 안쪽 여백을 두고 같은 크기의 음수 바깥 여백으로 자리를 지킨다.
    views.js가 지금 장을 가운데에 두려고 칸의 offsetTop을 격자 기준으로 재므로 격자가 위치 기준이다 */
-.chapter-popover > .popover-grid {
+.chapter-popover > :is(.popover-grid, .picker-books) {
   position: relative;
   min-height: 0;
   overflow-y: auto;
@@ -3505,19 +3527,29 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   padding: 4px;
   margin: -4px;
 }
-@media (min-width: 700px) and (min-height: 600px) {
-  .chapter-popover {
-    /* 화면보다 넓지 않게 한다. 너비 320px에 글자 크기 24이면 15rem이 360px이다 */
-    width: min(15rem, calc(100vw - 2 * var(--space-4)));
-    padding: var(--space-2);
-  }
-}
 
-/* 장 목록 화면(.chapter-grid)과 같은 카드 격자이고 칸 크기만 팝오버 폭에 맞춘다 */
-.popover-grid {
+/* 장 목록 화면(.chapter-grid)과 같은 카드 격자다. 칸 수는 휴대폰 6칸, 큰 화면 12칸, 창의 폭 1180px 이상 20칸이다(ADR-099 §3). 큰 화면의 칸은
+   52px(2.875rem) 둘레이고 격자가 창의 가운데에 선다. 책의 격자(.picker-cells)도 같은 칸 수다. 휴대폰의 책 칸은 짧은 이름이 들어가게 다섯 칸이다 */
+.chapter-popover { --pick-cols: 6; --pick-cell: 1fr; }
+/* 큰 화면의 칸은 52px 둘레다(뿌리 글자 18px에서 2.875rem) */
+.popover-grid { container-type: inline-size; }
+.popover-grid,
+.picker-cells {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(2.8rem, 1fr));
+  grid-template-columns: repeat(var(--pick-cols), minmax(0, var(--pick-cell)));
+  justify-content: center;
   gap: var(--space-2);
+}
+.picker-cells { --pick-cols: 5; }
+@media (min-width: 700px) and (min-height: 600px) {
+  .chapter-popover { --pick-cols: 12; --pick-cell: 2.875rem; }
+  .chapter-popover .picker-cells { --pick-cols: 12; }
+}
+@media (min-width: 700px) and (min-height: 600px) {
+  @media (min-width: 1180px) {
+    .chapter-popover { --pick-cols: 20; }
+    .chapter-popover .picker-cells { --pick-cols: 20; }
+  }
 }
 
 .popover-item {
@@ -3575,7 +3607,8 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
    지금 장을 가운데에 두느라 위로 밀려 보이지 않았다. 글자만 작게 하고 색으로 장과 나눈다.
    .popover-item보다 뒤에 두어야 그 값을 덮어쓴다. */
 .popover-prologue {
-  font-size: var(--font-sm);
+  /* 칸 수가 정해져 있어(휴대폰 6칸, ADR-099 §3) 가장 좁은 화면과 가장 큰 글자에서는 칸이 41px까지 좁다. 글자를 격자 폭에 맞춰 줄여 칸 안에 둔다 */
+  font-size: min(var(--font-sm), 4.2cqi);
   font-weight: 600;
   white-space: nowrap;
   color: var(--accent);
@@ -3591,9 +3624,17 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   }
 }
 
-/* 송가: 숫자 대신 송가 이름의 카드 두 줄(ADR-047 §2). 긴 이름은 낱말 단위로 줄을 바꾼다. */
+/* 송가: 숫자 대신 송가 이름의 카드 두 줄(ADR-047 §2). 긴 이름은 낱말 단위로 줄을 바꾼다. 큰 화면은 네 줄이고 본문 칸의 폭이다. */
 .popover-names {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (min-width: 700px) and (min-height: 600px) {
+  .popover-names {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    max-width: var(--max-width);
+    margin-inline: auto;
+    width: 100%;
+  }
 }
 
 .popover-names .popover-item {
@@ -10625,6 +10666,244 @@ html.side-docked #chapter-ribbon {
   }
 }
 
+/* ── 장 화면의 제목: 이전 장과 다음 장, 열린 동안의 두 단추(ADR-099 §1, §3) ──
+   휴대폰은 장 이름 바로 오른쪽에 ‹ ›, 큰 화면은 제목 줄 가운데의 장 이름 앞뒤다(views.js `placeChapterSteps`가 ‹의 자리를 옮긴다). 그림은 캘린더와
+   전례독서의 ‹ ›(.lect-datenav-btn)와 같다. 장 고르기 패널이 열린 동안에는 제목 단추와 ‹ ›를 숨기고 책과 장의 두 단추를 보인다. */
+.title-step {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  /* 누르는 자리는 44px이되 줄의 높이는 늘리지 않는다. 반 픽셀을 더 빼 둔다. 음수 여백이 배치 단위(1/64px)로 반올림되면 제목 줄이 1/64px
+     높아져, 상단 바의 아래 끝으로 보이는 절을 재는 읽기 기록(ADR-069 §1)의 경계가 달라졌다 */
+  margin-block: calc((var(--font-lg) * var(--leading-snug) - var(--touch-target)) / 2 - 0.5px);
+  border-radius: var(--radius-pill);
+  color: var(--accent);
+  text-decoration: none;
+}
+a.title-step:focus-visible { background: var(--bg-card); }
+@media (hover: hover) {
+  a.title-step:hover { background: var(--bg-card); }
+}
+.title-pick-chips {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+#page-title:has(> .title-picker-btn[aria-expanded="true"]) > :is(.title-picker-btn, .title-step) { display: none; }
+#page-title:has(> .title-picker-btn[aria-expanded="true"]) > .title-pick-chips { display: inline-flex; }
+/* 두 단추는 날짜 고르기의 해와 달 단추(.cal-picker-chip, ADR-093 §5)와 같은 모양이다. 보이는 격자의 단추가 채워진다 */
+.title-pick-chip {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 2.25rem;
+  min-height: 2.25rem;
+  /* 제목 줄의 높이를 바꾸지 않게 한 줄 높이 안에 둔다. 바뀌면 패널이 열고 닫힐 때 상단 바와 본문이 그만큼 뛴다 */
+  margin-block: calc((var(--font-lg) * var(--leading-snug) - 2.25rem) / 2 - 0.5px);
+  padding: 0 0.625rem;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--selected-tint);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.title-pick-chip[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+.title-pick-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: hover) {
+  .title-pick-chip[aria-pressed="false"]:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
+}
+.title-pick-close {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  margin-block: calc((var(--font-lg) * var(--leading-snug) - var(--touch-target)) / 2 - 0.5px);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.title-pick-close:focus-visible { background: var(--bg-card); }
+@media (hover: hover) {
+  .title-pick-close:hover { background: var(--bg-card); }
+}
+/* 휴대폰: 장 이름, ‹, ›가 왼쪽부터 한 줄에 선다(ADR-062 §1). 들어가지 않으면 views.js measureTitleCompactness가 ‹ ›의 폭을 빼고 제목을 줄인다 */
+@media not all and (min-width: 700px) and (min-height: 600px) {
+  #page-title:has(> .title-picker-btn:not(.cal-title-btn)) {
+    display: flex;
+    align-items: center;
+  }
+  #page-title > .title-picker-btn:not(.cal-title-btn) {
+    flex: 0 1 auto;
+    min-width: 0;
+    text-align: start;
+  }
+  /* ‹의 누르는 영역이 꺾쇠 뒤의 여백과 겹쳐 제목에 붙어 보인다. 위에 두어 누르는 영역을 지킨다 */
+  #page-title > .title-picker-btn + .title-pick-chips + .title-step { margin-inline-start: -6px; }
+}
+/* 큰 화면: 장 끝의 링크를 보이지 않는다. 제목 줄의 ‹ ›가 늘 보인다(ADR-099 §1). 자리는 남겨, 본문의 끝 아래 여백이 휴대폰과 같다(마지막 절을
+   골라도 절 선택 바가 절을 덮지 않게 스크롤할 자리가 있다). 숨긴 링크는 포커스와 스크린 리더에서도 빠진다 */
+@media (min-width: 700px) and (min-height: 600px) {
+  #app > .chapter-nav { visibility: hidden; }
+}
+
+/* ── 장 고르기 패널의 책의 격자(ADR-099 §3) ──
+   휴대폰은 구분 탭과 짧은 이름의 칸 다섯 줄, 큰 화면은 탭 없이 묶음이고 칸 수는 장의 격자와 같다(위 .picker-cells). 검색의 책 선택과 같은 칸이다. */
+.picker-tabs .top-tab {
+  font-family: inherit;
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.picker-tabs {
+  flex-shrink: 0;
+  max-width: none;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border-bottom: 1px solid var(--border);
+}
+.picker-books {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  margin: -4px;
+}
+.picker-group + .picker-group { margin-top: var(--space-3); }
+@media (min-width: 700px) and (min-height: 600px) {
+  /* 묶음의 머리가 가운데에 선 격자의 왼쪽 끝에서 시작한다 */
+  .picker-group {
+    width: min(100%, calc(var(--pick-cols) * var(--pick-cell) + (var(--pick-cols) - 1) * var(--space-2)));
+    margin-inline: auto;
+  }
+}
+.picker-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0 0 6px;
+}
+.picker-group-name { font-size: var(--font-sm); font-weight: 700; color: var(--text); }
+.picker-group-count { font-size: var(--font-xs); color: var(--text-secondary); }
+.picker-book {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 2.75rem;
+  padding: 0 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+/* 「전례시편」처럼 넉 자 이상인 짧은 이름은 두 칸을 쓴다 */
+.picker-book.is-wide { grid-column: span 2; }
+.picker-book.is-deutero:not(.current) { color: #8a5a1c; }
+[data-theme="dark"] .picker-book.is-deutero:not(.current) { color: #d9a86a; }
+.picker-book.current {
+  background: var(--accent);
+  color: var(--bg);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+.picker-book:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: hover) {
+  .picker-book:not(.current):hover { background: color-mix(in srgb, var(--text) 10%, var(--bg-card)); }
+}
+
+/* ── 마지막으로 읽은 때(ADR-099 §4): 본문 아래 오른쪽의 옅은 글 ── */
+.chapter-last-read {
+  margin: var(--space-4) 0 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+  text-align: end;
+}
+
+/* ── 성서 목록의 묶음(ADR-099 §5) ──
+   views.js renderBookList가 휴대폰에서는 구분 탭이 고른 묶음만, 큰 화면에서는 모든 구분의 묶음(.book-group)을 그린다. 휴대폰은 묶음의 머리를
+   숨긴다(탭이 이름이다). 큰 화면은 탭을 두지 않고 모든 묶음을 머리와 함께 보인다. 창의 폭이 1180px 이상이면 두 열로, 왼쪽에 구약(외경을 따로 보이면 그 아래
+   외경)과 성시, 오른쪽에 신약이다. 더 좁으면 구약, 외경, 신약, 성시의 차례로 쌓는다. */
+.book-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-md);
+  font-weight: 700;
+  line-height: var(--leading-snug);
+}
+.book-group-count { font-size: var(--font-sm); font-weight: 400; color: var(--text-secondary); }
+/* 성시 묶음 안의 「성무일과 송가」 머리 */
+.book-sub-head {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--font-sm);
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.book-list-named { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }
+/* 구약에 들어간 외경(ADR-099 §5). 검색의 책 선택과 같은 색이다. 누르거나 마우스를 올리면 다른 책처럼 채운다 */
+.book-list a.is-deutero:not(:focus-visible, .is-last-read) { color: #8a5a1c; }
+[data-theme="dark"] .book-list a.is-deutero:not(:focus-visible, .is-last-read) { color: #d9a86a; }
+@media (hover: hover) {
+  .book-list a.is-deutero:hover { color: var(--bg); }
+}
+@media not all and (min-width: 700px) and (min-height: 600px) {
+  .book-group-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (min-width: 700px) and (min-height: 600px) {
+  html.book-list-view #division-tabs-slot { display: none; }
+  html.book-list-view #sticky-group:has(> #division-tabs-slot:not(:empty)).scrolled { box-shadow: var(--shadow-3); }
+  .division-panel { display: flex; flex-direction: column; gap: var(--space-6); }
+  .book-group[data-div="old_testament"] .book-list,
+  .book-group[data-div="deuterocanon"] .book-list,
+  .book-group[data-div="liturgical"] .book-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .book-group[data-div="new_testament"] .book-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .book-group .book-list-named { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (min-width: 1180px) {
+    .division-panel {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr);
+      grid-template-rows: auto auto 1fr;
+      column-gap: var(--space-8, 3rem);
+      row-gap: var(--space-6);
+      align-items: start;
+    }
+    .book-group { grid-column: 1; }
+    .book-group[data-div="new_testament"] { grid-column: 2; grid-row: 1 / 4; }
+    .book-group[data-div="old_testament"] .book-list,
+    .book-group[data-div="deuterocanon"] .book-list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .book-group[data-div="new_testament"] .book-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .book-group[data-div="liturgical"] .book-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .book-group .book-list-named { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+}
+
 /* ── 큰 화면의 플레이어(ADR-100) ──
    큰 화면에는 오디오 바가 없다. 제목 줄 왼쪽 끝의 헤드폰 단추(audio-player.js)가 플레이어(#audio-sheet)를 보이고 숨긴다. audio-sheet.js가
    자리를 `data-place`에 적는다: 떠 있는 한 줄짜리 바(float, 태블릿과 PC), PC의 오른쪽 끝에 붙인 패널(dock). 바탕은 시트의 규칙대로 절기의
@@ -10916,4 +11195,38 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
   /* As specific as the motion's rules above, and after them. */
   #audio-sheet[data-place]:not([hidden]):not(.audio-sheet-closing),
   #audio-sheet[data-place].audio-sheet-closing { animation: none; }
+}
+
+/* ── 큰 화면에서 장 고르기 패널이 나타나고 사라지는 움직임(ADR-099 §3) ──
+   휴대폰은 위의 내려오는 패널(자르기가 펼쳐지는 drop-panel-*) 그대로다. 큰 화면은 패널이 넓어 자르기로 펼치면 빠르게 보여, 옮기기와 투명도만으로
+   8px 위에서 내려오며 나타나고 같은 길로 사라진다. 시간과 곡선은 단추에서 여는 패널의 규칙대로 팝오버의 토큰이다(DESIGN.md 「움직임」, #1045: 나타날 때
+   --popover-in-*, 사라질 때 --popover-out-*). 밀려나는 본문도 같은 시간과 곡선이다. 닫히는 동안
+   패널은 눌리지 않는다(.drop-closing). 움직임을 줄인 설정이면 바로 바뀐다(views.js `closeTransition`, 아래 조건). */
+@keyframes chapter-picker-in {
+  from { opacity: 0; transform: translateY(-8px); }
+}
+@keyframes chapter-picker-out {
+  to { opacity: 0; transform: translateY(-8px); }
+}
+@media (min-width: 700px) and (min-height: 600px) {
+  @media (prefers-reduced-motion: no-preference) {
+    .chapter-popover.drop-panel:not([hidden]):not(.drop-closing) {
+      animation: chapter-picker-in var(--popover-in-duration) var(--popover-in-ease) backwards;
+    }
+    .chapter-popover.drop-panel.drop-closing {
+      animation: chapter-picker-out var(--popover-out-duration) var(--popover-out-ease) both;
+    }
+    .chapter-popover.drop-panel:not([hidden]) > * { animation: none; }
+    /* 밀려난 본문은 패널이 접히는 시간과 곡선에 올라오고, 펼칠 때는 패널과 같은 시간과 곡선에 내려간다 */
+    main#app,
+    .drop-backing {
+      transition-duration: var(--popover-out-duration);
+      transition-timing-function: var(--popover-out-ease);
+    }
+    html.drop-push main#app,
+    html.drop-push .drop-backing {
+      transition-duration: var(--popover-in-duration);
+      transition-timing-function: var(--popover-in-ease);
+    }
+  }
 }
