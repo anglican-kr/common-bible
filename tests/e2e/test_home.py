@@ -289,26 +289,28 @@ HERO_CONTRAST = r"""
 
 
 @pytest.mark.parametrize("size", [None, {"width": 320, "height": 568}, {"width": 1280, "height": 800}], ids=["phone", "320", "large"])
-@pytest.mark.parametrize("day,season", [
-    (DAY, "advent"),
-    (datetime.date(2026, 12, 28), "christmas"),
-    (datetime.date(2027, 3, 3), "lent"),
-    (datetime.date(2027, 4, 14), "easter"),
-    (datetime.date(2027, 7, 7), "ordinary"),
+@pytest.mark.parametrize("day,season,white", [
+    (DAY, "advent", 0.14),
+    (datetime.date(2026, 12, 28), "christmas", 0.12),
+    (datetime.date(2027, 3, 3), "lent", 0.14),
+    (datetime.date(2027, 4, 14), "easter", 0.08),
+    (datetime.date(2027, 7, 7), "ordinary", 0.12),
 ])
-def test_dark_hero_buttons_are_translucent_and_readable(browser, size, day, season):
+def test_dark_hero_buttons_are_translucent_and_readable(browser, size, day, season, white):
     """다크 테마의 기도 단추는 채우지 않고 흰색을 조금 섞은 반투명 바탕이다. 다섯 절기에서 단추가 둘일 때(7시, 감사성찬례와 아침기도)
-    단추의 글자, 날짜, 전례일의 이름이 놓인 자리의 바탕과 4.5:1 이상이다(이슈 #1054, ADR-088 §2)."""
+    단추의 글자, 날짜, 전례일의 이름이 놓인 자리의 바탕과 4.5:1 이상이다(이슈 #1054, ADR-088 §2). 흰색의 비율은 절기마다 정한 값이다.
+    전례일의 이름은 그린 뒤에 채우므로(`heroDayOf`) 이름을 받은 뒤에 잰다. 이름이 히어로의 높이와 단추의 자리를 바꿀 수 있다."""
     ctx = _context(browser, size=size, touch=size is None or size["width"] < 700,
                    script="localStorage.setItem('bible-theme', 'dark');")
     try:
         page = ctx.new_page()
         _open_home(page, _at(7, day=day))
         assert page.locator(".home-top").get_attribute("data-hero") == season
+        page.wait_for_function("() => document.querySelector('.home-day-name').textContent.trim() !== ''")
         m = page.evaluate(HERO_CONTRAST)
         assert len(m["buttons"]) == 2, m
         for b in m["buttons"]:
-            assert 0 < b["alpha"] < 0.2, m
+            assert b["alpha"] == pytest.approx(white, abs=0.005), m
             assert b["rest"] >= 4.5, m
         assert m["date"] >= 4.5 and m["day"] >= 4.5, m
     finally:

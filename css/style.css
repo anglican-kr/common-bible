@@ -2783,7 +2783,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-/* 주된 동작: 채움 단추의 색(히어로의 단추와 같다). */
+/* 주된 동작: 채움 단추의 색(--solid. 오디오 재생 단추와 같다). */
 .confirm-btn--fill {
   background: var(--solid);
   color: var(--on-solid);
