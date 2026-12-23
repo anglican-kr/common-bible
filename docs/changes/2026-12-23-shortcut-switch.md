@@ -2,6 +2,7 @@
 date: 2026-12-23
 branch: feat/shortcut-switch-1041
 title: "feat: 글자 키 단축키를 끄는 「키보드 단축키」 설정"
+pr: 1044
 ---
 
 ## 요약
