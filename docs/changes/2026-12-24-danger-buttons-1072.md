@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/danger-buttons-1072
+pr: 1077
 title: "style: 되돌리기 어려운 동작의 단추를 한 가지 모양으로"
 ---
 
