@@ -523,7 +523,8 @@ _THEME = """(name) => ({
 
 
 def test_theme_color_is_the_home_top_on_home(browser):
-    """`theme-color`는 홈에서 홈의 맨 위 색(`--home-top`)이고 다른 화면에서는 바탕(`--bg`)이다(ADR-088 §8, ADR-090 §5)."""
+    """`theme-color`는 홈에서 홈의 맨 위 색(`--home-top`)이고 다른 화면에서는 바탕(`--bg`)이다(ADR-088 §8, ADR-090 §5). 고정 그라디언트를 깐
+    화면(성서 목록, 장, 전례독서, 이슈 #1049)은 홈의 맨 위 색이라 test_season_background.py가 본다."""
     ctx = _context(browser)
     try:
         page = ctx.new_page()
@@ -533,8 +534,8 @@ def test_theme_color_is_the_home_top_on_home(browser):
         assert home["meta"] == home["want"] and home["want"], home
         bg = page.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()")
         assert bg != home["want"]
-        page.evaluate("navigate('/old_testament')")
-        page.wait_for_selector(".book-list")
+        page.evaluate("navigate('/calendar')")
+        page.wait_for_selector(".calendar")
         other = page.evaluate(_THEME, "--bg")
         assert other["meta"] == other["want"], other
         assert not page.evaluate("() => document.documentElement.classList.contains('home-view')")

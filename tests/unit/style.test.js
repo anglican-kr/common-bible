@@ -112,6 +112,23 @@ test("다크의 떠 있는 층은 절기의 바탕보다 조금 밝고, 그 위�
   assert.equal(color("#tab-search"), "var(--text-secondary)");
 });
 
+test("고정 그라디언트를 깐 화면에서 글자는 가장 짙은 바탕(홈의 맨 위 색) 위에서도 4.5:1 이상이다", async (t) => {
+  // 성서 목록, 장, 전례독서의 시험(이슈 #1049). 글자가 놓일 수 있는 가장 짙은 바탕은 그라디언트의 맨 위 색이다. 그 화면들에서만 바꾼 글자색을 더한다
+  const wash = { light: tokens(TOP, 'html.season-wash:not([data-theme="dark"])[data-season]'), dark: tokens(TOP, 'html.season-wash[data-theme="dark"][data-season]') };
+  assert.ok(Object.keys(wash.light).length && Object.keys(wash.dark).length, "고정 그라디언트의 글자색 규칙이 없다");
+  for (const { dark, season, name } of CASES.filter((c) => c.season)) {
+    await t.test(name, () => {
+      const p = { ...palette(dark, season), ...wash[dark ? "dark" : "light"] };
+      for (const text of ["--text", "--text-secondary", "--text-tertiary", "--rubric", "--danger-text", "--accent"]) {
+        for (const ground of ["--home-top", "--bg", "--bg-card"]) {
+          const c = contrast(hex(p, text), hex(p, ground));
+          assert.ok(c >= 4.5, `${text} on ${ground}: ${c.toFixed(2)}`);
+        }
+      }
+    });
+  }
+});
+
 test("검색어 강조 위의 글자도 4.5:1 이상이다", () => {
   const rule = (selector) => {
     const body = [...CSS.matchAll(/(?<=^|[{}])\s*([^{}]+?)\s*\{([^{}]*)\}/g)].find((m) => m[1] === selector)?.[2] ?? "";
