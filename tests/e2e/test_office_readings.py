@@ -148,7 +148,7 @@ def test_pressing_the_chosen_eucharist_tab_keeps_the_chosen_day(mobile_context):
     press_center(page, "#lect-tabs-slot .lect-tab[href$='office=morning']")
     page.wait_for_url(f"{BASE}/lectionary/2026-08-09?office=morning")
     page.wait_for_selector(".lect-reading .verse")
-    assert _tabs(page)[0][1] == "/lectionary/2026-08-09"
+    assert _tabs(page)[0][1] == "/lectionary/2026-08-09?rite=1"   # 주일의 감사성찬례 탭은 설정과 상관없이 예식문으로 연다(ADR-093 §6)
     page.go_back()
     page.wait_for_url(f"{BASE}{here}")
     page.wait_for_selector(".lect-collects")
