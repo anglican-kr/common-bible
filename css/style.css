@@ -3392,17 +3392,18 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 }
 
 /* Forced colours (Windows high contrast) would paint the track and the thumb with the page colour and lose the switch:
-   draw it in system colours, the on track in Highlight. */
+   draw it in system colours, the on track in Highlight. :root lifts each rule over the per-OS ones above (Android's
+   are as specific), so every look takes the system colours. */
 @media (forced-colors: active) {
   .switch-track,
   .switch-thumb { forced-color-adjust: none; }
-  .switch-track { background: Canvas; border: 1px solid ButtonText; }
-  .switch-thumb { background: ButtonText; box-shadow: none; }
-  .switch-input:checked + .switch-track { background: Highlight; border-color: Highlight; }
-  .switch-input:checked + .switch-track .switch-thumb { background: HighlightText; }
-  :is(.os-ios, .os-desktop) .switch-track::before { background: HighlightText; }
-  :is(.os-ios, .os-desktop) .switch-track::after { border-color: ButtonText; }
-  .switch-input:focus-visible + .switch-track { outline-color: Highlight; }
+  :root .switch-track { background: Canvas; border: 1px solid ButtonText; }
+  :root .switch-thumb { background: ButtonText; box-shadow: none; }
+  :root .switch-input:checked + .switch-track { background: Highlight; border-color: Highlight; }
+  :root .switch-input:checked + .switch-track .switch-thumb { background: HighlightText; }
+  :root :is(.os-ios, .os-desktop) .switch-track::before { background: HighlightText; }
+  :root :is(.os-ios, .os-desktop) .switch-track::after { border-color: ButtonText; }
+  :root .switch-input:focus-visible + .switch-track { outline-color: Highlight; }
 }
 
 #page-title {
