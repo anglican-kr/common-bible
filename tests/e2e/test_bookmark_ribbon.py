@@ -111,9 +111,9 @@ _SEED = [
 ]
 
 
-def test_filled_ribbon_clears_whole_chapter_bookmarks_with_a_text_notice(browser):
-    """채운 리본은 그 장의 장 전체 북마크를 모두(폴더 안 것까지) 지우고 절 북마크는 남긴다. 알림은 글만 있는 「북마크를
-    삭제했습니다」이고 되돌리기 단추는 없다(사용자 결정 2026-12-23, ADR-096 §3)."""
+def test_filled_ribbon_clears_whole_chapter_bookmarks_and_tells_the_screen_reader_only(browser):
+    """채운 리본은 그 장의 장 전체 북마크를 모두(폴더 안 것까지) 지우고 절 북마크는 남긴다. 화면에는 알림을 띄우지 않고(사용자 결정
+    2026-12-23, 이슈 #1052) 스크린 리더만 「북마크를 삭제했습니다」를 듣는다. 되돌리기는 없다(ADR-096 §3)."""
     ctx, page = _phone(browser)
     try:
         page.goto(f"{BASE}/gen/1")
@@ -128,10 +128,9 @@ def test_filled_ribbon_clears_whole_chapter_bookmarks_with_a_text_notice(browser
         after = _store(page)
         assert _ids(after) == ["bm-other", ("f-1", ["bm-x"]), "bm-verse"], _ids(after)
 
-        notice = page.locator("#notice-stack .snackbar", has_text="북마크를 삭제했습니다")
-        notice.wait_for(state="visible")
-        assert notice.locator("button").count() == 0, "되돌리기 단추가 없다"
-        assert page.locator("#a11y-announce").inner_text().strip().startswith("북마크를 삭제했습니다")
+        page.wait_for_function("() => document.getElementById('a11y-announce').textContent.trim().startsWith('북마크를 삭제했습니다')")
+        page.wait_for_timeout(300)
+        assert page.locator("#notice-stack .snackbar").count() == 0, "no text notice on screen"
     finally:
         ctx.close()
 
