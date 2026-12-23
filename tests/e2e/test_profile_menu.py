@@ -744,3 +744,32 @@ def test_a_grant_survives_a_token_answer_without_scope(browser):
     finally:
         ctx.close()
 
+
+def test_camera_badge_is_the_solid_button_colour_in_both_themes(browser):
+    """프로필 편집의 카메라 표시는 본문 색의 바탕에 종이 색 카메라다(ADR-088 §6의 채운 단추, 사용자 요청 2026-12-23, #1053). 다크에서는 밝은
+    바탕에 짙은 카메라다. 바탕색 테두리가 원을 사진과 떼어 놓고, 카메라와 바탕의 대비는 3:1 이상이며 누르는 영역은 44px이다."""
+    for theme in ("light", "dark"):
+        ctx, page = _phone(browser, script=f"localStorage.setItem('bible-theme', '{theme}');")
+        try:
+            page.goto(f"{BASE_URL}/profile")
+            page.wait_for_selector(EDIT_VIEW)
+            page.evaluate(SIGN_IN, "joseph.kim@example.com")
+            cam = page.locator(".profile-edit-camera")
+            cam.wait_for()
+            facts = page.evaluate("""() => {
+              const c = document.querySelector('.profile-edit-camera'), b = getComputedStyle(c, '::before'), root = getComputedStyle(document.documentElement);
+              const probe = (v) => { const s = document.createElement('span'); s.style.color = v; document.body.appendChild(s);
+                const out = getComputedStyle(s).color; s.remove(); return out; };
+              const lum = (rgb) => { const [r, g, bl] = rgb.match(/\\d+/g).slice(0, 3).map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+                return 0.2126 * r + 0.7152 * g + 0.0722 * bl; };
+              const icon = getComputedStyle(c).color, back = b.backgroundColor;
+              const [hi, lo] = [lum(icon), lum(back)].sort((x, y) => y - x);
+              return { icon, back, solid: probe(root.getPropertyValue('--solid')), onSolid: probe(root.getPropertyValue('--on-solid')),
+                ring: b.borderTopColor, bg: probe(root.getPropertyValue('--bg')), ratio: (hi + 0.05) / (lo + 0.05),
+                size: Math.round(c.getBoundingClientRect().width) };
+            }""")
+            assert facts["back"] == facts["solid"] and facts["icon"] == facts["onSolid"], (theme, facts)
+            assert facts["ring"] == facts["bg"], (theme, facts)
+            assert facts["ratio"] >= 3 and facts["size"] >= 44, (theme, facts)
+        finally:
+            ctx.close()
