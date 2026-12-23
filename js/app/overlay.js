@@ -553,8 +553,12 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     _shiftAnims = [];
     // Placed before the class goes on. Going off on a close, the places stay: the panel slides out from where it stood. Going
     // off as the window narrows (no slide), they go: a panel or player still at the right edge stands 12px from it again.
+    clearTimeout(_clearPlacesTimer);
     if (docked) placeTwoColumns();
-    else if (!animate) for (const name of TWO_COLUMN_VARS) root.style?.removeProperty?.(name);
+    else if (!animate) clearTwoColumnPlaces();
+    // After the slide they go too, unless something docked meanwhile: a player docked later on a window under two columns
+    // (ADR-100 §6) reads them for its place and would stand at the old bundle's margin.
+    else _clearPlacesTimer = setTimeout(() => { if (!root.classList.contains("side-docked")) clearTwoColumnPlaces(); }, sideMotion("out").duration + 100);
     root.classList.toggle("side-docked", docked);
     window.dispatchEvent?.(new Event("layout:change"));
     if (!moving.length) return;
@@ -573,6 +577,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   /** The least space between the screen's column and the panel beside it (ADR-097 §4). */
   const TWO_COLUMN_GAP = 40;
   const TWO_COLUMN_VARS = ["--two-col-left", "--two-col-right", "--two-col-panel-right", "--two-col-panel-edge"];
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let _clearPlacesTimer;
+  function clearTwoColumnPlaces() {
+    for (const name of TWO_COLUMN_VARS) document.documentElement.style?.removeProperty?.(name);
+  }
 
   /**
    * Where the screen and the docked panel stand (ADR-097 §4), set as the root's `--two-col-*` (css/style.css). The screen's
