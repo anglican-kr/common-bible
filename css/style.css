@@ -2986,6 +2986,24 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   word-break: keep-all;
 }
 
+/* 글자 크기의 가운데 칸: 지금 크기(「18」, 단위 없이, ADR-101 §6, #1080). 단추가 아니라 값이다. 꺼진 단추처럼 흐리지 않고 본문 색으로 또렷이
+   보인다. 칸의 폭은 묶음(grid)이 셋으로 똑같이 나눠 16부터 24까지 같다. 왼쪽과 오른쪽 선은 옆 단추의 선이다 */
+.settings-size-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 28px;
+  border-block: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+  font-size: var(--font-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+
 /* 묶음마다 카드 하나(ADR-092 §5): 묶음의 이름은 카드 위, 카드 안의 줄 사이에는 가는 선이다. 숨긴 줄은 선을 세지 않는다.
    간격은 iOS 설정을 따른다(#1070): 줄 52px, 카드의 좌우 안쪽 16px, 묶음 사이 32px. 묶음의 이름은 카드 안의 글과 같은 자리에서
    시작한다. */
@@ -3109,7 +3127,8 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
 /* Settings: every .btn-group has the same width so the rows share a right edge, and its buttons split it equally.
    Grid, not flex: the buttons after the first have no left border, and flex:1 would leave them 1px narrower. */
 .settings-popover .settings-row > .btn-group,
-.settings-view .settings-row > .btn-group {
+.settings-view .settings-row > .btn-group,
+#type-sheet .settings-row > .btn-group {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
@@ -3118,7 +3137,8 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
 }
 
 .settings-popover .settings-row > .btn-group .toolbar-btn,
-.settings-view .settings-row > .btn-group .toolbar-btn {
+.settings-view .settings-row > .btn-group .toolbar-btn,
+#type-sheet .settings-row > .btn-group .toolbar-btn {
   min-width: 0;
 }
 
@@ -6842,8 +6862,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 
 /* ── 글자 패널의 몸(ADR-101 §6) ──
-   휴대폰에서는 내용만큼의 시트(드래그로 늘이고 줄인다), 큰 화면에서는 떠 있는 오른쪽 패널이다. 글자 크기와 테마는 설정과 같은 줄을 카드 하나에
-   두고, 그 아래에 본문 글꼴을 시스템 글꼴, 명조, 고딕의 묶음으로 둔다. 글꼴의 이름은 화면 글꼴로 쓴다(고르지 않은 글꼴은 받지 않는다). */
+   휴대폰에서는 내용만큼의 시트(드래그로 늘이고 줄인다), 큰 화면에서는 떠 있는 오른쪽 패널이다. 설정 「모양」 카드의 앞 네 줄을 같은 카드로
+   둔다(#1080). 줄의 모양은 설정의 규칙(`.settings-card`, `.settings-row`)이 정한다. */
 /* 휴대폰에서는 화면의 위쪽 글이 보이게 높이를 70%까지로 두고 안을 스크롤한다 */
 #type-sheet { max-height: 70vh; font-family: var(--font-ui); }
 #type-sheet-body {
@@ -6854,68 +6874,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
   padding: var(--space-3) var(--space-4) var(--space-6);
   color: var(--text);
 }
-.type-card { margin-bottom: var(--space-4); }
-.type-fonts,
-.type-font-set {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-.type-section-h {
-  padding: 0;
-  margin: 0 0 var(--space-2);
-  font-size: var(--font-sm);
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-/* legend는 fieldset의 위 테두리 자리에 그려져 그 여백이 묶음 사이에 들지 않는다. 묶음 사이는 fieldset의 바깥 여백으로 띄운다 */
-.type-fonts .type-font-set { margin-top: var(--space-4); }
-.type-font-group {
-  padding: 0;
-  margin: 0 0 var(--space-2);
-  font-size: var(--font-xs);
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-.type-font-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
-  gap: var(--space-2);
-}
-.type-font {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-height: var(--touch-target);
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-card);
-  font-size: var(--font-sm);
-  color: var(--text);
-  cursor: pointer;
-}
-/* 고른 글꼴은 테두리를 본문 색으로 굵게 그린다. 동그라미는 감추고 그 칸이 고른 상태를 보인다 */
-.type-font-input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-  margin: 0;
-  pointer-events: none;
-}
-.type-font:has(> .type-font-input:checked) {
-  border-color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--text);
-  font-weight: 600;
-}
-.type-font:has(> .type-font-input:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.type-font-name { min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
-.type-font-note,
 .settings-font-note {
   margin: var(--space-2) 0 0;
   font-size: var(--font-xs);
@@ -6924,7 +6882,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
 /* In the settings card the note starts where the names do and, as the ⓘ description, sits 8px under its row (the row's
    own padding) and 12px over the next line (#1070). */
 .settings-font-note { margin: 0; padding: 0 0 var(--space-3); }
-.type-font-note[hidden],
 .settings-font-note[hidden] { display: none; }
 .propers-group-h {
   margin: var(--space-6) 0 var(--space-1);
