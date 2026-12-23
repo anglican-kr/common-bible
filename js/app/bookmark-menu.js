@@ -136,7 +136,11 @@ function buildBmViewActions(opts) {
   }
   function closeMenu() {
     if (menu.hidden) return;
+    // A focused row goes with the menu: focus goes back to 「더 보기」, so it stays in the list (a modal dialog). An item
+    // that shows something else (the select mode's 전체 선택, a dialog) moves it on from there.
+    const hadFocus = menu.contains(document.activeElement);
     menu.hidden = true;
+    if (hadFocus) moreBtn.focus();
     moreBtn.setAttribute("aria-expanded", "false");
     document.removeEventListener("click", onDocClick, true);
     document.removeEventListener("keydown", onKeydown, true);
@@ -265,8 +269,7 @@ function buildBmViewActions(opts) {
     item.appendChild(el("span", { className: "title-action-menu-label" }, label));
     item.addEventListener("click", () => {
       closeMenu();
-      // The item goes with the menu: focus goes back to 「더 보기」, so it stays in the list (a modal dialog). An action
-      // that shows something else (the select mode's 전체 선택, a dialog) moves it on from there.
+      // A pointer press may leave focus outside the menu (Safari does not focus a pressed button): 「더 보기」 takes it.
       moreBtn.focus();
       onActivate();
     });

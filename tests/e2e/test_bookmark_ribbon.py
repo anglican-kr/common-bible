@@ -416,3 +416,20 @@ def test_enter_on_row_more_reveals_the_row_actions_instead_of_opening_it(browser
         assert more.get_attribute("aria-expanded") == "true"
     finally:
         ctx.close()
+
+
+def test_sort_choice_keeps_focus_in_the_list(browser):
+    """목록의 「더 보기」에서 정렬을 고르면 포커스가 「더 보기」로 돌아와 목록(모달) 안에 남는다(ADR-096 §5)."""
+    ctx, page = _phone(browser)
+    try:
+        _open_list_with_one_bookmark(page)
+        more = "#bookmark-drawer-actions .title-action-btn[aria-haspopup='menu']"
+        page.focus(more)
+        page.keyboard.press("Enter")
+        item = page.get_by_role("menuitemradio", name="제목")
+        item.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector(".title-action-menu", state="hidden")
+        assert page.evaluate(f"() => document.activeElement.matches(\"{more}\")")
+    finally:
+        ctx.close()
