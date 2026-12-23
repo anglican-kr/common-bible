@@ -226,9 +226,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const root = document.documentElement;
     const css = getComputedStyle(root);
     const launching = !root.classList.contains("launch-done");
-    // 화면의 맨 위 색(`--status-bg`)이다. 홈과 고정 그라디언트를 깐 화면에서는 홈의 맨 위 색이고(ADR-088 §8, ADR-090 §5, 이슈 #1049) 그 밖에는
-    // 바탕색이다. 라우터가 화면을 그릴 때 `home-view`나 `season-wash`를 붙이고 이 함수를 부른다. 값은 스타일시트에만 있다
-    const color = (launching ? css.getPropertyValue("--launch-bg").trim() || css.getPropertyValue("--paper") : css.getPropertyValue("--status-bg")).trim();
+    // 홈에서는 홈의 맨 위 색이다(ADR-088 §8, ADR-090 §5). 라우터가 홈을 그릴 때 `home-view`를 붙이고 이 함수를 부른다
+    const shown = root.classList.contains("home-view") ? "--home-top" : "--bg";
+    const color = (launching ? css.getPropertyValue("--launch-bg").trim() || css.getPropertyValue("--paper") : css.getPropertyValue(shown)).trim();
     if (!color) return;   // the stylesheet failed to load: index.html's defaults stay
     document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
       meta.setAttribute("content", color);
