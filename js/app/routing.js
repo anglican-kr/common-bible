@@ -1068,6 +1068,8 @@ async function route(opts) {
         highlightVerseSpec: parsed.highlightVerseSpec,
         resumeVerse,
         keepScroll: restoring,
+        // 받은 설정으로 같은 주소를 다시 그린다(ADR-041 §8). 마지막으로 읽은 때는 처음 연 때의 기록을 지킨다(ADR-099 §4)
+        redraw: opts?.keepNonBlocking === true,
       });
       // Any other chapter opened without a verse to keep or resume starts at its top, so the verse is cleared. A restored
       // scroll (back, tab switch) saves its verse with the scroll event that follows. A verse the chapter lacks

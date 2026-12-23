@@ -250,3 +250,17 @@ def test_마지막으로_읽은_때는_기기의_사용자_데이터_DB로_옮�
     page.evaluate("() => window.navigate('/gen/5')")
     page.wait_for_selector(".chapter-last-read:not([hidden])")
     assert page.inner_text(".chapter-last-read").endswith("12월 22일 오후 9시 14분")
+
+
+def test_다른_화면에_다녀와_다시_연_장은_지난번에_읽은_기록을_보인다(open_page):
+    """장을 연 뒤에 센 건은 그 화면에서는 보이지 않고, 다른 화면에 다녀와 그 장을 다시 열면 보인다(ADR-099 §4)."""
+    page = open_page("/gen/6", PHONE, touch=True)
+    page.wait_for_selector("#app article.chapter-text")
+    # 이 장을 연 뒤에 센 건. 그 화면에서는 보이지 않는다
+    page.wait_for_timeout(1_100)
+    page.evaluate("() => window.syncStoreV2.saveReading({ log: [[Math.floor(Date.now() / 1000), 'gen', 6, 60]] })")
+    page.wait_for_timeout(1_100)
+    page.evaluate("() => window.navigate('/old_testament')")
+    page.wait_for_selector("#app .book-list")
+    page.evaluate("() => window.navigate('/gen/6')")
+    page.wait_for_selector(".chapter-last-read:not([hidden])")

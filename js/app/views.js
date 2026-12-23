@@ -2046,7 +2046,7 @@ function absentVerseNumbers(verses) {
 /**
  * @param {BibleChapter} data
  * @param {BookEntry} book
- * @param {{ highlightQuery?: string | null, highlightVerse?: number | null, highlightVerseEnd?: number | null, highlightVerseSpec?: string | null, resumeVerse?: number | null, keepScroll?: boolean }} [opts]
+ * @param {{ highlightQuery?: string | null, highlightVerse?: number | null, highlightVerseEnd?: number | null, highlightVerseSpec?: string | null, resumeVerse?: number | null, keepScroll?: boolean, redraw?: boolean }} [opts]
  *   keepScroll: tab history restores this address's scroll right after (routing.js), so no verse is scrolled to.
  */
 function renderChapter(data, book, opts) {
@@ -2364,7 +2364,7 @@ function renderChapter(data, book, opts) {
     { alsoFrom: [dualNote, superscription].filter((n) => n !== null) });
 
   $app.appendChild(article);
-  $app.appendChild(buildLastRead(book.id, ch));
+  $app.appendChild(buildLastRead(book.id, ch, opts?.redraw === true));
   $app.appendChild(buildChapterNav(book, ch));
   showAudioPlayer(book.id, ch);
   // ADR-022: one-time hint pointing out the cite chips (no-op after first show
@@ -2445,17 +2445,20 @@ function lastReadText(sec, now) {
 }
 // ── END LAST_READ ──
 
-/** 마지막으로 연 장과 연 때(UTC 초). 같은 장을 다시 그려도(받은 설정, 같은 주소) 연 때를 지켜 이번에 센 건이 보이지 않게 한다. */
+/** 마지막으로 연 장과 연 때(UTC 초). 받은 설정으로 같은 주소를 다시 그릴 때만 연 때를 지켜 이번에 센 건이 보이지 않게 한다. 다른 화면에 다녀와
+ * 같은 장을 다시 열면 새로 연 것이다. */
 /** @type {{ bookId: string, chapter: number, at: number } | null} */
 let _lastReadOpened = null;
 
 /**
  * 본문 아래의 「마지막으로 읽은 때」 줄(ADR-099 §4). 읽은 때의 기록은 동기화 문서의 옛 필드와 사용자 데이터 DB에 나뉘어 있다(센 건은 먼저 옛
  * 필드에 저장되고 곧 DB로 옮겨진다, js/sync/reading-log.js). 옛 필드로 바로 그리고, DB를 읽으면 고쳐 그린다. 기록이 없으면 줄이 숨은 채다.
- * @param {string} bookId @param {number} chapter @returns {HTMLElement}
+ * @param {string} bookId @param {number} chapter
+ * @param {boolean} redraw  the same address drawn again for a synced setting (routing.js `redrawIfSyncedSettingsChanged`)
+ * @returns {HTMLElement}
  */
-function buildLastRead(bookId, chapter) {
-  const same = _lastReadOpened && _lastReadOpened.bookId === bookId && _lastReadOpened.chapter === chapter;
+function buildLastRead(bookId, chapter, redraw) {
+  const same = redraw && _lastReadOpened && _lastReadOpened.bookId === bookId && _lastReadOpened.chapter === chapter;
   const opened = same && _lastReadOpened ? _lastReadOpened.at : Date.now() / 1000;
   _lastReadOpened = { bookId, chapter, at: opened };
   const line = el("p", { className: "chapter-last-read" });
