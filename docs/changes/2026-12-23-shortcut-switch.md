@@ -34,3 +34,7 @@ pr: 1044
 - `docs/decisions/097-large-top-bar-title-row-side-panel.md` — §10의 이슈 번호
 - `docs/topics/search.md` — 「지금 동작」의 단축키, 「결정」, 「남은 일」에서 #939 줄을 지움
 - `docs/topics/design-system.md`, `docs/topics/routing.md`, `docs/design/redesign-screens.md` — 남은 일의 「키보드 단축키」를 #1041로
+
+## 리뷰 반영
+
+- 1회차(`/code-review high`): 장 화면에서 오디오를 넣은 채 주석 칩이나 평행 본문 표시(span role=button)에 초점을 두고 Space를 누르면 칩이 열리면서 재생도 바뀌었다(이 PR 전부터). `app.js`의 처리가 칩의 처리보다 먼저 등록돼 칩이 키를 받은 것을 알 수 없었다. 단추, 스위치, 트리 항목, 탭, 링크 같은 역할의 요소에 초점이 있으면 Space 재생을 하지 않게 했다. e2e `test_스페이스_키는_초점을_받은_칩에서는_재생을_바꾸지_않는다`, `test_propers_link_wraps_with_the_text_and_takes_keys` 통과.

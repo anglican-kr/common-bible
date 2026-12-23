@@ -792,3 +792,15 @@ def test_스페이스_키의_재생은_ctrl과_함께_누르면_동작하지_않
     page.wait_for_timeout(300)
     assert page.evaluate("() => window.__audio.paused") is True
     ctx.close()
+
+
+def test_스페이스_키는_초점을_받은_칩에서는_재생을_바꾸지_않는다(browser):
+    """주석 칩(span role=button)처럼 스페이스 키를 스스로 받는 곳에 초점이 있으면 그 키는 칩의 것이다. 재생을 함께 바꾸지 않는다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    page.evaluate(_NATURAL_PLAYER)
+    page.evaluate("""() => { const s = document.createElement('span'); s.setAttribute('role', 'button'); s.tabIndex = 0;
+        s.id = 'probe-chip'; s.textContent = 'x'; document.querySelector('article.chapter-text').appendChild(s); s.focus(); }""")
+    page.keyboard.press("Space")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => window.__audio.paused") is True
+    ctx.close()
