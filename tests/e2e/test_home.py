@@ -5,7 +5,8 @@ Covers:
   - 기도의 단추: 시각표(ADR-090 §6, ADR-066 §2, ADR-074 §1)를 설정 「전례/예식문 보기」의 두 값으로, 단추의 글과 주소까지.
     홈을 보는 동안 시각이 바뀌면 단추가 바뀐다. 320×568(아이폰 SE)에서 스크롤하지 않고 단추 전체가 보인다
   - 히어로의 날짜(누르면 캘린더), 전례일의 이름과 전례색의 점(교회력 모듈을 받은 뒤 채운다), 오늘의 절기 색(`data-hero`)
-  - 읽던 위치: 읽던 책의 카드가 성서 목록의 그 책과 같은 곳으로 간다. 앱에서 장을 읽으면 그 책이 먼저다. 없으면 한 줄 안내
+  - 읽던 위치: 읽던 책의 카드가 성서 목록의 그 책과 같은 곳으로 간다. 앱에서 장을 읽으면 그 책이 먼저다. 없으면 한 줄 안내.
+    같은 줄의 카드는 책 이름의 줄 수와 관계없이 진행 막대가 카드의 아래 끝에 같은 높이로 선다(#1083)
   - 최근 북마크: 저장한 때가 늦은 셋과 첫 절의 본문 한 줄, 「모두 보기」(홈에서 목록을 연다). 없으면 한 줄 안내
   - 설정 단추(작은 화면): `/settings`를 열고 홈 탭이 켜져 있다. 없앤 설정 「시작 화면」, 「읽던 페이지에서 시작」은 설정에 없다(ADR-090 §4)
   - 홈 탭: 홈에서 누르면 맨 위로. 성서 탭은 다른 탭에서 돌아오면 본 장과 그 스크롤이다(탭 기억의 나머지는 test_tabbar.py)
@@ -363,6 +364,66 @@ def test_book_read_last_comes_first(browser):
         first = page.locator("a.home-place").first
         assert first.locator(".home-place-book").inner_text() == "창세기"
         assert first.locator(".home-place-chapter").inner_text() == "2장"
+    finally:
+        ctx.close()
+
+
+# 책 이름이 한 줄(요한의 복음서)과 두 줄(고린토인들에게 보낸 첫째 편지, 데살로니카인들에게 보낸 둘째 편지)인 책을 읽은 기록.
+# 저장소가 쓰는 문서처럼 북마크와 설정 칸도 둔다(test_reading_progress.py `_seed_reading`)
+_PLACES_DOC = json.dumps({"schemaVersion": 2, "bookmarks": {"items": {}, "tombstones": {}}, "settings": {},
+                          "reading": {"counts": {"dev": {"john": [1, 1], "1cor": [1, 1, 1], "2thess": [1]}}}})
+
+# 카드마다 책 이름의 줄 수, 카드의 윗변(같은 줄인지), 막대의 아래 끝, 카드의 아래 끝과 막대 사이, 장 이름과 막대 사이
+_PLACE_CARDS = """() => {
+  const space3 = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-3'));
+  return [...document.querySelectorAll('.home-places a.home-place')].map((a) => {
+    const box = a.getBoundingClientRect(), pad = parseFloat(getComputedStyle(a).paddingBottom);
+    const book = a.querySelector('.home-place-book'), chapter = a.querySelector('.home-place-chapter').getBoundingClientRect();
+    const bar = a.querySelector('.home-place-bar').getBoundingClientRect();
+    return { book: book.textContent, lines: Math.round(book.getBoundingClientRect().height / parseFloat(getComputedStyle(book).lineHeight)),
+             row: Math.round(box.top), barBottom: bar.bottom, inset: box.bottom - bar.bottom, pad, gap: bar.top - chapter.bottom, space3 };
+  });
+}"""
+
+
+def _assert_bars_line_up(cards):
+    rows = {}
+    for c in cards:
+        rows.setdefault(c["row"], []).append(c)
+        assert abs(c["inset"] - c["pad"]) < 0.5, c
+        assert c["gap"] >= c["space3"] - 0.5, c
+    # 같은 줄에 책 이름의 줄 수가 다른 카드가 있어야 이 시험이 뜻이 있다
+    assert any(len({c["lines"] for c in row}) > 1 for row in rows.values()), cards
+    for row in rows.values():
+        assert max(c["barBottom"] for c in row) - min(c["barBottom"] for c in row) < 0.5, row
+
+
+@pytest.mark.parametrize("size,touch,font", [
+    ({"width": 402, "height": 874}, True, None),
+    ({"width": 320, "height": 640}, True, 16),
+    ({"width": 320, "height": 640}, True, 24),
+    ({"width": 1280, "height": 800}, False, None),
+], ids=["402", "320-font16", "320-font24", "1280"])
+def test_reading_place_bars_line_up_at_the_card_bottom(browser, size, touch, font):
+    """같은 줄의 「읽던 위치」 카드는 책 이름이 몇 줄이든 진행 막대의 아래 끝이 같은 높이이고, 막대는 카드 안의 아래 끝에 있다.
+    장 이름과 막대 사이는 적어도 `--space-3`이다(#1083). 큰 화면은 두 줄의 격자라 같은 줄의 카드끼리 본다.
+    책 이름이 세 줄이 되는 경우는 시험 글꼴에서 생기지 않아 한 카드의 이름을 길게 바꿔 본다."""
+    seed = f"localStorage.setItem('bible-bookmarks-v2', {json.dumps(_PLACES_DOC)});"
+    if font:
+        seed += f"localStorage.setItem('bible-font-size', '{font}');"
+    ctx = _context(browser, size=size, touch=touch, script=seed)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        cards = page.evaluate(_PLACE_CARDS)
+        assert sorted(c["book"] for c in cards) == ["고린토인들에게 보낸 첫째 편지", "데살로니카인들에게 보낸 둘째 편지", "요한의 복음서"]
+        _assert_bars_line_up(cards)
+
+        page.evaluate("""() => { const b = [...document.querySelectorAll('.home-place-book')].find((e) => e.textContent.startsWith('데살로니카'));
+                                 b.textContent = '데살로니카인들에게 보낸 둘째 편지 데살로니카인들에게'; }""")
+        cards = page.evaluate(_PLACE_CARDS)
+        assert max(c["lines"] for c in cards) >= 3, cards
+        _assert_bars_line_up(cards)
     finally:
         ctx.close()
 
