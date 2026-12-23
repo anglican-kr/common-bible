@@ -14,7 +14,7 @@ import { currentView, isConnected, onProfileChange } from "./profile.js";
 // The editor the menu's 「편집」 opens (window.openProfileEdit, window.renderProfileView).
 import "./profile-edit.js";
 
-const { el, clearNode, versionFooter, isSmallLayout, isModifiedClick } = window.appHelpers;
+const { el, clearNode, versionFooter, isSmallLayout, isModifiedClick, headerIcon, HEADER_ICON_PATHS } = window.appHelpers;
 
 // ── BEGIN PROFILE_MODEL ──
 // Pure: tests/unit/profile-menu.test.js slices this block.
@@ -142,8 +142,8 @@ onProfileChange(refreshProfile);
 function wireProfileEdit(link) {
   link.addEventListener("click", (e) => {
     if (e.defaultPrevented || isModifiedClick(e)) return;
-    if (isSmallLayout()) return;
     e.preventDefault();
+    if (isSmallLayout()) { enterScreen("/profile", true); return; }
     closeProfileMenu();
     window.openProfileEdit?.(/** @type {MouseEvent} */ (e).detail === 0);
   });
@@ -207,9 +207,10 @@ function fillMenu(panel) {
     strokeIcon(GEAR_PATHS, "profile-menu-icon"), el("span", { className: "profile-menu-label" }, "설정"));
   settings.addEventListener("click", (e) => {
     if (e.defaultPrevented || isModifiedClick(e)) return;
-    // 큰 화면의 설정은 프로필 단추 아래의 팝오버다(ADR-092 §3). 휴대폰은 링크대로 설정 화면으로 가고, 화면을 옮기는 route()가 메뉴를 닫는다.
-    if (isSmallLayout()) return;
+    // 큰 화면의 설정은 프로필 단추 아래의 팝오버다(ADR-092 §3). 휴대폰은 설정 화면으로 가고, 화면을 옮기는 route()가 메뉴를 닫는다.
+    // 메뉴에서 들어왔다는 표시를 방문 기록에 남겨 그 화면의 ‹ 단추가 메뉴가 열린 홈으로 돌아온다(`enterScreen`, #1053)
     e.preventDefault();
+    if (isSmallLayout()) { enterScreen("/settings", true); return; }
     closeProfileMenu();
     window.openSettings?.(/** @type {MouseEvent} */ (e).detail === 0);
   });
@@ -280,21 +281,122 @@ function closeProfileMenu() {
   _overlay?.close();
 }
 
+// ── Screens with a back button (ADR-092 §3, 사용자 결정 2026-12-23, #1053) ──
+//
+// A screen with the title bar's ‹ button goes back to the screen it was opened from, as that screen was left: its scroll
+// and what was open on it. The profile menu's screens (settings, the profile editor, and any item the menu gains) go
+// back to the home with the menu open. To give a new screen this behaviour:
+//   1. open it with `enterScreen(path, viaMenu)` — from a profile-menu item with `viaMenu` true, from a link on another
+//      screen with false — instead of a plain link or `navigate`;
+//   2. put `makeBackButton(itemHref)` in its title bar, `itemHref` being the address of the menu item that opens it.
+// `enterScreen` marks the new history entry with where it came from. The ‹ button then goes back one entry
+// (`history.back()`): the router redraws that screen and the tab history restores its scroll (ADR-031), as the system
+// back does, and no entry is added, so the system back never returns to the screen just left. A screen not entered so
+// (its address opened, a redirect after signing in, the large layout narrowed to the phone's) has no such entry: its
+// ‹ button puts the home in its place, with the menu open. A reload keeps the mark (`history.state` survives it), and
+// the entry before it is still there.
+
+/** The mark `enterScreen` leaves in `history.state`. */
+const BACK_MARK = "backTo";
+
 /**
- * The settings screen's back button (settings-ui.js `renderSettingsView`) goes back to where settings came from: the home
- * with the profile menu open (사용자 결정 2026-12-23, #1048, ADR-092 §3). It draws the home as a new history entry, as
- * the link did, then opens the menu on the home's profile button with focus on 「설정」, the item that opened the
- * screen. A screen reader hears the menu's name, then 「설정」. If another route took over while the home was being
- * drawn, nothing opens.
+ * Open a screen that has a ‹ button, as a new history entry marked with the screen it came from.
+ * @param {string} path
+ * @param {boolean} viaMenu  opened from the profile menu on the home: the ‹ button reopens the menu there
  */
-async function openHomeProfileMenu() {
-  history.pushState(null, "", "/");
-  await window.route();
-  if (window.parsePath().view !== "home") return;
+function enterScreen(path, viaMenu) {
+  history.pushState({ [BACK_MARK]: location.pathname + location.search, viaMenu }, "", path);
+  window.route();
+}
+
+/** @returns {{ from: string, viaMenu: boolean } | null} the mark of this history entry, if `enterScreen` opened it */
+function backMark() {
+  const st = history.state;
+  if (!st || typeof st !== "object" || typeof st[BACK_MARK] !== "string") return null;
+  return { from: st[BACK_MARK], viaMenu: st.viaMenu === true };
+}
+
+/** @param {number} n @returns {Promise<void>} after `n` animation frames */
+function frames(n) {
+  return new Promise((resolve) => {
+    const step = () => (--n <= 0 ? resolve() : requestAnimationFrame(step));
+    requestAnimationFrame(step);
+  });
+}
+
+/**
+ * Go back one history entry and wait until the router has drawn it. False if no popstate came (the browser kept the
+ * page): the caller then draws the home itself.
+ * @returns {Promise<boolean>}
+ */
+function goBackOne() {
+  return new Promise((resolve) => {
+    // The router's own popstate listener was added first (routing.js), so its route has started when this one runs.
+    const onPop = () => { clearTimeout(timer); resolve(window.poppedRoute().then(() => true)); };
+    const timer = setTimeout(() => { window.removeEventListener("popstate", onPop); resolve(false); }, 1000);
+    window.addEventListener("popstate", onPop, { once: true });
+    history.back();
+  });
+}
+
+let _goingBack = false;
+
+/**
+ * The ‹ button's action. A screen entered by `enterScreen` goes back to that entry; a profile-menu screen then opens the
+ * menu with focus on its item. Any other screen puts the home in place of its entry and opens the menu.
+ * @param {string} itemHref  the menu item that opens this screen ("/settings", "/profile")
+ */
+async function goBack(itemHref) {
+  if (_goingBack) return;
+  _goingBack = true;
+  try {
+    const mark = backMark();
+    let menu = true;
+    if (mark && await goBackOne()) {
+      menu = mark.viaMenu;
+    } else {
+      history.replaceState(null, "", "/");
+      await window.route();
+    }
+    if (!menu) return;
+    // The restored scroll is applied again on the next frame (tab-history.js `onRouteEnd`), and each scroll fires its
+    // event a frame later. Open the menu after both, so the menu does not take that late event for the user scrolling
+    // the page (`onScroll`) and is placed under the button where it rests.
+    await frames(2);
+    openMenuOnHome(itemHref);
+  } finally {
+    _goingBack = false;
+  }
+}
+
+/**
+ * Open the menu on the home's profile button, focus on the item at `itemHref`: a screen reader hears the menu's name,
+ * then the item that opened the screen just left. Nothing opens if another route took the screen meanwhile.
+ * @param {string} itemHref
+ */
+function openMenuOnHome(itemHref) {
+  if (window.parsePath().view !== "home" || !_panel) return;
   const btn = /** @type {HTMLButtonElement | null} */ (document.querySelector("#app .profile-btn"));
-  if (!btn || btn.getClientRects().length === 0 || !_panel) return;
+  if (!btn || btn.getClientRects().length === 0) return;
   openProfileMenu(btn, false);
-  /** @type {HTMLElement | null} */ (_panel.querySelector('.profile-menu-item[href="/settings"]'))?.focus();
+  /** @type {HTMLElement | null} */ (_panel.querySelector(`a[href="${itemHref}"]`))?.focus();
+}
+
+/**
+ * The title bar's ‹ button of a screen opened from the profile menu (see above). A link to the home, so a press that
+ * opens a new tab still opens it there; any other press goes back (`goBack`).
+ * @param {string} itemHref  the menu item that opens this screen
+ * @returns {HTMLAnchorElement}
+ */
+function makeBackButton(itemHref) {
+  const back = /** @type {HTMLAnchorElement} */ (el("a", { className: "title-back-btn settings-back-btn", href: "/", "aria-label": "홈" },
+    headerIcon(HEADER_ICON_PATHS.back)));
+  back.addEventListener("click", (e) => {
+    if (e.defaultPrevented || isModifiedClick(e)) return;
+    e.preventDefault();
+    goBack(itemHref);
+  });
+  return back;
 }
 
 /** Build the one menu panel and its scrim (settings-ui.js `initSettings` calls this once). */
@@ -326,8 +428,8 @@ function initProfileMenu() {
 
 // The menu is fixed under its button; the page scrolling (the home's button moves with it) closes it, as the browser's
 // own pop-up menus do.
-// A scroll event that reports no move is a late one from before the menu opened: the home drawn by the settings screen's
-// back button scrolls to the top, and that event can arrive after the menu is open (`openHomeProfileMenu`).
+// A scroll event that reports no move is a late one from before the menu opened: the home drawn by a ‹ button scrolls to
+// its place, and that event can arrive after the menu is open (`goBack`).
 function onScroll() {
   if (Math.abs(window.scrollY - _openScrollY) < 1) return;
   if (_trigger && !_trigger.closest("#sticky-group")) closeProfileMenu();
@@ -335,4 +437,7 @@ function onScroll() {
 
 window.closeProfileMenu = () => { if (!isOpen()) return false; closeProfileMenu(); return true; };
 
-export { makeProfileButton, initProfileMenu, refreshProfile, closeProfileMenu, openHomeProfileMenu, profileInitial, aboutLines };
+// lectionary.js opens the settings screen from its ⓘ link with this, without importing the menu.
+window.enterScreen = enterScreen;
+
+export { makeProfileButton, initProfileMenu, refreshProfile, closeProfileMenu, enterScreen, makeBackButton, profileInitial, aboutLines };

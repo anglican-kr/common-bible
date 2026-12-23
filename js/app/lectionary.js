@@ -2422,7 +2422,14 @@ function buildTabInfo(info, rite = false, open = false, always = false) {
   const desc = el("p", { className: "lect-info-desc" }, `${always && info.text.always ? info.text.always : loadOfficeBody() === "rite" ? info.text.on : info.text.off} `);
   const link = el("a", { className: "lect-info-link", href: "/settings", "data-focus-key": `${info.focusKey}-settings` }, OFFICE_INFO_LINK);
   link.addEventListener("click", (e) => {
-    if (e.defaultPrevented || isModifiedClick(e) || !isLargeLayout()) return;
+    if (e.defaultPrevented || isModifiedClick(e)) return;
+    // 휴대폰은 설정 화면이다. 그 화면의 ‹ 단추가 보던 탭으로 돌아오게 들어온 곳을 방문 기록에 남긴다(ADR-092 §3, #1053)
+    if (!isLargeLayout()) {
+      if (!window.enterScreen) return;
+      e.preventDefault();
+      window.enterScreen("/settings", false);
+      return;
+    }
     // 큰 화면의 설정은 상단 바의 프로필 단추 아래에 여는 팝오버다(ADR-092 §3). 주소로 가면 성서 목록을 그리고 팝오버를 열어 보던 탭을 떠난다
     if (!window.openSettings) return;
     e.preventDefault();

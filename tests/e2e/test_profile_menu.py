@@ -134,44 +134,137 @@ def test_connected_account_shows_its_first_letter_and_email(browser):
         ctx.close()
 
 
-def test_settings_back_button_goes_home_with_the_profile_menu_open(browser):
-    """휴대폰의 설정 화면은 제목 표시줄 왼쪽의 ‹ 단추로 홈에 돌아가고, 홈에는 프로필 메뉴가 열려 있으며 포커스는 메뉴의 「설정」이다
-    (사용자 결정 2026-12-23, #1048, ADR-092 §3). 주소로 바로 열어도 같다. 메뉴를 닫으면 홈의 프로필 단추로 포커스가 간다."""
+# 메뉴가 열렸고 포커스가 그 화면을 연 항목에 있는가. 홈의 스크롤과 방문 기록의 길이도 돌려준다.
+MENU_FACTS = f"""(href) => ({{
+  open: !document.querySelector('{MENU}').hidden, expanded: document.querySelector('{HOME_BTN}').getAttribute('aria-expanded'),
+  focus: document.activeElement.matches(`{MENU} a[href="${{href}}"]`), y: Math.round(window.scrollY), length: history.length,
+  path: location.pathname }})"""
+
+
+def _back_to_menu(page):
+    """‹ 단추를 누르고 메뉴가 열린 홈을 기다린다. 늦게 오는 스크롤에도 메뉴가 열려 있는지 보려고 조금 더 기다린다."""
+    page.locator("#page-title .settings-back-btn").click()
+    page.wait_for_selector("#app > .home")
+    page.locator(MENU).wait_for(state="visible")
+    page.wait_for_timeout(400)
+
+
+def _scroll_home(page, y=12):
+    """홈을 내린다(움직임 없이). 기본값은 프로필 단추가 화면 안에 남는 만큼이다. 메뉴를 열려면 단추를 눌러야 하기 때문이다.
+    @returns 내린 자리"""
+    page.evaluate("(y) => window.scrollTo({ top: y, behavior: 'instant' })", y)
+    page.wait_for_timeout(100)
+    return page.evaluate("() => Math.round(window.scrollY)")
+
+
+def test_settings_back_button_returns_to_the_home_as_it_was_with_the_menu_open(browser):
+    """프로필 메뉴의 「설정」으로 들어간 화면에서 ‹을 누르면 앞 화면인 홈으로 돌아간다. 홈은 내려 둔 자리 그대로이고 프로필 메뉴가 열려 있으며
+    포커스는 메뉴의 「설정」이다. 방문 기록을 하나 되돌아가므로 새 기록이 쌓이지 않는다(사용자 결정 2026-12-23, #1053, ADR-092 §3).
+    설정 화면을 내린 뒤에 눌러도 늦게 오는 스크롤에 메뉴가 닫히지 않는다(#1048). 메뉴를 닫으면 포커스는 홈의 프로필 단추다."""
+    ctx, page = _phone(browser, size={"width": 390, "height": 320})
+    try:
+        y = _scroll_home(page)
+        assert y == 12, y   # 홈이 화면보다 길다
+        length = page.evaluate("() => history.length")
+        page.locator(HOME_BTN).click()
+        page.locator(MENU).locator("a[href='/settings']").click()
+        page.wait_for_selector(".settings-view .btn-group")
+        back = page.locator("#page-title .settings-back-btn")
+        assert back.get_attribute("href") == "/" and back.get_attribute("aria-label") == "홈"
+        assert back.bounding_box()["width"] >= 40
+        page.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")
+        page.wait_for_function("() => window.scrollY > 300")
+        _back_to_menu(page)
+        facts = page.evaluate(MENU_FACTS, "/settings")
+        assert facts == {"open": True, "expanded": "true", "focus": True, "y": y, "length": length + 1, "path": "/"}, facts
+        page.keyboard.press("Escape")
+        assert page.locator(MENU).is_hidden()
+        assert page.evaluate("(sel) => document.activeElement.matches(sel)", HOME_BTN)
+        # 시스템의 뒤로 가기는 방금 떠난 설정으로 돌아오지 않는다. 앞으로 가기는 설정이다
+        page.go_forward()
+        page.wait_for_selector(".settings-view")
+        page.go_back()
+        page.wait_for_selector("#app > .home")
+        assert page.evaluate("() => location.pathname") == "/"
+    finally:
+        ctx.close()
+
+
+def test_profile_editor_back_button_returns_to_the_home_with_the_menu_open(browser):
+    """「프로필 편집」도 같다. 홈은 내려 둔 자리 그대로, 메뉴가 열려 있고 포커스는 메뉴의 「프로필 편집」이다. 고친 이름은 ‹을 누르며 칸을
+    떠날 때 저장된다(#1053, ADR-094 §4)."""
+    ctx, page = _phone(browser, size={"width": 390, "height": 320})
+    try:
+        y = _scroll_home(page)
+        length = page.evaluate("() => history.length")
+        page.locator(HOME_BTN).click()
+        page.locator(MENU).get_by_text("프로필 편집", exact=True).click()
+        page.wait_for_selector(EDIT_VIEW)
+        page.locator("#profile-view-name-input").fill("요셉")
+        _back_to_menu(page)
+        facts = page.evaluate(MENU_FACTS, "/profile")
+        assert facts == {"open": True, "expanded": "true", "focus": True, "y": y, "length": length + 1, "path": "/"}, facts
+        assert page.evaluate("() => window.syncStoreV2.loadProfile().name.v") == "요셉"
+    finally:
+        ctx.close()
+
+
+def test_settings_opened_by_its_address_goes_back_to_the_home_with_the_menu_open(browser):
+    """주소로 바로 연 설정 화면에는 앞 화면이 없다. ‹을 누르면 그 기록을 홈으로 바꾸고 메뉴를 연다. 기록이 늘지 않아 시스템의 뒤로 가기가
+    설정으로 돌아오지 않는다(#1053). 새로 고친 설정 화면은 앞 화면(홈)이 그대로 있어 그리로 돌아간다."""
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA, has_touch=True, is_mobile=True)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
         page.goto(f"{BASE_URL}/settings")
         wait_app_ready(page)
-        back = page.locator("#page-title .settings-back-btn")
-        back.wait_for()
-        assert back.get_attribute("href") == "/" and back.get_attribute("aria-label") == "홈"
-        assert back.bounding_box()["width"] >= 40
-        back.click()
-        page.wait_for_selector("#app > .home")
-        assert page.evaluate("() => location.pathname") == "/"
-        assert page.locator("#page-title .settings-back-btn").count() == 0
-        menu = page.locator(MENU)
-        menu.wait_for(state="visible")
-        page.wait_for_timeout(300)   # 홈을 그린 뒤의 스크롤이 메뉴를 닫지 않는다
-        assert menu.is_visible()
-        assert page.locator(HOME_BTN).get_attribute("aria-expanded") == "true"
-        assert page.evaluate("() => document.activeElement.matches('#profile-menu a.profile-menu-item[href=\"/settings\"]')")
-        page.keyboard.press("Escape")
-        assert menu.is_hidden()
-        assert page.evaluate("(sel) => document.activeElement.matches(sel)", HOME_BTN)
-        # 설정 화면을 아래로 내린 뒤에도 같다. 홈을 그리며 맨 위로 옮긴 스크롤이 늦게 알려져도 메뉴를 닫지 않는다(#1048 리뷰)
-        page.locator(HOME_BTN).click()
-        menu.locator("a.profile-menu-item[href='/settings']").click()
         page.wait_for_selector(".settings-view .btn-group")
-        page.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")
-        page.wait_for_function("() => window.scrollY > 300")
+        length = page.evaluate("() => history.length")
+        _back_to_menu(page)
+        facts = page.evaluate(MENU_FACTS, "/settings")
+        assert facts == {"open": True, "expanded": "true", "focus": True, "y": 0, "length": length, "path": "/"}, facts
+        # 메뉴로 들어간 뒤 새로 고쳐도 ‹은 앞의 홈으로 돌아간다
+        page.keyboard.press("Escape")
+        page.locator(HOME_BTN).click()
+        page.locator(MENU).locator("a[href='/settings']").click()
+        page.wait_for_selector(".settings-view .btn-group")
+        page.reload()
+        page.wait_for_selector(".settings-view .btn-group")
+        length = page.evaluate("() => history.length")
+        _back_to_menu(page)
+        facts = page.evaluate(MENU_FACTS, "/settings")
+        assert facts["open"] and facts["focus"] and facts["length"] == length and facts["path"] == "/", facts
+    finally:
+        ctx.close()
+
+
+def test_settings_opened_from_the_lectionary_goes_back_to_it(browser):
+    """전례독서 ⓘ 안내의 설정 링크로 들어간 설정 화면에서 ‹을 누르면 그 전례독서로 돌아간다. 내려 둔 자리 그대로이고 메뉴는 열지 않는다
+    (사용자 결정 2026-12-23, #1053: ‹이 있는 화면은 앞 화면으로 돌아간다)."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 400}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE_URL}/lectionary/2026-12-10?office=morning")
+        wait_app_ready(page)
+        page.wait_for_selector(".lect-info-btn")
+        page.locator(".lect-info-btn").click()
+        link = page.locator(".lect-info-link")
+        link.evaluate("(a) => a.scrollIntoView({ block: 'center', behavior: 'instant' })")
+        page.wait_for_timeout(100)
+        y = page.evaluate("() => Math.round(window.scrollY)")
+        assert y > 0, y   # 전례독서를 내린 자리다
+        path = page.evaluate("() => location.pathname + location.search")
+        length = page.evaluate("() => history.length")
+        link.click()
+        page.wait_for_selector(".settings-view .btn-group")
         page.locator("#page-title .settings-back-btn").click()
-        page.wait_for_selector("#app > .home")
-        menu.wait_for(state="visible")
-        page.wait_for_timeout(300)
-        assert menu.is_visible()
-        assert page.evaluate("() => document.activeElement.matches('#profile-menu a.profile-menu-item[href=\"/settings\"]')")
+        page.wait_for_selector(".lect-info-btn")
+        page.wait_for_timeout(400)
+        assert page.evaluate("() => location.pathname + location.search") == path
+        assert abs(page.evaluate("() => window.scrollY") - y) <= 2
+        assert page.evaluate("() => history.length") == length + 1
+        assert page.locator(MENU).is_hidden()
     finally:
         ctx.close()
 
@@ -650,3 +743,4 @@ def test_a_grant_survives_a_token_answer_without_scope(browser):
         assert page.evaluate("() => window.__signIns") == 0
     finally:
         ctx.close()
+
