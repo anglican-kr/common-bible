@@ -470,6 +470,12 @@ class FakeOAuth:
         self.userinfo_subs: list[str | None] = []
         self.revoke_calls: list[str] = []
         self.revoked_subs: set[str] = set()
+        # The `profile` scope (ADR-094 §1): an account in `profiles` gets its name and photo address from userinfo once a
+        # sign-in that asked for `profile` was granted while `grant_profile` was on. `auth_scopes` logs each sign-in's scope.
+        self.profiles: dict[str, dict] = {}
+        self.grant_profile = True
+        self.profile_subs: set[str] = set()
+        self.auth_scopes: list[str] = []
 
     def add_account(self, sub: str, email: str) -> str:
         self.accounts[sub] = email
@@ -486,6 +492,10 @@ class FakeOAuth:
         qs = urllib.parse.parse_qs(parsed.query)
         state = qs.get("state", [""])[0]
         redirect_uri = qs.get("redirect_uri", [BASE_URL + "/"])[0]
+        scope = qs.get("scope", [""])[0]
+        self.auth_scopes.append(scope)
+        if self.mode == "ok" and self.grant_profile and "profile" in scope.split():
+            self.profile_subs.add(self.sign_in_as)
 
         if self.mode == "error":
             callback = f"{redirect_uri}?error={self.error_code}&state={state}"
@@ -551,6 +561,8 @@ class FakeOAuth:
                           body=json.dumps({"error": "fake_failure"}))
             return
         body = {"email": self.accounts.get(sub, f"{sub}@example.com")}
+        if sub in self.profile_subs and sub in self.profiles:
+            body.update(self.profiles[sub])
         if not self.userinfo_no_sub:
             body = {"sub": sub, **body}
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
@@ -1292,11 +1304,11 @@ def test_drive_mobile_settings_view_redraws_after_delete(browser, fake_drive, fa
         _sync_now(page)
         page.goto(BASE_URL + "/settings")
         page.wait_for_function("() => window.driveSync?.getStatus() === 'IDLE'", timeout=10_000)
-        page.click('.settings-view [aria-label="Google Drive 연결 해제"]')
+        page.locator('.settings-view').get_by_role("button", name="로그아웃").click()
         page.wait_for_selector("#drive-disconnect-modal:not([hidden])")
         page.click("#drive-disconnect-delete")
         page.wait_for_selector('.settings-view [aria-label="Google Drive 연결"]', timeout=5_000)
-        assert page.locator('.settings-view [aria-label="Google Drive 연결 해제"]').count() == 0
+        assert page.locator('.settings-view').get_by_role("button", name="로그아웃").count() == 0
         page.wait_for_function("() => window.driveSync.isDeletePending() === false", timeout=15_000)
         assert fake_drive.names() == []
         assert not page.evaluate(
@@ -1326,8 +1338,8 @@ def test_drive_settings_reopened_during_delete_updates_after_sign_out(browser, f
 
         open_settings(page)
         page.wait_for_selector('.settings-popover [aria-label="Google Drive 연결"]', timeout=5_000)
-        assert page.locator('.settings-popover [aria-label="Google Drive 연결 해제"]').count() == 0, \
-            "'해제' while the delete is still running"
+        assert page.locator('.settings-popover').get_by_role("button", name="로그아웃").count() == 0, \
+            "'로그아웃' while the delete is still running"
         fake_drive.release_held()
         page.wait_for_function("() => window.driveSync.isDeletePending() === false", timeout=5_000)
         assert page.locator('.settings-popover [aria-label="Google Drive 연결"]').count() == 1
@@ -2959,3 +2971,135 @@ def test_db_that_cannot_open_keeps_the_read_and_syncs_bookmarks(browser, fake_dr
         assert got["db"] == [entry]
     finally:
         ctx.close()
+
+
+# ── 프로필(ADR-094) ──────────────────────────────────────────────────────────
+
+# The profile button and the editor of the phone layout (ADR-094 §4).
+PHONE = {"width": 390, "height": 844}
+PICTURE = "https://lh3.googleusercontent.com/a/e2e-account=s96-c"
+# A 1×1 PNG.
+PICTURE_PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de0000000c4944415408d763f8cfc000000301"
+    "0100c9fe92ef0000000049454e44ae426082")
+
+
+def _serve_picture(page: Page, calls: list):
+    def handle(route: Route):
+        calls.append(route.request.url)
+        route.fulfill(status=200, content_type="image/png", body=PICTURE_PNG, headers={"access-control-allow-origin": "*"})
+    page.route("https://lh3.googleusercontent.com/**", handle)
+
+
+def _greeting(page: Page) -> str:
+    page.wait_for_selector(".home-greeting-text")
+    return page.locator(".home-greeting-text").inner_text()
+
+
+def _google_record(page: Page):
+    return page.evaluate("""() => new Promise((res) => {
+      const r = indexedDB.open('bible-user-data');
+      r.onsuccess = () => {
+        const db = r.result;
+        const g = db.transaction('meta').objectStore('meta').get('google-profile');
+        g.onsuccess = () => { res(g.result ?? null); db.close(); };
+        g.onerror = () => { res('error'); db.close(); };
+      };
+      r.onerror = () => res('error');
+    })""")
+
+
+def test_sign_in_asks_for_profile_and_keeps_the_account_photo_on_the_device(browser, fake_drive, fake_oauth):
+    """연결은 `profile` 범위를 요청한다. 계정의 이름은 인사말과 메뉴에, 사진은 한 번만 받아 사용자 자료 DB에 두고 다시 열어도 받지
+    않는다. 로그아웃(파일 유지)하면 계정의 이름과 사진은 이 기기에서 지운다(ADR-094 §1, §2, §5)."""
+    fake_drive.reset()
+    fake_oauth.profiles[DEFAULT_SUB] = {"name": "김요셉", "picture": PICTURE}
+    calls: list = []
+    page = _make_page(browser, fake_drive, fake_oauth, viewport=PHONE)
+    _serve_picture(page, calls)
+    try:
+        _load(page)
+        _enable_sync(page)
+        assert "profile" in fake_oauth.auth_scopes[-1].split()
+        assert "https://www.googleapis.com/auth/drive.appdata" in fake_oauth.auth_scopes[-1].split()
+        page.wait_for_function("() => document.querySelector('.home-greeting-text')?.textContent === '김요셉님에게 평화를'", timeout=10_000)
+        page.wait_for_selector(".home-greeting .profile-btn img.profile-photo", timeout=10_000)
+        assert calls == ["https://lh3.googleusercontent.com/a/e2e-account=s256-c"]
+        record = _google_record(page)
+        assert record["name"] == "김요셉" and record["photo"].startswith("data:image/png;base64,")
+
+        page.reload()
+        page.wait_for_function("() => window.driveSync?.isAuthenticated() === true", timeout=15_000)
+        page.wait_for_selector(".home-greeting .profile-btn img.profile-photo", timeout=10_000)
+        page.wait_for_timeout(300)
+        assert len(calls) == 1, "같은 주소의 사진은 다시 받지 않는다"
+
+        page.evaluate("openDriveDisconnectModal()")
+        page.wait_for_selector("#drive-disconnect-modal:not([hidden])")
+        page.click("#drive-disconnect-keep")
+        page.wait_for_function("() => document.querySelector('.home-greeting-text')?.textContent === 'Via Media'", timeout=5_000)
+        assert _google_record(page) is None
+        assert page.locator(".home-greeting .profile-btn svg.profile-person").count() == 1
+    finally:
+        page.context.close()
+
+
+def test_import_asks_for_consent_when_the_token_has_no_profile(browser, fake_drive, fake_oauth):
+    """`profile` 없이 동의한 사람의 「이름과 사진 가져오기」는 동의 화면을 열고, 돌아와 이름과 사진을 받은 뒤 앱 안의 이름과 사진을
+    계정의 것으로 되돌린다(ADR-094 §1, §4)."""
+    fake_drive.reset()
+    fake_oauth.profiles[DEFAULT_SUB] = {"name": "김요셉", "picture": PICTURE}
+    fake_oauth.grant_profile = False
+    calls: list = []
+    page = _make_page(browser, fake_drive, fake_oauth, viewport=PHONE)
+    _serve_picture(page, calls)
+    try:
+        _load(page)
+        _enable_sync(page)
+        _wait_idle(page)
+        page.evaluate("() => { window.syncStoreV2.saveProfileEntry('name', '별명'); window.appProfile.refresh(); }")
+        assert _greeting(page) == "별명님에게 평화를"
+        assert page.locator(".home-greeting .profile-btn .profile-avatar").inner_text() == "별"
+        assert calls == []
+
+        fake_oauth.grant_profile = True
+        page.goto(f"{BASE_URL}/profile")
+        page.wait_for_function("() => window.driveSync?.isAuthenticated() === true", timeout=15_000)
+        page.locator(".profile-edit-view").get_by_role("button", name="가져오기").click()
+        page.wait_for_function("() => window.appProfile && window.syncStoreV2?.loadProfile().name?.v === null", timeout=15_000)
+        assert len(fake_oauth.auth_scopes) == 2, "동의 화면을 한 번 더 열었다"
+        page.goto(BASE_URL)
+        page.wait_for_function("() => document.querySelector('.home-greeting-text')?.textContent === '김요셉님에게 평화를'", timeout=10_000)
+        page.wait_for_selector(".home-greeting .profile-btn img.profile-photo", timeout=10_000)
+    finally:
+        page.context.close()
+
+
+def test_profile_set_on_one_device_shows_on_another(browser, fake_drive, fake_oauth):
+    """한 기기에서 정한 이름은 그 기기의 프로필 파일로 올라가고, 다른 기기가 받아 인사말에 보인다(ADR-094 §6)."""
+    fake_drive.reset()
+    page_a = _make_page(browser, fake_drive, fake_oauth, viewport=PHONE)
+    page_b = _make_page(browser, fake_drive, fake_oauth, viewport=PHONE)
+    try:
+        _load(page_a)
+        _enable_sync(page_a)
+        _wait_idle(page_a)
+        assert _own_data(fake_drive, page_a, "profile") is None, "정한 적 없으면 프로필 파일이 없다"
+        page_a.goto(f"{BASE_URL}/profile")
+        page_a.wait_for_function("() => window.driveSync?.isAuthenticated() === true", timeout=15_000)
+        name = page_a.locator("#profile-view-name-input")
+        name.fill("요셉")
+        name.press("Enter")
+        page_a.wait_for_timeout(400)
+        _wait_idle(page_a, timeout=10_000)
+        data = _own_data(fake_drive, page_a, "profile")
+        assert data is not None and data["name"]["v"] == "요셉"
+
+        _load(page_b)
+        _enable_sync(page_b)
+        _wait_idle(page_b)
+        page_b.goto(BASE_URL)
+        page_b.wait_for_function("() => document.querySelector('.home-greeting-text')?.textContent === '요셉님에게 평화를'", timeout=15_000)
+    finally:
+        page_a.context.close()
+        page_b.context.close()

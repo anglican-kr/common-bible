@@ -388,7 +388,7 @@ def test_profile_menu_opens_settings_in_the_home_tab_without_the_removed_rows(br
         btn = page.locator(".home-greeting .profile-btn")
         assert btn.get_attribute("aria-label") == "프로필 메뉴"
         btn.click()
-        link = page.locator("#profile-menu a.profile-menu-item")
+        link = page.locator("#profile-menu a.profile-menu-item[href='/settings']")
         assert link.get_attribute("href") == "/settings" and link.inner_text().strip() == "설정"
         link.click()
         page.wait_for_url(f"{BASE_URL}/settings")

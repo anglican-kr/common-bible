@@ -88,7 +88,7 @@ def test_home_settings_link_opens_settings_in_the_home_tab(mobile_context):
     page.goto(BASE_URL)
     wait_app_ready(page)
 
-    open_profile_menu(page).locator("a.profile-menu-item").click()
+    open_profile_menu(page).locator("a.profile-menu-item[href='/settings']").click()
     page.wait_for_url("**/settings", timeout=5_000)
     assert page.evaluate("() => location.pathname") == "/settings"
 

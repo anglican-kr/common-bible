@@ -40,6 +40,8 @@ nginx   → POST https://oauth2.googleapis.com/token
 
 요청 빈도 제한(rate limit, M5)도 둔다. nginx의 `limit_req` 디렉티브(`limit_req zone=oauth_token`)가 `/oauth/token` 요청 수를 제한한다(아래 「구현 노트」). 2026-06-09에 njs 검사(M6)를 지울 때도 M5는 그대로 두었다.
 
+요청하는 권한 범위는 `drive.appdata email profile`이다. `profile`(계정의 이름과 사진)은 ADR-094 §1이 더했다. 민감하지 않은 범위라 앱 검증이 필요 없고, Google Cloud 콘솔의 「데이터 액세스」에 등록한다. BFF는 범위와 상관없이 같다.
+
 nginx 설정 예시는 `common-bible-server` 저장소의 `nginx/oauth-proxy.example.conf`에, 비밀값 파일의 예시는 같은 폴더의 `oauth-secret.example.conf`에 있다(비공개 저장소라 링크하지 않는다). 처음에는 이 저장소에 있던 nginx 설정 예시 파일들(`oauth-proxy.example.conf`, `oauth-bff-shared.example.conf`, `oauth-bff-guard.example.js`, `security-headers.example.conf`)을 ADR-020의 저장소 분할 때(2026-05-11) `common-bible-server/nginx/`로 옮겼다. BFF 구조는 그대로다. 그 가운데 `oauth-bff-guard.example.js`는 아래 대안 D(M6)를 채택하지 않으면서(2026-06-09) 없어졌다.
 
 ## 검토한 대안

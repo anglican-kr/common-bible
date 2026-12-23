@@ -418,8 +418,8 @@ def open_profile_menu(page):
 def open_settings(page):
     """Large layout: the top bar's profile button, then the menu's 「설정」 (ADR-092 §3). Returns the popover locator (visible)."""
     page.locator("#settings-anchor .profile-btn").click()
-    page.locator("#profile-menu .profile-menu-item").click()
-    popover = page.locator(".settings-popover")
+    page.locator("#profile-menu .profile-menu-item[href='/settings']").click()
+    popover = page.locator(".settings-popover:not(.profile-edit-popover)")
     popover.wait_for(state="visible")
     return popover
 
@@ -427,7 +427,7 @@ def open_settings(page):
 def open_settings_view(page):
     """Small layout: the home's profile button, then the menu's 「설정」, which goes to /settings (ADR-092 §3)."""
     page.locator(".home .profile-btn").click()
-    page.locator("#profile-menu .profile-menu-item").click()
+    page.locator("#profile-menu .profile-menu-item[href='/settings']").click()
     page.wait_for_selector(".settings-view")
 
 

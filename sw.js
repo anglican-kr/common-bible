@@ -55,6 +55,9 @@ const SHELL_FILES = [
   "/js/app/settings-ui.js",
   // settings-ui.js와 home.js가 import로 끌어온다(태그 없음, ADR-092 §1).
   "/js/app/profile-menu.js",
+  // profile-menu.js와 home.js가 import로 끌어온다(태그 없음, ADR-094).
+  "/js/app/profile.js",
+  "/js/app/profile-edit.js",
   "/js/app/install.js",
   "/js/app/search.js",
   "/js/app/reading-context.js",
@@ -643,6 +646,9 @@ self.addEventListener("fetch", (event) => {
 
   // Bypass cache for Google OAuth and Drive API — always network-only.
   if (DRIVE_HOSTNAMES.includes(hostname)) return;
+
+  // 계정의 사진(ADR-094 §2): 앱이 받아 사용자 자료 DB에 두므로 캐시하지 않는다. 아래의 캐시 우선 갈래에 들어가면 셸 캐시에 남는다.
+  if (hostname === "lh3.googleusercontent.com") return;
 
   // 업데이트 모달의 릴리스 노트(ADR-075 §3): GitHub API는 네트워크로만 보낸다. 아래의 캐시 우선 갈래에 들어가면 처음 받은 답이
   // 셸 캐시에 남는다.

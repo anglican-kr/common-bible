@@ -1774,9 +1774,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         driveLabelSpan.appendChild(infoBtn);
         driveRow.appendChild(driveLabelSpan);
 
-        // Action button — 해제 when connected, 연결 when not.
+        // Action button — 로그아웃 when connected (ADR-094 §5: the same dialog as the profile editor's), 연결 when not.
         if (driveAuthed) {
-          const disconnectBtn = el("button", { className: "settings-action-btn", "aria-label": "Google Drive 연결 해제" }, "해제");
+          const disconnectBtn = el("button", { className: "settings-action-btn" }, "로그아웃");
           disconnectBtn.addEventListener("click", () => { dismiss(); openDriveDisconnectModal(); });
           driveRow.appendChild(disconnectBtn);
         } else {
@@ -1789,7 +1789,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         // the user reconnects or keeps the file (the snackbar at the time was gone in seconds).
         if (!driveAuthed && window.driveSync.isDeletePending()) {
           systemSection.appendChild(el("p", { className: "settings-drive-note" },
-            "Drive에 동기화 파일이 남아 있을 수 있습니다. 지우려면 다시 연결한 뒤 ‘해제’에서 ‘파일도 삭제’를 눌러 주세요."));
+            "Drive에 동기화 파일이 남아 있을 수 있습니다. 지우려면 다시 연결한 뒤 ‘로그아웃’에서 ‘파일도 삭제’를 눌러 주세요."));
         }
 
         // Info row — description always present; the account line only when authenticated. Same part as 소속교회
@@ -1971,7 +1971,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     window.rebuildDriveSyncSection = () => {
       if (!popover.hidden) rebuild();
       _viewRerender?.();
-      refreshProfile();
+      // The profile button, the menu, the home's greeting and the profile editor (ADR-094): the sign-in state may have
+      // changed what they show.
+      if (window.appProfile) window.appProfile.refresh(); else refreshProfile();
     };
 
     document.body.appendChild(popover);

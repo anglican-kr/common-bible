@@ -39,7 +39,7 @@ window.tabHistory = (() => {
    */
   function tabOf(path) {
     const seg = path.replace(/^\//, "").split(/[/?#]/)[0];
-    if (seg === "" || seg === "settings") return "home";
+    if (seg === "" || seg === "settings" || seg === "profile") return "home";
     if (seg === "search") return "search";
     if (seg === "bookmarks") return "bookmarks";
     if (seg === "calendar" || seg === "lectionary") return "calendar";
