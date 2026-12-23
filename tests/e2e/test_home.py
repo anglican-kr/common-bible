@@ -250,6 +250,71 @@ def test_hero_date_day_name_and_colour(browser):
         ctx.close()
 
 
+# 히어로의 그라디언트 위에서 글자가 놓인 자리의 바탕을 계산해 가장 낮은 대비를 돌려준다. 160도 그라디언트(--hero-1 0%, --hero-2 52%,
+# --hero-3 100%)의 그 점의 색에 단추의 흰색을 섞는다. 글자의 사각형(Range)을 9×5 점으로 나누어 본다.
+HERO_CONTRAST = r"""
+() => {
+  const rgb = (c) => c.match(/[\d.]+/g).map(Number).slice(0, 3).map((v) => (c.startsWith('color(') ? v * 255 : v));
+  const lum = (c) => c.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a, b) => { const [h, l] = [lum(a), lum(b)].sort((x, y) => y - x); return (h + 0.05) / (l + 0.05); };
+  const mix = (a, b, s) => a.map((v, i) => v * s + b[i] * (1 - s));
+  const large = matchMedia('(min-width: 700px) and (min-height: 600px)').matches;
+  const box = document.querySelector(large ? '.home-top' : '.home-hero');
+  const stops = ['--hero-1', '--hero-2', '--hero-3'].map((n) => {
+    const d = document.createElement('div'); d.style.color = getComputedStyle(box).getPropertyValue(n); box.append(d);
+    const c = rgb(getComputedStyle(d).color); d.remove(); return c; });
+  const r = box.getBoundingClientRect();
+  const a = 160 * Math.PI / 180, sin = Math.sin(a), cos = Math.cos(a);
+  const len = Math.abs(r.width * sin) + Math.abs(r.height * cos);
+  const at = (x, y) => {
+    const t = Math.max(0, Math.min(1, 0.5 + ((x - r.left - r.width / 2) * sin - (y - r.top - r.height / 2) * cos) / len));
+    return t <= 0.52 ? mix(stops[1], stops[0], t / 0.52) : mix(stops[2], stops[1], (t - 0.52) / 0.48);
+  };
+  const worst = (el, white) => {
+    const range = document.createRange(); range.selectNodeContents(el); const q = range.getBoundingClientRect();
+    const fg = rgb(getComputedStyle(el).color); let min = Infinity;
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 4; j++) {
+      min = Math.min(min, contrast(fg, mix([255, 255, 255], at(q.left + q.width * i / 8, q.top + q.height * j / 4), white)));
+    }
+    return Math.round(min * 100) / 100;
+  };
+  const buttons = [...box.querySelectorAll('.home-prayer')].map((b) => {
+    const bg = getComputedStyle(b).backgroundColor.match(/[\d.]+/g).map(Number);
+    return { alpha: bg[3] ?? 1, rest: worst(b, bg[3] ?? 1) };
+  });
+  return { date: worst(box.querySelector('.home-date'), 0), day: worst(box.querySelector('.home-day'), 0), buttons };
+}
+"""
+
+
+@pytest.mark.parametrize("size", [None, {"width": 320, "height": 568}, {"width": 1280, "height": 800}], ids=["phone", "320", "large"])
+@pytest.mark.parametrize("day,season", [
+    (DAY, "advent"),
+    (datetime.date(2026, 12, 28), "christmas"),
+    (datetime.date(2027, 3, 3), "lent"),
+    (datetime.date(2027, 4, 14), "easter"),
+    (datetime.date(2027, 7, 7), "ordinary"),
+])
+def test_dark_hero_buttons_are_translucent_and_readable(browser, size, day, season):
+    """다크 테마의 기도 단추는 채우지 않고 흰색을 조금 섞은 반투명 바탕이다. 다섯 절기에서 단추가 둘일 때(7시, 감사성찬례와 아침기도)
+    단추의 글자, 날짜, 전례일의 이름이 놓인 자리의 바탕과 4.5:1 이상이다(이슈 #1054, ADR-088 §2)."""
+    ctx = _context(browser, size=size, touch=size is None or size["width"] < 700,
+                   script="localStorage.setItem('bible-theme', 'dark');")
+    try:
+        page = ctx.new_page()
+        _open_home(page, _at(7, day=day))
+        assert page.locator(".home-top").get_attribute("data-hero") == season
+        m = page.evaluate(HERO_CONTRAST)
+        assert len(m["buttons"]) == 2, m
+        for b in m["buttons"]:
+            assert 0 < b["alpha"] < 0.2, m
+            assert b["rest"] >= 4.5, m
+        assert m["date"] >= 4.5 and m["day"] >= 4.5, m
+    finally:
+        ctx.close()
+
+
 # ── 읽던 위치 ──
 
 
