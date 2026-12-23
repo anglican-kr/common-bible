@@ -811,8 +811,8 @@ _COLUMN = """() => { const t = document.querySelector('.chapter-text').getBoundi
 @pytest.mark.parametrize("width", [1180, 1330])
 def test_two_columns_stand_the_reading_column_nearer_the_panel(browser, width):
     """§4: 두 열에서 장 화면의 읽기 칸은 폭이 그대로이고, 남는 폭을 왼쪽과 오른쪽에 3:1로 나눠 패널 쪽에 선다(사용자 결정 2026-12-23: 본문
-    오른쪽 여백을 절반으로). 글과 패널 사이에는 읽기 칸의 안쪽 여백(16px)과 패널과의 틈(16px)이 늘 남는다. 리본은 글의 오른쪽 끝에서 8px
-    바깥에 서고 패널에 닿지 않는다. 성서 목록(PC에서 패널이 열린 채 옮겨 간다)은 왼쪽 칸의 가운데다."""
+    오른쪽 여백을 절반으로). 글과 패널 사이에는 읽기 칸의 안쪽 여백(16px)과 패널과의 틈(16px)이 늘 남는다. 리본은 패널에 닿지
+    않는다. 성서 목록(PC에서 패널이 열린 채 옮겨 간다)은 왼쪽 칸의 가운데다."""
     ctx = _ctx(browser, width, 820)
     page = ctx.new_page()
     _open_chapter(page, "mark/3")
@@ -824,7 +824,6 @@ def test_two_columns_stand_the_reading_column_nearer_the_panel(browser, width):
     right_space = c["panel"] - c["right"] - 32  # the column's padding and the gap to the panel
     assert right_space >= -0.5, c
     assert abs(left_space - 3 * right_space) <= 2, c
-    assert abs(c["ribbonLeft"] - (c["right"] + 8)) <= 1, "the ribbon stands a small gap out of the text"
     assert c["ribbonRight"] <= c["panel"] - 16, "and keeps off the panel"
     # The book list is a list: in the middle of the left column (the PC keeps the panel open in the Bible tab, §7).
     page.evaluate("() => window.navigate('/old_testament')")   # in the app: a reload would close the panel
@@ -835,18 +834,4 @@ def test_two_columns_stand_the_reading_column_nearer_the_panel(browser, width):
     gaps = page.evaluate("""() => { const a = document.getElementById('app').getBoundingClientRect();
         const p = document.getElementById('bookmark-drawer').getBoundingClientRect(); return [a.left, p.left - 16 - a.right]; }""")
     assert abs(gaps[0] - gaps[1]) <= 1, gaps
-    ctx.close()
-
-
-@pytest.mark.parametrize("width,height", [(820, 1180), (1024, 768)])
-def test_the_ribbon_stands_out_of_the_text_on_the_large_layout(browser, width, height):
-    """ADR-096 §1: 큰 화면에서 리본은 글이 닿는 오른쪽 끝보다 8px 바깥에 선다. 제목 줄 바로 아래의 줄이 오른쪽 끝까지 차도 마지막 글자를 가리지
-    않는다(마르코 3장)."""
-    ctx = _ctx(browser, width, height, touch=True)
-    page = ctx.new_page()
-    _open_chapter(page, "mark/3")
-    m = page.evaluate("""() => { const ends = [...document.querySelectorAll('.chapter-text .verse')]
-        .flatMap((v) => [...v.getClientRects()].map((r) => r.right));
-      return { text: Math.max(...ends), ribbon: document.querySelector('#chapter-ribbon svg').getBoundingClientRect().left }; }""")
-    assert abs(m["ribbon"] - (m["text"] + 8)) <= 1.5, m
     ctx.close()

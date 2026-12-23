@@ -8181,9 +8181,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
 #chapter-ribbon {
   --ribbon-w: 14px;
   --ribbon-right: calc((100% - var(--max-width)) / 2 + var(--space-4));
-  /* Large layout: the ribbon stands just out of the text, a small gap (--space-2) right of where the lines end, over the
-     column's right edge. At the text's right end it covered the last letters of the line under the title row (user report
-     and decision 2026-12-23, Mark 3). This is the distance from the column's outer right edge to the ribbon's right edge. */
+  /* Large layout: the ribbon stands a little into the column's right margin (user decision 2026-12-23), --space-2 right of
+     where the lines end. This is the distance from the column's outer right edge to the ribbon's right edge. */
   --ribbon-inset: calc(var(--space-4) - var(--space-2) - var(--ribbon-w));
   position: absolute;
   top: 100%;
@@ -8198,11 +8197,13 @@ body.cites-shown .note-anchor--variant:focus-visible {
   background: none;
   border: none;
   cursor: pointer;
-  --ribbon-empty: color-mix(in srgb, var(--text) 34%, var(--bg));
+  /* Translucent: over the plain background it is the grey it was (the text colour 34% over the background), and the text
+     scrolling under it shows through (user request 2026-12-23). */
+  --ribbon-empty: color-mix(in srgb, var(--text) 34%, transparent);
   color: var(--ribbon-empty);
   -webkit-tap-highlight-color: transparent;
 }
-[data-theme="dark"] #chapter-ribbon { --ribbon-empty: color-mix(in srgb, var(--text) 24%, var(--bg)); }
+[data-theme="dark"] #chapter-ribbon { --ribbon-empty: color-mix(in srgb, var(--text) 24%, transparent); }
 #chapter-ribbon[hidden] { display: none; }
 #chapter-ribbon svg {
   display: block;
@@ -8211,7 +8212,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 #chapter-ribbon .ribbon-shape { fill: currentColor; }
 @media (min-width: 700px) and (min-height: 600px) {
-  /* A window as narrow as the column puts its edge there: the ribbon then stays 2px inside it, at the text's end. */
+  /* A window as narrow as the column puts its edge there: the ribbon then stays 2px inside it. */
   #chapter-ribbon { --ribbon-right: max(2px, max(0px, 100% - var(--max-width)) / 2 + var(--ribbon-inset)); }
 }
 #chapter-ribbon[aria-pressed="true"] { color: var(--text); }
@@ -8222,7 +8223,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 @media (hover: hover) {
   /* 빈 리본은 한 단계 짙게(본문 색을 더 섞어), 채운 리본은 조금 옅게 해 누를 수 있음을 보인다 */
-  #chapter-ribbon:hover { color: color-mix(in srgb, var(--text) 50%, var(--bg)); }
+  #chapter-ribbon:hover { color: color-mix(in srgb, var(--text) 50%, transparent); }
   #chapter-ribbon[aria-pressed="true"]:hover { color: var(--text); opacity: 0.8; }
 }
 /* 북마크 목록과 장 고르기 패널이 열린 동안 숨긴다(ADR-096 §1). 패널이 열리면 제목 단추가 aria-expanded="true"다 */
