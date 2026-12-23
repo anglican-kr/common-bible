@@ -36,7 +36,7 @@ function extractBlock(name) {
 
 const ctx = { module: { exports: {} } };
 vm.createContext(ctx);
-vm.runInContext(`${extractBlock("CHAPTER_STEP")}\nmodule.exports = { playOrder, audioKey, stepChapter, spotPath };`, ctx);
+vm.runInContext(`${extractBlock("CHAPTER_STEP")}\nmodule.exports = { playOrder, audioKey, stepChapter, spotPath, readingStep };`, ctx);
 const { audioKey, spotPath } = ctx.module.exports;
 // Objects made inside the vm have another realm's prototypes, so deepStrictEqual needs them copied into this realm.
 const local = (value) => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
@@ -135,3 +135,20 @@ test("loopWrapped: 길이를 모르거나 아주 짧으면 거짓이다", () => 
   assert.strictEqual(loopWrapped(1.9, 0, 2), false, "끝과 처음의 범위가 겹치는 길이");
 });
 
+
+// 장 화면의 ‹ ›(ADR-099 §2): 연속 재생의 차례에서 녹음이 없는 장도 건너뛰지 않고, 전례시편과 송가는 그 책 안에서만 옮긴다
+const readingStep = (...args) => local(ctx.module.exports.readingStep(...args));
+test("readingStep: 연속 재생과 같은 차례이고 녹음이 없는 장도 간다", () => {
+  assert.deepStrictEqual(readingStep(BOOKS, "vulgate", { bookId: "neh", chapter: 5 }, 1), { bookId: "neh", chapter: 6 });
+  assert.deepStrictEqual(readingStep(BOOKS, "vulgate", { bookId: "neh", chapter: 5 }, 1),
+    stepChapter(BOOKS, "vulgate", { bookId: "neh", chapter: 5 }, 1, null));
+});
+test("readingStep: 전례시편과 송가는 그 책 안에서만 옮긴다", () => {
+  const books = [...BOOKS,
+    { id: "lps", division: "liturgical", chapter_count: 150, has_prologue: false },
+    { id: "cant", division: "liturgical", chapter_count: 13, has_prologue: false }];
+  assert.deepStrictEqual(readingStep(books, "vulgate", { bookId: "lps", chapter: 1 }, 1), { bookId: "lps", chapter: 2 });
+  assert.equal(readingStep(books, "vulgate", { bookId: "lps", chapter: 150 }, 1), null);
+  assert.equal(readingStep(books, "vulgate", { bookId: "cant", chapter: 1 }, -1), null);
+  assert.equal(readingStep(books, "vulgate", { bookId: "nope", chapter: 1 }, 1), null);
+});

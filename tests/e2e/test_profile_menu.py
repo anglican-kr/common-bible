@@ -331,7 +331,7 @@ def test_settings_address_on_a_large_screen_opens_the_popover(browser):
         page.goto(f"{BASE_URL}/settings")
         wait_app_ready(page)
         page.locator(".settings-popover").wait_for(state="visible")
-        assert page.locator(".book-list").count() == 1
+        assert page.locator(".book-list").count() >= 1   # 큰 화면의 성서 목록은 구분마다 목록이다(ADR-099 §5)
     finally:
         ctx.close()
 
