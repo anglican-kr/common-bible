@@ -2796,8 +2796,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 #drive-disconnect-modal,
 #bm-merge-modal,
 #bm-confirm-modal,
-#bm-import-modal,
-#bm-move-modal {
+#bm-import-modal {
   width: min(18.1rem, calc(100vw - 2 * var(--space-6)));
   box-sizing: border-box;
   padding: var(--space-6);
@@ -9730,7 +9729,9 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   left: 50%;
   transform: translate(-50%, -50%);
   z-index: 79;
+  width: min(92vw, 21.1rem);
   max-height: 80vh;
+  padding: var(--space-6);
   background: var(--bg-card);
   color: var(--text);
   border-radius: var(--radius-modal);

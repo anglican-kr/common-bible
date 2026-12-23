@@ -988,7 +988,6 @@ def test_cache_clear_removes_caches(browser):
     """
     ctx = browser.new_context(service_workers="block")
     ctx.add_init_script(CLEAR_APP_STORAGE)
-    ctx.add_init_script("window.confirm = () => true;")  # bypass clearAllCaches confirm
     page = ctx.new_page()
     try:
         _open(page)
@@ -999,12 +998,17 @@ def test_cache_clear_removes_caches(browser):
         has_before = page.evaluate("async () => await caches.has('e2e-test')")
         assert has_before, "e2e-test cache should exist before clear"
 
-        # clearAllCaches: confirm → delete all → location.reload().
+        # clearAllCaches: the app's confirm dialog (ADR-095 §1) → 「비우기」 → delete all → location.reload().
         # expect_navigation() is racy for in-page reloads; instead drop a window
         # sentinel and wait for the reload to wipe it (fresh document), then for
         # the shell to re-render. wait_for_function survives the navigation.
         page.evaluate("() => { window.__preReload = true; }")
         open_settings(page).get_by_role("button", name="캐시 비우기").click()
+        page.wait_for_selector("#bm-confirm-modal:not([hidden])")
+        assert page.inner_text("#bm-confirm-title") == "캐시 초기화"
+        # 브라우저의 confirm()이 아니라 앱의 확인 창이다. 처음 포커스는 「취소」(되돌릴 수 없는 동작에 두지 않는다).
+        page.wait_for_function("() => document.activeElement?.id === 'bm-confirm-cancel'")
+        page.locator("#bm-confirm-ok").click()
         page.wait_for_function("() => window.__preReload === undefined")
         page.wait_for_selector("#search-input", state="attached")
 

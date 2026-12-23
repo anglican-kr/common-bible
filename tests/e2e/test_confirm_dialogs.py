@@ -153,16 +153,20 @@ def test_large_screen_shows_the_same_dialog_in_the_middle(browser):
         ctx.close()
 
 
-def test_a_phone_held_sideways_keeps_the_buttons_on_screen_in_one_row(browser):
+@pytest.mark.parametrize("dialog", ["drive-disconnect-modal", "bm-import-modal", "bm-merge-modal"])
+def test_a_phone_held_sideways_keeps_the_buttons_on_screen_in_one_row(browser, dialog):
     """가로로 든 휴대폰(844×390)에서는 단추를 같은 차례로 한 줄에 두어, 창 안을 스크롤하지 않아도 모두 보인다(ADR-095 §3)."""
     ctx, page = _phone(browser, size={"width": 844, "height": 390})
     try:
-        page.evaluate("() => openDriveDisconnectModal()")
-        page.wait_for_selector("#drive-disconnect-modal:not([hidden])")
-        boxes = page.evaluate(BOXES, "drive-disconnect-modal")
-        assert [b["id"] for b in boxes] == ["drive-disconnect-keep", "drive-disconnect-delete", "drive-disconnect-cancel"]
+        page.evaluate(SHOW, dialog)
+        boxes = page.evaluate(BOXES, dialog)
+        assert [b["id"] for b in boxes] == [w[0] for w in DIALOGS[dialog]]
         xs = [b["x"] for b in boxes]
         assert xs == sorted(xs) and len({round(b["y"]) for b in boxes}) == 1, "왼쪽부터 한 줄"
-        assert all(b["y"] + b["h"] <= 390 for b in boxes)
+        box = page.locator(f"#{dialog}").bounding_box()
+        assert all(b["y"] + b["h"] <= box["y"] + box["height"] for b in boxes), "창 안에 보인다"
+        assert page.evaluate(f"() => {{ const m = document.getElementById('{dialog}'); return m.scrollHeight <= m.clientHeight; }}"), \
+            "창 안을 스크롤하지 않는다"
+        page.evaluate(HIDE, dialog)
     finally:
         ctx.close()
