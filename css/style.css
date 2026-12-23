@@ -2904,7 +2904,7 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   border: 1.5px solid var(--text);
 }
 /* 되돌리기 어려운 동작의 단추(ADR-095 §3, #1072): 확인 창, 설정, 프로필 편집, 북마크의 어디서나 삭제 색(--danger-text)의 1.5px 테두리와
-   같은 색의 글자이고 채우지 않는다. 마우스를 올리거나 누르면 다른 단추처럼 옅게 칠한다(--selected-tint). 크기와 굵기는 그 자리의 단추를
+   같은 색의 글자이고 채우지 않는다. 마우스를 올리거나 누르면 카드 색에 본문 색 8%를 섞어 칠한다(아래). 크기와 굵기는 그 자리의 단추를
    따른다. 아이콘만 있는 선택 바의 삭제(.verse-action-btn--danger)와 밀어서 여는 삭제(.bm-swipe-delete)는 그 자리의 관례를 따른다. */
 .confirm-btn--danger,
 .settings-action-btn.settings-action-btn--danger,
@@ -2917,9 +2917,11 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
 /* Pressed: the settings buttons fade as their neighbours do (「누른 반응」 below); the others tint. The tint is mixed into
    the card colour, not laid over what is behind: the bookmark row behind 「삭제」 is itself tinted while the pointer is
    on it, and the red text would fall under 4.5:1 there (light 3.4:1). On the card it keeps 4.7:1 light, 5.1:1 dark. */
+.confirm-btn--danger:active,
 .profile-edit-logout:active,
 .bm-action-btn.bm-delete-btn:active { background: color-mix(in srgb, var(--text) 8%, var(--bg-card)); }
 @media (hover: hover) {
+  .confirm-btn--danger:hover,
   .settings-action-btn.settings-action-btn--danger:hover,
   .profile-edit-logout:hover,
   .bm-action-btn.bm-delete-btn:hover {
@@ -2954,12 +2956,10 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
 }
 .confirm-btn--fill:active { opacity: 0.88; }
 .confirm-btn--outline:active,
-.confirm-btn--danger:active,
 .confirm-btn--text:active { background: var(--selected-tint); }
 @media (hover: hover) {
   .confirm-btn--fill:hover { opacity: 0.88; }
   .confirm-btn--outline:hover,
-  .confirm-btn--danger:hover,
   .confirm-btn--text:hover { background: var(--selected-tint); }
 }
 

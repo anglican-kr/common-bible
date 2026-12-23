@@ -7,7 +7,9 @@
 
 import pytest
 
-from .conftest import BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, wait_app_ready
+import json
+
+from .conftest import BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, open_settings, wait_app_ready
 
 # 창마다 위에서 아래로 놓일 단추: (id, 모양)
 DIALOGS = {
@@ -384,5 +386,60 @@ def test_irreversible_buttons_share_one_look(browser, theme):
         page.evaluate(SIGNED_IN)
         page.locator(".profile-edit-logout").wait_for()
         _assert_danger(page.locator(".profile-edit-logout").evaluate(DANGER_LOOK), "프로필 편집의 로그아웃", reference["width"])
+    finally:
+        ctx.close()
+
+
+# 마우스를 올린 위험 단추의 바탕: 카드 색에 본문 색 8%를 섞은 색. 빨갛게 채우지 않는다
+HOVER_LOOK = """(b) => { const probe = document.createElement('div');
+  probe.style.background = 'color-mix(in srgb, var(--text) 8%, var(--bg-card))'; document.body.appendChild(probe);
+  const want = getComputedStyle(probe).backgroundColor; probe.remove();
+  const red = document.createElement('span'); red.style.color = getComputedStyle(document.documentElement).getPropertyValue('--danger-text');
+  document.body.appendChild(red); const danger = getComputedStyle(red).color; red.remove();
+  const cs = getComputedStyle(b); return { bg: cs.backgroundColor, want, fg: cs.color, border: cs.borderTopColor, danger }; }"""
+
+_BOOKMARKS = [{"type": "bookmark", "id": "bm-1", "bookId": "gen", "chapter": 1, "label": "창세 1장", "verseSpec": "all"}]
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_irreversible_buttons_under_the_pointer_tint_not_fill(browser, theme):
+    """큰 화면에서 마우스를 올려도 되돌리기 어려운 동작의 단추는 빨갛게 채우지 않는다. 바탕은 카드 색에 본문 색 8%를 섞은 색이고 글자와
+    테두리는 삭제 색 그대로다. 설정의 「초기화」와 「로그아웃」, 확인 창의 「삭제」, 북마크 패널 줄의 「삭제」가 같다(ADR-028 §11, #1072).
+    북마크 줄은 마우스를 올리면 줄 자체가 칠해져, 그 위에서도 글자가 읽히도록 단추가 카드 색이다."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    store = json.dumps(json.dumps(_BOOKMARKS, ensure_ascii=False))
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-theme', '{theme}'); localStorage.setItem('bible-bookmarks', {store});"
+                        " localStorage.setItem('bible-cite-coachmark-seen', '1');")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE_URL}/gen/1")
+        wait_app_ready(page)
+        page.wait_for_selector(".chapter-text .verse", timeout=20_000)
+        page.evaluate(SIGNED_IN)
+        pop = open_settings(page)
+        page.wait_for_function("() => document.querySelector('.settings-popover').getAnimations().every((a) => a.playState === 'finished')")
+
+        def check(locator, where):
+            locator.hover()
+            # 북마크 줄의 단추는 바탕을 짧게 바꿔 칠한다(transition). 끝난 뒤에 잰다
+            locator.evaluate("(b) => Promise.all(b.getAnimations().map((a) => a.finished))")
+            look = locator.evaluate(HOVER_LOOK)
+            assert look["bg"] == look["want"], (where, look)
+            assert look["fg"] == look["danger"] and look["border"] == look["danger"], (where, look)
+
+        check(pop.get_by_role("button", name="캐시 비우기"), "설정의 초기화")
+        check(pop.get_by_role("button", name="로그아웃", exact=True), "설정의 로그아웃")
+        page.keyboard.press("Escape")
+        page.evaluate("""() => window.appBookmark.openConfirmModal({ title: '북마크 삭제', message: '삭제할까요?', onConfirm() {} })""")
+        page.wait_for_selector("#bm-confirm-modal:not([hidden])")
+        page.evaluate("(s) => Promise.all(document.querySelector(s).getAnimations().map((a) => a.finished))", "#bm-confirm-modal")
+        check(page.locator("#bm-confirm-ok"), "확인 창의 삭제")
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#bm-confirm-modal", state="hidden")
+        page.locator("#page-title .title-bookmark-btn").click()
+        row = page.locator("#bookmark-drawer .bm-bookmark-row").first
+        row.wait_for()
+        row.hover()
+        check(row.locator(".bm-delete-btn"), "북마크 줄의 삭제")
     finally:
         ctx.close()
