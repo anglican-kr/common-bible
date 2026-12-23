@@ -351,7 +351,7 @@ def test_parish_select_lists_churches_by_diocese_and_saves_the_id(browser):
         ctx.close()
 
 
-def test_parish_info_button_opens_the_description_and_close_returns_focus(browser):
+def test_parish_info_button_opens_and_closes_the_description(browser):
     """소속교회 라벨 옆 ⓘ 단추가 행 아래의 설명을 열고, 다시 누르면 닫는다. 설명에는 닫기 단추(✕)가 없고 포커스는 ⓘ 단추에 남는다
     (ADR-041 §7, 사용자 결정 2026-12-23, #1048)."""
     ctx = browser.new_context()
@@ -1110,7 +1110,9 @@ def test_offline_save_row_sits_above_backup_and_shows_the_total(browser):
         page.wait_for_function("() => /MB$/.test(document.querySelector('.settings-popover .offline-caption').textContent)")
         # 크기만 이름 옆 같은 줄에 있다(사용자 결정 2026-12-23, #1048)
         assert re.fullmatch(r"\d+\.\dMB", _caption(system).inner_text())
-        assert system.locator(".offline-row .settings-toggle-text .offline-caption").count() == 1
+        assert system.locator(".offline-row .settings-toggle-text .offline-caption").evaluate("""(c) => {
+            const l = c.closest('.offline-row').querySelector('label').getBoundingClientRect(), b = c.getBoundingClientRect();
+            return b.top < l.bottom - 2 && b.left > l.right; }""")
         assert system.locator(".offline-progress").is_hidden()
     finally:
         ctx.close()

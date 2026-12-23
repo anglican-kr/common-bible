@@ -160,6 +160,18 @@ def test_settings_back_button_goes_home_with_the_profile_menu_open(browser):
         page.keyboard.press("Escape")
         assert menu.is_hidden()
         assert page.evaluate("(sel) => document.activeElement.matches(sel)", HOME_BTN)
+        # 설정 화면을 아래로 내린 뒤에도 같다. 홈을 그리며 맨 위로 옮긴 스크롤이 늦게 알려져도 메뉴를 닫지 않는다(#1048 리뷰)
+        page.locator(HOME_BTN).click()
+        menu.locator("a.profile-menu-item[href='/settings']").click()
+        page.wait_for_selector(".settings-view .btn-group")
+        page.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")
+        page.wait_for_function("() => window.scrollY > 300")
+        page.locator("#page-title .settings-back-btn").click()
+        page.wait_for_selector("#app > .home")
+        menu.wait_for(state="visible")
+        page.wait_for_timeout(300)
+        assert menu.is_visible()
+        assert page.evaluate("() => document.activeElement.matches('#profile-menu a.profile-menu-item[href=\"/settings\"]')")
     finally:
         ctx.close()
 

@@ -369,6 +369,29 @@ def test_설정_줄은_요일과_절기에_맞춘_송가_아래에_끈_채로_�
         ctx.close()
 
 
+@pytest.mark.parametrize("width", [320, 390])
+def test_시각은_이름_옆에_있고_스위치는_이름_줄에_있다(browser, width):
+    """시각은 이름과 ⓘ 옆 같은 줄이다(사용자 결정 2026-12-23, #1048). 폭 390px에서는 켠 때의 「오후 5시 14분부터」도 한 줄에 들어간다.
+    폭 320px에서는 이름 아래로 넘어가고, 긴 까닭 글로 칸이 높아져도 스위치는 이름 줄의 가운데에 있다."""
+    ctx = _place_context(browser, viewport={"width": width, "height": 700})
+    try:
+        page = ctx.new_page()
+        _open_settings(page)
+        page.evaluate("() => { document.querySelector('.settings-view .sunset-caption').textContent = '오후 5시 14분부터'; }")
+        geometry = """() => { const row = document.querySelector('.settings-view .sunset-row');
+            const label = row.querySelector('label').getBoundingClientRect(), cap = row.querySelector('.sunset-caption').getBoundingClientRect();
+            const sw = row.querySelector('.switch').getBoundingClientRect();
+            return { beside: cap.top < label.bottom - 2 && cap.left > label.right, mid: (sw.top + sw.bottom) / 2 - (label.top + label.bottom) / 2 }; }"""
+        facts = page.evaluate(geometry)
+        assert facts["beside"] is (width == 390), facts
+        assert abs(facts["mid"]) <= 2, facts
+        page.evaluate("() => { document.querySelector('.settings-view .sunset-caption').textContent = '오후 5시부터. 해 지는 시각을 쓸 수 없는 날입니다'; }")
+        facts = page.evaluate(geometry)
+        assert abs(facts["mid"]) <= 2, facts
+    finally:
+        ctx.close()
+
+
 def test_켜면_그날_해_지는_시각을_보인다(browser):
     ctx = _place_context(browser)
     try:

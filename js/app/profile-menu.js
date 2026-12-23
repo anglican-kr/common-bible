@@ -161,6 +161,8 @@ let _overlay = null;
 let _trigger = null;
 /** What the menu was last drawn for (`shownKey()`). @type {string | null} */
 let _shownAccount = null;
+/** The page's scroll position when the menu opened (`onScroll`). */
+let _openScrollY = 0;
 
 function isOpen() {
   return !!_overlay?.isOpen;
@@ -263,6 +265,7 @@ function openProfileMenu(trigger, byKeyboard) {
   // do not close on a press outside, and a covering editor leaves no button to press. The menu's 「설정」 and 「프로필
   // 편집」 swap the panel (one right panel at a time).
   _trigger = trigger;
+  _openScrollY = window.scrollY;
   fillMenu(_panel);
   positionMenu();
   _overlay.open(trigger);
@@ -323,7 +326,10 @@ function initProfileMenu() {
 
 // The menu is fixed under its button; the page scrolling (the home's button moves with it) closes it, as the browser's
 // own pop-up menus do.
+// A scroll event that reports no move is a late one from before the menu opened: the home drawn by the settings screen's
+// back button scrolls to the top, and that event can arrive after the menu is open (`openHomeProfileMenu`).
 function onScroll() {
+  if (Math.abs(window.scrollY - _openScrollY) < 1) return;
   if (_trigger && !_trigger.closest("#sticky-group")) closeProfileMenu();
 }
 

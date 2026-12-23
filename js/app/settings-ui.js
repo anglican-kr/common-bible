@@ -910,6 +910,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const render = (s) => {
       input.checked = os.isEnabled();
       caption.textContent = offlineCaption(s);
+      // Before the size is known the text is empty; hidden, it takes no gap beside the name.
+      caption.hidden = !caption.textContent;
       caption.classList.toggle("offline-caption--warn", s.status === "no-space");
       const showBar = (s.status === "saving" || s.status === "offline" || s.status === "failed") && !!s.total;
       progress.hidden = !showBar;
@@ -1746,7 +1748,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     themeRow.appendChild(themeGroup);
     appearanceSection.appendChild(themeRow);
 
-    // 절기 바탕색(ADR-088 §3). 끄면 화면의 바탕이 종이 색이다
+    // 「절기에 맞춰 바탕색 적용」(ADR-088 §3). 끄면 화면의 바탕이 종이 색이다
     appearanceSection.appendChild(makeToggleRow({
       labelText: SEASON_BG_LABEL,
       checked: loadSeasonBg(),
