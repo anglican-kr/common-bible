@@ -1879,7 +1879,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
         // Action button — 로그아웃 when connected (ADR-094 §5: the same dialog as the profile editor's), 연결 when not.
         if (driveAuthed) {
-          const disconnectBtn = el("button", { className: "settings-action-btn" }, "로그아웃");
+          // 동기화를 멈추는 동작이라 프로필 편집의 「로그아웃」과 같은 붉은 단추다(#1072).
+          const disconnectBtn = el("button", { className: "settings-action-btn settings-action-btn--danger" }, "로그아웃");
           disconnectBtn.addEventListener("click", () => { dismiss(); openDriveDisconnectModal(); });
           driveRow.appendChild(disconnectBtn);
         } else {
@@ -1917,30 +1918,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       if (showCache) {
         const cacheRow = el("div", { className: "settings-row" });
         cacheRow.appendChild(el("span", { className: "settings-label" }, "캐시"));
-        const clearBtn = el("button", { className: "cache-clear-btn", "aria-label": "캐시 비우기" });
-        const ns = "http://www.w3.org/2000/svg";
-        const warnIcon = document.createElementNS(ns, "svg");
-        warnIcon.setAttribute("viewBox", "0 0 20 20");
-        warnIcon.setAttribute("aria-hidden", "true");
-        warnIcon.setAttribute("class", "warn-icon");
-        const tri = document.createElementNS(ns, "path");
-        tri.setAttribute("d", "M10 2 L18.66 17 H1.34 Z");
-        tri.setAttribute("fill", "none");
-        tri.setAttribute("stroke", "currentColor");
-        tri.setAttribute("stroke-width", "1.5");
-        tri.setAttribute("stroke-linejoin", "round");
-        const stem = document.createElementNS(ns, "line");
-        stem.setAttribute("x1", "10"); stem.setAttribute("y1", "8");
-        stem.setAttribute("x2", "10"); stem.setAttribute("y2", "12.5");
-        stem.setAttribute("stroke", "currentColor");
-        stem.setAttribute("stroke-width", "1.5");
-        stem.setAttribute("stroke-linecap", "round");
-        const dot = document.createElementNS(ns, "circle");
-        dot.setAttribute("cx", "10"); dot.setAttribute("cy", "14.5"); dot.setAttribute("r", "0.8");
-        dot.setAttribute("fill", "currentColor");
-        warnIcon.append(tri, stem, dot);
-        clearBtn.appendChild(warnIcon);
-        clearBtn.appendChild(document.createTextNode("초기화"));
+        // 되돌리기 어려운 동작의 단추(#1072, ADR-095 §3): 붉은 테두리와 글자, 경고 아이콘은 없다.
+        const clearBtn = el("button", { className: "settings-action-btn settings-action-btn--danger", "aria-label": "캐시 초기화" }, "초기화");
         clearBtn.addEventListener("click", () => clearAllCaches());
         cacheRow.appendChild(clearBtn);
         systemSection.appendChild(cacheRow);

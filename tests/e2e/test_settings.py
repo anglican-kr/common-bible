@@ -1083,7 +1083,7 @@ def test_theme_light(browser):
 # ── 캐시 초기화 ───────────────────────────────────────────────────────────────
 
 def test_cache_clear_removes_caches(browser):
-    """캐시 비우기 버튼 클릭 → clearAllCaches()가 실행되어 심어둔 캐시를 삭제한다.
+    """캐시 초기화 버튼 클릭 → clearAllCaches()가 실행되어 심어둔 캐시를 삭제한다.
 
     service_workers="block"으로 SW 간섭을 차단해 캐시 상태를 안정적으로 검증한다.
     (블록하지 않으면 clearAllCaches 내부의 reg.unregister()가 headless chromium
@@ -1106,7 +1106,7 @@ def test_cache_clear_removes_caches(browser):
         # sentinel and wait for the reload to wipe it (fresh document), then for
         # the shell to re-render. wait_for_function survives the navigation.
         page.evaluate("() => { window.__preReload = true; }")
-        open_settings(page).get_by_role("button", name="캐시 비우기").click()
+        open_settings(page).get_by_role("button", name="캐시 초기화").click()
         page.wait_for_selector("#bm-confirm-modal:not([hidden])")
         assert page.inner_text("#bm-confirm-title") == "캐시 초기화"
         # 브라우저의 confirm()이 아니라 앱의 확인 창이다. 처음 포커스는 「취소」(되돌릴 수 없는 동작에 두지 않는다).

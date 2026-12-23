@@ -7,12 +7,15 @@
 
 import pytest
 
-from .conftest import BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, wait_app_ready
+import json
+
+from .conftest import BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, open_settings, wait_app_ready
 
 # 창마다 위에서 아래로 놓일 단추: (id, 모양)
 DIALOGS = {
     "drive-disconnect-modal": [("drive-disconnect-keep", "fill"), ("drive-disconnect-delete", "danger"), ("drive-disconnect-cancel", "text")],
-    "bm-confirm-modal": [("bm-confirm-ok", "danger"), ("bm-confirm-cancel", "text")],
+    # 지우는 동작과 「취소」만 있는 창은 「취소」가 채움이다(사용자 결정 2026-12-24, #1072)
+    "bm-confirm-modal": [("bm-confirm-ok", "danger"), ("bm-confirm-cancel", "fill")],
     "bm-merge-modal": [("bm-merge-yes", "fill"), ("bm-merge-no", "outline"), ("bm-merge-cancel", "text")],
     "bm-import-modal": [("bm-import-merge", "fill"), ("bm-import-overwrite", "danger"), ("bm-import-cancel", "text")],
     "update-modal": [("update-modal-update", "fill"), ("update-modal-later", "text")],
@@ -78,10 +81,12 @@ def test_filled_and_danger_buttons_use_the_visual_system_colors(browser, theme):
             delBg: cs('drive-disconnect-delete').backgroundColor, delFg: cs('drive-disconnect-delete').color,
             delBorder: cs('drive-disconnect-delete').borderTopColor, danger: color(root.getPropertyValue('--danger-text')),
             cancelBorder: cs('drive-disconnect-cancel').borderTopColor, cancelBg: cs('drive-disconnect-cancel').backgroundColor,
+            modalBg: cs('drive-disconnect-modal').backgroundColor,
           };
         }""")
         assert style["keepBg"] == style["solid"] and style["keepFg"] == style["onSolid"]
-        assert style["delBg"] == "rgba(0, 0, 0, 0)", "되돌릴 수 없는 삭제는 채우지 않는다"
+        # 되돌릴 수 없는 삭제는 채우지 않는다. 바탕은 창과 같은 카드 색이다(ADR-028 §11, #1072)
+        assert style["delBg"] == style["modalBg"], style
         assert style["delFg"] == style["danger"] and style["delBorder"] == style["danger"]
         assert style["cancelBg"] == "rgba(0, 0, 0, 0)" and style["cancelBorder"] == "rgba(0, 0, 0, 0)"
     finally:
@@ -123,6 +128,12 @@ def test_delete_confirm_focuses_cancel_and_notice_hides_it(browser):
         assert page.evaluate("() => document.getElementById('bm-confirm-modal').scrollWidth <= document.getElementById('bm-confirm-modal').clientWidth")
         ok, cancel = page.locator("#bm-confirm-ok").bounding_box(), page.locator("#bm-confirm-cancel").bounding_box()
         assert ok["y"] < cancel["y"]
+        # 「취소」는 채움 단추의 색이고 「삭제」는 채우지 않는다(#1072)
+        fills = page.evaluate("""() => { const bg = (id) => getComputedStyle(document.getElementById(id)).backgroundColor;
+          const probe = document.createElement('span'); probe.style.color = getComputedStyle(document.documentElement).getPropertyValue('--solid');
+          document.body.appendChild(probe); const solid = getComputedStyle(probe).color; probe.remove();
+          return { cancel: bg('bm-confirm-cancel'), ok: bg('bm-confirm-ok'), solid }; }""")
+        assert fills["cancel"] == fills["solid"] and fills["ok"] != fills["solid"], fills
         page.keyboard.press("Escape")
         page.wait_for_selector("#bm-confirm-modal", state="hidden")
 
@@ -323,5 +334,112 @@ def test_input_dialog_buttons_with_the_keyboard_up(browser, which, size):
         page.evaluate(f"() => document.getElementById('{want[1][0]}').scrollIntoView({{ block: 'nearest' }})")
         cancel = page.locator(f"#{want[1][0]}").bounding_box()
         assert cancel["y"] + cancel["height"] <= box["y"] + box["height"] + 0.5, "「취소」는 창 안을 스크롤해 닿는다"
+    finally:
+        ctx.close()
+
+
+# ── 되돌리기 어려운 동작의 단추는 한 가지 모양이다(ADR-028 §11, 이슈 #1072) ──
+
+SIGNED_IN = """() => {
+  window.driveSync.isAuthenticated = () => true;
+  window.driveSync.getUserEmail = () => 'test.user@example.com';
+  window.appProfile.onAccountInfo({ hash: window.syncAccounts.rememberedHash() ?? 'e2e-hash', email: 'test.user@example.com', name: '시험', picture: null });
+  window.rebuildDriveSyncSection();
+}"""
+
+DANGER_LOOK = """(b) => { const cs = getComputedStyle(b);
+  const probe = document.createElement('span'); probe.style.color = getComputedStyle(document.documentElement).getPropertyValue('--danger-text');
+  document.body.appendChild(probe); const danger = getComputedStyle(probe).color; probe.remove();
+  const card = document.createElement('span'); card.style.color = getComputedStyle(document.documentElement).getPropertyValue('--bg-card');
+  document.body.appendChild(card); const bgCard = getComputedStyle(card).color; card.remove();
+  return { fg: cs.color, border: cs.borderTopColor, width: cs.borderTopWidth, bg: cs.backgroundColor, danger, bgCard, icons: b.querySelectorAll('svg').length }; }"""
+
+
+def _assert_danger(look, where, width):
+    assert look["fg"] == look["danger"] and look["border"] == look["danger"], (where, look)
+    # 1.5px. 브라우저가 기기의 화소에 맞춰 내린 값이 확인 창의 「파일도 삭제」와 같다
+    assert look["width"] == width, (where, look, width)
+    assert look["bg"] in (look["bgCard"], "rgba(0, 0, 0, 0)"), (where, look)   # 채우지 않는다
+    assert look["icons"] == 0, (where, look)   # 경고 아이콘은 없다
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_irreversible_buttons_share_one_look(browser, theme):
+    """설정의 「초기화」(캐시)와 「로그아웃」, 프로필 편집의 「로그아웃」, 확인 창의 「파일도 삭제」는 모두 삭제 색의 1.5px 테두리와 같은 색의
+    글자이고 채우지 않는다. 경고 아이콘은 없다(ADR-028 §11, 사용자 결정 2026-12-24, #1072)."""
+    ctx, page = _phone(browser, theme=theme)
+    try:
+        page.goto(f"{BASE_URL}/settings")
+        page.wait_for_selector(".settings-view .btn-group")
+        page.evaluate(SIGNED_IN)
+        view = page.locator(".settings-view")
+        view.get_by_role("button", name="로그아웃").wait_for()
+        reference = page.locator("#drive-disconnect-delete").evaluate(DANGER_LOOK)
+        _assert_danger(reference, "파일도 삭제", reference["width"])
+        assert page.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--danger-text').trim()") in ("#c0392b", "#f19595")
+        for name in ("캐시 초기화", "로그아웃"):
+            btn = view.get_by_role("button", name=name, exact=True)
+            assert "settings-action-btn--danger" in (btn.get_attribute("class") or ""), name
+            _assert_danger(btn.evaluate(DANGER_LOOK), name, reference["width"])
+        page.goto(f"{BASE_URL}/profile")
+        wait_app_ready(page)
+        page.evaluate(SIGNED_IN)
+        page.locator(".profile-edit-logout").wait_for()
+        _assert_danger(page.locator(".profile-edit-logout").evaluate(DANGER_LOOK), "프로필 편집의 로그아웃", reference["width"])
+    finally:
+        ctx.close()
+
+
+# 마우스를 올린 위험 단추의 바탕: 카드 색에 본문 색 8%를 섞은 색. 빨갛게 채우지 않는다
+HOVER_LOOK = """(b) => { const probe = document.createElement('div');
+  probe.style.background = 'color-mix(in srgb, var(--text) 8%, var(--bg-card))'; document.body.appendChild(probe);
+  const want = getComputedStyle(probe).backgroundColor; probe.remove();
+  const red = document.createElement('span'); red.style.color = getComputedStyle(document.documentElement).getPropertyValue('--danger-text');
+  document.body.appendChild(red); const danger = getComputedStyle(red).color; red.remove();
+  const cs = getComputedStyle(b); return { bg: cs.backgroundColor, want, fg: cs.color, border: cs.borderTopColor, danger }; }"""
+
+_BOOKMARKS = [{"type": "bookmark", "id": "bm-1", "bookId": "gen", "chapter": 1, "label": "창세 1장", "verseSpec": "all"}]
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_irreversible_buttons_under_the_pointer_tint_not_fill(browser, theme):
+    """큰 화면에서 마우스를 올려도 되돌리기 어려운 동작의 단추는 빨갛게 채우지 않는다. 바탕은 카드 색에 본문 색 8%를 섞은 색이고 글자와
+    테두리는 삭제 색 그대로다. 설정의 「초기화」와 「로그아웃」, 확인 창의 「삭제」, 북마크 패널 줄의 「삭제」가 같다(ADR-028 §11, #1072).
+    북마크 줄은 마우스를 올리면 줄 자체가 칠해져, 그 위에서도 글자가 읽히도록 단추가 카드 색이다."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    store = json.dumps(json.dumps(_BOOKMARKS, ensure_ascii=False))
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-theme', '{theme}'); localStorage.setItem('bible-bookmarks', {store});"
+                        " localStorage.setItem('bible-cite-coachmark-seen', '1');")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE_URL}/gen/1")
+        wait_app_ready(page)
+        page.wait_for_selector(".chapter-text .verse", timeout=20_000)
+        page.evaluate(SIGNED_IN)
+        pop = open_settings(page)
+        page.wait_for_function("() => document.querySelector('.settings-popover').getAnimations().every((a) => a.playState === 'finished')")
+
+        def check(locator, where):
+            locator.hover()
+            # 북마크 줄의 단추는 바탕을 짧게 바꿔 칠한다(transition). 끝난 뒤에 잰다
+            locator.evaluate("(b) => Promise.all(b.getAnimations().map((a) => a.finished))")
+            look = locator.evaluate(HOVER_LOOK)
+            assert look["bg"] == look["want"], (where, look)
+            assert look["fg"] == look["danger"] and look["border"] == look["danger"], (where, look)
+
+        check(pop.get_by_role("button", name="캐시 초기화"), "설정의 초기화")
+        check(pop.get_by_role("button", name="로그아웃", exact=True), "설정의 로그아웃")
+        page.keyboard.press("Escape")
+        page.evaluate("""() => window.appBookmark.openConfirmModal({ title: '북마크 삭제', message: '삭제할까요?', onConfirm() {} })""")
+        page.wait_for_selector("#bm-confirm-modal:not([hidden])")
+        page.evaluate("(s) => Promise.all(document.querySelector(s).getAnimations().map((a) => a.finished))", "#bm-confirm-modal")
+        check(page.locator("#bm-confirm-ok"), "확인 창의 삭제")
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#bm-confirm-modal", state="hidden")
+        page.locator("#page-title .title-bookmark-btn").click()
+        row = page.locator("#bookmark-drawer .bm-bookmark-row").first
+        row.wait_for()
+        row.hover()
+        check(row.locator(".bm-delete-btn"), "북마크 줄의 삭제")
     finally:
         ctx.close()
