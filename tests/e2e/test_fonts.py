@@ -352,3 +352,38 @@ def test_기다리던_본문을_떠나면_다음_화면은_가리지_않고_대�
         return { wait: app.hasAttribute('data-font-wait'), fallback: app.hasAttribute('data-body-font-fallback'), opacity: getComputedStyle(app).opacity }; }""")
     assert state == {"wait": False, "fallback": False, "opacity": "1"}, state
     ctx.close()
+
+
+_PANELS = """() => { const d = document.getElementById('bookmark-drawer'), t = document.getElementById('type-sheet'); const a = document.activeElement;
+  return { drawer: !d.hidden && !d.classList.contains('drawer-closing'), type: !t.hidden && !t.classList.contains('type-sheet-closing'),
+           focus: a ? (a.id || a.className) : null }; }"""
+
+
+@pytest.mark.parametrize("width, height, pinned", [(1133, 744, False), (1180, 820, True)], ids=["popover", "pinned"])
+def test_글자_패널을_열면_북마크_팝오버나_고정한_패널이_닫히고_포커스는_글자_패널로_간다(browser, width, height, pinned):
+    """오른쪽 패널은 하나만 열린다(ADR-097 §3, §7). 태블릿의 북마크 팝오버나 고정한 북마크 패널이 열린 채 글자 단추를 누르면 북마크는 닫히고
+    포커스는 글자 패널의 닫기로 간다. 닫히는 동안 글자 패널은 눌리지 않고, 닫히면 포커스는 글자 단추로 돌아온다."""
+    ctx = browser.new_context(viewport={"width": width, "height": height}, has_touch=True, is_mobile=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-cite-coachmark-seen', '1');"
+                        + ("localStorage.setItem('bible-bookmark-pinned', '1');" if pinned else ""))
+    page = ctx.new_page()
+    page.goto(f"{BASE}/gen/1")
+    wait_app_ready(page)
+    if not page.evaluate("() => window.appHelpers.isTouchInput()"):
+        ctx.close()
+        pytest.skip("this Chromium does not report a coarse, non-hovering pointer")
+    page.click("#page-title .title-bookmark-btn")
+    page.wait_for_selector("#bookmark-drawer:not([hidden])")
+    page.wait_for_timeout(400)
+    mode = page.evaluate("() => document.getElementById('bookmark-drawer').dataset.sideMode")
+    assert mode == ("dock" if pinned else "popover"), mode
+    page.click("#page-title .title-type-btn")
+    page.wait_for_function("() => document.activeElement && document.activeElement.id === 'type-sheet-close'")
+    page.wait_for_timeout(400)
+    assert page.evaluate(_PANELS) == {"drawer": False, "type": True, "focus": "type-sheet-close"}
+    page.click("#type-sheet-close")
+    closing = page.evaluate("() => { const t = document.getElementById('type-sheet'); return [t.inert, getComputedStyle(t).pointerEvents]; }")
+    assert closing == [True, "none"], closing
+    page.wait_for_selector("#type-sheet", state="hidden")
+    assert page.evaluate("() => document.activeElement.classList.contains('title-type-btn')")
+    ctx.close()
