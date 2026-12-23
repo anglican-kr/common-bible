@@ -744,10 +744,12 @@ function fitDateCell(cell) {
       const longest = probes[Number(holder.dataset.len) || 0];
       if (longest) (inBox && box ? box : holder).style.minWidth = `${Math.ceil(fitProbeWidth(holder, longest) + extra)}px`;
     }
-    // The open calendar's head without lengths — the month picker's year (「2027년 ⌄」) and the year picker's range (「2016-2027년」) —
-    // has one form only; when it is wider than the cell the font steps down too, or it runs under ‹ ›.
+    // The open calendar's head is the year and month buttons (ADR-093 §5): the year shortens to two digits (「27년」) when the pair is wider
+    // than the cell; when even that does not fit the font steps down too, or it runs under ‹ ›.
     for (const head of cell.querySelectorAll(":scope > .cal-picker-title")) {
       if (head.querySelector(".fit-text") || !head.getClientRects().length) continue;
+      head.classList.remove("is-short");
+      if (head.getBoundingClientRect().width > room + 0.5) head.classList.add("is-short");
       if (head.getBoundingClientRect().width > room + 0.5) fits = false;
     }
     return fits;

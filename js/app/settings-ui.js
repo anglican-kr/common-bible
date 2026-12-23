@@ -1617,11 +1617,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     }));
     // 감사성찬례 탭과 아침기도, 저녁기도 탭을 여는 형식(ADR-086 §1, ADR-059 §1). 2026-12-16에 「감사성찬례」, 「성무일과」 두 세그먼트를 스위치
     // 하나로 합쳤고 처음 값은 켬이다(사용자 결정). 데스크톱 팝오버가 전례독서 화면 위에 열렸으면 그 화면의 탭 링크와 설정을 따라 연 탭이 바뀌므로
-    // 다시 그린다(대체 독서 표시와 같다)
+    // 다시 그린다(대체 독서 표시와 같다). 줄 아래 안내 글은 두지 않는다(사용자 결정 2026-12-23, ADR-093 §6). 주일과 성탄대축일은 설정과 상관없이
+    // 예식문이라 「본기도와 독서만」이 맞지 않았다
     lectionarySection.appendChild(makeToggleRow({
       labelText: "전례/예식문 보기",
       checked: loadOfficeBody() === "rite",
-      getCaption: (on) => (on ? "감사성찬례와 성무일과를 예식문 전체로" : "본기도와 독서만"),
       onToggle: (on) => {
         saveOfficeBody(on ? "rite" : "readings");
         showRiteRows(on);

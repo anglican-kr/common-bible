@@ -467,6 +467,24 @@ test("loadOfficeCanticles/saveOfficeCanticles: 처음에는 인쇄된 송가, �
   }
 });
 
+test("loadEucharistBodyOn: 주일과 성탄대축일은 설정과 상관없이 예식문이고, 그 밖의 날은 설정이다(ADR-093 §6)", () => {
+  const off = loadStorage({ localStorageInit: { "bible-office-body": "readings" } }).appStorage;
+  // 2026-12-27 주일(성탄 1주일), 2027-03-21 주일(성지주일), 2026-12-25 금요일(성탄대축일), 2033-12-25 주일
+  for (const date of ["2026-12-27", "2027-03-21", "2026-12-25", "2033-12-25"]) {
+    assert.equal(off.isRiteAlwaysDay(date), true, date);
+    assert.equal(off.loadEucharistBodyOn(date), "rite", date);
+  }
+  // 평일, 주중의 대축일(2027-01-06 주의 공현, 수요일), 성 토요일(2027-03-27), 성탄 전날
+  for (const date of ["2026-12-23", "2027-01-06", "2027-03-27", "2026-12-24"]) {
+    assert.equal(off.isRiteAlwaysDay(date), false, date);
+    assert.equal(off.loadEucharistBodyOn(date), "readings", date);
+  }
+  // 설정이 켜져 있으면 평일도 예식문이다. 날짜가 형식에 맞지 않으면 설정이다
+  assert.equal(loadStorage().appStorage.loadEucharistBodyOn("2026-12-23"), "rite");
+  assert.equal(off.loadEucharistBodyOn("2026-12-2"), "readings");
+  assert.equal(off.isRiteAlwaysDay(""), false);
+});
+
 test("loadOfficeBody/saveOfficeBody: 설정 「전례/예식문 보기」는 처음에 켬(예식문 전체)이고, 저장된 「독서만」은 꺼진 채다(ADR-086 §1)", () => {
   const h = loadStorage();
   assert.equal(h.appStorage.loadOfficeBody(), "rite");

@@ -1954,6 +1954,8 @@ export interface AppStorage {
   loadLectionaryAltShow: () => boolean;
   saveLectionaryAltShow: (on: boolean) => void;
   loadOfficeBody: () => OfficeBody;
+  loadEucharistBodyOn: (date: string) => OfficeBody;
+  isRiteAlwaysDay: (date: string) => boolean;
   saveOfficeBody: (body: OfficeBody) => void;
   loadOfficeCanticles: () => OfficeCanticles;
   saveOfficeCanticles: (value: OfficeCanticles) => void;

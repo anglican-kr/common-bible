@@ -24,6 +24,8 @@ from .conftest import BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, w
 KST = datetime.timezone(datetime.timedelta(hours=9))
 # 대림 4주일(일요일). 그날의 절기는 대림절이다
 DAY = datetime.date(2026, 12, 20)
+# 주일(DAY)이 아닌 날. 주일의 감사성찬례는 설정과 상관없이 예식문이다(ADR-093 §6)
+WEEKDAY = datetime.date(2026, 12, 21)
 
 PRAYERS = "() => [...document.querySelectorAll('.home-prayers .home-prayer')].map((a) => [a.dataset.prayer, a.textContent, a.getAttribute('href')])"
 
@@ -133,12 +135,26 @@ def test_prayer_buttons_follow_the_hour_with_the_rite(browser, hour, minute, wan
     (22, ["evening"]),
 ])
 def test_prayer_buttons_follow_the_hour_with_readings_only(browser, hour, want):
-    """독서만: 밤기도와 낮기도가 없어 새벽은 아침기도, 밤은 저녁기도다. 감사성찬례는 「감사성찬례 독서」이고 주소에 형식을 적지 않는다."""
+    """독서만: 밤기도와 낮기도가 없어 새벽은 아침기도, 밤은 저녁기도다. 감사성찬례는 「감사성찬례 독서」이고 주소에 형식을 적지 않는다.
+    주일은 설정과 상관없이 예식문이라(ADR-093 §6) 평일(2026-12-21 월요일)에 본다."""
     ctx = _context(browser, script=_office_body("readings"))
     try:
         page = ctx.new_page()
-        _open_home(page, _at(hour))
+        _open_home(page, _at(hour, day=WEEKDAY))
         assert page.evaluate(PRAYERS) == [READINGS[t] for t in want]
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("day", [DAY, datetime.date(2026, 12, 25)])
+def test_eucharist_button_opens_the_rite_on_sundays_and_christmas_with_readings_only(browser, day):
+    """주일과 성탄대축일은 설정 「전례/예식문 보기」가 꺼져 있어도 감사성찬례를 예식문으로 연다(ADR-093 §6). 단추의 글도 「감사성찬례」다.
+    아침기도는 설정 그대로 독서만이다."""
+    ctx = _context(browser, script=_office_body("readings"))
+    try:
+        page = ctx.new_page()
+        _open_home(page, _at(7, day=day))
+        assert page.evaluate(PRAYERS) == [RITE["eucharist"], READINGS["morning"]]
     finally:
         ctx.close()
 
