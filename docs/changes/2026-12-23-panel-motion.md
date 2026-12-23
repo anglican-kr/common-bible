@@ -1,6 +1,7 @@
 ---
 date: 2026-12-23
 branch: feat/panel-motion-1045
+pr: 1047
 title: "feat: 큰 화면의 패널과 팝오버가 나타나고 사라지는 움직임"
 ---
 
