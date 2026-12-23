@@ -69,16 +69,16 @@ function afternoonTime(minutes) {
 }
 
 /**
- * 설정 줄 아래의 글(ADR-074 §3). 꺼져 있으면 시각만, 켜져 있으면 「오늘」과 그날의 시각, 켰지만 17시를 쓰면 그 까닭을 붙인다.
+ * 설정 줄 이름 옆의 글(ADR-074 §3). 그날의 시각이고, 켰지만 17시를 쓰면 그 까닭을 붙인다. 2026-12-23에 앞의 「오늘」을 뺐다(사용자 결정, #1048).
+ * 꺼져 있을 때와 켜져 있을 때가 같은 표기여서, 켰는지는 스위치가 말한다.
  * @param {EveningStart} start
  * @returns {string}
  */
 function eveningCaption(start) {
-  if (start.why === "off") return `${afternoonTime(start.minutes)}부터`;
-  const today = `오늘 ${afternoonTime(start.minutes)}부터`;
-  if (start.why === "zone") return `${today}. 시간대가 바뀌었습니다`;
-  if (start.why === "range") return `${today}. 오늘은 해 지는 시각을 쓸 수 없습니다`;
-  return today;
+  const from = `${afternoonTime(start.minutes)}부터`;
+  if (start.why === "zone") return `${from}. 시간대가 바뀌었습니다`;
+  if (start.why === "range") return `${from}. 해 지는 시각을 쓸 수 없는 날입니다`;
+  return from;
 }
 /**
  * 시각으로 고르는 탭(ADR-074 §1. ADR-066 §1, ADR-068 §2, ADR-071 §2의 시각표를 대체했다). 0시부터 아침기도, 10시부터 감사성찬례(null), 해 질 때부터

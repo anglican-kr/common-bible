@@ -60,13 +60,13 @@ def test_popover_has_labeled_sections_in_order(browser):
         _assert_sections(page.evaluate(SECTION_FACTS, ".settings-popover"))
         # 항목이 제 섹션에 있다
         bible = pop.locator(".settings-section", has=page.locator("h2", has_text="성서"))
-        assert bible.get_by_role("switch").count() == 4   # 외경, 인용·주석 표시, 오디오북, 연속 재생
+        assert bible.get_by_role("switch").count() == 4   # 외경을 구약에 포함, 인용·주석 표시, 오디오북, 연속 재생
         lectionary = pop.locator(".settings-section", has=page.locator("h2", has_text="전례독서"))
         assert lectionary.get_by_role("switch", name="대체 독서 표시").is_checked() is False
         assert lectionary.get_by_label("소속교회", exact=True).count() == 1
-        # 대체 독서 표시, 전례/예식문 보기, 요일별 송가, 해 질 때 저녁기도, 소속교회, 세례명의 차례다(ADR-041 §1, 사용자 결정 2026-11-14, ADR-059 §1, ADR-074 §3,
+        # 대체 독서 표시, 전례/예식문 보기, 요일과 절기에 맞춘 송가(2026-12-23 전에는 「요일별 송가」), 해 질 때 저녁기도, 소속교회, 세례명의 차례다(ADR-041 §1, 사용자 결정 2026-11-14, ADR-059 §1, ADR-074 §3,
         # ADR-086 §1). 「감사성찬례」와 「성무일과」 두 줄은 스위치 「전례/예식문 보기」 하나다(사용자 결정 2026-12-16). 처음 값은 켬이다
-        # 요일별 송가와 해 질 때 저녁기도는 「전례/예식문 보기」가 켜졌을 때만 보인다(사용자 결정 2026-12-11)
+        # 요일과 절기에 맞춘 송가와 해 질 때 저녁기도는 「전례/예식문 보기」가 켜졌을 때만 보인다(사용자 결정 2026-12-11)
         assert lectionary.locator(".btn-group").count() == 0
         rite = lectionary.get_by_role("switch", name="전례/예식문 보기")
         assert rite.is_checked() is True
@@ -74,7 +74,7 @@ def test_popover_has_labeled_sections_in_order(browser):
         # 줄 아래 안내 글은 없고, 스위치는 설명을 가리키지 않는다(사용자 결정 2026-12-23, ADR-093 §6)
         assert row.locator(".settings-toggle-caption").count() == 0
         assert rite.get_attribute("aria-describedby") is None
-        assert lectionary.locator(".settings-label:visible").all_inner_texts() == ["대체 독서 표시", "전례/예식문 보기", "요일별 송가", "해 질 때 저녁기도",
+        assert lectionary.locator(".settings-label:visible").all_inner_texts() == ["대체 독서 표시", "전례/예식문 보기", "요일과 절기에 맞춘 송가", "해 질 때 저녁기도",
                                                                                    "소속교회", "세례명"]
         rite.click()
         assert row.locator(".settings-toggle-caption").count() == 0
@@ -91,8 +91,8 @@ def test_popover_has_labeled_sections_in_order(browser):
 
 
 def test_weekly_canticles_row_follows_the_office_row(browser):
-    """「요일별 송가」는 「전례/예식문 보기」 다음의 켜고 끄는 줄이고, 작은 글씨가 상태를 알리며 고른 값을 저장한다(ADR-059 §1).
-    가장 좁은 폭(320px)에서도 줄이 넘치지 않는다."""
+    """「요일과 절기에 맞춘 송가」(2026-12-23 전에는 「요일별 송가」)는 「전례/예식문 보기」 다음의 켜고 끄는 줄이고 고른 값을 저장한다
+    (ADR-059 §1). 이름이 켰을 때의 뜻이라 설명 글은 없다(사용자 결정 2026-12-23, #1048). 가장 좁은 폭(320px)에서도 줄이 넘치지 않는다."""
     ctx = browser.new_context(viewport={"width": 320, "height": 700}, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-office-body', 'rite');")
     page = ctx.new_page()
@@ -101,16 +101,16 @@ def test_weekly_canticles_row_follows_the_office_row(browser):
         page.wait_for_selector(".settings-view .btn-group")
         page.evaluate(RECORD_ANNOUNCEMENTS)
         lectionary = page.locator(".settings-view .settings-section", has=page.locator("h2", has_text="전례독서"))
-        assert lectionary.locator(".settings-label").all_inner_texts()[1:3] == ["전례/예식문 보기", "요일별 송가"]
-        switch = lectionary.get_by_role("switch", name="요일별 송가")
-        row = lectionary.locator(".settings-toggle-row", has=page.get_by_role("switch", name="요일별 송가"))
+        assert lectionary.locator(".settings-label").all_inner_texts()[1:3] == ["전례/예식문 보기", "요일과 절기에 맞춘 송가"]
+        switch = lectionary.get_by_role("switch", name="요일과 절기에 맞춘 송가")
+        row = lectionary.locator(".settings-toggle-row", has=page.get_by_role("switch", name="요일과 절기에 맞춘 송가"))
         assert switch.is_checked() is False
-        assert row.locator(".settings-toggle-caption").inner_text() == "기본 송가만 사용"
+        assert row.locator(".settings-toggle-caption").count() == 0
+        assert switch.get_attribute("aria-describedby") is None
         switch.click()
         assert switch.is_checked() is True
-        assert row.locator(".settings-toggle-caption").inner_text() == "요일과 절기에 맞춘 송가"
         assert _ls(page, "bible-office-canticles") == "weekly"
-        page.wait_for_function("() => (window.__said || []).includes('요일별 송가 켜기')")
+        page.wait_for_function("() => (window.__said || []).includes('요일과 절기에 맞춘 송가 켜기')")
         assert row.evaluate("(r) => r.scrollWidth <= r.clientWidth")
         assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
     finally:
@@ -118,7 +118,7 @@ def test_weekly_canticles_row_follows_the_office_row(browser):
 
 
 def test_rite_only_rows_show_while_the_full_rite_is_chosen(browser):
-    """「요일별 송가」와 「해 질 때 저녁기도」는 「전례/예식문 보기」가 켜졌을 때만 보인다(사용자 결정 2026-12-11, ADR-059 §1, ADR-074 §3).
+    """「요일과 절기에 맞춘 송가」와 「해 질 때 저녁기도」는 「전례/예식문 보기」가 켜졌을 때만 보인다(사용자 결정 2026-12-11, ADR-059 §1, ADR-074 §3).
     끄면 다시 숨고, 열어 둔 ⓘ 안내도 닫힌다. 숨겨도 저장한 값은 그대로다."""
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
@@ -129,7 +129,7 @@ def test_rite_only_rows_show_while_the_full_rite_is_chosen(browser):
         page.evaluate(RECORD_ANNOUNCEMENTS)
         lectionary = page.locator(".settings-view .settings-section", has=page.locator("h2", has_text="전례독서"))
         office = lectionary.get_by_role("switch", name="전례/예식문 보기")
-        canticles = lectionary.get_by_role("switch", name="요일별 송가")
+        canticles = lectionary.get_by_role("switch", name="요일과 절기에 맞춘 송가")
         sunset = lectionary.get_by_role("switch", name="해 질 때 저녁기도")
         # 역할로 찾으면 숨은 단추는 없는 것으로 나온다. 숨은 뒤의 상태도 읽게 선택자로 찾는다
         sunset_info = lectionary.locator(".sunset-row .settings-drive-info-btn")
@@ -238,7 +238,7 @@ def test_popover_shows_a_thin_scrollbar_on_a_short_window(browser):
 
 
 def test_keyboard_opens_on_first_control_and_focus_is_not_trapped(browser):
-    """키보드로 열면 첫 컨트롤인 「외경」 스위치에 포커스가 간다(「시작」 섹션은 ADR-090 §4로 없앴다). 설정 패널은 덮지 않는 패널이라 이름 있는
+    """키보드로 열면 첫 컨트롤인 「외경을 구약에 포함」 스위치에 포커스가 간다(「시작」 섹션은 ADR-090 §4로 없앴다). 설정 패널은 덮지 않는 패널이라 이름 있는
     영역이고 포커스를 가두지 않는다. Shift+Tab은 머리의 「닫기」를 거쳐 패널 밖으로 나간다(ADR-097 §9)."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
@@ -252,8 +252,8 @@ def test_keyboard_opens_on_first_control_and_focus_is_not_trapped(browser):
         page.locator("#profile-menu .profile-menu-item[href='/settings']").focus()
         page.keyboard.press("Enter")
         page.wait_for_selector(".settings-popover:not([hidden])")
-        assert page.locator("#profile-menu").is_hidden()
-        assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "외경"
+        page.locator("#profile-menu").wait_for(state="hidden")   # it fades out on the large layout (ADR-097 §11)
+        assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "외경을 구약에 포함"
         assert page.get_attribute(".settings-popover", "role") == "region"
         assert page.get_attribute(".settings-popover", "aria-modal") is None
         page.keyboard.press("Shift+Tab")   # 첫 컨트롤에서 뒤로 — 머리의 「닫기」
@@ -351,9 +351,9 @@ def test_parish_select_lists_churches_by_diocese_and_saves_the_id(browser):
         ctx.close()
 
 
-def test_parish_info_button_opens_the_description_and_close_returns_focus(browser):
-    """소속교회 라벨 옆 ⓘ 단추가 행 아래의 설명을 열고 닫는다. 닫기 단추는 ⓘ 단추의 이름을 붙여 백업 & 동기화의 것과 구별되고,
-    누르면 포커스가 ⓘ 단추로 돌아온다(ADR-041 §7)."""
+def test_parish_info_button_opens_and_closes_the_description(browser):
+    """소속교회 라벨 옆 ⓘ 단추가 행 아래의 설명을 열고, 다시 누르면 닫는다. 설명에는 닫기 단추(✕)가 없고 포커스는 ⓘ 단추에 남는다
+    (ADR-041 §7, 사용자 결정 2026-12-23, #1048)."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -370,8 +370,8 @@ def test_parish_info_button_opens_the_description_and_close_returns_focus(browse
         assert "소속교회의 성당 축성일과 교구설립일에 그날의 전례독서와 본기도를 보여줍니다." in desc.inner_text()
         # 설명은 소속교회 행 바로 아래다
         assert page.evaluate("(d) => d.previousElementSibling.querySelector('select') !== null", desc.element_handle())
-        assert pop.get_by_role("button", name="백업 및 동기화 안내 닫기", exact=True, include_hidden=True).count() == 1   # 그 설명은 닫혀 있다
-        desc.get_by_role("button", name="소속교회 안내 닫기", exact=True).click()
+        assert desc.get_by_role("button").count() == 0   # 닫기 단추가 없다
+        btn.click()
         assert desc.is_hidden()
         assert btn.get_attribute("aria-expanded") == "false"
         assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "소속교회 안내"
@@ -379,7 +379,7 @@ def test_parish_info_button_opens_the_description_and_close_returns_focus(browse
         ctx.close()
 
 
-# ⓘ 단추와 닫기 단추의 누르는 영역(::after)과, 그 영역이 덮는 것. 영역은 단추의 상자를 기준으로 놓이므로 계산한 값에 단추의 자리를 더한다.
+# ⓘ 단추의 누르는 영역(::after)과, 그 영역이 덮는 것. 영역은 단추의 상자를 기준으로 놓이므로 계산한 값에 단추의 자리를 더한다.
 # 단추마다 화면 가운데로 스크롤한 뒤에 재므로, 좌표를 눌러 볼 때는 `only`에 그 단추의 이름을 주어 하나만 잰다.
 HIT_AREA_FACTS = """([root, only]) => {
   const view = document.querySelector(root);
@@ -394,7 +394,7 @@ HIT_AREA_FACTS = """([root, only]) => {
   };
   const shown = (selector) => [...view.querySelectorAll(selector)].filter((el) => el.getClientRects().length);
   const controls = shown('select, button, input, label, a');
-  const buttons = shown('.settings-drive-info-btn, .settings-drive-info-close');
+  const buttons = shown('.settings-drive-info-btn');
   return buttons.filter((btn) => !only || btn.getAttribute('aria-label') === only).map((btn) => {
     btn.scrollIntoView({ block: 'center', behavior: 'instant' });
     const hit = area(btn);
@@ -411,7 +411,7 @@ HIT_AREA_FACTS = """([root, only]) => {
       iconOnLabelLine: text ? (b.t + b.b) / 2 > text.t && (b.t + b.b) / 2 < text.b : null,
       controlOnLabelLine: control ? box(control).t < b.b && box(control).b > b.t : null,
       overText: text ? overlap(hit, text) : null,
-      // 다른 컨트롤의 상자와, 다른 ⓘ 단추나 닫기 단추의 누르는 영역
+      // 다른 컨트롤의 상자와, 다른 ⓘ 단추의 누르는 영역
       covered: [
         ...controls.filter((el) => el !== btn && overlap(hit, box(el)) > 0.05),
         ...buttons.filter((el) => el !== btn && overlap(hit, area(el)) > 0.05),
@@ -423,12 +423,12 @@ HIT_AREA_FACTS = """([root, only]) => {
 }"""
 
 
-def test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers_nothing_else(browser):
-    """ⓘ 단추와 설명의 닫기 단추는 누르는 영역이 그림보다 넓고, 그 영역은 라벨의 글자도, 다른 컨트롤도, 서로의 영역도 덮지 않는다.
+def test_info_buttons_have_a_hit_area_wider_than_the_glyph_that_covers_nothing_else(browser):
+    """ⓘ 단추는 누르는 영역이 그림보다 넓고, 그 영역은 라벨의 글자도, 다른 컨트롤도, 서로의 영역도 덮지 않는다.
     그림은 글자 크기를 따라 커져도 라벨과 같은 줄에 있다. 팝오버와 폭 360px 이상의 기본 글자 크기에서는 선택 상자도 같은 줄이고,
     폭 320px에서는 선택 상자가 아랫줄에 있어도 영역이 선택 상자를 덮지 않는다. 영역의 크기는 ADR-041 §7의 수치다."""
-    # 글자 크기마다 ⓘ 영역의 폭과 높이, 닫기 영역의 높이. 닫기 영역의 폭은 늘 44px이다
-    sizes = {16: (32.6, 34.5, 36), 18: (35.2, 37.8, 38), 20: (37.8, 41.1, 40), 22: (40.3, 44, 42), 24: (42.9, 44, 44)}
+    # 글자 크기마다 ⓘ 영역의 폭과 높이. 설명에는 닫기 단추가 없다(사용자 결정 2026-12-23, #1048)
+    sizes = {16: (32.6, 34.5), 18: (35.2, 37.8), 20: (37.8, 41.1), 22: (40.3, 44), 24: (42.9, 44)}
     # 끝의 둘은 선택 상자(소속교회, 세례명)와 백업 & 동기화의 단추가 라벨과 같은 줄에 있는지다. 한글 글자의 폭이 정하므로,
     # 여유가 7px이 안 되어 글꼴에 따라 달라질 수 있는 곳은 None으로 두고 보지 않는다
     for root, options, font, select_on_label_line, action_on_label_line in (
@@ -458,11 +458,12 @@ def test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers
                 page.goto(f"{BASE}/settings")
                 page.wait_for_selector(".settings-view .btn-group")
             view = page.locator(root)
-            info_w, info_h, close_h = sizes[font]
+            info_w, info_h = sizes[font]
 
             def check(facts):
                 for f in facts:
                     where = (case, f["name"])
+                    assert f["info"], where
                     if f["info"]:
                         assert abs(f["width"] - info_w) < 0.2 and abs(f["height"] - info_h) < 0.2, (where, f["width"], f["height"])
                         assert f["iconOnLabelLine"], where
@@ -474,8 +475,6 @@ def test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers
                                          "화면 꺼짐 방지 안내": None}.get(
                             f["name"], select_on_label_line)
                         assert on_label_line is None or f["controlOnLabelLine"] is on_label_line, where
-                    else:
-                        assert abs(f["width"] - 44) < 0.2 and abs(f["height"] - close_h) < 0.2, (where, f["width"], f["height"])
                     assert f["covered"] == [], (where, f["covered"])
                     assert all(f["corners"]), (where, f["corners"])   # 영역의 네 귀퉁이를 누르면 이 단추가 받는다
 
@@ -485,7 +484,7 @@ def test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers
             for f in closed:
                 view.get_by_role("button", name=f["name"], exact=True).click()
             opened = page.evaluate(HIT_AREA_FACTS, [root, None])
-            assert len(opened) == 2 * len(closed), case   # 설명마다 닫기 단추가 보인다
+            assert len(opened) == len(closed), case   # 설명에는 닫기 단추가 없다
             check(opened)
             # 영역이 단추 밖으로 나가도 가로로 스크롤되지 않는다
             assert page.evaluate("(root) => { const v = document.querySelector(root); return v.scrollWidth <= v.clientWidth"
@@ -494,7 +493,7 @@ def test_info_and_close_buttons_have_a_hit_area_wider_than_the_glyph_that_covers
             # 그림 밖, 영역의 가장자리를 눌러도 단추가 눌린다
             for name in ("소속교회 안내", "세례명 안내"):
                 btn = view.get_by_role("button", name=name, exact=True)
-                area = page.evaluate(HIT_AREA_FACTS, [root, f"{name} 닫기"])[0]["hit"]
+                area = page.evaluate(HIT_AREA_FACTS, [root, name])[0]["hit"]
                 page.mouse.click(area["l"] + 2, area["b"] - 2)
                 assert btn.get_attribute("aria-expanded") == "false", (case, name)
                 area = page.evaluate(HIT_AREA_FACTS, [root, name])[0]["hit"]
@@ -681,7 +680,7 @@ def test_saint_info_and_the_notes_when_the_list_cannot_load(browser):
         desc = pop.locator(f"#{btn.get_attribute('aria-controls')}")
         assert ("세례명과 일치하는 성인 축일에 성인을 기념하는 전례독서를 보여줍니다. "
                 "성인 목록에 세례명이 없는 분들에게는 모든 성인의 날이 있습니다! ❤️") in desc.inner_text()
-        assert desc.get_by_role("button", name="세례명 안내 닫기", exact=True).count() == 1
+        assert desc.get_by_role("button").count() == 0   # 닫기 단추가 없다(#1048)
         note = pop.get_by_text("성인 목록을 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 설정을 다시 열어 주세요.", exact=True)
         note.wait_for()
         select = pop.get_by_label("세례명", exact=True)
@@ -740,8 +739,8 @@ def test_toggle_result_is_announced_after_the_view_redraws(browser):
     """토글이 화면을 다시 그리면 화면 제목을 알린 뒤에 결과를 알린다. 스크린 리더가 듣는 마지막 말이 토글 결과다. 외경은 별도 섹션을
     고른 사람이 켜는 경우다(처음 값은 구약에 포함, ADR-092 §6)."""
     for path, ready, switch, said in (
-        ("/old_testament", ".book-list", "외경", "구약에 외경 포함"),
-        ("/deuterocanon", ".book-list", "외경", "구약에 외경 포함"),   # 외경 탭이 없어져 구약으로 옮긴 뒤에 알린다
+        ("/old_testament", ".book-list", "외경을 구약에 포함", "구약에 외경 포함"),
+        ("/deuterocanon", ".book-list", "외경을 구약에 포함", "구약에 외경 포함"),   # 외경 탭이 없어져 구약으로 옮긴 뒤에 알린다
         ("/lectionary/2026-06-29", ".lectionary", "대체 독서 표시", "대체 독서 표시"),
     ):
         ctx = browser.new_context()
@@ -815,33 +814,33 @@ def test_toggle_result_keeps_the_title_of_a_view_opened_meanwhile(browser):
 # ── 책 순서 ──────────────────────────────────────────────────────────────────
 
 def test_book_order_vulgate(browser):
-    """외경의 처음 값은 켬(「구약에 포함」)이고 저장한 값이 없다(ADR-092 §6). 끄면 canonical, 다시 켜면 vulgate를 저장한다."""
+    """「외경을 구약에 포함」의 처음 값은 켬이고 저장한 값이 없다(ADR-092 §6). 끄면 canonical, 다시 켜면 vulgate를 저장한다. 이름이 켰을 때의
+    뜻이라 설명 글은 없다(사용자 결정 2026-12-23, #1048)."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
         _open(page)
         pop = open_settings(page)
-        sw = pop.get_by_role("switch", name="외경")
+        sw = pop.get_by_role("switch", name="외경을 구약에 포함")
         assert sw.is_checked() is True
-        assert pop.locator(".settings-toggle-caption").first.inner_text() == "구약에 포함"
+        assert sw.get_attribute("aria-describedby") is None
         assert _ls(page, "bible-book-order") is None   # 처음 값은 저장하지 않아 동기화로 다른 기기의 값을 덮지 않는다
         # 책 순서 변경은 목록 뷰를 다시 그린다(route()) → 설정 팝오버가 닫힌다. 영속값을 확인한 뒤 설정을 다시 연다.
         sw.click()
         page.wait_for_function("() => localStorage.getItem('bible-book-order') === 'canonical'")
         pop = open_settings(page)
-        pop.get_by_role("switch", name="외경").click()
+        pop.get_by_role("switch", name="외경을 구약에 포함").click()
         page.wait_for_function("() => localStorage.getItem('bible-book-order') === 'vulgate'")
         pop = open_settings(page)
-        sw = pop.get_by_role("switch", name="외경")
+        sw = pop.get_by_role("switch", name="외경을 구약에 포함")
         assert sw.is_checked() is True
-        assert pop.locator(".settings-toggle-caption").first.inner_text() == "구약에 포함"
     finally:
         ctx.close()
 
 
 def test_book_order_canonical(browser):
-    """「별도 섹션에 표시」를 저장한 사람은 처음 값이 바뀌어도 그대로다(ADR-092 §6). 스위치는 꺼져 있고 외경 탭이 있다."""
+    """외경을 별도 섹션에 두기로 저장한 사람은 처음 값이 바뀌어도 그대로다(ADR-092 §6). 스위치는 꺼져 있고 외경 탭이 있다."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-book-order', 'canonical');")
     page = ctx.new_page()
@@ -850,23 +849,25 @@ def test_book_order_canonical(browser):
         page.wait_for_selector(".book-list")
         assert page.locator("a[href='/deuterocanon']").count() == 1
         pop = open_settings(page)
-        sw = pop.get_by_role("switch", name="외경")
+        sw = pop.get_by_role("switch", name="외경을 구약에 포함")
         assert sw.is_checked() is False
-        assert pop.locator(".settings-toggle-caption").first.inner_text() == "별도 섹션에 표시"
     finally:
         ctx.close()
 
 
-def test_book_order_caption_sits_right_of_its_label(browser):
-    """「외경」의 설명은 이름 오른쪽 같은 줄에 있고, 행의 높이는 다른 토글 행과 같다. 좁은 화면에 큰 글자여도 스위치와 겹치지 않는다(ADR-023 §2)."""
-    for root, options, font in (
-        (".settings-popover", {}, 18),
-        (".settings-view", {"viewport": MOBILE_VIEWPORT, "user_agent": IPHONE_UA}, 18),
-        (".settings-view", {"viewport": {"width": 320, "height": 640}, "user_agent": IPHONE_UA}, 24),
+def test_long_switch_names_wrap_between_words_beside_a_centred_switch(browser):
+    """이름이 길어진 스위치 줄(「외경을 구약에 포함」, 「요일과 절기에 맞춘 송가」, 「절기에 맞춰 바탕색 적용」, 「‘/’와 ‘?’로 검색, 스페이스
+    재생」)은 좁은 화면과 큰 글자에서 이름이 낱말 사이에서 감기고, 스위치는 오른쪽에서 이름의 가운데 높이에 있으며 이름과 겹치지 않는다
+    (사용자 결정 2026-12-23, #1048). 큰 화면의 설정 패널에서는 모두 한 줄이다."""
+    names = ["외경을 구약에 포함", "요일과 절기에 맞춘 송가", "절기에 맞춰 바탕색 적용", "‘/’와 ‘?’로 검색, 스페이스 재생"]
+    for root, options, font, one_line in (
+        (".settings-popover", {}, 18, True),
+        (".settings-view", {"viewport": MOBILE_VIEWPORT, "user_agent": IPHONE_UA}, 18, True),
+        (".settings-view", {"viewport": {"width": 320, "height": 640}, "user_agent": IPHONE_UA}, 18, None),
+        (".settings-view", {"viewport": {"width": 320, "height": 640}, "user_agent": IPHONE_UA}, 24, None),
     ):
         ctx = browser.new_context(**options)
-        # 두 문구 가운데 긴 「별도 섹션에 표시」로 본다(처음 값은 짧은 「구약에 포함」, ADR-092 §6)
-        ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}'); localStorage.setItem('bible-book-order', 'canonical');")
+        ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}'); localStorage.setItem('bible-office-body', 'rite');")
         page = ctx.new_page()
         try:
             if root == ".settings-popover":
@@ -874,29 +875,32 @@ def test_book_order_caption_sits_right_of_its_label(browser):
                 open_settings(page)
             else:
                 page.goto(f"{BASE}/settings")
-                page.wait_for_selector(".settings-view .settings-toggle-caption")
-            facts = page.evaluate("""(root) => {
-              const caption = document.querySelector(root).querySelector('.settings-toggle-caption');
-              const row = caption.closest('.settings-toggle-row');
-              const box = (el) => el.getBoundingClientRect();
-              return {
-                text: caption.textContent,
-                labelRight: box(row.querySelector('.settings-label')).right,
-                labelBottom: box(row.querySelector('.settings-label')).bottom,
-                captionLeft: box(caption).left,
-                captionRight: box(caption).right,
-                captionTop: box(caption).top,
-                switchLeft: box(row.querySelector('.switch')).left,
-                height: box(row).height,
-                // 카드 안의 줄 사이 선(1px, ADR-092 §5)은 아래 줄이 진다. 선을 뺀 높이로 본다
-                plainHeight: box(row.nextElementSibling).height - parseFloat(getComputedStyle(row.nextElementSibling).borderTopWidth),
-              };
-            }""", root)
-            assert facts["text"] == "별도 섹션에 표시", root      # 두 문구 가운데 긴 쪽이다
-            assert facts["captionLeft"] > facts["labelRight"], facts
-            assert facts["captionTop"] < facts["labelBottom"], facts   # 이름 아래로 내려가지 않았다
-            assert facts["captionRight"] < facts["switchLeft"], facts
-            assert facts["height"] == facts["plainHeight"], facts
+                page.wait_for_selector(".settings-view .btn-group")
+            for name in names:
+                facts = page.evaluate("""([root, name]) => {
+                  const sw = document.querySelector(root).querySelector(`input[role="switch"][aria-label="${name}"]`);
+                  const row = sw.closest('.settings-row'), label = row.querySelector('.settings-label');
+                  const lb = label.getBoundingClientRect(), sb = sw.closest('.switch').getBoundingClientRect();
+                  const lh = parseFloat(getComputedStyle(label).lineHeight);
+                  const words = name.split(' ');
+                  // 줄마다 첫 글자의 자리: 낱말 가운데서 감기면 낱말의 첫 글자가 아닌 글자가 줄의 맨 앞이다
+                  const text = label.firstChild, range = document.createRange();
+                  const starts = [];
+                  let top = null;
+                  for (let i = 0; i < text.length; i++) {
+                    range.setStart(text, i); range.setEnd(text, i + 1);
+                    const r = range.getBoundingClientRect();
+                    if (r.width && (top === null || r.top > top + 2)) { starts.push(i); top = r.top; }
+                  }
+                  return { lines: Math.round(lb.height / lh), mid: (sb.top + sb.bottom) / 2 - (lb.top + lb.bottom) / 2, apart: sb.left - lb.right,
+                           over: row.scrollWidth - row.clientWidth, midWord: starts.some((i) => i > 0 && name[i - 1] !== ' ') };
+                }""", [root, name])
+                where = (root, options.get("viewport"), font, name)
+                if one_line:
+                    assert facts["lines"] == 1, (where, facts)
+                assert not facts["midWord"], (where, facts)
+                assert facts["apart"] > 0 and facts["over"] <= 0, (where, facts)
+                assert abs(facts["mid"]) <= 1, (where, facts)
         finally:
             ctx.close()
 
@@ -1099,12 +1103,16 @@ def test_offline_save_row_sits_above_backup_and_shows_the_total(browser):
         _open(page)
         pop = open_settings(page)
         system = pop.locator(".settings-section", has=page.locator("h2", has_text="시스템"))
-        # 브라우저 탭이라 「앱 설치」가 맨 위에 있고, 그 아래가 「오프라인 저장」이다(ADR-045 §2)
-        assert system.locator(".settings-label").all_inner_texts()[:3] == ["앱 설치", "오프라인 저장", "백업 & 동기화"]
+        # 브라우저 탭이라 「앱 설치」가 맨 위에 있고, 「‘/’와 ‘?’로 검색, 스페이스 재생」(ADR-092 §5) 아래가 「오프라인 저장」이다(ADR-045 §2)
+        assert system.locator(".settings-label").all_inner_texts()[:4] == ["앱 설치", "‘/’와 ‘?’로 검색, 스페이스 재생", "오프라인 저장", "백업 & 동기화"]
         switch = system.get_by_role("switch", name=OFFLINE_SWITCH)
         assert switch.is_checked() is False
         page.wait_for_function("() => /MB$/.test(document.querySelector('.settings-popover .offline-caption').textContent)")
-        assert re.fullmatch(r"성서 본문과 교회력 자료 \d+\.\dMB", _caption(system).inner_text())
+        # 크기만 이름 옆 같은 줄에 있다(사용자 결정 2026-12-23, #1048)
+        assert re.fullmatch(r"\d+\.\dMB", _caption(system).inner_text())
+        assert system.locator(".offline-row .settings-toggle-text .offline-caption").evaluate("""(c) => {
+            const l = c.closest('.offline-row').querySelector('label').getBoundingClientRect(), b = c.getBoundingClientRect();
+            return b.top < l.bottom - 2 && b.left > l.right; }""")
         assert system.locator(".offline-progress").is_hidden()
     finally:
         ctx.close()
@@ -1251,27 +1259,29 @@ def test_offline_save_info_gives_the_safari_sentence_only_in_a_safari_tab(browse
             ctx.close()
 
 
-def test_info_close_button_sits_beside_the_first_line(browser):
-    """설명이 여러 줄이어도 닫기 단추(✕)는 첫 줄 옆에 있다(ADR-041 §7)."""
+def test_info_description_closes_with_its_info_button_only(browser):
+    """설명에는 닫기 단추(✕)가 없다. ⓘ 단추를 다시 누르면 닫히고 포커스는 ⓘ 단추에 남는다(ADR-041 §7, 사용자 결정 2026-12-23, #1048)."""
     ctx = browser.new_context(viewport={"width": 360, "height": 640}, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     try:
         page.goto(f"{BASE}/settings")
         view = page.locator(".settings-view")
+        page.wait_for_selector(".settings-view .btn-group")
+        assert view.get_by_text("✕").count() == 0
         for name in ("오프라인 저장 안내", "백업 및 동기화 안내", "소속교회 안내", "세례명 안내"):
-            view.get_by_role("button", name=name).click()
-            row = view.locator(".settings-drive-info-row:not([hidden])", has=page.get_by_role("button", name=f"{name} 닫기"))
-            facts = row.evaluate("""(row) => {
-              const desc = row.querySelector('.settings-drive-info-top > .settings-drive-info-desc, .settings-drive-info-top > .settings-drive-info-email');
-              const close = row.querySelector('.settings-drive-info-close').getBoundingClientRect();
-              const d = desc.getBoundingClientRect();
-              const line = parseFloat(getComputedStyle(desc).lineHeight);
-              return { lines: Math.round(d.height / line), gap: close.top - d.top, closeBottom: close.bottom, firstLineBottom: d.top + line };
-            }""")
-            assert facts["gap"] < 4, (name, facts)
-            assert facts["closeBottom"] <= facts["firstLineBottom"] + 2, (name, facts)
-            view.get_by_role("button", name=f"{name} 닫기").click()
+            btn = view.get_by_role("button", name=name, exact=True)
+            if btn.count() == 0:
+                continue   # 백업 & 동기화와 오프라인 저장은 그 모듈이 있을 때만 보인다
+            desc = view.locator(f"#{btn.get_attribute('aria-controls')}")
+            btn.click()
+            assert desc.is_visible(), name
+            assert desc.locator(".settings-drive-info-close").count() == 0, name
+            assert "✕" not in desc.inner_text(), name
+            btn.click()
+            assert desc.is_hidden(), name
+            assert btn.get_attribute("aria-expanded") == "false", name
+            assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == name
     finally:
         ctx.close()
 
@@ -1474,7 +1484,7 @@ FAKE_WAKE_LOCK = """
 """
 NO_WAKE_LOCK = "delete Navigator.prototype.wakeLock;"
 KEEP_AWAKE_INFO = "마지막으로 사용한 뒤 정한 시간 동안 화면이 꺼지지 않게 합니다. 배터리를 더 빨리 소모합니다."
-APPEARANCE_LABELS = ["글자 크기", "테마", "절기 바탕색"]
+APPEARANCE_LABELS = ["글자 크기", "테마", "절기에 맞춰 바탕색 적용"]
 
 
 def _appearance_labels(page, root):
@@ -1510,7 +1520,7 @@ def _vibrations(page):
 
 
 def test_keep_awake_row_is_last_in_appearance_and_off_by_default(browser):
-    """「화면 꺼짐 방지」는 「모양」의 「절기 바탕색」 다음, 마지막 행이고 처음에는 꺼져 있다. 꺼져 있으면 슬라이더가 없고 요청하지 않는다(ADR-065 §1)."""
+    """「화면 꺼짐 방지」는 「모양」의 「절기에 맞춰 바탕색 적용」 다음, 마지막 행이고 처음에는 꺼져 있다. 꺼져 있으면 슬라이더가 없고 요청하지 않는다(ADR-065 §1)."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     ctx.add_init_script(FAKE_WAKE_LOCK)
@@ -1546,7 +1556,7 @@ def test_keep_awake_info_button_opens_the_description(browser):
         assert desc.locator(".settings-drive-info-desc").inner_text() == KEEP_AWAKE_INFO
         # 설명은 그 행 바로 아래다
         assert page.evaluate("(d) => d.previousElementSibling.querySelector(`[aria-controls='${d.id}']`) !== null", desc.element_handle())
-        desc.get_by_role("button", name="화면 꺼짐 방지 안내 닫기", exact=True).click()
+        btn.click()
         assert desc.is_hidden()
         assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "화면 꺼짐 방지 안내"
     finally:
@@ -2102,9 +2112,10 @@ def test_debug_send_leaves_the_text_to_select_when_copying_is_refused(browser):
 
 
 @pytest.mark.parametrize("width", [320, 390])
-def test_key_shortcuts_switch_is_in_system_between_cache_and_debug(browser, width):
-    """「키보드 단축키」 스위치는 「시스템」의 「캐시」와 「디버그 모드」 사이에 있고 처음에는 켜져 있다. 설명은 한 줄이다. 키보드를 붙였는지
-    가려낼 수 없어 모든 기기에 둔다(ADR-091 §8, ADR-092 §5). 폭 320px에서도 줄이 넘치지 않는다."""
+def test_key_shortcuts_switch_is_right_under_app_install(browser, width):
+    """「‘/’와 ‘?’로 검색, 스페이스 재생」(2026-12-23 전에는 「키보드 단축키」) 스위치는 「시스템」의 「앱 설치」 바로 아래에 있고 처음에는
+    켜져 있다. 이름이 하는 일을 말해 설명 글은 없다(사용자 결정 2026-12-23, #1048). 키보드를 붙였는지 가려낼 수 없어 모든 기기에 둔다
+    (ADR-091 §8, ADR-092 §5). 폭 320px에서는 이름이 낱말 사이에서 두 줄로 감기고, 스위치는 오른쪽 가운데이며 줄이 넘치지 않는다."""
     ctx = browser.new_context(viewport={"width": width, "height": 700}, user_agent=IPHONE_UA, is_mobile=True, has_touch=True)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -2113,42 +2124,68 @@ def test_key_shortcuts_switch_is_in_system_between_cache_and_debug(browser, widt
         page.wait_for_selector(".settings-view .settings-section")
         system = page.locator(".settings-view .settings-section", has=page.locator("h2", has_text="시스템"))
         labels = system.locator(".settings-label:visible").all_inner_texts()
-        at = labels.index("키보드 단축키")
-        assert labels[at - 1] == "캐시" and labels[at + 1] == "디버그 모드", labels
-        switch = system.get_by_role("switch", name="키보드 단축키")
+        at = labels.index("‘/’와 ‘?’로 검색, 스페이스 재생")
+        assert labels[:2] == ["앱 설치", "‘/’와 ‘?’로 검색, 스페이스 재생"], labels
+        switch = system.get_by_role("switch", name="‘/’와 ‘?’로 검색, 스페이스 재생")
         assert switch.is_checked() is True
         row = switch.locator("xpath=ancestor::div[contains(@class, 'settings-toggle-row')]")
-        caption = row.locator(".settings-toggle-caption")
-        assert caption.inner_text() == "‘/’와 ‘?’로 검색, 스페이스로 재생"
-        facts = row.evaluate("""(r) => { const c = r.querySelector('.settings-toggle-caption');
-            const lh = parseFloat(getComputedStyle(c).lineHeight);
-            return { lines: Math.round(c.getBoundingClientRect().height / lh), over: r.scrollWidth - r.clientWidth }; }""")
-        assert facts["lines"] == 1 and facts["over"] <= 0, facts
+        assert row.locator(".settings-toggle-caption").count() == 0
+        assert switch.get_attribute("aria-describedby") is None
+        facts = row.evaluate("""(r) => { const l = r.querySelector('.settings-label'), s = r.querySelector('.switch');
+            const lb = l.getBoundingClientRect(), sb = s.getBoundingClientRect();
+            const lh = parseFloat(getComputedStyle(l).lineHeight);
+            return { lines: Math.round(lb.height / lh), over: r.scrollWidth - r.clientWidth, mid: (sb.top + sb.bottom) / 2 - (lb.top + lb.bottom) / 2,
+                     apart: sb.left - lb.right }; }""")
+        assert facts["lines"] == (2 if width == 320 else 1) and facts["over"] <= 0 and facts["apart"] > 0, facts
+        assert abs(facts["mid"]) <= 1, facts   # 스위치는 이름의 가운데 높이다
         page.evaluate(RECORD_ANNOUNCEMENTS)
         switch.click()
         assert switch.is_checked() is False
         assert _ls(page, "bible-key-shortcuts") == "0"
         assert page.evaluate("document.documentElement.classList.contains('key-shortcuts-off')")
-        page.wait_for_function("() => window.__said.includes('키보드 단축키 끄기')")
+        page.wait_for_function("() => window.__said.includes('‘/’와 ‘?’로 검색, 스페이스 재생 끄기')")
     finally:
         ctx.close()
 
 
 def test_key_shortcuts_switch_follows_another_tab(browser):
-    """다른 탭에서 「키보드 단축키」를 끄면 이 탭의 키 표시와 열린 설정의 스위치도 따라간다(ADR-091 §8)."""
+    """다른 탭에서 「‘/’와 ‘?’로 검색, 스페이스 재생」을 끄면 이 탭의 키 표시와 열린 설정의 스위치도 따라간다(ADR-091 §8)."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     try:
         a = ctx.new_page()
         _open(a)
         pop = open_settings(a)
-        switch = pop.get_by_role("switch", name="키보드 단축키")
+        switch = pop.get_by_role("switch", name="‘/’와 ‘?’로 검색, 스페이스 재생")
         assert switch.is_checked() is True
         b = ctx.new_page()
         _open(b)
-        open_settings(b).get_by_role("switch", name="키보드 단축키").click()
+        open_settings(b).get_by_role("switch", name="‘/’와 ‘?’로 검색, 스페이스 재생").click()
         a.wait_for_function("() => document.documentElement.classList.contains('key-shortcuts-off')", timeout=5_000)
         assert switch.is_checked() is False
         assert a.evaluate("getComputedStyle(document.querySelector('#search-bar > .search-key-hint')).display") == "none"
+    finally:
+        ctx.close()
+
+
+def test_key_shortcuts_switch_tops_system_when_installed(browser):
+    """설치한 앱에서는 「앱 설치」 줄이 없어 「‘/’와 ‘?’로 검색, 스페이스 재생」이 그 자리, 곧 「시스템」의 맨 위다. 카드의 첫 줄이라 위에 구분선이 없고
+    카드의 둥근 모서리 안에 있다(ADR-092 §5)."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 800}, user_agent=IPHONE_UA, is_mobile=True, has_touch=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE + "\nObject.defineProperty(navigator, 'standalone', { get: () => true });")   # iOS 홈 화면 앱
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .settings-section")
+        assert page.evaluate("window.install.detectPlatform()") == "installed"
+        system = page.locator(".settings-view .settings-section", has=page.locator("h2", has_text="시스템"))
+        labels = system.locator(".settings-label:visible").all_inner_texts()
+        assert labels[0] == "‘/’와 ‘?’로 검색, 스페이스 재생", labels
+        facts = system.evaluate("""(s) => { const card = s.querySelector('.settings-card'); const first = card.firstElementChild;
+            const cs = getComputedStyle(first); const cr = card.getBoundingClientRect(), fr = first.getBoundingClientRect();
+            return { isRow: !!first.querySelector('[aria-label="‘/’와 ‘?’로 검색, 스페이스 재생"]'), borderTop: cs.borderTopWidth,
+                     inside: fr.top >= cr.top - 0.5 && fr.left >= cr.left - 0.5 && fr.right <= cr.right + 0.5 }; }""")
+        assert facts["isRow"] and facts["inside"], facts
+        assert facts["borderTop"] == "0px", facts
     finally:
         ctx.close()

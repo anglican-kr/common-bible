@@ -772,7 +772,7 @@ def test_재생_기록은_살아_있는_앞_페이지가_새_페이지의_줄을
 
 @pytest.mark.parametrize("shortcuts", [True, False])
 def test_스페이스_키의_재생은_키보드_단축키_설정을_따른다(browser, shortcuts):
-    """스페이스 키로 재생하는 것은 글자 키 하나로 된 단축키다. 설정 「키보드 단축키」를 끄면 동작하지 않는다(ADR-091 §8, WCAG 2.1.4)."""
+    """스페이스 키로 재생하는 것은 글자 키 하나로 된 단축키다. 설정 「‘/’와 ‘?’로 검색, 스페이스 재생」을 끄면 동작하지 않는다(ADR-091 §8, WCAG 2.1.4)."""
     off = "" if shortcuts else "\nlocalStorage.setItem('bible-key-shortcuts', '0');"
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO + off)
     page.evaluate(_NATURAL_PLAYER)
