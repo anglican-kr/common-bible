@@ -1847,7 +1847,7 @@ def test_screen_diagnostic_reads_the_screen(browser):
         assert text.startswith("화면 진단 Via Media"), text[:80]
         assert f'"inner": "{MOBILE_VIEWPORT["width"]}x{MOBILE_VIEWPORT["height"]}"' in text
         for key in ('"visualViewport"', '"units"', '"safeArea"', '"fixed"', '"tabDock"', '"vvShifted": false',
-                    '"themeColor"', '"htmlBackground"', '"bodyBackground"', '"homeView": false'):
+                    '"themeColor"', '"htmlBackground"', '"bodyBackground"', '"homeView": false', '"lastHome": null'):
             assert key in text, key
         log = text.split("변화 기록(앱을 연 때나 디버그 모드를 켠 때부터):\n", 1)[1].splitlines()
         assert re.fullmatch(rf"\d+ms start: inner {MOBILE_VIEWPORT['height']} client \d+ vv [\d.]+@0 fixed 0\+[\d.]+ shift 0 bottom 0 y 0"

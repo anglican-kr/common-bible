@@ -618,6 +618,32 @@ function diagLine(e) {
     childWatch.observe(document.body, { childList: true });
   };
   if (diagOn) watchDom();
+  // 상태 표시줄 자리의 색이 될 수 있는 값(이슈 #1024). 보고서는 설정 화면에서 만들므로, 홈을 마지막으로 그린 때의 값을 따로 남긴다.
+  /** @returns {Record<string, unknown>} */
+  const statusColors = () => {
+    const root = document.documentElement;
+    const group = document.getElementById("sticky-group");
+    return {
+      themeColor: [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.getAttribute("content")),
+      htmlBackground: getComputedStyle(root).backgroundColor,
+      bodyBackground: getComputedStyle(document.body).backgroundColor,
+      stickyGroupHeight: group ? r1(group.getBoundingClientRect().height) : null,
+      stickyGroupBackground: group ? getComputedStyle(group).backgroundColor : null,
+      safeTop: r1(parseFloat(getComputedStyle(probe()).paddingTop) || 0),
+      top: topAt(fixedBox()),
+    };
+  };
+  /** The values the last time the home was shown (`home-view` added), measured in the frame after. @type {Record<string, unknown> | null} */
+  let lastHome = null;
+  const noteHome = () => {
+    if (!diagOn || !document.documentElement.classList.contains("home-view")) return;
+    requestAnimationFrame(() => {
+      if (document.documentElement.classList.contains("home-view")) lastHome = { at: Math.round(performance.now()), ...statusColors() };
+    });
+  };
+  // Also on `launch-done`: the launch screen leaving changes the html background and the top element.
+  new MutationObserver(noteHome).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  noteHome();
   // 「디버그 모드」 on starts the log from that moment; off stops measuring and drops what was kept (ADR-077 §3).
   /** @param {boolean} on */
   const follow = (on) => {
@@ -627,6 +653,7 @@ function diagLine(e) {
     cancelAnimationFrame(diagFrame);
     diagFrame = 0;
     diagEvents = [];
+    lastHome = null;
     if (on) {
       pushDiag(diagLog, sample("on"));
       watchDom();
@@ -725,11 +752,10 @@ function diagLine(e) {
         tabDock: barOf("#tab-dock"),
         stickyGroup: barOf("#sticky-group"),
         audioBar: barOf("#audio-bar"),
-        // 상태 표시줄 자리의 색이 될 수 있는 값(이슈 #1024): theme-color 태그, 문서와 body의 바탕색, 홈인지
-        themeColor: [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.getAttribute("content")),
-        htmlBackground: getComputedStyle(root).backgroundColor,
-        bodyBackground: getComputedStyle(document.body).backgroundColor,
+        // 상태 표시줄 자리의 색이 될 수 있는 값(이슈 #1024): 지금과, 홈을 마지막으로 그린 때(`lastHome`, 디버그 모드를 켠 동안만)
         homeView: root.classList.contains("home-view"),
+        statusColors: statusColors(),
+        lastHome,
         // 상태 표시줄 자리의 색을 찾는 자리(known-issues §126): 그 자리의 요소들과, 그 자리를 덮는 고정 요소 전부
         topSample: {
           ...point,

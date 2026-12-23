@@ -3,6 +3,8 @@
 
 색 값은 css/style.css와 DESIGN.md §2의 표다. 대비와 두 곳의 값이 같은지는 tests/unit/style.test.js가 본다.
 """
+import json
+
 import pytest
 
 from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT
@@ -311,46 +313,93 @@ def test_large_screen_home_status_bar_candidates(browser):
         ctx.close()
 
 
-# 이번 변경 전의 홈: 바탕색은 절기의 바탕, 상단 바 묶음은 위 여백만큼의 높이
+# 이번 변경 전의 홈: 바탕색은 절기의 바탕, 상단 바 묶음은 위 여백만큼의 높이. index.html의 CSP가 페이지에 넣은 <style>을 막으므로 이 시험의
+# 컨텍스트는 CSP를 건너뛴다(`bypass_csp`). 넣은 뒤 적용됐는지 확인한다
 _BEFORE = """() => {
   const s = document.createElement("style");
-  s.id = "before-1024";
   s.textContent = `html.home-view.launch-done { background: var(--bg) !important; }
     html.home-view[data-season] body { background-color: var(--bg) !important; }
     html.home-view #sticky-group { min-height: 0 !important; margin-bottom: 0 !important; }`;
   document.head.append(s);
+  const root = getComputedStyle(document.documentElement);
+  return root.backgroundColor === getComputedStyle(document.body).backgroundColor
+    && getComputedStyle(document.getElementById("sticky-group")).minHeight === "0px";
 }"""
 
 
-@pytest.mark.parametrize("scheme,season_bg,size", [
-    ("light", True, MOBILE_VIEWPORT),
-    ("dark", True, MOBILE_VIEWPORT),
-    ("light", False, MOBILE_VIEWPORT),
-    ("light", True, {"width": 390, "height": 1400}),   # 내용이 화면보다 짧다
-    ("light", True, {"width": 1280, "height": 800}),
+@pytest.mark.parametrize("scheme,season_bg,size,touch,scrolls", [
+    ("light", True, {"width": 360, "height": 480}, True, True),
+    ("dark", True, {"width": 360, "height": 480}, True, True),
+    ("light", False, {"width": 360, "height": 480}, True, True),
+    ("light", True, {"width": 844, "height": 390}, True, True),    # 가로 아이폰: 띠가 없다
+    ("light", True, {"width": 390, "height": 1400}, True, False),  # 내용이 화면보다 짧다
+    ("light", True, {"width": 1280, "height": 800}, False, False),
 ])
-def test_home_looks_the_same_as_before(browser, scheme, season_bg, size):
+def test_home_looks_the_same_as_before(browser, scheme, season_bg, size, touch, scrolls):
     """바꾼 바탕색은 보이지 않는다. 맨 위와 맨 아래로 스크롤한 홈의 화면(탭 바 둘레와 화면 아래 끝 포함)이 이번 변경 전의 CSS와 같다.
-    휴대폰에서 늘린 상단 바 묶음의 8px는 홈의 맨 위 색이라 맨 위의 8px 줄만 견주지 않는다."""
-    ctx = _context(browser, scheme, viewport=size, has_touch=size["width"] < 700, is_mobile=size["width"] < 700)
+    세로 터치 기기에서 늘린 상단 바 묶음의 8px는 홈의 맨 위 색이라 맨 위의 8px 줄만 견주지 않는다."""
+    ctx = _context(browser, scheme, viewport=size, has_touch=touch, is_mobile=touch, bypass_csp=True)
+    # 읽던 위치의 카드가 있어야 휴대폰의 홈이 스크롤된다
+    ctx.add_init_script("localStorage.setItem('bible-last-read', JSON.stringify({ bookId: 'john', chapter: 3, verse: 16 }));")
     if not season_bg:
         ctx.add_init_script("localStorage.setItem('bible-season-bg', 'false');")
     page = ctx.new_page()
-    clip = {"x": 0, "y": 8, "width": size["width"], "height": size["height"] - 8}
+    band = 8 if touch and size["height"] > size["width"] else 0
+    clip = {"x": 0, "y": band, "width": size["width"], "height": size["height"] - band}
     frames = "() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))"
     try:
         _open_home(page, "2026-12-22")
+        page.wait_for_function("() => document.fonts.status === 'loaded'", timeout=15_000)
         page.wait_for_timeout(500)
+        if size["width"] < 700:
+            assert page.evaluate("() => document.getElementById('sticky-group').getBoundingClientRect().height") == band
+        assert page.evaluate("() => document.documentElement.scrollHeight > innerHeight + 40") == scrolls
         shots = []
         for before in (False, True):
             if before:
-                page.evaluate(_BEFORE)
+                assert page.evaluate(_BEFORE), "변경 전의 CSS가 적용되지 않았다"
             for y in ("0", "document.documentElement.scrollHeight"):
                 page.evaluate(f"() => window.scrollTo({{ top: {y}, behavior: 'instant' }})")
                 page.evaluate(frames)
                 shots.append(page.screenshot(clip=clip, animations="disabled"))
         assert shots[0] == shots[2], "맨 위"
         assert shots[1] == shots[3], "맨 아래"
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("size,touch", [({"width": 844, "height": 390}, True), (MOBILE_VIEWPORT, False)])
+def test_home_band_only_on_portrait_touch_screens(browser, size, touch):
+    """8px 띠는 상태 표시줄이 있는 세로의 터치 기기에만 둔다. 가로 아이폰(상태 표시줄을 숨긴다)과 마우스로 쓰는 좁은 창에서는 상단 바 묶음의
+    높이가 위 여백 그대로(0)다. 네 후보의 색은 같다."""
+    ctx = _context(browser, viewport=size, has_touch=touch, is_mobile=touch)
+    page = ctx.new_page()
+    try:
+        _open_home(page, "2026-12-22")
+        look = page.evaluate(_STATUS)
+        assert look["groupHeight"] == 0 and look["appTop"] == 0, look
+        assert _status_colors(look) == [HOME_TOP["advent"]["light"]] * 5, look
+    finally:
+        ctx.close()
+
+
+def test_screen_diagnostic_keeps_the_home_colors(browser):
+    """화면 진단 보고서는 설정 화면에서 만들므로 홈을 마지막으로 그린 때의 값(`lastHome`)을 따로 담는다(이슈 #1024, 로컬은 디버그 모드가 켜져 있다)."""
+    ctx = _context(browser, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True)
+    page = ctx.new_page()
+    try:
+        _open_home(page, "2026-12-22")
+        page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        page.evaluate("navigate('/settings')")
+        page.wait_for_selector(".settings-view")
+        report = page.evaluate("() => window.viewportDiag.report()")
+        now = json.loads(report.split("\n", 1)[1].split("\n변화 기록", 1)[0])
+        assert now["homeView"] is False
+        home = now["lastHome"]
+        assert home["htmlBackground"] == home["bodyBackground"] == home["stickyGroupBackground"] == "rgb(216, 214, 242)", home
+        assert home["themeColor"] == ["#d8d6f2", "#d8d6f2"] and home["stickyGroupHeight"] == 8, home
+        assert home["top"].startswith("div#sticky-group"), home
+        assert now["statusColors"]["htmlBackground"] == "rgb(241, 239, 244)"
     finally:
         ctx.close()
 
