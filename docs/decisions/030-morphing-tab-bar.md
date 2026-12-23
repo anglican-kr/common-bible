@@ -77,7 +77,7 @@ ADR-029는 Safari 26의 홈 인디케이터 색 문제를 피하려고 글래스
 - 대체: `prefers-reduced-transparency` / `@supports not (backdrop-filter)`이면 불투명 표면(모핑 입력 pill, 검색 원형, 탭 바 모두). `prefers-reduced-motion`이면 모핑 트랜지션을 생략한다.
 - **scrim 없이 글래스 캡슐만 본문 위에 띄운다(2026-06-06).** 절 선택 액션 바(`#verse-select-bar`, `background:none`)와 같은 방식이다. 본문이 그대로 비쳐 보이는 편이 시야가 가볍다는 사용자 의견과, 두 하단 dock(탭 바, 절 선택 바)의 방식을 맞추기 위해서다. 캡슐 자체의 글래스(blur와 틴트)와, 키보드가 뜰 때 `--kb-overlap`으로 dock이 따라 올라가는 것은 그대로다. 앞서 둔 장식 scrim(`#tabbar-scrim`)은 「검토한 대안」에 있다.
 
-참고: 입력 placeholder와 글자는 본문 Serif를 물려받지 않도록 **Sans**(시스템과 Noto Sans KR)다. placeholder 문구는 페이지 안 검색 입력과 같다(「검색 (예: 사랑, 사랑 in:요한, 창세 1:3)」).
+참고: 입력 placeholder와 글자는 본문 Serif를 물려받지 않도록 **Sans**(화면 글꼴, ADR-101)다. placeholder 문구는 페이지 안 검색 입력과 같다(「검색 (예: 사랑, 사랑 in:요한, 창세 1:3)」).
 
 ### 3. 검색 모핑 (신규) — `js/app/tabbar.js`
 

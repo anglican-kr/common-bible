@@ -259,3 +259,12 @@ test("글꼴 목록과 css/style.css가 맞다: 글꼴마다 규칙이 있고, �
     }
   }
 });
+
+test("개인정보 처리방침의 글꼴 목록이 받는 글꼴과 같다 — KoPub을 빼면(`KOPUB_ON`) 처리방침도 고친다", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "..", "privacy.html"), "utf8");
+  const section = html.slice(html.indexOf("1-6. 글꼴"), html.indexOf("<h2>2. 수집 목적</h2>"));
+  const listed = [...section.matchAll(/<li>([^<]+)<\/li>/g)].flatMap((m) => m[1].split(": ")[1].split(", ").map((n) => n.replace(/\(.*\)$/, "")));
+  const { window: w } = run({});
+  const fetched = JSON.parse(JSON.stringify(w.fontCatalog.list)).filter((f) => f.kind !== "system").map((f) => f.name);
+  assert.deepStrictEqual([...listed].sort(), [...fetched].sort());
+});

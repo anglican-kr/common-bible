@@ -333,7 +333,14 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   const FONT_READY_TIMEOUT_MS = 1500;
   const _fontReadyPromise = (() => {
     if (!document.fonts || !document.fonts.ready) return Promise.resolve();
-    const ready = document.fonts.ready.catch(() => {});
+    // The Google Fonts stylesheet of the chosen font is put in by js/pre-fetch.js (ADR-101 §2), so it does not hold the
+    // first paint: wait for it before asking for the fonts, or `fonts.ready` settles before its faces are known.
+    const sheets = [...document.querySelectorAll("link[data-font-sheet]")].map((link) => (
+      /** @type {HTMLLinkElement} */ (link).sheet ? Promise.resolve() : new Promise((resolve) => {
+        link.addEventListener("load", resolve, { once: true });
+        link.addEventListener("error", resolve, { once: true });
+      })));
+    const ready = Promise.all(sheets).then(() => document.fonts.ready).catch(() => {});
     const timeout = new Promise((resolve) => setTimeout(resolve, FONT_READY_TIMEOUT_MS));
     return Promise.race([ready, timeout]);
   })();

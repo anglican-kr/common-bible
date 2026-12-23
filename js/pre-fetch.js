@@ -156,6 +156,9 @@ function addFontSheet(sheet) {
   link.rel = "stylesheet";
   link.href = href;
   link.setAttribute("data-font-sheet", sheet);
+  // A script-inserted stylesheet does not hold the first paint as index.html's link did (pitfalls §8): where the browser
+  // knows `blocking`, it does again; elsewhere the launch screen waits for it (settings-ui.js `_fontReadyPromise`).
+  link.setAttribute("blocking", "render");
   document.head.appendChild(link);
   return link;
 }
