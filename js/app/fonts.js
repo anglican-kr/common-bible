@@ -235,6 +235,30 @@ function sparesData() {
 const BODY_FONT_WAIT_MS = 800;
 let _settleSeq = 0;
 
+/** Watches the held body leave #app (`watchHeldBody`). @type {MutationObserver | null} */
+let _heldWatch = null;
+
+/**
+ * The wait and the fallback are for the text that was held. A view that does not hold its body (home, calendar, search)
+ * replaces it without a new `settleBodyFont`: when the held text leaves #app, drop both, so that view is neither hidden
+ * nor drawn in the fallback. A new settle in the same task bumps the sequence first, and this does nothing.
+ * @param {HTMLElement} app @param {number} seq
+ */
+function watchHeldBody(app, seq) {
+  _heldWatch?.disconnect();
+  const held = [...app.children];
+  if (!held.length || typeof MutationObserver !== "function") return;
+  _heldWatch = new MutationObserver(() => {
+    if (held.some((n) => n.parentElement === app)) return;
+    _heldWatch?.disconnect();
+    _heldWatch = null;
+    if (seq !== _settleSeq) return;
+    _settleSeq++;
+    releaseBodyFallback();
+  });
+  _heldWatch.observe(app, { childList: true });
+}
+
 function releaseBodyFallback() {
   const app = document.getElementById("app");
   app?.removeAttribute("data-body-font-fallback");
@@ -264,6 +288,7 @@ async function settleBodyFont() {
   if (link instanceof HTMLLinkElement && link.getAttribute("data-state") === "failed") return;
   if ((!(link instanceof HTMLLinkElement) || link.sheet) && document.fonts.check(spec, text)) return;
   app.setAttribute("data-font-wait", "");
+  watchHeldBody(app, seq);
   const load = (async () => {
     if (link instanceof HTMLLinkElement) await sheetLoaded(link);
     await document.fonts.load(spec, text);

@@ -327,3 +327,28 @@ def test_한도를_넘겨_온_글꼴은_그_본문에_쓰지_않고_다음_본�
     assert not page.evaluate("() => document.getElementById('app').hasAttribute('data-body-font-fallback')")
     assert page.evaluate(BODY_FONT).startswith("MaruBuri")
     ctx.close()
+
+
+@needs_font_file
+def test_기다리던_본문을_떠나면_다음_화면은_가리지_않고_대체_글꼴로_고정하지_않는다(browser):
+    """본문의 기다림과 대체 글꼴은 그 본문에만 쓴다. 기다리는 동안 홈으로 가면 홈은 바로 보이고, 한도가 지나도 대체 글꼴로 고정하지 않는다."""
+    ctx = _mobile(browser, "localStorage.setItem('bible-body-font', 'system');")
+    _serve_fonts(ctx, delay=2.0)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/gen/1")
+    wait_app_ready(page)
+    # 늦춘 응답이 이 프로세스를 잡아 두므로(`_serve_fonts`) 기다림을 본 순간 홈으로 가는 일은 페이지가 한다
+    page.evaluate("""() => { const app = document.getElementById('app');
+        new MutationObserver(() => {
+          if (window.__sawWait || location.pathname !== '/gen/2' || !app.hasAttribute('data-font-wait')) return;
+          window.__sawWait = true;
+          setTimeout(() => navigate('/'), 50);
+        }).observe(app, { attributes: true, attributeFilter: ['data-font-wait'] }); }""")
+    page.evaluate(SWITCH_QUIETLY, "maruburi")
+    page.locator("#app .chapter-nav a").last.click()
+    page.wait_for_function("() => window.__sawWait && location.pathname === '/' && !document.querySelector('#app .verse')", timeout=15_000)
+    page.wait_for_timeout(1200)   # 한도(0.8초)가 지난 뒤
+    state = page.evaluate("""() => { const app = document.getElementById('app');
+        return { wait: app.hasAttribute('data-font-wait'), fallback: app.hasAttribute('data-body-font-fallback'), opacity: getComputedStyle(app).opacity }; }""")
+    assert state == {"wait": False, "fallback": False, "opacity": "1"}, state
+    ctx.close()
