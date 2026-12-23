@@ -1,5 +1,5 @@
 ---
-pr: null
+pr: 1033
 date: 2026-12-23
 branch: feat/confirm-dialogs-1027
 title: "feat: 확인 창을 한 모양으로, 단추를 세로로 쌓는다(ADR-095)"
