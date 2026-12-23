@@ -1801,6 +1801,12 @@ function ensurePicker() {
     // 아래에서 올라온다. 패널의 링크를 눌러 떠날 때는 패널의 처리기가 먼저 닫고(아래) 같은 누름에서 라우터가 이것을 부른다
     onNavigateAway: window.appDropPanel.settle,
     closeTransition: (p, finalizeHide) => {
+      // 큰 화면의 팝오버는 숨긴 뒤에도 CSS의 전환으로 잠시 그 자리에서 사라진다(ADR-097 §11). 자리는 그 뒤에 지운다. 그사이 다시 열었으면 지우지 않는다
+      if (large.matches && !layoutSwitching && !reduceMotion.matches) {
+        finalizeHide();
+        setTimeout(() => { if (p.hidden) window.appDropPanel.clearPlace(p); }, 400);
+        return;
+      }
       if (layoutSwitching || large.matches || reduceMotion.matches) {
         finalizeHide();
         window.appDropPanel.clearPlace(p);

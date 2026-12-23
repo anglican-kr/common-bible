@@ -85,7 +85,7 @@ document.addEventListener("keydown", (e) => {
     // The profile editor's layers (ADR-094 §4): the crop dialog, the photo menu, then the large layout's panel. Its
     // panel is a .settings-popover too, so it goes before the settings check below.
     if (window.closeProfileEdit?.()) return;
-    if (document.querySelector(".settings-popover:not([hidden])")) { window.closeSettings?.(); return; }
+    if (document.querySelector(".settings-popover:not([hidden]):not(.side-panel-closing)")) { window.closeSettings?.(); return; }
     // The propers sheet (ADR-086 §9) sits under the layers above, so it closes only once they are gone. A note tooltip
     // opened from the rite behind it closes on this key in citations.js, so the sheet waits for the next Escape. Returning
     // here also keeps the same key from closing the ⓘ note under it.

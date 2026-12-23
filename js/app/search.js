@@ -2849,7 +2849,7 @@ function createSearchPanel({ input, host, container, popover, results = false, f
     // Keep focus on the same line when the panel is drawn again (a line's end filled, a recent removed)
     const at = document.activeElement;
     const key = at instanceof HTMLElement && host.contains(at) ? at.dataset.panelKey || null : null;
-    clearNode(host);
+    // A panel closing keeps its lines: on the large layout it fades out with them (ADR-097 §11). The next open draws anew.
     if (!opened) {
       host.hidden = true;
       return;
@@ -2859,6 +2859,7 @@ function createSearchPanel({ input, host, container, popover, results = false, f
       host.hidden = true;
       return;
     }
+    clearNode(host);
     if (!results) host.appendChild(buildBookRow(fieldOf));
     if (isGoing) appendGo(host, typed());
     else if (guide) appendGuide(host);
