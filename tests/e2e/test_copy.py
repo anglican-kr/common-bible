@@ -581,7 +581,7 @@ def test_verse_select_bookmark_still_saves_by_number(page):
     assert ids == ["v24_lxx", "v25_lxx"], ids
     page.click("#verse-select-bookmark-btn")
     page.wait_for_selector("#bm-save-modal:not([hidden])")
-    page.click("#bm-save-modal .bm-btn-primary")
+    page.click("#bm-save-confirm")
     page.wait_for_selector("#bm-save-modal", state="hidden")
     specs = page.evaluate("""() => {
       const out = [];
@@ -825,7 +825,7 @@ def test_verse_select_one_half_verse_is_its_own_unit(page):
     assert page.inner_text("#verse-select-count") == "40ㄱ절 선택됨"
     page.click("#verse-select-bookmark-btn")
     page.wait_for_selector("#bm-save-modal:not([hidden])")
-    page.click("#bm-save-modal .bm-btn-primary")
+    page.click("#bm-save-confirm")
     page.wait_for_selector("#bm-save-modal", state="hidden")
     specs = page.evaluate("""() => {
       const out = [];

@@ -5381,7 +5381,7 @@ a.search-page:active,
   color: var(--text);
 }
 /* 지역 축일 안내(ADR-044 §3): 결과 위의 알림 카드. 소속교회를 고르지 않은 사람은 카드 안에서 바로 고른다.
-   단추는 1차 버튼(.bm-btn-primary)과 같은 색이다. */
+   단추는 강조 색의 채움 단추다. */
 .search-local-note {
   display: flex;
   flex-direction: column;
@@ -9335,6 +9335,8 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   display: block;
 }
 
+/* 북마크 저장(수정)과 새 폴더(폴더 수정)는 입력 칸이 있는 창이다. 단추는 확인 창의 것(.confirm-actions, ADR-095 §3)이고 안쪽 여백도
+   같은 24px다. 폭은 제 것을 둔다: 제목과 메모 칸, 저장 위치(새 폴더는 상위 폴더)의 폴더 이름이 18.1rem에서는 좁다. */
 #bm-save-modal {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   display: none;
@@ -9348,7 +9350,7 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   color: var(--text);
   border-radius: var(--radius-modal);
   box-shadow: var(--shadow-4);
-  padding: var(--space-6) var(--space-6) var(--space-4);
+  padding: var(--space-6);
 }
 
 #bm-save-modal:not([hidden]) {
@@ -9548,49 +9550,6 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   white-space: nowrap;
 }
 
-.bm-form-actions {
-  display: flex;
-  gap: var(--space-2);
-  justify-content: flex-end;
-  margin-top: var(--space-4);
-}
-
-.bm-btn-primary {
-  padding: var(--space-2) var(--space-5);
-  background: var(--accent);
-  color: var(--bg);
-  border: none;
-  border-radius: var(--radius);
-  font-family: inherit;
-  font-size: var(--font-base);
-  cursor: pointer;
-  transition: opacity var(--duration-fast);
-}
-
-@media (hover: hover) {
-  .bm-btn-primary:hover {
-    opacity: 0.88;
-  }
-}
-
-.bm-btn-secondary {
-  padding: var(--space-2) var(--space-5);
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  font-family: inherit;
-  font-size: var(--font-base);
-  cursor: pointer;
-  color: var(--text-secondary);
-  transition: background var(--duration-fast);
-}
-
-@media (hover: hover) {
-  .bm-btn-secondary:hover {
-    background: var(--border);
-  }
-}
-
 /* ── New folder modal (stacks above save modal) ── */
 
 #bm-new-folder-scrim,
@@ -9620,7 +9579,7 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   color: var(--text);
   border-radius: var(--radius-modal);
   box-shadow: var(--shadow-4);
-  padding: var(--space-6) var(--space-6) var(--space-4);
+  padding: var(--space-6);
 }
 
 #bm-new-folder-modal:not([hidden]) {

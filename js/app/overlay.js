@@ -231,6 +231,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
       if (scrim) scrim.hidden = false;
       panel.hidden = false;
+      // A dialog that builds its buttons on every open (the bookmark save dialog) gets them in the layout's order here;
+      // the ones in index.html were ordered at startup (ADR-095 §4).
+      if (confirmRow) orderConfirmButtons(confirmRow.matches, panel);
       if (rootClass) document.documentElement.classList.add(rootClass);
       if (inertSelectors && _modal) setInert(true, inertSelectors);
       setAriaExpanded("true");
@@ -501,11 +504,14 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   // 1.3.2). The query is the one css/style.css writes for the row layout.
   const CONFIRM_ROW_QUERY = "(min-width: 700px) and (min-height: 600px), (orientation: landscape) and (max-height: 500px)";
 
-  /** Put every confirm dialog's buttons in the order its layout shows them. @param {boolean} row */
-  function orderConfirmButtons(row) {
+  /**
+   * Put every confirm dialog's buttons in the order its layout shows them.
+   * @param {boolean} row @param {ParentNode} [root]  only the dialogs inside it (an overlay being opened)
+   */
+  function orderConfirmButtons(row, root = document) {
     /** @param {Element} b */
     const rank = (b) => Number(/** @type {HTMLElement} */ (b).dataset.confirmRank) || 2;
-    for (const box of document.querySelectorAll(".confirm-actions")) {
+    for (const box of root.querySelectorAll(".confirm-actions")) {
       const buttons = [...box.querySelectorAll(":scope > [data-confirm-rank]")];
       const sorted = [...buttons].sort((a, b) => (row ? rank(b) - rank(a) : rank(a) - rank(b)));
       if (sorted.every((b, i) => b === buttons[i])) continue;

@@ -287,7 +287,7 @@ def test_long_press_save_updates_header_bookmark_icon(browser):
 
     page.click("#verse-select-bookmark-btn")
     page.wait_for_selector("#bm-save-modal:not([hidden])")
-    page.click("#bm-save-modal .bm-btn-primary")
+    page.click("#bm-save-confirm")
     page.wait_for_selector("#bm-save-modal", state="hidden")
 
     raw = page.evaluate("() => localStorage.getItem('bible-bookmarks')")

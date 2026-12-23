@@ -310,7 +310,7 @@
     <div id="bm-save-body"></div>
   </div>
 
-  <!-- ── New Folder Modal (stacks above save modal); 폴더 수정 uses it too, without 상위 폴더 ── -->
+  <!-- ── New Folder Modal (stacks above save modal); 폴더 수정 uses it too, without 상위 폴더 ── 단추는 확인 창의 것(ADR-095 §3) -->
   <div id="bm-new-folder-scrim" aria-hidden="true" hidden></div>
   <div id="bm-new-folder-modal" role="dialog" aria-modal="true" aria-labelledby="bm-new-folder-title" hidden>
     <button id="bm-new-folder-close" type="button" aria-label="닫기">&times;</button>
@@ -324,9 +324,9 @@
       <!-- 폴더 콤보박스(최상위 + 폴더들)를 JS 가 주입. 미지정 = 최상위. -->
       <div id="bm-new-folder-parent"></div>
     </div>
-    <div class="bm-form-actions">
-      <button id="bm-new-folder-cancel" class="bm-btn-secondary" type="button">취소</button>
-      <button id="bm-new-folder-confirm" class="bm-btn-primary" type="button">만들기</button>
+    <div id="bm-new-folder-actions" class="confirm-actions">
+      <button id="bm-new-folder-confirm" data-confirm-rank="1" class="confirm-btn confirm-btn--fill" type="button">만들기</button>
+      <button id="bm-new-folder-cancel" data-confirm-rank="3" class="confirm-btn confirm-btn--text" type="button">취소</button>
     </div>
   </div>
 
