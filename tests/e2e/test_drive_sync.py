@@ -477,6 +477,13 @@ class FakeOAuth:
         self.profile_subs: set[str] = set()
         self.auth_scopes: list[str] = []
 
+    def scope_of(self, sub: str) -> str:
+        """The token response's `scope` for the account, as Google writes it: full URLs, `profile` once granted."""
+        scopes = ["https://www.googleapis.com/auth/drive.appdata", "https://www.googleapis.com/auth/userinfo.email"]
+        if sub in self.profile_subs:
+            scopes.append("https://www.googleapis.com/auth/userinfo.profile")
+        return " ".join(scopes)
+
     def add_account(self, sub: str, email: str) -> str:
         self.accounts[sub] = email
         return sub
@@ -528,7 +535,7 @@ class FakeOAuth:
             "access_token": access_token_for(sub),
             "refresh_token": refresh_token_for(sub),
             "expires_in": 3600,
-            "scope": "https://www.googleapis.com/auth/drive.appdata email",
+            "scope": self.scope_of(sub),
             "token_type": "Bearer",
         }
         route.fulfill(
@@ -561,8 +568,13 @@ class FakeOAuth:
                           body=json.dumps({"error": "fake_failure"}))
             return
         body = {"email": self.accounts.get(sub, f"{sub}@example.com")}
-        if sub in self.profile_subs and sub in self.profiles:
-            body.update(self.profiles[sub])
+        # As Google's userinfo does (#1026): the picture comes with an `email`-only token too, the name only with `profile`.
+        if sub in self.profiles:
+            given = self.profiles[sub]
+            if "picture" in given:
+                body["picture"] = given["picture"]
+            if sub in self.profile_subs and "name" in given:
+                body["name"] = given["name"]
         if not self.userinfo_no_sub:
             body = {"sub": sub, **body}
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
@@ -3045,8 +3057,8 @@ def test_sign_in_asks_for_profile_and_keeps_the_account_photo_on_the_device(brow
 
 
 def test_import_asks_for_consent_when_the_token_has_no_profile(browser, fake_drive, fake_oauth):
-    """`profile` 없이 동의한 사람의 「이름과 사진 가져오기」는 동의 화면을 열고, 돌아와 이름과 사진을 받은 뒤 앱 안의 이름과 사진을
-    계정의 것으로 되돌린다(ADR-094 §1, §4)."""
+    """`profile` 없이 동의한 사람은 사용자 정보로 사진만 받는다. 그래도 「이름과 사진 가져오기」는 동의 화면을 열고, 돌아와 이름을
+    받은 뒤 앱 안의 이름과 사진을 계정의 것으로 되돌린다(ADR-094 §1, §4, #1026)."""
     fake_drive.reset()
     fake_oauth.profiles[DEFAULT_SUB] = {"name": "김요셉", "picture": PICTURE}
     fake_oauth.grant_profile = False
@@ -3059,8 +3071,10 @@ def test_import_asks_for_consent_when_the_token_has_no_profile(browser, fake_dri
         _wait_idle(page)
         page.evaluate("() => { window.syncStoreV2.saveProfileEntry('name', '별명'); window.appProfile.refresh(); }")
         assert _greeting(page) == "별명님에게 평화를"
-        assert page.locator(".home-greeting .profile-btn .profile-avatar").inner_text() == "별"
-        assert calls == []
+        # 범위 없이 받은 사진은 그대로 보인다.
+        page.wait_for_selector(".home-greeting .profile-btn img.profile-photo", timeout=10_000)
+        assert len(calls) == 1
+        assert _google_record(page)["hasProfile"] is False, "사진만 받은 것은 `profile`을 받은 것이 아니다"
 
         fake_oauth.grant_profile = True
         page.goto(f"{BASE_URL}/profile")
@@ -3068,9 +3082,39 @@ def test_import_asks_for_consent_when_the_token_has_no_profile(browser, fake_dri
         page.locator(".profile-edit-view").get_by_role("button", name="가져오기").click()
         page.wait_for_function("() => window.appProfile && window.syncStoreV2?.loadProfile().name?.v === null", timeout=15_000)
         assert len(fake_oauth.auth_scopes) == 2, "동의 화면을 한 번 더 열었다"
+        assert "profile" in fake_oauth.auth_scopes[-1].split()
         page.goto(BASE_URL)
         page.wait_for_function("() => document.querySelector('.home-greeting-text')?.textContent === '김요셉님에게 평화를'", timeout=10_000)
         page.wait_for_selector(".home-greeting .profile-btn img.profile-photo", timeout=10_000)
+        assert _google_record(page)["hasProfile"] is True
+    finally:
+        page.context.close()
+
+
+def test_import_declined_keeps_the_app_profile_and_says_so(browser, fake_drive, fake_oauth):
+    """동의 화면에서 거절하고 돌아오면 앱 안의 이름과 사진을 바꾸지 않고, 받지 못했다고 알린다. 동기화는 예전 로그인으로 이어 간다
+    (ADR-094 §4)."""
+    fake_drive.reset()
+    fake_oauth.profiles[DEFAULT_SUB] = {"name": "김요셉", "picture": PICTURE}
+    fake_oauth.grant_profile = False
+    page = _make_page(browser, fake_drive, fake_oauth, viewport=PHONE)
+    _serve_picture(page, [])
+    try:
+        _load(page)
+        _enable_sync(page)
+        _wait_idle(page)
+        page.evaluate("() => { window.syncStoreV2.saveProfileEntry('name', '별명'); window.appProfile.refresh(); }")
+        page.goto(f"{BASE_URL}/profile")
+        page.wait_for_function("() => window.driveSync?.isAuthenticated() === true", timeout=15_000)
+        fake_oauth.mode = "error"
+        page.locator(".profile-edit-view").get_by_role("button", name="가져오기").click()
+        page.wait_for_function(
+            "() => [...document.body.children].some((n) => n.textContent.includes('Google 계정의 이름과 사진을 받지 못했습니다'))",
+            timeout=15_000)
+        assert page.evaluate("() => window.syncStoreV2.loadProfile().name.v") == "별명"
+        assert page.evaluate("() => window.driveSync.isAuthenticated()") is True
+        # 연결한 채인 사람에게 「‘연결’을 눌러 주세요」를 함께 띄우지 않는다.
+        assert not page.evaluate("() => [...document.body.children].some((n) => n.textContent.includes('‘연결’을 눌러 주세요'))")
     finally:
         page.context.close()
 

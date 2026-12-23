@@ -86,6 +86,19 @@ function profileView({ connected, email, account, app }) {
 }
 
 /**
+ * `profile` 범위를 받았는가(ADR-094 §1). 토큰 응답의 범위(`scope`, 빈칸으로 나눈 낱말)에 `profile`이나
+ * `https://www.googleapis.com/auth/userinfo.profile`이 있으면 받은 것이다. 범위를 모르면(응답에 없었거나 적어 두기 전의 기록) 이름이
+ * 있는지로 정한다. 사진은 보지 않는다: Google의 사용자 정보는 `profile` 없이 받은 토큰에도 사진 주소를 준다(#1026).
+ * @param {{ scope?: string | null, name?: unknown }} o @returns {boolean}
+ */
+function profileGranted({ scope, name }) {
+  if (typeof scope === "string" && scope.trim()) {
+    return scope.split(/\s+/).some((s) => s === "profile" || s === "https://www.googleapis.com/auth/userinfo.profile");
+  }
+  return validName(name) !== "";
+}
+
+/**
  * 인사말의 이름(ADR-094 §7): 앱 안의 이름, 없으면 계정의 이름, 둘 다 없으면 빈 글. 세례명은 home.js가 먼저 본다. 이메일은 쓰지 않는다.
  * @param {{ account: { name?: unknown } | null, app: { name?: unknown } }} o @returns {string}
  */
@@ -98,12 +111,18 @@ const ACCOUNT_KEY = "google-profile";
 const META_STORE = "meta";
 // 「이름과 사진 가져오기」가 동의 화면으로 간 동안의 표시(ADR-094 §4). 탭 하나의 일이라 sessionStorage다.
 const IMPORT_PENDING_KEY = "bible-profile-import";
+// The flag holds when it was set; past this it is dropped unread, so a sign-in later in the tab (an hourly refresh after a
+// return whose account could not be settled) does not report on an import long gone.
+const IMPORT_PENDING_MS = 10 * 60_000;
 const CHANGE_EVENT = "app-profile-change";
 
 /**
- * 이 기기가 둔 계정의 이름과 사진. hash는 accounts.js의 계정 해시로, 지금 기억한 계정의 것만 보인다.
- * @typedef {{ hash: string, name: string | null, picture: string | null, photo: string | null, hasProfile: boolean }} AccountRecord
+ * 이 기기가 둔 계정의 이름과 사진. hash는 accounts.js의 계정 해시로, 지금 기억한 계정의 것만 보인다. hasProfile은 `profile` 범위를
+ * 받았는가(`profileGranted`)이고, v는 2다. 3.0.0.6이 적은 기록(v 없음)은 이름이나 사진이 있으면 hasProfile을 참으로 적었으므로,
+ * 읽을 때 이름이 있는지로 다시 정한다(#1026).
+ * @typedef {{ v: 2, hash: string, name: string | null, picture: string | null, photo: string | null, hasProfile: boolean }} AccountRecord
  */
+const RECORD_V = 2;
 
 /** @type {AccountRecord | null} */
 let _account = null;
@@ -134,7 +153,9 @@ function asRecord(x) {
   const r = /** @type {Record<string, unknown>} */ (x);
   if (typeof r.hash !== "string") return null;
   const str = (/** @type {unknown} */ v) => (typeof v === "string" ? v : null);
-  return { hash: r.hash, name: str(r.name), picture: str(r.picture), photo: str(r.photo), hasProfile: r.hasProfile === true };
+  const name = str(r.name);
+  const hasProfile = r.v === RECORD_V ? r.hasProfile === true : profileGranted({ scope: null, name });
+  return { v: RECORD_V, hash: r.hash, name, picture: str(r.picture), photo: str(r.photo), hasProfile };
 }
 
 /** @returns {Promise<AccountRecord | null>} */
@@ -245,19 +266,27 @@ async function updateAccount(info, force) {
     if (!_account) _account = stored;
   }
   const prev = _account && _account.hash === info.hash ? _account : null;
-  const hasProfile = !!(info.name || info.picture);
+  const granted = profileGranted(info);
+  // With `profile` granted, userinfo says what the account has now (a missing value is none). Without it the name is not
+  // given at all, and the picture may or may not be (#1026): what an earlier consent brought is kept, and a picture given
+  // anyway is taken.
+  const name = granted ? info.name : (info.name ?? prev?.name ?? null);
+  const picture = granted ? info.picture : (info.picture ?? prev?.picture ?? null);
   /** @type {AccountRecord} */
-  const next = hasProfile
-    ? { hash: info.hash, name: info.name, picture: info.picture, photo: prev && prev.picture === info.picture ? prev.photo : null, hasProfile }
-    // A token granted before `profile` gives neither: keep what an earlier consent brought, if anything.
-    : { hash: info.hash, name: prev?.name ?? null, picture: prev?.picture ?? null, photo: prev?.photo ?? null, hasProfile: prev?.hasProfile ?? false };
+  const next = {
+    v: RECORD_V, hash: info.hash, name, picture,
+    photo: prev && prev.picture === picture ? prev.photo : null,
+    // With no scope in the response (a refresh answer without one), a grant this account's record already holds stands:
+    // a nameless account would otherwise lose it and be sent to the consent screen at every 「가져오기」.
+    hasProfile: granted || (!info.scope && (prev?.hasProfile === true || profileGranted({ scope: null, name }))),
+  };
   _account = next;
   await writeRecord(next);
   if (gen !== _generation) { await writeRecord(null); return; }
   changed();
-  if (hasProfile && info.picture && (force || !next.photo) && _fetching !== info.picture) {
-    _fetching = info.picture;
-    const photo = await fetchPhoto(info.picture);
+  if (picture && (force || !next.photo) && _fetching !== picture) {
+    _fetching = picture;
+    const photo = await fetchPhoto(picture);
     _fetching = null;
     // Another account may have come meanwhile, or the user signed out.
     if (_account !== next || gen !== _generation) return;
@@ -290,11 +319,16 @@ function followAccount() {
 /** @param {AccountProfileInfo} info */
 function onAccountInfo(info) {
   let pending = false;
-  try { pending = sessionStorage.getItem(IMPORT_PENDING_KEY) === "1"; } catch { /* none */ }
-  const hasProfile = !!(info.name || info.picture);
+  try {
+    const at = Number(sessionStorage.getItem(IMPORT_PENDING_KEY));
+    pending = Number.isFinite(at) && at > 0 && Date.now() - at >= 0 && Date.now() - at < IMPORT_PENDING_MS;
+    if (sessionStorage.getItem(IMPORT_PENDING_KEY) !== null && !pending) sessionStorage.removeItem(IMPORT_PENDING_KEY);
+  } catch { /* none */ }
   if (pending) {
     try { sessionStorage.removeItem(IMPORT_PENDING_KEY); } catch { /* none */ }
-    if (hasProfile) {
+    // Back from the consent screen: followed only when `profile` was granted this time. Declined (or an organisation's
+    // policy) leaves the app's own name and photo as they were.
+    if (profileGranted(info)) {
       if (followAccount()) snackbar("Google 계정의 이름과 사진으로 바꿨습니다.");
     } else {
       snackbar("Google 계정의 이름과 사진을 받지 못했습니다.");
@@ -311,11 +345,14 @@ function importFromAccount() {
   const account = currentAccount();
   if (account?.hasProfile) {
     if (followAccount()) snackbar("Google 계정의 이름과 사진으로 바꿨습니다.");
-    if (account.picture) void updateAccount({ hash: account.hash, email: null, name: account.name, picture: account.picture }, true);
+    if (account.picture) {
+      // The account's photo fetched again. `profile` was granted (hasProfile), so the record keeps saying so.
+      void updateAccount({ hash: account.hash, email: null, name: account.name, picture: account.picture, scope: "profile" }, true);
+    }
     changed();
     return;
   }
-  try { sessionStorage.setItem(IMPORT_PENDING_KEY, "1"); } catch { /* the import then waits for the next press */ }
+  try { sessionStorage.setItem(IMPORT_PENDING_KEY, String(Date.now())); } catch { /* the import then waits for the next press */ }
   window.driveSync?.signIn();
 }
 

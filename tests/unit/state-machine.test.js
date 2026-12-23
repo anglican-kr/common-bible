@@ -2691,3 +2691,53 @@ test("123. a pull Drive answers with a rate limit or a server error is one reque
   await p.settle();
   assert.deepEqual(world.requests.slice(before).map((r) => r.kind), ["changes"], "페이지 토큰이 남아 다음 받기는 묻기만 한다");
 });
+
+// ── 프로필에 넘기는 계정 정보(ADR-094 §1, §2, #1026) ──
+// 계정을 정하면 사용자 정보의 이름과 사진 주소, 그 토큰을 받은 응답의 범위를 프로필(window.appProfile)에 넘긴다. 프로필은 범위로
+// `profile`을 받았는지 정한다. 사용자 정보는 `profile` 없이도 사진 주소를 줄 수 있기 때문이다.
+
+test("P1. 계정을 정하면 사용자 정보와 토큰 응답의 범위를 프로필에 넘긴다 — 갱신 토큰으로 받은 토큰도, 범위가 없는 응답은 null", async () => {
+  const info = { ok: true, status: 200, email: "test@example.com", sub: "test-sub", name: null, picture: "https://lh3.googleusercontent.com/a/x=s96-c" };
+  for (const [scope, want] of [
+    ["https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email"],
+    ["", null],
+    [undefined, null],
+  ]) {
+    const refreshResult = { ok: true, access_token: "test-access-2", refresh_token: null, expires_in: 3600, ...(scope === undefined ? {} : { scope }) };
+    const { machine, drain, ctx } = loadMachine({ initialRefreshToken: "rt-x", refreshResult, overrideStubs: { T: { fetchUserInfo: async () => info } } });
+    /** @type {any[]} */
+    const seen = [];
+    ctx.appProfile = { onAccountInfo: (a) => seen.push(JSON.parse(JSON.stringify(a))), refresh: () => {}, forgetAccount: async () => {} };
+    machine.enable();
+    await drain(10);
+    assert.equal(seen.length, 1, String(scope));
+    assert.equal(seen[0].scope, want, String(scope));
+    assert.equal(seen[0].picture, info.picture);
+    assert.equal(seen[0].name, null);
+    assert.equal(seen[0].email, "test@example.com");
+    assert.equal(typeof seen[0].hash, "string");
+  }
+});
+
+test("P2. 프로필 모듈이 아직 없으면 window._pendingAccountInfo에 둔다", async () => {
+  const { machine, drain, ctx } = loadMachine({ initialRefreshToken: "rt-x" });
+  delete ctx.appProfile;
+  machine.enable();
+  await drain(10);
+  assert.equal(ctx._pendingAccountInfo?.email, "test@example.com");
+  assert.equal(ctx._pendingAccountInfo?.scope, null);
+});
+
+test("P3. 동의 화면에서 돌아와 코드를 바꾼 토큰도 그 응답의 범위를 프로필에 넘긴다", async () => {
+  const scope = "https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile";
+  const { machine, drain, ctx } = loadMachine({
+    exchangeResult: { ok: true, access_token: "at", refresh_token: "rt", expires_in: 3600, scope },
+  });
+  /** @type {any[]} */
+  const seen = [];
+  ctx.appProfile = { onAccountInfo: (a) => seen.push(JSON.parse(JSON.stringify(a))), refresh: () => {}, forgetAccount: async () => {} };
+  await machine.acceptRedirectCode("c", "v");
+  await drain(10);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].scope, scope);
+});

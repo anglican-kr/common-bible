@@ -331,7 +331,11 @@ function initDriveSync() {
   if (window.__pendingRedirectError) {
     const reason = window.__pendingRedirectError;
     delete window.__pendingRedirectError;
-    window._showSyncSnackbar?.(_redirectErrorMessage(reason));
+    // Back from 「이름과 사진 가져오기」's consent screen (ADR-094 §4): the profile says what came of it once the account is
+    // settled again. 「다시 시도하려면 ‘연결’을…」 would ask an account still connected to connect.
+    let importing = false;
+    try { importing = !!sessionStorage.getItem("bible-profile-import"); } catch { /* none */ }
+    if (!importing) window._showSyncSnackbar?.(_redirectErrorMessage(reason));
   }
 
   _machine.enable();
