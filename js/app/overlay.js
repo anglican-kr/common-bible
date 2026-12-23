@@ -525,7 +525,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * edge), the ribbon at the reading column's right end. */
   // While it moves (0.25s in, 0.4s out) the screen has a transform and so is the containing block of fixed elements inside it: none
   // is shown then but the month table's preview of a day (calendar.js `.cal-peek`), which a hover shows.
-  const SHIFTED = "main#app, #lect-tabs-slot .top-tabs, #division-tabs-slot .top-tabs, #chapter-ribbon, #audio-bar, #audio-sheet[data-place='float']";
+  // Not the floating player: the user may be dragging it, and a move under the pointer pulls it from the hand.
+  const SHIFTED = "main#app, #lect-tabs-slot .top-tabs, #division-tabs-slot .top-tabs, #chapter-ribbon, #audio-bar";
   /** @type {Animation[]} */
   let _shiftAnims = [];
 

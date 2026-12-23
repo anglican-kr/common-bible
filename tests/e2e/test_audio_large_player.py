@@ -197,7 +197,9 @@ def test_PC는_손잡이를_누르면_오른쪽에_붙고_북마크_패널은_�
     page.wait_for_timeout(400)   # the slide-in ends
     assert page.evaluate("() => document.documentElement.classList.contains('side-docked')"), "two columns at 1280px"
     player = _box(page, SHEET)
-    assert abs(player["right"] - (PC["width"] - 12)) < 1, player
+    # Where the right panels stand (ADR-097 §4): at 1280px the reading column, 40px and the panel stand in the middle as one.
+    edge = page.evaluate("() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--two-col-panel-right'))")
+    assert edge >= 12 and abs(player["right"] - (PC["width"] - edge)) < 1, (player, edge)
     assert abs(player["top"] - (_bar_bottom(page) + 12)) < 2, player
     assert _prefs(page)["docked"] is True
     # The bookmark panel stands under it; neither closes the other (ADR-100 §6).

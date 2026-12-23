@@ -57,10 +57,13 @@ title: "feat: 두 열에서 화면과 패널의 자리, 0.4초의 사라짐, 리
 
 - `docs/decisions/097-large-top-bar-title-row-side-panel.md`: §4 두 열의 자리(표), §11 사라지는 시간, 한도 시간, 「검토한 대안」(3:1, 필요한 만큼만 밀기, 읽는 화면만 옮기기, 0.25초의 사라짐, 32px의 최솟값, 문턱 올리기)
 - `docs/decisions/055-rem-widths.md`: §2 큰 화면의 본문 칸 44rem
+- `docs/decisions/100-audio-bar-and-large-player.md`: §6 붙인 플레이어의 자리
 - `docs/decisions/096-bookmark-ribbon-and-list.md`: §3 해제 알림, 「검토한 대안」
 - `DESIGN.md`: §7의 두 열, §9의 움직임 표
 - `docs/topics/design-system.md`: 두 열의 자리를 정하는 코드, 팝오버와 확인 창의 토큰
 - `docs/topics/bookmark.md`, `docs/design/redesign-screens.md`: 리본 해제 알림
+
+- `origin/release/3.0`을 합치며 #1050(오디오 바와 큰 화면의 플레이어, ADR-100)을 새 자리에 맞췄다. PC에 붙인 플레이어도 `placeTwoColumns`가 자리를 정하고(오른쪽 패널 없이 플레이어만 붙어도) 오른쪽 패널과 같은 자리(`--two-col-panel-right`)에 서서 그 거리를 미끄러진다. 떠 있는 플레이어와 재생할 수 없을 때의 안내는 화면의 가운데를 따른다(`--two-col-*`). 그쪽이 쓰던 3:1의 계산과 `reading-view` 규칙은 지웠다. 창이 좁아져 두 열이 풀리면(닫기가 아닐 때) 자리의 변수를 지워 붙인 플레이어가 다시 창의 가장자리 12px에 선다. 떠 있는 플레이어는 끌어 옮기는 중일 수 있어 화면과 함께 옮기지(FLIP) 않는다. `test_audio_large_player.py`의 붙인 플레이어 자리 확인을 새 자리로 바꿨다.
 
 ## 리뷰 반영
 
