@@ -16,22 +16,24 @@ and the notice when the mp3 cannot load (ADR-016 D4, known-issues §26):
 and the books with no recordings (ADR-016 D4, 2026-11-19):
   - 전례시편 and 송가 show no audio bar and request no mp3, even when the player setting is switched on there
 
-and the large-screen bar while iOS has moved the visible page (known-issues §88, 2026-12-02):
-  - it follows the shift down while stuck to the bottom and stays in its own place at the end of the page
+and the large screen's player while iOS has moved the visible page (known-issues §88, 2026-12-02):
+  - in its first place at the bottom it follows the shift down
 
-and the simple bar and the player sheet (ADR-073 §5, 설계 continuous-audio §4):
-  - the bar shows the chapter's name and the time, and its open button reads the elapsed time (frozen while it has focus)
+and the simple bar and the player sheet (ADR-073 §5, ADR-100 §1):
+  - the bar shows the play button and the progress line only; its open button reads the chapter and the elapsed time
+    (frozen while it has focus)
   - the bar opens the player sheet; 닫기 and Escape close it and focus goes back to the bar
   - Escape with focus outside the sheet is the page's (it ends a verse selection and leaves the sheet open)
   - a window opened over the sheet closes it without moving focus, so focus returns to that window's button
   - a drag that does not close puts the sheet back to its content's height; a long one closes it
-  - on a large screen the sheet is the right side panel
 
-and the portrait phone bar with large text (known-issues §82, 2026-12-02):
-  - the floating bar drops the time readout when the chapter's name beside it would be narrower than 6rem
-  - the scroll-collapsed mini keeps play, the name and the line inside the pill, and drops the time and the chevron
-  - a timer that is on keeps its badge in both; the floating bar drops the time first (설계 continuous-audio §4)
+and the portrait phone bar (ADR-100 §1):
+  - the play button is a 40px circle in a 44px target and the line sits across the middle; both stay inside the bar and
+    the scroll-collapsed mini at every width and text size
   - the floating bar sits 8px above the tab bar at every font size, and the page leaves room for it (2026-12-07)
+
+The tests open a phone-sized window (`PHONE`): the bar and the sheet are the small layout's. The large layout's player is
+test_audio_large_player.py's.
 
 and the one player the audio engine keeps for the app's lifetime (ADR-073 §6):
   - drawing the same chapter again keeps the playing player and the bar shows it playing
@@ -56,10 +58,16 @@ OFFLINE_NOTICE = "인터넷에 연결하면 들을 수 있습니다."
 UNAVAILABLE_NOTICE = "오디오 파일을 준비 중입니다."
 
 
-def _open_chapter(browser, path: str, *, audio_404: bool = True, init_script: str = "", clock: bool = False):
+# The audio bar and the player sheet are the small layout's (ADR-100 §1); the large layout's player is
+# test_audio_large_player.py's. The tests here open a phone-sized window unless they say otherwise.
+PHONE = {"width": 390, "height": 844}
+
+
+def _open_chapter(browser, path: str, *, audio_404: bool = True, init_script: str = "", clock: bool = False,
+                  viewport: dict = PHONE):
     """Open a chapter page. Routes audio to 404 by default to avoid network dependency. `clock` installs Playwright's
     fake clock before the page loads (it keeps flowing until a test moves it)."""
-    ctx = browser.new_context(service_workers="block")
+    ctx = browser.new_context(service_workers="block", viewport=viewport)
     ctx.add_init_script("localStorage.clear();")
     if init_script:
         ctx.add_init_script(init_script)
@@ -311,42 +319,33 @@ def test_late_notice_does_not_cover_next_chapter(browser):
     ctx.close()
 
 
-def test_large_screen_bar_follows_the_ios_viewport_shift_only_while_stuck(browser):
-    """On a large screen the bar is sticky to the bottom. While iOS has scrolled the visible page below the layout
-    viewport (known-issues §88, `html.vv-shifted` with `--vv-bottom-shift`), its bottom moves down by that much so it stays
-    at the visible bottom (an iPad report, 2026-12-02: the bar sat in the middle of the screen). At the end of the page
-    it is in its own place and stays there. Chromium cannot reproduce the iOS offset, so the class is set by hand."""
+def test_large_screen_player_follows_the_ios_viewport_shift(browser):
+    """On a large screen the player floats in its first place at the bottom (ADR-100 §4). While iOS has scrolled the
+    visible page below the layout viewport (known-issues §88, `html.vv-shifted` with `--vv-bottom-shift`), it moves down by
+    that much so it stays at the visible bottom, as the phone's bars do. Chromium cannot reproduce the iOS offset, so the
+    class is set by hand."""
     ctx = browser.new_context(service_workers="block", viewport={"width": 744, "height": 1133})
     ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_STUB_AUDIO)
     page = ctx.new_page()
     page.route("**/data/audio/**", lambda route: route.fulfill(status=404))
     page.goto(f"{BASE}/luke/21")
     page.wait_for_selector("article.chapter-text .verse")
-    page.wait_for_function("() => document.getElementById('audio-bar')?.hidden === false")
-    assert page.evaluate("() => getComputedStyle(document.getElementById('audio-bar')).position") == "sticky"
+    page.wait_for_selector("#audio-sheet[data-place='float']:not([hidden])")
+    page.wait_for_timeout(400)   # the fade-in ends
 
     shift = 150
-    bottom = "() => Math.round(document.getElementById('audio-bar').getBoundingClientRect().bottom)"
-    set_shift = f"""(on) => {{
-        const root = document.documentElement;
-        root.classList.toggle('vv-shifted', on);
-        for (const name of ['--vv-shift', '--vv-bottom-shift']) {{
-            if (on) root.style.setProperty(name, '{shift}px'); else root.style.removeProperty(name);
-        }}
-    }}"""
-
+    bottom = "() => Math.round(document.getElementById('audio-sheet').getBoundingClientRect().bottom)"
     page.evaluate("() => window.scrollTo({ top: 600, behavior: 'instant' })")
-    page.wait_for_timeout(100)
-    inner = page.evaluate("() => window.innerHeight")
-    assert page.evaluate(bottom) == inner, "precondition: stuck to the bottom in mid-chapter"
-    page.evaluate(set_shift, True)
-    assert page.evaluate(bottom) == inner + shift, "while shifted, the stuck bar moves down by the shift"
-
-    page.evaluate("() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' })")
-    page.wait_for_timeout(100)
-    at_end = page.evaluate(bottom)
-    page.evaluate(set_shift, False)
-    assert page.evaluate(bottom) == at_end, "at the end of the page the bar stays in its own place"
+    before = page.evaluate(bottom)
+    assert abs(before - (page.evaluate("() => innerHeight") - 12)) <= 1, "precondition: 12px above the bottom"
+    page.evaluate(f"""() => {{
+        const root = document.documentElement;
+        root.classList.add('vv-shifted');
+        root.style.setProperty('--vv-shift', '{shift}px');
+        root.style.setProperty('--vv-bottom-shift', '{shift}px');
+    }}""")
+    assert page.evaluate(bottom) == before + shift, "while shifted, the player moves down by the shift"
     ctx.close()
 
 
@@ -362,25 +361,23 @@ _KEEP_AUDIO_BAR = """
 })();
 """
 
-_BAR_BOXES = """() => Object.fromEntries(['#audio-bar', '.audio-player', '.audio-play-btn', '.audio-open-btn', '.audio-title',
-  '.audio-time', '.audio-line', '.audio-timer-badge', '.audio-open-icon'].map((s) => {
+_BAR_BOXES = """() => Object.fromEntries(['#audio-bar', '.audio-player', '.audio-play-btn', '.audio-open-btn', '.audio-line']
+  .map((s) => {
     const e = document.querySelector(s.startsWith('#') ? s : '#audio-bar ' + s), r = e.getBoundingClientRect();
-    return [s, { left: r.left, right: r.right, width: r.width, height: r.height, display: getComputedStyle(e).display,
-      over: e.scrollWidth - e.clientWidth }];
+    return [s, { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height,
+      display: getComputedStyle(e).display, over: e.scrollWidth - e.clientWidth }];
   }))"""
 
-_LONG_TIME = "() => { document.querySelector('#audio-bar .audio-time').textContent = '23:45 / 25:10'; }"
-
-# The timer badge as a timer of 2 hours shows it at first, its widest text (설계 continuous-audio §4).
-_TIMER_BADGE_ON = """() => {
-  const badge = document.querySelector('#audio-bar .audio-timer-badge');
-  badge.hidden = false;
-  badge.querySelector('.audio-timer-badge-text').textContent = '120분';
+# The painted circle of the play button: its content box, as `background-clip: content-box` paints it.
+_PLAY_CIRCLE = """() => {
+  const b = document.querySelector('#audio-bar .audio-play-btn'), cs = getComputedStyle(b), r = b.getBoundingClientRect();
+  return { box: [r.width, r.height], clip: cs.backgroundClip, circle: r.width - 2 * parseFloat(cs.paddingLeft),
+    radius: cs.borderRadius };
 }"""
 
 
 def _portrait_bar(browser, width: int, font: int):
-    """A portrait phone at `font` px text with the audio bar showing the longest time a chapter has (two-digit minutes)."""
+    """A portrait phone at `font` px text with the audio bar showing."""
     ctx = browser.new_context(service_workers="block", viewport={"width": width, "height": 800}, is_mobile=True,
                               has_touch=True, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE + f"try {{ localStorage.setItem('bible-font-size', '{font}'); }} catch(_) {{}}")
@@ -390,21 +387,8 @@ def _portrait_bar(browser, width: int, font: int):
     page.goto(f"{BASE}/gen/1")
     page.wait_for_selector("#audio-bar:not([hidden]) .audio-open-btn", timeout=20_000)
     assert page.evaluate("() => document.documentElement.style.fontSize") == f"{font}px"
-    page.evaluate(_LONG_TIME)
     page.wait_for_timeout(300)
     return ctx, page
-
-
-_ONE_ROW = {}
-
-
-def _one_row_height(browser) -> float:
-    """The bar's height at 440px and 16px text, where every control fits on one row."""
-    if "h" not in _ONE_ROW:
-        ctx, page = _portrait_bar(browser, 440, 16)
-        _ONE_ROW["h"] = page.evaluate(_BAR_BOXES)["#audio-bar"]["height"]
-        ctx.close()
-    return _ONE_ROW["h"]
 
 
 def _inside(box, bar) -> bool:
@@ -412,65 +396,29 @@ def _inside(box, bar) -> bool:
 
 
 @pytest.mark.only_browser("chromium")
-@pytest.mark.parametrize("width, font, time_shown", [
-    (320, 24, False),
-    (320, 16, True),   # 진행 막대와 속도 단추가 빠져, 16px에서는 시간을 보여도 장 이름이 6.8rem이다
-    (375, 24, False),
-    (375, 18, True),   # 기본 글자 크기
-    (402, 20, True),   # 전에는 시간이 두 줄로 꺾여 바가 6px 높아졌다
-    (414, 22, True),
-    (430, 24, True),   # 전에는 시간이 두 줄로 꺾여 바가 78px이었다. 이제 장 이름이 6.4rem이다
-    (440, 24, True),
-], ids=["320px-24px", "320px-16px", "375px-24px", "375px-18px", "402px-20px", "414px-22px", "430px-24px", "440px-24px"])
-def test_portrait_bar_keeps_play_and_name(browser, width, font, time_shown):
-    """세로의 떠 있는 오디오 바는 재생 단추, 장 이름, 진행선을 늘 바 안에 두고, 시간을 보이면 장 이름이 6rem보다 좁아질 때 시간을
-    숨긴다(설계 continuous-audio §4, ADR-030 §5, known-issues §82). 시간은 분이 두 자리인 가장 긴 경우로 둔다. 바는 한 줄 높이
-    그대로다. 스크롤로 줄인 미니는 재생 단추, 장 이름, 진행선만 남기고 시간과 펼침 표시를 숨긴다."""
-    _check_portrait_bar(browser, width, font, time_shown, timer=False)
-
-
-@pytest.mark.only_browser("chromium")
-@pytest.mark.parametrize("width, font, time_shown", [
-    (320, 16, False),  # 타이머 표시가 없으면 시간을 보이는 폭이다
-    (320, 24, False),
-    (375, 16, True),
-    (375, 18, False),
-    (414, 18, True),
-    (440, 24, False),
-], ids=["320px-16px", "320px-24px", "375px-16px", "375px-18px", "414px-18px", "440px-24px"])
-def test_portrait_bar_with_timer_keeps_the_timer(browser, width, font, time_shown):
-    """타이머가 켜져 있으면 바는 펼침 표시 앞에 달과 남은 분을 보인다. 그만큼 장 이름이 좁아지므로 6rem보다 좁아질 때 시간을 먼저
-    숨기고, 타이머 표시는 남긴다. 스크롤로 줄인 미니도 타이머 표시를 남긴다(설계 continuous-audio §4). 표시는 가장 긴 「120분」이다."""
-    _check_portrait_bar(browser, width, font, time_shown, timer=True)
-
-
-def _check_portrait_bar(browser, width, font, time_shown, *, timer):
-    one_row = _one_row_height(browser)
+@pytest.mark.parametrize("width, font", [(320, 24), (320, 16), (375, 18), (430, 24)],
+                         ids=["320px-24px", "320px-16px", "375px-18px", "430px-24px"])
+def test_portrait_bar_keeps_play_and_line(browser, width, font):
+    """세로의 오디오 바에는 재생 단추와 진행선만 있다(ADR-100 §1). 재생 단추는 지름 40px의 원이고 누르는 자리는 44px이다. 진행선은
+    바의 세로 가운데에 있다. 글자 크기와 폭에 상관없이 둘 다 바 안에 있고, 장 이름, 시간, 타이머 표시는 없다. 스크롤로 줄인 미니도
+    같다."""
     ctx, page = _portrait_bar(browser, width, font)
-    if timer:
-        page.evaluate(_TIMER_BADGE_ON)
-        page.wait_for_timeout(100)
-    b = page.evaluate(_BAR_BOXES)
-    bar, time, title = b["#audio-bar"], b[".audio-time"], b[".audio-title"]
-    assert b[".audio-player"]["over"] <= 1 and bar["right"] <= width, b
-    assert abs(bar["height"] - one_row) <= 2, (one_row, b)
-    shown = (".audio-play-btn", ".audio-title", ".audio-line", ".audio-open-icon") + ((".audio-timer-badge",) if timer else ())
-    for part in shown:
-        assert _inside(b[part], bar), (part, b)
-    assert (time["display"] != "none") == time_shown, b
-    if time_shown:
-        assert time["over"] <= 1 and _inside(time, bar), b
-        assert title["width"] >= 6 * font - 0.5, b
-
-    # Scroll-collapsed mini (ADR-030 §5): play, the chapter's name, the line and a timer that is on inside the pill; no
-    # time, no chevron.
-    page.evaluate("() => { document.body.classList.add('tabbar-collapsed'); document.querySelector('#tab-dock').classList.add('collapsed'); }")
-    page.wait_for_timeout(400)
-    b = page.evaluate(_BAR_BOXES)
-    assert b[".audio-player"]["over"] <= 1, b
-    for part in (".audio-play-btn", ".audio-title", ".audio-line") + ((".audio-timer-badge",) if timer else ()):
-        assert _inside(b[part], b["#audio-bar"]), (part, b)
-    assert b[".audio-time"]["display"] == "none" and b[".audio-open-icon"]["display"] == "none", b
+    assert page.evaluate("() => document.querySelectorAll('#audio-bar :is(.audio-title, .audio-time, .audio-timer-badge, .audio-open-icon)').length") == 0
+    for collapsed in (False, True):
+        if collapsed:
+            page.evaluate("() => { document.body.classList.add('tabbar-collapsed'); document.querySelector('#tab-dock').classList.add('collapsed'); }")
+            page.wait_for_timeout(400)
+        b = page.evaluate(_BAR_BOXES)
+        bar = b["#audio-bar"]
+        assert b[".audio-player"]["over"] <= 1 and bar["right"] <= width, b
+        for part in (".audio-play-btn", ".audio-line"):
+            assert _inside(b[part], bar), (collapsed, part, b)
+        line = b[".audio-line"]
+        assert abs((line["top"] + line["bottom"]) / 2 - (bar["top"] + bar["bottom"]) / 2) <= 1.5, (collapsed, b)
+        # The scroll-collapsed mini sits between the tab circle and the search circle: at 320px its line is about 70px.
+        assert line["width"] >= (60 if collapsed else 100), (collapsed, b)
+        play = page.evaluate(_PLAY_CIRCLE)
+        assert play == {"box": [44, 44], "clip": "content-box", "circle": 40, "radius": "50%"}, play
     ctx.close()
 
 
@@ -607,21 +555,22 @@ def test_머리말의_오디오는_들은_구간을_모으지_않는다(browser)
     ctx.close()
 
 
-# ── 단순한 바와 플레이어 시트(ADR-073 §5, 설계 continuous-audio §4) ──
-# 바에는 재생 단추와 장 이름, 시간을 보이는 단추 하나가 있고, 그 단추가 플레이어 시트를 연다. 재생 위치와 속도는 시트에 있다.
+# ── 단순한 바와 플레이어 시트(ADR-073 §5, ADR-100 §1) ──
+# 바에는 재생 단추와 진행선을 둔 단추 하나가 있고, 그 단추가 플레이어 시트를 연다. 장 이름, 시간, 재생 위치와 속도는 시트에 있다.
 
 
-def test_바는_장_이름과_시간을_보이고_시트_열기를_읽는다(browser):
+def test_바는_재생_단추와_진행선만_보이고_시트_열기를_읽는다(browser):
+    """장 이름과 지난 시간은 바에 보이지 않고 열기 단추의 이름으로 읽는다(ADR-100 §1). 진행선은 재생 위치만큼 칠한다."""
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
     page.wait_for_selector("#audio-bar .audio-open-btn")
-    expect(page.locator("#audio-bar .audio-title")).to_have_text("창세기 1장")
+    expect(page.locator("#audio-bar .audio-open-btn")).to_have_text("")
     expect(page.locator("#audio-bar .audio-open-btn")).to_have_attribute("aria-label", "플레이어 열기, 창세기 1장, 0초 지남")
     page.evaluate("""() => {
       Object.defineProperty(window.__audio, 'currentTime', { value: 83, writable: true, configurable: true });
       window.__audio.dispatchEvent(new Event('timeupdate'));
     }""")
     expect(page.locator("#audio-bar .audio-open-btn")).to_have_attribute("aria-label", "플레이어 열기, 창세기 1장, 1분 23초 지남")
-    expect(page.locator("#audio-bar .audio-time")).to_have_text("1:23 / 1:40")
+    assert page.evaluate("() => document.querySelector('#audio-bar .audio-line').style.getPropertyValue('--fill')") == "83%"
     ctx.close()
 
 
@@ -639,7 +588,6 @@ def test_열기_단추에_포커스가_있는_동안은_이름을_매초_바꾸�
     page.evaluate(set_time, 84)
     page.wait_for_timeout(100)
     expect(btn).to_have_attribute("aria-label", "플레이어 열기, 창세기 1장, 1분 23초 지남")
-    expect(page.locator("#audio-bar .audio-time")).to_have_text("1:24 / 1:40")
     page.evaluate("() => document.activeElement.blur()")
     expect(btn).to_have_attribute("aria-label", "플레이어 열기, 창세기 1장, 1분 24초 지남")
     ctx.close()
@@ -725,24 +673,6 @@ def test_덜_끌어_놓은_시트는_내용_높이로_돌아가고_길게_끌면
     assert abs(page.evaluate(height) - rest) < 1, (page.evaluate(height), rest)
     drag(rest - 100)   # released at 100px, under 20vh
     page.wait_for_selector("#audio-sheet", state="hidden")
-    ctx.close()
-
-
-def test_큰_화면에서는_시트가_오른쪽_패널이다(browser):
-    ctx = browser.new_context(service_workers="block", viewport={"width": 1024, "height": 768})
-    ctx.add_init_script("localStorage.clear();")
-    ctx.add_init_script(_STUB_AUDIO)
-    page = ctx.new_page()
-    page.route("**/data/audio/**", lambda route: route.fulfill(status=404))
-    page.goto(f"{BASE}/gen/1")
-    page.wait_for_selector("article.chapter-text .verse")
-    open_player_sheet(page)
-    page.wait_for_timeout(400)   # the slide-in ends
-    box = page.evaluate("() => { const r = document.getElementById('audio-sheet').getBoundingClientRect(); return { top: r.top, right: r.right }; }")
-    assert abs(box["right"] - 1024) < 1, box
-    # 상단 바와 제목 줄 아래 12px에서 시작한다. 제목 줄 오른쪽 끝의 단추를 가리지 않는다(ADR-097 §2. 자리는 #1012가 다시 정한다)
-    bar_bottom = page.evaluate("() => document.getElementById('sticky-group').getBoundingClientRect().bottom")
-    assert abs(box["top"] - (bar_bottom + 12)) < 2, (box, bar_bottom)
     ctx.close()
 
 

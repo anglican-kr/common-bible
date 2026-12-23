@@ -60,7 +60,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    *   (`route({ followsAudio })`), and that `anyOverlayShown({ exceptFollowsAudio })` does not count (ADR-073 §3).
    * @property {(() => boolean) | null} [staysOnNavigate]  Asked by a route change (closeAllOverlays) with the new address
    *   already in place: true keeps the open panel open over the new screen. The PC's bookmark panel stays while the reader
-   *   moves inside the Bible tab (ADR-097 §7).
+   *   moves inside the Bible tab (ADR-097 §7). Also asked when a blocking overlay opens: true keeps a non-blocking one
+   *   open under it (the large layout's player, ADR-100 §7).
    * @property {(() => (HTMLElement | null)) | null} [returnFocusFallback]  Where focus goes on close when the element it
    *   would go back to has left the page or is hidden (a screen redrawn under a panel that stayed open).
    * @property {SidePanelOptions | null} [sidePanel]  On the large layout the panel is the floating right panel (ADR-097 §3-§6).
@@ -307,12 +308,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       _sideMode = sidePanel ? sidePanelMode(sidePanel) : null;
       _modal = _sideMode ? _sideMode === "cover" : typeof modal === "function" ? modal() : modal;
       // One right panel at a time (ADR-097 §3): opening one closes another that is open, a docked one too. The large
-      // layout's player sheet stands on the same right edge (#1012 gives it its own place): a panel closes it, and it closes
-      // a panel, so one never hides under the other.
-      const rightSide = (/** @type {{ relayout: unknown, followsAudio: boolean }} */ e) => !!e.relayout || e.followsAudio;
-      if (_sideMode || (followsAudio && isLargeLayout())) {
+      // layout's player is not one of them: it floats over the screen, or on the PC stands above the panel on the same
+      // right edge (ADR-100 §6), so neither closes the other.
+      if (_sideMode) {
         for (const entry of _overlayRegistry) {
-          if (entry.controller !== controller && entry.controller.isOpen && rightSide(entry)) entry.controller.close();
+          if (entry.controller !== controller && entry.controller.isOpen && entry.relayout) entry.controller.close();
         }
       }
       // One layer at a time: a blocking overlay closes any open non-blocking one first. The small layout's drop-down
@@ -323,7 +323,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       // folder, the chapter picker) open over it and leave it open (ADR-097 §9).
       if (_modal) {
         for (const entry of _overlayRegistry) {
-          if (entry.controller !== controller && entry.controller.isOpen && !entry.blocking() && !entry.controller.sideMode) {
+          // The large layout's player stays as well (ADR-100 §7): it is kept over every screen it plays on (staysOnNavigate).
+          if (entry.controller !== controller && entry.controller.isOpen && !entry.blocking() && !entry.controller.sideMode
+            && !(entry.staysOnNavigate?.())) {
             entry.controller.close();
           }
         }
@@ -512,6 +514,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
   // ── The right panel's second column (ADR-097 §4, §11) ──
   // `side-docked` on the root while an open right panel stands beside the screen; CSS lays the screen out in what is left.
+  // The PC's player docked on the right edge (ADR-100 §6) takes the same second column while the window is that wide.
+  let _playerDocked = false;
   // An open or a close moves the screen there and back in the time and curve the panel slides in and out with: the new
   // layout is set at once (the lines wrap once, not on every frame) and the screen is moved from where it was with a
   // transform (FLIP). A resize or a turn of the tablet sets it at once. Where the screen narrows beside the panel (a window
@@ -521,14 +525,14 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * edge), the ribbon at the reading column's right end. */
   // While it moves (0.25s in, 0.4s out) the screen has a transform and so is the containing block of fixed elements inside it: none
   // is shown then but the month table's preview of a day (calendar.js `.cal-peek`), which a hover shows.
-  const SHIFTED = "main#app, #lect-tabs-slot .top-tabs, #division-tabs-slot .top-tabs, #chapter-ribbon, #audio-bar";
+  const SHIFTED = "main#app, #lect-tabs-slot .top-tabs, #division-tabs-slot .top-tabs, #chapter-ribbon, #audio-bar, #audio-sheet[data-place='float']";
   /** @type {Animation[]} */
   let _shiftAnims = [];
 
   /** @param {boolean} [animate] */
   function syncDockedRoot(animate = false) {
     const docked = _overlayRegistry.some(({ panel, controller, relayout }) =>
-      relayout && controller.isOpen && panel.isConnected && panel.dataset.sideMode === "dock");
+      relayout && controller.isOpen && panel.isConnected && panel.dataset.sideMode === "dock") || (_playerDocked && isTwoColumn());
     const root = document.documentElement;
     // The screen may wrap its lines anew where it narrows beside the panel: the chapter and the lectionary keep the line read
     // at the top where it was (routing.js `holdReadingPlace`). Their move is horizontal only, so this works under it.
@@ -546,8 +550,10 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     const from = moving.map((el) => el.getBoundingClientRect().left);
     for (const a of _shiftAnims) a.cancel();
     _shiftAnims = [];
-    // Placed before the class goes on. Going off, the places stay: the panel slides out from where it stood.
+    // Placed before the class goes on. Going off on a close, the places stay: the panel slides out from where it stood. Going
+    // off as the window narrows (no slide), they go: a panel or player still at the right edge stands 12px from it again.
     if (docked) placeTwoColumns();
+    else if (!animate) for (const name of TWO_COLUMN_VARS) root.style?.removeProperty?.(name);
     root.classList.toggle("side-docked", docked);
     window.dispatchEvent?.(new Event("layout:change"));
     if (!moving.length) return;
@@ -565,6 +571,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
   /** The least space between the screen's column and the panel beside it (ADR-097 §4). */
   const TWO_COLUMN_GAP = 40;
+  const TWO_COLUMN_VARS = ["--two-col-left", "--two-col-right", "--two-col-panel-right", "--two-col-panel-edge"];
 
   /**
    * Where the screen and the docked panel stand (ADR-097 §4), set as the root's `--two-col-*` (css/style.css). The screen's
@@ -581,7 +588,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     const app = typeof document.getElementById === "function" ? document.getElementById("app") : null;
     const entry = _overlayRegistry.find(({ panel, controller, relayout }) =>
       relayout && controller.isOpen && panel.isConnected && panel.dataset.sideMode === "dock");
-    if (!app || !entry || typeof root.style?.setProperty !== "function") return;
+    // The PC's docked player stands where a right panel does, with or without one under it (ADR-100 §6): the same width.
+    if (!app || (!entry && !_playerDocked) || typeof root.style?.setProperty !== "function") return;
     const vw = root.clientWidth;
     const rootStyle = getComputedStyle(root);
     const edge = parseFloat(rootStyle.getPropertyValue("--side-panel-gap")) || 12;
@@ -667,6 +675,17 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     panel.addEventListener("animationcancel", finish);
     timer = setTimeout(finish, sideMotion("out").duration + 100);
     return stop;
+  }
+
+  /**
+   * The player is docked on the PC's right edge, or no longer (audio-sheet.js, ADR-100 §6): the screen moves into the
+   * left column as for a docked panel when the window is two columns wide, with the same motion (FLIP above).
+   * @param {boolean} on
+   */
+  function setPlayerDocked(on) {
+    if (_playerDocked === on) return;
+    _playerDocked = on;
+    syncDockedRoot(true);
   }
 
   // Crossing either width sets the open right panel's mode again (ADR-097 §6): rotating an iPad (820 ↔ 1180px) or resizing
@@ -890,7 +909,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     confirmRow.addEventListener?.("change", (e) => orderConfirmButtons(e.matches));
   }
 
-  return { createOverlay, closeAllOverlays, whenNoOverlayOpen, anyOverlayOpen, anyOverlayShown, attachSheetDrag, attachSheetResize };
+  return { createOverlay, closeAllOverlays, whenNoOverlayOpen, anyOverlayOpen, anyOverlayShown, attachSheetDrag, attachSheetResize, setPlayerDocked };
 })();
 
 // ESM module marker (ADR-019). No runtime effect; signals TypeScript that
