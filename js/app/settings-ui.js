@@ -1564,10 +1564,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   // 2026-12-24, #1080). 누르면 줄을 다시 그리지 않고 그 자리에서 고친다(`updateFontSizeRow`, `updateThemeRow`). 포커스가 누른 단추에 남는다.
 
   /**
-   * The 글자 크기 row: 「가-」, the size in pt, 「가+」 (ADR-101 §6, 사용자 결정 2026-12-24, #1080). There is no reset: with five
+   * The 글자 크기 row: 「가-」, the size, 「가+」 (ADR-101 §6, 사용자 결정 2026-12-24, #1080). There is no reset: with five
    * steps the default is at most three presses away. The middle cell is not a button; it shows the root's px, which the
-   * body text (`.chapter-text`, 1rem) is drawn at, written as pt (an iOS pt is a CSS px). A screen reader reads the size
-   * once, in the group's name (「글자 크기 18pt」, `aria-labelledby` the name and the cell); the cell itself is hidden from
+   * body text (`.chapter-text`, 1rem) is drawn at, as a bare number (no unit). A screen reader reads the size
+   * once, in the group's name (「글자 크기 18」, `aria-labelledby` the name and the cell); the cell itself is hidden from
    * it, and a press announces the new size. A press changes the row in place (`updateFontSizeRow`), not by drawing the
    * surface again: focus stays on the button, so the group's name is not read again on top of the announcement.
    * @returns {HTMLElement}
@@ -1591,7 +1591,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       updateFontSizeRow(sizeRow);
       // At the end of the range the pressed button is disabled, which drops focus to the page: the other one takes it
       if (btn.disabled && hadFocus) (btn === btnMinus ? btnPlus : btnMinus).focus();
-      announce(`글자 크기 ${ns}pt`);
+      announce(`글자 크기 ${ns}`);
     };
     btnMinus.addEventListener("click", () => press(btnMinus, -1));
     btnPlus.addEventListener("click", () => press(btnPlus, 1));
@@ -1604,7 +1604,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   /**
-   * Show the stored size in a 글자 크기 row (its pt cell and which end is disabled). The row's own presses call it, and the
+   * Show the stored size in a 글자 크기 row (its number cell and which end is disabled). The row's own presses call it, and the
    * 글자 패널 when a size comes from another device while it is open (type-panel.js).
    * @param {Element} row
    */
@@ -1612,7 +1612,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const size = loadFontSize();
     const idx = FONT_SIZES.indexOf(size);
     const value = row.querySelector(".settings-size-value");
-    if (value) value.textContent = `${size}pt`;
+    if (value) value.textContent = String(size);
     const [minus, plus] = /** @type {HTMLButtonElement[]} */ ([...row.querySelectorAll(".settings-size-group > button")]);
     if (minus) minus.disabled = idx <= 0;
     if (plus) plus.disabled = idx >= FONT_SIZES.length - 1;

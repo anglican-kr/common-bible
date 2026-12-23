@@ -2164,7 +2164,7 @@ export interface AppSettings {
   fillSelect: (select: HTMLSelectElement, options: SelectOption[], value: string) => void;
   /** 「모양」의 앞 네 줄(글자 크기, 화면 글꼴, 본문 글꼴과 그 안내, 테마). 장 화면의 글자 패널도 같은 줄을 쓴다(ADR-101 §6). 누르면 줄을 그 자리에서 고친다. */
   makeAppearanceRows: () => HTMLElement[];
-  /** 글자 크기 줄에 저장된 크기를 보인다(가운데의 pt 값과 양 끝 단추의 쓸 수 없음). 열린 글자 패널이 다른 기기의 크기를 받을 때 부른다. */
+  /** 글자 크기 줄에 저장된 크기를 보인다(가운데의 크기 숫자와 양 끝 단추의 쓸 수 없음). 열린 글자 패널이 다른 기기의 크기를 받을 때 부른다. */
   updateFontSizeRow: (row: Element) => void;
   /** 테마 줄에서 저장된 테마의 단추를 눌린 것으로 보인다. 열린 글자 패널이 다른 기기의 테마를 받을 때 부른다. */
   updateThemeRow: (row: Element) => void;
