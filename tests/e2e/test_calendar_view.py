@@ -5,9 +5,9 @@
 탭 복원 · 좁은 화면 넘침 · 데스크톱 입구)을 검증한다.
 
   ① 탭 — 홈 다음 두 번째, 누르면 작은 화면은 오늘 줄의 목록, 큰 화면은 이번 달(ADR-058 §1)
-  ② 달 이동 — 이전/다음/오늘이 링크(뒤로 가기 · 주소 그대로)
-  ③ 큰 화면의 칸 → 목록의 그날 줄 → 전례독서, 탭 → 그 줄(ADR-058 §1)
-  ④ 칸의 이름 · 색 점 · 링크 이름(사용자 결정 2026-10-15 의 날짜 예 — 링크 이름은 칸에 보이는 이름 그대로)
+  ② 달 이동 — 이전/다음/오늘이 링크(뒤로 가기 · 주소 그대로). 큰 화면의 월간 표는 주 단위로 이어 스크롤한다(ADR-093 §1)
+  ③ 큰 화면의 칸 → 그날의 전례독서(ADR-093 §3), 미리 보기
+  ④ 칸의 이름 · 색 점 · 다른 성인 · 독서 · 링크 이름(ADR-093 §2, 링크 이름은 칸에 보이는 글 그대로)
   ⑤ 탭 복원 — 다른 탭에 다녀오면 마지막 캘린더 화면, 독서에서 누르면 그 날, 목록에서는 오늘 줄, 월간에서는 이번 달 · 수정 키 클릭은 새 탭 몫
   ⑥ 320px 폭에서 가로 넘침 없음(1.6.0 달력의 넘침 재발 방지)
   ⑦ 잘못된 달 · 자료 실패 · 데스크톱 상단 바의 입구(탭과 같은 곳으로)
@@ -71,7 +71,14 @@ def _open(page, path):
 
 
 def _cell(page, date):
-    return page.locator(f".cal-grid a.cal-cell[href='/calendar/list/{date}']")
+    """월간 표에서 그날의 칸(링크). 칸은 그날의 전례독서로 간다(ADR-093 §3)."""
+    return page.locator(f".cal-grid a.cal-cell[data-date='{date}']")
+
+
+def _week_under_weekdays(page, date):
+    """월간 표에서 그날이 있는 주의 위쪽과, 상단 바 아래에 고정된 요일 머리의 아래쪽의 거리(ADR-093 §1). 0이면 그 주가 요일 머리 바로 아래다."""
+    return page.evaluate("""d => { const a = document.querySelector(`.cal-week-row > .cal-cell[data-date="${d}"]`);
+        return a.closest('li.cal-week-row').getBoundingClientRect().top - document.querySelector('.cal-weekdays').getBoundingClientRect().bottom; }""", date)
 
 
 def _this_month():
@@ -117,13 +124,16 @@ def test_calendar_tab_is_second_and_opens_todays_row(mobile_context):
 
 
 def test_desktop_calendar_opens_this_month_with_today_marked(desktop_context):
-    """큰 화면의 /calendar는 이번 달의 월간이고, 오늘 칸은 목록의 오늘 줄로 간다(주소에 날짜가 없다)."""
+    """큰 화면의 /calendar는 이번 달의 월간 표이고, 이번 달 1일이 있는 주가 요일 머리 바로 아래다(ADR-093 §1). 오늘 칸은 오늘의 전례독서로 가고
+    탭은 시각으로 고른다(ADR-093 §3)."""
     page = desktop_context.new_page()
     _open(page, "calendar")
     assert page.url == f"{BASE}/calendar"
+    today = _this_month()[0]
+    assert abs(_week_under_weekdays(page, today.replace(day=1).isoformat())) <= 2
     current = page.locator(".cal-grid a.cal-cell[aria-current='date']")
     assert current.count() == 1
-    assert current.get_attribute("href") == "/calendar/list"
+    assert current.get_attribute("href") == f"/lectionary/{today.isoformat()}?office=auto"
     assert current.get_attribute("aria-label").startswith("오늘, ")
     assert page.title() == f"{_this_month()[1]} 캘린더 — Via Media"
 
@@ -154,45 +164,204 @@ def test_month_nav_links_step_months_and_back_returns(desktop_context):
     page.wait_for_selector(".lect-day", timeout=20_000)
 
 
-def test_grid_is_six_weeks_from_sunday(desktop_context):
-    """2026년 10월 — 9.27(일)부터 11.7(토)까지 42칸, 앞뒤 달 칸은 흐리게 · 이름 없이 · 링크는 그대로."""
+def test_month_table_is_continuous_weeks_from_sunday_under_a_sticky_weekday_head(desktop_context):
+    """2026년 10월 — 큰 화면의 월간 표는 일요일부터 한 주가 한 줄이고 주가 끊김 없이 이어진다. 달 사이에 빈 줄이나 달 이름 줄이 없다. 1일이 있는
+    주(9.27-10.3)가 요일 머리 바로 아래이고, 요일 머리는 스크롤해도 상단 바 아래에 남는다. 제목의 달이 아닌 날(9.27-9.30)은 흐리지만 내용은 모두
+    적고, 그날의 전례독서로 가는 링크다. 1일 칸은 「10월 1일」처럼 달을 함께 적는다(ADR-093 §1, §2)."""
     page = desktop_context.new_page()
     _open(page, "calendar/2026-10")
-    hrefs = page.eval_on_selector_all(".cal-grid tbody td > .cal-cell", "els => els.map(e => e.getAttribute('href'))")
-    assert len(hrefs) == 42
-    assert hrefs[0] == "/calendar/list/2026-09-27" and hrefs[-1] == "/calendar/list/2026-11-07"
-    first = page.locator(".cal-grid tbody td > .cal-cell").first
+    assert page.url == f"{BASE}/calendar/2026-10"
+    weeks = page.evaluate("""() => [...document.querySelectorAll('.cal-week-rows > li')].map((li) => ({
+        cls: li.className, date: li.dataset.date, cells: [...li.children].map((c) => c.dataset.date) }))""")
+    assert len(weeks) >= 13, len(weeks)   # 주소의 주 앞의 넷과 뒤의 여덟은 처음부터 그린다
+    assert all(w["cls"] == "cal-week-row" and len(w["cells"]) == 7 and w["cells"][0] == w["date"] for w in weeks), weeks
+    days = [datetime.date.fromisoformat(d) for w in weeks for d in w["cells"]]
+    assert days[0].weekday() == 6 and all((b - a).days == 1 for a, b in zip(days, days[1:]))   # 일요일부터 하루씩 이어진다
+    assert page.evaluate("""() => { const h = document.querySelector('.cal-grid > .cal-weekdays');
+        return [h.getAttribute('aria-hidden'), [...h.children].map((e) => e.textContent)]; }""") == ["true", ["일", "월", "화", "수", "목", "금", "토"]]
+    assert abs(_week_under_weekdays(page, "2026-10-01")) <= 2
+    first = _cell(page, "2026-09-27")
     assert "cal-cell--out" in first.get_attribute("class")
-    assert first.locator(".cal-name").count() == 0
-    assert page.eval_on_selector_all(".cal-grid thead th", "els => els.map(e => e.textContent)") == ["일", "월", "화", "수", "목", "금", "토"]
+    assert first.locator(".cal-name").inner_text() == "연중26주"   # 흐린 날도 내용을 적는다
+    assert first.locator(".cal-readings").count() == 1
+    assert first.get_attribute("href") == "/lectionary/2026-09-27?office=auto"
+    assert "cal-cell--out" not in _cell(page, "2026-10-01").get_attribute("class")
+    assert _cell(page, "2026-10-01").locator(".cal-date").inner_text() == "10월 1일"
+    assert _cell(page, "2026-10-02").locator(".cal-date").inner_text() == "2"
+    assert _cell(page, "2026-11-01").locator(".cal-date").inner_text() == "11월 1일"
+    assert "cal-cell--out" in _cell(page, "2026-11-01").get_attribute("class")
+    # 요일 머리는 스크롤해도 상단 바 바로 아래에 고정된다
+    page.mouse.move(640, 500)
+    page.mouse.wheel(0, 300)
+    page.wait_for_timeout(600)
+    assert page.evaluate("""() => Math.abs(document.querySelector('.cal-weekdays').getBoundingClientRect().top
+        - document.getElementById('sticky-group').getBoundingClientRect().bottom)""") <= 1
 
 
 # ── ③ 칸 → 전례독서 → 위 단계 ──
 
-def test_cell_opens_the_row_of_the_day_and_the_tab_returns_there(desktop_context):
-    """큰 화면의 12월 25일 칸을 누르면 목록의 그날 줄이다(ADR-058 §1). 줄을 누르면 전례독서이고, 캘린더 탭은 마지막으로 쓴 보기(목록)의 그날
-    줄로 간다(사용자 결정 2026-11-30). 뒤로 가기는 월간이다. 오늘을 2026-11-17로 고정한다(12월 25일이 오늘이면 탭이 날짜 없는 오늘 줄로 간다)."""
+def test_cell_opens_the_lectionary_of_the_day_and_the_tab_returns_to_its_month(desktop_context):
+    """큰 화면의 12월 25일 칸을 누르면 목록을 거치지 않고 그날의 전례독서다(ADR-093 §3). 탭은 시각으로 고르고(낮 12시라 감사성찬례), 성탄대축일은
+    설정과 상관없이 예식문으로 연다(ADR-093 §6). 캘린더 탭은 마지막으로 쓴 보기(월간)의 그 날의 달로 간다(사용자 결정 2026-11-30). 뒤로 가기는
+    월간이고 누를 때 맨 위에 있던 주로 돌아온다(ADR-093 §1). 오늘을 2026-11-17로 고정한다."""
     page = desktop_context.new_page()
     _open(page, "calendar/2026-12")
+    _wheel_weeks(page, 2)   # 스크롤이 멈추면 주의 경계에 맞추고 맨 위 주를 기록에 남긴다
+    top = _top_week(page)
+    assert top["date"] == "2026-12-13" and abs(top["gap"]) <= 2, top
     _cell(page, "2026-12-25").click()
-    page.wait_for_url(f"{BASE}/calendar/list/2026-12-25")
-    page.wait_for_selector(".cal-rows", timeout=20_000)
-    page.wait_for_timeout(300)
-    assert abs(_row_top_under_head(page, "2026-12-25")) <= 2
-    page.go_back()
-    page.wait_for_url(f"{BASE}/calendar/2026-12")
-    page.wait_for_selector(".cal-grid")
-    page.go_forward()
-    page.wait_for_selector(".cal-rows")
-    _press(page, 'li[data-date="2026-12-25"] a.cal-row')
-    page.wait_for_url("**/lectionary/2026-12-25")
+    page.wait_for_url(f"{BASE}/lectionary/2026-12-25?rite=1")
     page.wait_for_selector(".lect-day", timeout=20_000)
     assert page.inner_text(".lect-day") == "성탄 낮"
     assert page.locator("#page-title .title-home-btn").count() == 0   # 성서 목록의 입구는 상단 바의 「성서」 탭이다(ADR-043 §3)
     assert page.get_attribute("#page-title .lect-date time", "datetime") == "2026-12-25"
+    assert page.get_attribute("#tab-bar [data-tab='calendar']", "aria-current") == "page"
+    page.go_back()
+    page.wait_for_url(f"{BASE}/calendar/2026-12")
+    page.wait_for_selector(".cal-grid")
+    page.wait_for_timeout(300)
+    back = _top_week(page)
+    assert back["date"] == top["date"] and abs(back["gap"]) <= 2, (top, back)
+    page.go_forward()
+    page.wait_for_selector(".lect-day", timeout=20_000)
     page.locator("#header-calendar").click()
-    page.wait_for_url(f"{BASE}/calendar/list/2026-12-25")
+    page.wait_for_url(f"{BASE}/calendar/2026-12")
     page.wait_for_selector(".cal-month:has-text('2026년 12월')")
+
+
+PEEK_STATE = """() => { const p = document.getElementById('cal-peek'); const r = p.getBoundingClientRect();
+    return { shown: !p.hidden, role: p.getAttribute('role'), text: p.innerText, left: r.left, right: r.right, top: r.top,
+             described: [...document.querySelectorAll('.cal-week-row > a.cal-cell[aria-describedby="cal-peek"]')].map((a) => a.dataset.date) }; }"""
+
+
+def _cell_box(page, date):
+    return page.evaluate("""d => { const r = document.querySelector(`.cal-grid a.cal-cell[data-date="${d}"]`).getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, x: r.left + r.width / 2, y: r.top + r.height / 2 }; }""", date)
+
+
+def test_hovering_a_cell_previews_its_list_row_and_esc_hides_it_in_place(desktop_context):
+    """마우스를 칸에 올리고 잠깐 두면 칸 옆에 그날의 목록 줄을 작은 창으로 보인다. 칸에 적지 않은 아침기도와 저녁기도의 장절도 있다. 창은 칸의
+    설명이다(`aria-describedby`). 칸 위를 잠깐 지나가기만 하면 열지 않는다. 칸에서 창으로 옮겨도 닫히지 않고, 칸과 창을 모두 벗어나면 닫힌다. Esc는
+    창만 닫고 마우스와 화면은 그대로이며 같은 칸에서 다시 열지 않는다. 창을 누르면 그날의 전례독서로 간다(ADR-093 §3, WCAG 1.4.13)."""
+    page = desktop_context.new_page()
+    _open(page, "calendar/2026-12")
+    cell = _cell_box(page, "2026-12-09")
+    page.mouse.move(cell["x"], cell["y"])
+    page.wait_for_timeout(100)
+    assert page.evaluate(PEEK_STATE)["shown"] is False   # 지나가기만 하면 열지 않는다
+    page.wait_for_timeout(400)
+    peek = page.evaluate(PEEK_STATE)
+    assert peek["shown"] and peek["role"] == "tooltip" and peek["described"] == ["2026-12-09"], peek
+    assert "아침기도" in peek["text"] and "저녁기도" in peek["text"], peek
+    assert abs(peek["left"] - (cell["right"] - 1)) <= 1, (peek, cell)   # 칸 오른쪽에 붙인다
+    # 칸에서 창으로 옮겨도 닫히지 않는다
+    page.mouse.move(peek["left"] + 20, peek["top"] + 20, steps=4)
+    page.wait_for_timeout(400)
+    assert page.evaluate(PEEK_STATE)["shown"] is True
+    # 칸과 창을 모두 벗어나면 닫힌다
+    head = page.locator(".cal-weekdays").bounding_box()
+    page.mouse.move(head["x"] + 10, head["y"] + head["height"] / 2, steps=4)
+    page.wait_for_timeout(400)
+    peek = page.evaluate(PEEK_STATE)
+    assert peek["shown"] is False and peek["described"] == [], peek
+    # Esc는 창만 닫는다. 마우스가 그 칸에 있어도 다시 열지 않는다
+    page.mouse.move(cell["x"], cell["y"])
+    page.wait_for_function("() => !document.getElementById('cal-peek').hidden")
+    url, y = page.url, page.evaluate("scrollY")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(500)
+    assert page.evaluate(PEEK_STATE)["shown"] is False
+    assert (page.url, page.evaluate("scrollY")) == (url, y)
+    # 다른 칸으로 옮기면 다시 연다. 창을 누르면 그날의 전례독서다
+    other = _cell_box(page, "2026-12-10")
+    page.mouse.move(other["x"], other["y"])
+    page.wait_for_function("() => !document.getElementById('cal-peek').hidden")
+    assert page.evaluate(PEEK_STATE)["described"] == ["2026-12-10"]
+    peek = page.evaluate(PEEK_STATE)
+    page.mouse.move(peek["left"] + 20, peek["top"] + 20, steps=4)
+    page.mouse.click(peek["left"] + 20, peek["top"] + 20)
+    page.wait_for_url("**/lectionary/2026-12-10*")
+    page.wait_for_selector(".lect-day", timeout=20_000)
+
+
+def test_keyboard_focus_on_a_cell_previews_its_list_row_and_esc_keeps_the_focus(desktop_context):
+    """키보드로 칸에 초점을 두면 마우스 없이도 미리 보기가 열린다. Esc는 창만 닫고 초점은 그 칸에 남는다. 다음 칸으로 옮기면 그 칸의 줄이다. 초점이
+    표를 떠나면 닫힌다(ADR-093 §3, WCAG 1.4.13)."""
+    page = desktop_context.new_page()
+    _open(page, "calendar/2026-12")
+    page.keyboard.press("Shift")   # 마지막 입력을 키보드로 해 둔다(`:focus-visible`)
+    _cell(page, "2026-12-08").focus()
+    page.keyboard.press("Tab")
+    page.wait_for_function("() => !document.getElementById('cal-peek').hidden")
+    peek = page.evaluate(PEEK_STATE)
+    assert peek["described"] == ["2026-12-09"] and "아침기도" in peek["text"], peek
+    assert page.evaluate("document.activeElement.dataset.date") == "2026-12-09"
+    url = page.url
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(200)
+    assert page.evaluate(PEEK_STATE)["shown"] is False
+    assert page.evaluate("document.activeElement.dataset.date") == "2026-12-09"
+    assert page.url == url
+    page.keyboard.press("Tab")
+    page.wait_for_function("() => !document.getElementById('cal-peek').hidden")
+    assert page.evaluate(PEEK_STATE)["described"] == ["2026-12-10"]
+    page.evaluate("() => document.querySelector('#page-title .cal-title-btn').focus()")
+    page.wait_for_timeout(200)
+    assert page.evaluate(PEEK_STATE)["shown"] is False
+
+
+def _top_week(page):
+    """월간 표에서 요일 머리 바로 아래에 있는 주의 일요일. 주의 경계에 맞춰 멈췄으면 그 주의 위쪽이 요일 머리의 아래쪽에 있다."""
+    return page.evaluate("""() => { const head = document.querySelector('.cal-weekdays').getBoundingClientRect().bottom;
+        const li = [...document.querySelectorAll('li.cal-week-row')].find((r) => r.getBoundingClientRect().bottom > head + 2);
+        return { date: li.dataset.date, gap: li.getBoundingClientRect().top - head }; }""")
+
+
+def _wheel_weeks(page, n):
+    """휠을 한 칸씩 `n`번 굴린다(음수면 위로). 휠은 움직인 쪽의 다음 주에서 멈추므로 한 번에 한 주다(ADR-093 §1)."""
+    page.mouse.move(640, 450)
+    for _ in range(abs(n)):
+        page.mouse.wheel(0, 100 if n > 0 else -100)
+        page.wait_for_timeout(500)
+
+
+def test_month_table_scrolls_on_and_the_bar_and_address_follow_the_most_visible_month(desktop_context):
+    """2026년 12월 — 표를 휠로 내리면 주의 경계에 맞춰 멈춘다. 제목의 달은 화면에 가장 많이 보이는 달이라, 한 주 내려도 12월이고 네 주 내리면
+    1월이다. 제목이 바뀌면 그 달이 아닌 날을 흐리게 그리고, 스크롤이 멈추면 방문 기록을 늘리지 않고 주소를 그 달로 바꾼다. 아래 끝이 가까워지면 주를
+    더하고, 멈춘 뒤 그린 주가 26주를 넘으면 먼 주를 내린다(ADR-093 §1)."""
+    page = desktop_context.new_page()
+    _open(page, "calendar/2026-12")
+    length = page.evaluate("history.length")
+    last = page.evaluate("() => document.querySelector('li.cal-week-row:last-child').dataset.date")
+    assert _top_week(page)["date"] == "2026-11-29"
+    _wheel_weeks(page, 1)
+    top = _top_week(page)
+    assert top["date"] == "2026-12-06" and abs(top["gap"]) <= 2, top
+    assert _shown_month(page) == "2026년 12월" and page.url == f"{BASE}/calendar/2026-12"
+    _wheel_weeks(page, 3)
+    top = _top_week(page)
+    assert top["date"] == "2026-12-27" and abs(top["gap"]) <= 2, top
+    _wait_month(page, "2027년 1월")
+    page.wait_for_url(f"{BASE}/calendar/2027-01")
+    assert page.title().startswith("2027년 1월 캘린더")
+    assert "cal-cell--out" in _cell(page, "2026-12-31").get_attribute("class")
+    assert "cal-cell--out" not in _cell(page, "2027-01-01").get_attribute("class")
+    assert page.evaluate("history.length") == length
+    _wheel_weeks(page, -4)
+    _wait_month(page, "2026년 12월")
+    page.wait_for_url(f"{BASE}/calendar/2026-12")
+    assert "cal-cell--out" not in _cell(page, "2026-12-31").get_attribute("class")
+    # 내려 갈수록 아래에 주를 더하고, 그린 주는 26주를 넘지 않는다
+    page.mouse.move(640, 450)
+    for _ in range(12):
+        page.mouse.wheel(0, 600)
+        page.wait_for_timeout(150)
+    # 멈춘 뒤에 내린다
+    page.wait_for_function("() => document.querySelectorAll('li.cal-week-row').length <= 26", timeout=5000)
+    state = page.evaluate("""() => { const rows = [...document.querySelectorAll('li.cal-week-row')];
+        return { n: rows.length, first: rows[0].dataset.date, last: rows[rows.length - 1].dataset.date }; }""")
+    assert state["last"] > last and state["first"] > "2026-11-01", (last, state)
+    assert abs(_top_week(page)["gap"]) <= 2
 
 
 def test_reading_belongs_to_the_calendar_tab(mobile_context):
@@ -201,7 +370,7 @@ def test_reading_belongs_to_the_calendar_tab(mobile_context):
     page = mobile_context.new_page()
     _open_list(page, "calendar/list/2026-12-25")
     _press(page, 'li[data-date="2026-12-25"] a.cal-row')
-    page.wait_for_url("**/lectionary/2026-12-25")
+    page.wait_for_url(f"{BASE}/lectionary/2026-12-25?rite=1")   # 성탄대축일은 예식문으로 연다(ADR-093 §6)
     page.wait_for_selector(".lect-day", timeout=20_000)
     assert page.locator("#page-title a.lect-datenav-btn[aria-label='전날']").is_visible()
     assert page.get_attribute("#tab-bar [data-tab='calendar']", "aria-current") == "page"
@@ -212,42 +381,57 @@ def test_reading_belongs_to_the_calendar_tab(mobile_context):
 
 # ── ④ 칸의 이름 · 색 점 · 링크 이름 ──
 
-def test_cells_show_one_name_colour_dots_and_full_label(desktop_context):
-    """2026년 9월 — 9.29 미카엘(설립 기념일은 칸에 없다) · 9.18 추계재 자색 · 9.16 추계재(니니안은 칸에 적지 않는다) 자 · 백 · 9.13 주일 「연중24주」 · 9.2 이름 없는 평일."""
+def test_cells_show_one_name_colour_dots_other_saints_readings_and_full_label(desktop_context):
+    """2026년 9월 — 9.29 미카엘(설립 기념일은 다른 성인의 줄) · 9.18 추계재 자색 · 9.16 추계재(니니안은 다른 성인의 줄) 자 · 백 · 9.13 주일
+    「연중24주」 · 9.2 이름 없는 평일. 칸에는 날짜와 그 오른쪽의 색 점, 이름 하나, 다른 성인 한 줄, 감사성찬례의 장절을 적고, 링크 이름에는 그
+    모두를 싣는다(ADR-093 §2, WCAG 2.5.3)."""
     page = desktop_context.new_page()
     _open(page, "calendar/2026-09")
 
+    def text(date, part):
+        loc = _cell(page, date).locator(part)
+        return loc.inner_text().replace("\xa0", " ") if loc.count() else ""
+
     def name(date):
-        loc = _cell(page, date).locator(".cal-name")
-        return loc.inner_text() if loc.count() else ""
+        return text(date, ".cal-name")
 
     def dots(date):
         return page.eval_on_selector_all(
-            f".cal-grid a.cal-cell[href='/calendar/list/{date}'] .cal-dot",
+            f".cal-grid a.cal-cell[data-date='{date}'] .cal-cell-head .cal-dot",
             "els => els.map(e => [...e.classList].find(c => c.startsWith('lit-swatch--')).slice(12))")
 
     assert name("2026-09-29") == "성 미카엘과 모든 천사들"
     assert dots("2026-09-29") == ["white"]
-    assert _cell(page, "2026-09-29").get_attribute("aria-label") == "9월 29일 화요일, 성 미카엘과 모든 천사들, 백색"
+    # 다른 성인의 줄은 목록 줄의 그 밖의 줄(기념일 등)이고 가운뎃점으로 잇는다(ADR-093 §2)
+    assert text("2026-09-29", ".cal-others") == "대한성공회 설립기념일"   # 날짜로 시작하는 설립일 안내는 기리는 이가 아니다
+    assert text("2026-09-29", ".cal-readings") == "창세 28:10-17 · 시편 103:19-22 · 묵시 12:7-12 · 요한 1:47-51"
+    assert _cell(page, "2026-09-29").get_attribute("aria-label") == (
+        "9월 29일 화요일, 성 미카엘과 모든 천사들, 백색, 대한성공회 설립기념일, "
+        "감사성찬례 창세 28:10-17, 시편 103:19-22, 묵시 12:7-12, 요한 1:47-51")
     assert name("2026-09-18") == "추계재" and dots("2026-09-18") == ["violet"]
     # 링크 이름은 칸에 보이는 이름 그대로 — 대표(연중 24주 금요일)가 아니라(WCAG 2.5.3, PR #348 리뷰)
-    assert _cell(page, "2026-09-18").get_attribute("aria-label") == "9월 18일 금요일, 추계재, 자색"
-    # 주요축일이 아닌 성인 축일(니니안)은 칸에 적지 않는다(사용자 결정 2026-12-02). 사계재 날이라 「추계재」다
+    assert _cell(page, "2026-09-18").get_attribute("aria-label") == "9월 18일 금요일, 추계재, 자색, 감사성찬례 1고린 15:12-20, 시편 17:1-8, 루가 8:1-3"
+    # 주요축일이 아닌 성인 축일(니니안)은 이름 자리에 적지 않고(사용자 결정 2026-12-02) 다른 성인의 줄에 적는다. 사계재 날이라 이름은 「추계재」다
     assert name("2026-09-16") == "추계재" and dots("2026-09-16") == ["violet", "white"]
-    assert _cell(page, "2026-09-16").get_attribute("aria-label").endswith(", 자색 · 백색")
+    assert text("2026-09-16", ".cal-others") == "니니안"
+    assert _cell(page, "2026-09-16").get_attribute("aria-label").startswith("9월 16일 수요일, 추계재, 자색 · 백색, 니니안, 감사성찬례 ")
     assert name("2026-09-13") == "연중24주"
-    assert _cell(page, "2026-09-13").get_attribute("aria-label") == "9월 13일 일요일, 연중24주, 녹색"
-    assert name("2026-09-02") == ""
-    assert _cell(page, "2026-09-02").get_attribute("aria-label") == "9월 2일 수요일, 연중 22주 수요일, 녹색"
+    assert _cell(page, "2026-09-13").get_attribute("aria-label").startswith("9월 13일 일요일, 연중24주, 녹색, 요한 크리소스톰, 감사성찬례 연속 독서 ")
+    assert name("2026-09-02") == "" and text("2026-09-02", ".cal-others") == ""
+    assert _cell(page, "2026-09-02").get_attribute("aria-label") == "9월 2일 수요일, 연중 22주 수요일, 녹색, 감사성찬례 1고린 3:1-9, 시편 62, 루가 4:38-44"
     # 칸 이름에 괄호 설명은 없고, 전체 이름은 title 로
     assert _cell(page, "2026-09-21").locator(".cal-name").get_attribute("title") == "사도 성 마태오(복음사가)"
+    # 날짜와 색 점은 첫 줄에 나란히 있다
+    assert page.evaluate("""() => { const h = document.querySelector('.cal-grid a.cal-cell[data-date="2026-09-29"] .cal-cell-head');
+        const d = h.querySelector('.cal-date').getBoundingClientRect(), c = h.querySelector('.cal-dots').getBoundingClientRect();
+        return c.left >= d.right && c.top < d.bottom && c.bottom > d.top; }""")
     # 성인 축일이 둘이고 색이 다른 2.14(발렌틴 적색, 키릴과 메토디우스 백색)는 두 성인의 색이고 「또는」으로 읽는다(사용자 결정 2026-12-01, known-issues §92)
     _open(page, "calendar/2026-02")
     assert dots("2026-02-14") == ["red", "white"]
-    assert _cell(page, "2026-02-14").get_attribute("aria-label").endswith(", 적색 또는 백색")
-    # 성인이 둘인 날은 한 사람만 칸에 적지 않는다. 링크 이름은 그날의 평일 이름이다(사용자 결정 2026-12-02)
+    # 성인이 둘인 날은 한 사람만 이름 자리에 적지 않는다. 링크 이름은 그날의 평일 이름이다(사용자 결정 2026-12-02). 두 사람은 다른 성인의 줄이다
     assert name("2026-02-14") == ""
-    assert _cell(page, "2026-02-14").get_attribute("aria-label") == "2월 14일 토요일, 연중 5주 토요일, 적색 또는 백색"
+    assert text("2026-02-14", ".cal-others") == "발렌틴 · 키릴과 메토디우스"
+    assert _cell(page, "2026-02-14").get_attribute("aria-label").startswith("2월 14일 토요일, 연중 5주 토요일, 적색 또는 백색, 발렌틴, 키릴과 메토디우스, 감사성찬례 ")
 
 
 def test_christmas_day_is_one_feast_name_in_the_calendar(desktop_context, mobile_context):
@@ -256,7 +440,11 @@ def test_christmas_day_is_one_feast_name_in_the_calendar(desktop_context, mobile
     page = desktop_context.new_page()
     _open(page, "calendar/2026-12")
     assert _cell(page, "2026-12-25").locator(".cal-name").inner_text() == "성탄대축일"
-    assert _cell(page, "2026-12-25").get_attribute("aria-label") == "12월 25일 금요일, 성탄대축일, 백색"
+    # 따로 드리는 감사성찬례마다 그 이름을 작게 적고 장절을 적는다(ADR-093 §2)
+    assert _cell(page, "2026-12-25").locator(".cal-reading-note").all_inner_texts() == ["성탄 밤", "성탄 새벽", "성탄 낮"]
+    assert _cell(page, "2026-12-25").get_attribute("aria-label") == (
+        "12월 25일 금요일, 성탄대축일, 백색, 감사성찬례 성탄 밤 이사 9:1-6, 시편 96, 디도 2:11-14, 루가 2:1-14, 15-20, "
+        "감사성찬례 성탄 새벽 이사 62:6-12, 시편 97, 디도 3:4-7, 루가 2:1-7, 8-20, 감사성찬례 성탄 낮 이사 52:7-10, 시편 98, 히브 1:1-4, 5-12, 요한 1:1-14")
     page = mobile_context.new_page()
     _open_list(page, "calendar/list/2026-12-25")
     row = _row(page, "2026-12-25")
@@ -274,8 +462,8 @@ def test_advent_sunday_marks_the_new_liturgical_year(desktop_context):
     assert mark.inner_text() == "나해"
     assert mark.get_attribute("title") == "나해 시작"
     assert cell.locator(".cal-name").inner_text() == "대림1주"
-    assert cell.get_attribute("aria-label") == "11월 29일 일요일, 대림1주, 나해 시작, 자색"
-    assert page.locator(".cal-mark").count() == 1
+    assert cell.get_attribute("aria-label").startswith("11월 29일 일요일, 대림1주, 나해 시작, 자색, 감사성찬례 ")
+    assert page.locator(".cal-mark").count() == 1   # 그려 둔 반년 남짓의 주에 전례년 첫날은 하나다
 
 
 # ── ⑤ 탭 복원 ──
@@ -408,7 +596,7 @@ def test_modifier_click_on_calendar_tab_leaves_this_page_alone(mobile_context):
     page = mobile_context.new_page()
     _open_list(page, "calendar/list/2026-12-25")
     _press(page, 'li[data-date="2026-12-25"] a.cal-row')
-    page.wait_for_url("**/lectionary/2026-12-25")
+    page.wait_for_url(f"{BASE}/lectionary/2026-12-25?rite=1")   # 성탄대축일은 예식문으로 연다(ADR-093 §6)
     page.wait_for_selector(".lect-day", timeout=20_000)
     page.locator("#tab-bar [data-tab='bookmarks']").click()
     page.wait_for_url("**/bookmarks")
@@ -774,19 +962,23 @@ def test_desktop_head_has_no_book_list_button_on_both_views(desktop_context):
     page.wait_for_selector(".book-list", timeout=20_000)
 
 
-def test_month_steps_start_the_new_month_at_the_top(desktop_context):
-    """달 이동은 스크롤해도 보이는 머리에 있다. 스크롤한 자리에서 다음 달을 누르면 새 달은 맨 위부터이고 포커스는 누른 단추에 남는다
-    (전례독서의 날짜 이동과 같다)."""
+def test_month_steps_put_the_first_week_of_the_new_month_under_the_weekdays(desktop_context):
+    """달 이동은 스크롤해도 보이는 머리에 있다. 스크롤한 자리에서 다음 달을 누르면 제목의 달의 다음 달을 새로 열고, 그 달 1일이 있는 주가 요일 머리
+    바로 아래다. 포커스는 누른 단추에 남는다(전례독서의 날짜 이동과 같다, ADR-093 §1)."""
     page = desktop_context.new_page()
     page.set_viewport_size({"width": 900, "height": 600})
     _open(page, "calendar/2026-12")
-    page.evaluate("document.querySelector('.calendar').style.minHeight = '1200px'")   # 스크롤할 만큼 길게 한다
-    page.evaluate("() => window.scrollTo({ top: 300, behavior: 'instant' })")
-    page.wait_for_function("() => window.scrollY > 100")
+    y = page.evaluate("scrollY")
+    page.mouse.move(450, 400)
+    page.mouse.wheel(0, 100)   # 한 주 아래로. 제목의 달은 그대로 12월이다
+    page.wait_for_function("y => scrollY > y + 20", arg=y)
+    page.wait_for_timeout(600)
+    assert _shown_month(page) == "2026년 12월"
     page.locator("#page-title a.lect-datenav-btn[data-focus-key='next']").click()
+    page.wait_for_url(f"{BASE}/calendar/2027-01")
     page.wait_for_selector(".cal-month:has-text('2027년 1월')")
     page.wait_for_timeout(200)
-    assert page.evaluate("() => window.scrollY") == 0
+    assert abs(_week_under_weekdays(page, "2027-01-01")) <= 2
     assert page.evaluate("() => document.activeElement.dataset.focusKey") == "next"
 
 
@@ -2011,12 +2203,12 @@ def test_back_to_the_list_returns_to_the_top_row_and_leaving_stops_the_list(mobi
     _scroll_down_until(page, "2027-01-15")
     page.wait_for_url(f"{BASE}/calendar/list/2027-01-15")
     _row(page, "2027-01-17").click()
-    page.wait_for_url("**/lectionary/2027-01-17")
+    page.wait_for_url("**/lectionary/2027-01-17?rite=1")   # 주일은 예식문으로 연다(ADR-093 §6)
     page.wait_for_selector(".lect-day", timeout=20_000)
     page.wait_for_timeout(400)
     assert page.locator(".cal-month").count() == 0
     assert page.locator("#page-title .lect-date time").get_attribute("datetime") == "2027-01-17"
-    assert page.url.endswith("/lectionary/2027-01-17")   # 낡은 목록이 주소를 덮어쓰지 않는다
+    assert page.url.endswith("/lectionary/2027-01-17?rite=1")   # 낡은 목록이 주소를 덮어쓰지 않는다
     page.go_back()
     page.wait_for_url(f"{BASE}/calendar/list/2027-01-15")
     page.wait_for_selector(".cal-rows")
@@ -2387,16 +2579,24 @@ def test_desktop_list_keeps_focus_on_today_when_the_bar_redraws(desktop_context)
     assert page.evaluate("() => document.activeElement.classList.contains('lect-today')")
 
 
-def test_only_the_list_loads_the_lectionary_tables(desktop_context):
-    """줄의 글을 정하려고 목록은 독서 묶음을 받는다. 월간은 받지 않는다(ADR-038 §2)."""
+def test_month_and_list_load_the_lectionary_tables_once(desktop_context):
+    """월간 표는 칸의 독서와 미리 보기에 쓰려고 목록과 같이 감사성찬례 독서 묶음과 성무일과 독서 표를 받는다. 같은 자료라 목록으로 바꿔도 더 받지
+    않고, 표를 스크롤하는 동안에도 받지 않는다(ADR-093 §1 「자료」. ADR-038 §2의 「월간은 받지 않는다」를 대체했다)."""
     page = desktop_context.new_page()
     urls = []
     page.on("request", lambda r: urls.append(r.url))
     _open(page, "calendar/2026-12")
-    assert not any("eucharist-readings" in u for u in urls)
+    count = lambda name: sum(name in u for u in urls)
+    assert (count("eucharist-readings"), count("office-readings")) == (1, 1), urls
+    page.mouse.move(640, 400)
+    for _ in range(6):
+        page.mouse.wheel(0, 400)
+        page.wait_for_timeout(150)
+    page.wait_for_timeout(500)
     page.locator("#page-title .title-view-btn").click()
     page.wait_for_selector(".cal-rows", timeout=20_000)
-    assert any("eucharist-readings" in u for u in urls)
+    page.wait_for_timeout(300)
+    assert (count("eucharist-readings"), count("office-readings")) == (1, 1), urls
 
 
 def test_list_failure_screens(mobile_context):
@@ -2430,18 +2630,22 @@ def test_list_fits_narrow_screens_with_large_text(mobile_context):
 # ── ⑪ 날짜 고르기(ADR-038 §2 「날짜 고르기」) ──
 
 def _picker(page):
-    """열린 판의 머리 글, 지금 보는 칸, 포커스, 칸 수, ‹ ›를 누를 수 있는지. 닫혔으면 None. 작은 화면에서 달력이 열린 동안 머리(제목과 ‹ ›)는
-    상단 바에 있다(ADR-062 §3). 날 판의 제목은 표기 셋(ADR-062 §4) 가운데 보이는 것을 읽는다."""
+    """열린 판의 이름, 머리 글, 눌린 머리 단추, 지금 보는 칸, 포커스, 칸 수, ‹ ›를 누를 수 있는지. 닫혔으면 None. 작은 화면에서 달력이 열린 동안
+    머리(해와 달의 두 단추와 ‹ ›)는 상단 바에 있다(ADR-062 §3).
+    `title`은 판의 이름이다. 날 판은 「2027년 1월」, 달 판은 「2027년」, 해 판은 「2016-2027년」이고 바꾼 단계나 쪽을 알릴 때 읽는 글이다(`dataset.text`).
+    `head`는 머리의 두 단추에 보이는 글을 띄어 이은 것(「2027년 1월」)이다. 해 단추는 표기가 둘(「2027년」, 「27년」)이라 보이는 것만 읽는다
+    (ADR-093 §5). `pressed`는 눌린 단추(`year`, `month`)이고 없으면 None이다."""
     return page.evaluate("""() => {
       const p = document.querySelector('.cal-picker');
       if (!p || p.hidden || p.classList.contains('drop-closing')) return null;
       const name = (n) => n && (n.getAttribute('href') || n.textContent);
       const steps = document.querySelectorAll('.cal-picker-step');
-      const head = document.querySelector('.cal-picker-title:not([hidden])');
-      const len = [...head.querySelectorAll('.fit-len')].find((e) => e.getClientRects().length);
+      const head = document.querySelector('.cal-picker-ym');
+      const texts = [...head.querySelectorAll('.cal-picker-chip > span')].filter((e) => e.getClientRects().length).map((e) => e.textContent);
+      const pressed = head.querySelector('.cal-picker-chip[aria-pressed="true"]');
       // 판이 미끄러지는 동안 띠에는 앞뒤 쪽도 있다. 지금 쪽(누를 수 있는 쪽)을 읽는다(ADR-058 §3)
       const shown = p.querySelector('.cal-picker-page:not([inert])');
-      return { title: (len ?? head).textContent,
+      return { title: head.dataset.text, head: texts.join(' '), pressed: pressed ? pressed.dataset.step : null,
                current: name(shown.querySelector('[aria-current="true"]')),
                focus: p.contains(document.activeElement) ? name(document.activeElement) : null,
                cells: shown.querySelectorAll('.cal-picker-day, .cal-picker-cell').length,
@@ -2625,8 +2829,9 @@ def test_list_icon_drops_the_month_calendar_and_pushes_the_list_below_it(mobile_
     _open_picker(page)
     state = _picker(page)
     # 28일과 첫 주, 마지막 주를 채운 앞뒤 달의 날(1월 31일, 3월 1-6일)
-    assert state == {"title": "2027년 2월", "current": "/calendar/list/2027-02-01", "focus": "/calendar/list/2027-02-01",
-                     "cells": 35, "prev": True, "next": True, "expanded": "true"}, state
+    # 머리는 해와 달의 두 단추이고 날 판에서는 어느 쪽도 눌려 있지 않다(ADR-093 §5)
+    assert state == {"title": "2027년 2월", "head": "2027년 2월", "pressed": None, "current": "/calendar/list/2027-02-01",
+                     "focus": "/calendar/list/2027-02-01", "cells": 35, "prev": True, "next": True, "expanded": "true"}, state
     assert page.evaluate("scrollY") == y   # 여는 동안 스크롤하지 않는다
     assert page.url == f"{BASE}/calendar/list/2027-02-01"
     place = page.evaluate("""() => { const bar = document.getElementById('sticky-group').getBoundingClientRect().bottom;
@@ -2688,7 +2893,7 @@ def test_the_stuck_week_label_tucks_under_the_divider_without_a_gap(mobile_conte
     moved = page.evaluate(measure)
     assert moved["frac"] != state["frac"], (state, moved)
     assert abs(moved["head"]) < 0.01 and abs(moved["backing"]) < 0.01, moved
-    _press(page, "#page-title button.cal-picker-title")   # 날 판(다섯 주)에서 달 판(세 줄)으로 줄어든다. 머리는 상단 바에 있다
+    _press(page, "#page-title .cal-picker-chip[data-step='month']")   # 날 판(다섯 주)에서 달 판(세 줄)으로 줄어든다. 머리는 상단 바에 있다
     page.wait_for_timeout(60)
     gap = page.evaluate("""() => { const app = document.getElementById('app'); const back = document.querySelector('.drop-backing');
         const push = [...app.getAnimations(), ...back.getAnimations()]; push.forEach(a => a.pause());
@@ -2811,7 +3016,7 @@ def test_settings_from_another_device_redraw_the_list_under_the_open_calendar(mo
     # 달력의 머리는 다시 그린 상단 바에 그대로 있다(ADR-062 §3, 코드 리뷰 2026-11-28. 전에는 목록이 새 줄을 그리기 전에 머리를 옛 줄에 넣어,
     # 상단 바에 목록의 달과 그 ‹ ›가 돌아왔다)
     assert page.evaluate("""() => { const bar = document.getElementById('page-title');
-        const head = bar.querySelector(':scope > .lect-bar-title > button.cal-picker-title');
+        const head = bar.querySelector(':scope > .lect-bar-title > .cal-picker-ym');
         return !!head && head.getClientRects().length > 0 && bar.querySelectorAll(':scope > .lect-bar-title > .cal-picker-step').length === 2
           && !bar.querySelector('.lect-date').getClientRects().length; }""")
     _press(page, ".cal-picker-trigger")   # 새로 그린 아이콘으로 닫는다
@@ -2930,42 +3135,58 @@ def test_dropped_calendar_starts_under_the_status_bar_and_fits_320px(browser):
         ctx.close()
 
 
-def test_picker_title_steps_up_to_months_and_years_and_back_down(mobile_context):
-    """판은 한 번에 한 단계만 보인다. 날 판의 머리를 누르면 달 판, 달 판의 머리를 누르면 해 판(열두 해)이다. 해를 고르면 그해의 달 판,
-    목록에서 달을 고르면 그달의 날 판으로 내려간다. 내려간 판은 처음 칸에 포커스를 둔다."""
+def test_picker_chips_open_the_year_and_month_panels_and_go_back_down(mobile_context):
+    """판은 한 번에 한 단계만 보인다. 머리는 해와 달의 두 단추이고, 누른 단추가 눌린 상태가 되어 그 단계의 판을 보인다. 「2027년」은 해 판(열두 해),
+    「2월」은 달 판이다. 눌린 단추를 다시 누르면 날 판으로 돌아간다. 해 판에서도 머리는 두 단추이고 열두 해의 범위는 판의 이름으로만 읽힌다. 해를
+    고르면 그해의 달 판, 목록에서 달을 고르면 그달의 날 판으로 내려간다. 내려간 판은 처음 칸에 포커스를 둔다(ADR-093 §5)."""
     page = mobile_context.new_page()
     _open_list(page, "calendar/list/2027-02-01")
     _open_picker(page)
-    _press(page, "#page-title button.cal-picker-title")   # 작은 화면에서 달력의 머리는 상단 바에 있다(ADR-062 §3)
+    year, month = "#page-title .cal-picker-chip[data-step='year']", "#page-title .cal-picker-chip[data-step='month']"   # 작은 화면에서 머리는 상단 바에 있다(ADR-062 §3)
+    assert (page.get_attribute(year, "aria-label"), page.get_attribute(month, "aria-label")) == ("2027년, 해 고르기", "2월, 달 고르기")
+    assert (page.get_attribute(year, "aria-pressed"), page.get_attribute(month, "aria-pressed")) == ("false", "false")
+    _press(page, month)
     page.wait_for_timeout(150)
     state = _picker(page)
-    assert (state["title"], state["cells"], state["current"]) == ("2027년", 12, "2월"), state
-    assert page.get_attribute("#page-title button.cal-picker-title", "aria-label") == "2027년, 해 고르기"
+    assert (state["title"], state["head"], state["pressed"], state["cells"], state["current"]) == ("2027년", "2027년 2월", "month", 12, "2월"), state
+    assert page.get_attribute(month, "aria-pressed") == "true"
     assert page.locator(".cal-picker-body a").count() == 0   # 목록의 달은 판 안에서 내려가는 단추다
-    _press(page, "#page-title button.cal-picker-title")
+    _press(page, month)   # 눌린 단추를 다시 누르면 날 판이다
     page.wait_for_timeout(150)
     state = _picker(page)
-    assert (state["title"], state["cells"], state["current"]) == ("2023-2034년", 12, "2027"), state
-    assert page.locator("button.cal-picker-title").is_hidden()   # 해 판의 머리는 글자만
-    assert page.locator("#page-title span.cal-picker-title").is_visible()
+    assert (state["title"], state["pressed"], state["cells"], state["current"]) == ("2027년 2월", None, 35, "/calendar/list/2027-02-01"), state
+    _press(page, year)   # 날 판에서 바로 해 판으로 간다
+    page.wait_for_timeout(150)
+    state = _picker(page)
+    assert (state["title"], state["head"], state["pressed"], state["cells"], state["current"]) == ("2023-2034년", "2027년 2월", "year", 12, "2027"), state
+    assert page.locator("#page-title .cal-picker-ym .cal-picker-chip:visible").count() == 2   # 해 판의 머리도 두 단추다
+    assert "2023" not in page.inner_text("#page-title")
     _press(page, ".cal-picker button[data-year='2030']")
     page.wait_for_timeout(150)
     state = _picker(page)
-    assert (state["title"], state["focus"]) == ("2030년", "1월"), state
+    assert (state["title"], state["head"], state["pressed"], state["focus"]) == ("2030년", "2030년 2월", "month", "1월"), state
     _press(page, ".cal-picker button[data-month='12']")
     page.wait_for_timeout(150)
     state = _picker(page)
     # 31일과 마지막 주를 채운 다음 달의 날 넷(1-4일). 작은 화면의 달력은 앞뒤 달의 날을 흐리게 둔다(ADR-058 §3)
-    assert (state["title"], state["cells"], state["focus"]) == ("2030년 12월", 35, "/calendar/list/2030-12-01"), state
+    assert (state["title"], state["head"], state["pressed"], state["cells"], state["focus"]) == ("2030년 12월", "2030년 12월", None, 35, "/calendar/list/2030-12-01"), state
+    _press(page, year)
+    page.wait_for_timeout(150)
+    _press(page, year)   # 해 판에서 눌린 해 단추를 다시 누르면 날 판이다
+    page.wait_for_timeout(150)
+    state = _picker(page)
+    assert (state["title"], state["pressed"]) == ("2030년 12월", None), state
 
 
 def test_month_title_opens_the_month_picker_as_a_popover_and_goes_to_the_month(desktop_context):
-    """월간의 달 제목은 달 판을 연다. 마우스를 쓰는 넓은 화면에서는 제목 아래 팝오버이고 뒤를 가리지 않는다. 달은 그 달로 가는 링크다."""
+    """월간의 달 제목은 달 판을 연다. 마우스를 쓰는 넓은 화면에서는 제목 아래 팝오버이고 뒤를 가리지 않는다. 달은 그 달로 가는 링크다. 월간에서 연
+    판에는 날 판이 없어, 달 단추는 눌린 채로 있고 다시 눌러도 달 판이다. 해 단추는 해 판이고 다시 누르면 달 판으로 돌아온다(ADR-093 §5)."""
     page = desktop_context.new_page()
     _open(page, "calendar/2027-02")
     _open_picker(page)
     state = _picker(page)
-    assert (state["title"], state["current"], state["focus"]) == ("2027년", "/calendar/2027-02", "/calendar/2027-02"), state
+    assert (state["title"], state["head"], state["pressed"], state["current"], state["focus"]) == (
+        "2027년", "2027년 2월", "month", "/calendar/2027-02", "/calendar/2027-02"), state
     assert page.get_attribute(".cal-title-btn", "aria-label") == "2027년 2월, 해와 달 고르기"
     assert page.get_attribute(".cal-picker", "aria-label") == "해와 달 고르기"   # 판의 이름도 제목 단추가 알리는 일과 같다
     box = page.evaluate("""() => { const p = document.querySelector('.cal-picker').getBoundingClientRect();
@@ -2978,6 +3199,19 @@ def test_month_title_opens_the_month_picker_as_a_popover_and_goes_to_the_month(d
     # 팝오버는 테두리가 있어 작은 화면 달력의 구분선을 긋지 않는다
     assert page.evaluate("getComputedStyle(document.querySelector('.cal-picker'), '::after').content") == "none"
     assert page.locator(".cal-picker-close").count() == 0   # 「닫기」 단추는 없다(사용자 결정 2026-11-28)
+    # 눌린 달 단추를 다시 눌러도 달 판이다. 해 단추는 해 판이고, 다시 누르면 달 판이다
+    _press(page, ".cal-picker .cal-picker-chip[data-step='month']")
+    page.wait_for_timeout(150)
+    state = _picker(page)
+    assert (state["title"], state["pressed"], state["cells"]) == ("2027년", "month", 12), state
+    _press(page, ".cal-picker .cal-picker-chip[data-step='year']")
+    page.wait_for_timeout(150)
+    state = _picker(page)
+    assert (state["title"], state["pressed"]) == ("2023-2034년", "year"), state
+    _press(page, ".cal-picker .cal-picker-chip[data-step='year']")
+    page.wait_for_timeout(150)
+    state = _picker(page)
+    assert (state["title"], state["pressed"], state["current"]) == ("2027년", "month", "/calendar/2027-02"), state
     _press(page, ".cal-picker .cal-picker-step >> nth=1")
     page.wait_for_timeout(150)
     assert _picker(page)["title"] == "2028년"
@@ -3130,7 +3364,7 @@ def test_the_list_follows_the_calendar_height_with_the_same_motion(mobile_contex
     gap = lambda: _under_calendar(page, "2026-12-15")
     first = gap()
     moving = "() => document.getElementById('app').getAnimations().some((a) => a.playState === 'running')"
-    _press(page, "#page-title button.cal-picker-title")   # 날 판(다섯 주)에서 달 판(세 줄)으로. 머리는 상단 바에 있다
+    _press(page, "#page-title .cal-picker-chip[data-step='month']")   # 날 판(다섯 주)에서 달 판(세 줄)으로. 머리는 상단 바에 있다
     page.wait_for_timeout(40)
     assert page.evaluate(moving)
     page.wait_for_timeout(400)
@@ -3225,7 +3459,7 @@ def test_dropped_calendar_fits_a_short_screen_and_scrolls_only_its_cells(mobile_
     state = page.evaluate("""() => { const p = document.querySelector('.cal-picker').getBoundingClientRect();
         const b = document.querySelector('.cal-picker-body'); const br = b.getBoundingClientRect();
         const cur = document.querySelector('.cal-picker-body [aria-current="true"]').getBoundingClientRect();
-        const head = document.querySelector('#page-title button.cal-picker-title').getBoundingClientRect();
+        const head = document.querySelector('#page-title .cal-picker-ym').getBoundingClientRect();
         return { top: p.top, bottom: p.bottom, h: innerHeight, scrolls: b.scrollHeight > b.clientHeight,
                  headIn: head.top >= 0 && head.bottom <= p.top + 1, curIn: cur.top >= br.top - 1 && cur.bottom <= br.bottom + 1 }; }""")
     assert state["top"] >= 0 and state["bottom"] <= state["h"] + 1, state
@@ -3341,14 +3575,15 @@ def test_picker_steps_stop_at_the_ends_of_the_calendar(desktop_context):
     page.keyboard.press("Escape")
     _open(page, "calendar/9999-12")
     _open_picker(page)
-    _press(page, ".cal-picker button.cal-picker-title")
+    _press(page, ".cal-picker .cal-picker-chip[data-step='year']")
     page.wait_for_timeout(150)
     state = _picker(page)
     assert (state["title"], state["next"]) == ("9988-9999년", False), state
 
 
 def test_picker_works_with_the_keyboard(desktop_context):
-    """키보드로 제목 단추를 열면 지금 보는 칸에 포커스가 가고, Tab과 Shift+Tab은 판 안에서만 돈다. 끝에서 처음으로 돌아온다. 이번 달은 날짜 없이 `/calendar`다. Enter로 고르면 그 달로 가고 제목 단추에 포커스가 돌아온다."""
+    """키보드로 제목 단추를 열면 지금 보는 칸에 포커스가 가고, Tab과 Shift+Tab은 판 안에서만 돈다. 끝에서 처음으로 돌아온다. 판 안의 Tab 차례는
+    머리의 해와 달 단추, ‹ ›, 칸이다(ADR-093 §5). 이번 달은 날짜 없이 `/calendar`다. Enter로 고르면 그 달로 가고 제목 단추에 포커스가 돌아온다."""
     page = desktop_context.new_page()
     _open(page, "calendar/2026-11")
     page.evaluate("() => document.querySelector('.cal-title-btn').focus({ preventScroll: true })")
@@ -3364,7 +3599,14 @@ def test_picker_works_with_the_keyboard(desktop_context):
         page.keyboard.press("Tab")
         assert page.evaluate(inside)
         seen.add(page.evaluate("document.activeElement.className"))
-    assert "cal-picker-title" in seen   # 마지막 칸에서 Tab을 누르면 머리의 단추로 돌아온다
+    assert "cal-picker-chip" in seen   # 마지막 칸에서 Tab을 누르면 머리의 단추로 돌아온다
+    page.locator(".cal-picker .cal-picker-chip[data-step='year']").focus()
+    order = []
+    for _ in range(4):
+        order.append(page.evaluate("(e => e.dataset.step || e.getAttribute('href') || e.className)(document.activeElement)"))
+        page.keyboard.press("Tab")
+    assert order == ["year", "month", "cal-picker-step", "cal-picker-step"], order
+    assert page.evaluate("document.activeElement.closest('.cal-picker-body') !== null")
     for _ in range(20):
         page.keyboard.press("Shift+Tab")
         assert page.evaluate(inside)
@@ -3441,7 +3683,7 @@ def test_swiping_the_dropped_calendar_steps_like_the_arrows(browser):
     assert state is not None and state["title"] == "2027년 1월", state
     assert page.url == url
     # 달 판에서는 한 해씩이다
-    _tap(page, "#page-title button.cal-picker-title")
+    _tap(page, "#page-title .cal-picker-chip[data-step='month']")
     page.wait_for_timeout(150)
     _swipe(page, cdp, ".cal-picker-body", -150)
     assert _picker(page)["title"] == "2028년"
@@ -3457,33 +3699,39 @@ def test_swiping_the_dropped_calendar_steps_like_the_arrows(browser):
 @pytest.mark.only_browser("chromium")
 def test_swiping_the_month_table_on_a_touch_screen_steps_the_month(browser):
     """큰 화면(iPad)의 월간 표를 손가락으로 왼쪽으로 쓸면 다음 달, 오른쪽으로 쓸면 이전 달이다. ‹ › 링크와 같은 주소로 가고 뒤로 가기로 돌아온다.
-    손가락이 놓인 칸의 목록으로 가지 않는다. 마우스로 끄는 것은 쓸어넘기기가 아니다."""
+    손가락이 놓인 칸의 전례독서로 가지 않는다. 마우스로 끄는 것은 쓸어넘기기가 아니다. 표는 위아래로 이어지므로(ADR-093 §1) 화면 가운데에서 쓴다."""
     ctx = browser.new_context(viewport={"width": 1180, "height": 820}, user_agent=IPAD_UA, is_mobile=True, has_touch=True)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     cdp = ctx.new_cdp_session(page)
+    x, y = 590, 500
+
+    def link_under_finger():
+        return page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.closest('a[href]')?.getAttribute('href') ?? null", [x, y])
+
     _open(page, "calendar/2027-02")
-    assert (_link_under_center(page, ".cal-grid") or "").startswith("/calendar/list/2027-02-")   # 칸 위에서 쓸기 시작한다
-    _swipe(page, cdp, ".cal-grid", -200)
+    assert (link_under_finger() or "").startswith("/lectionary/2027-02-")   # 칸 위에서 쓸기 시작한다
+    _swipe_at(page, cdp, x, y, -200)
     page.wait_for_url(f"{BASE}/calendar/2027-03")
     _wait_month(page, "2027년 3월")
     page.wait_for_timeout(200)
-    _swipe(page, cdp, ".cal-grid", 200)
+    _swipe_at(page, cdp, x, y, 200)
     page.wait_for_url(f"{BASE}/calendar/2027-02")
     _wait_month(page, "2027년 2월")
     page.go_back()
     page.wait_for_url(f"{BASE}/calendar/2027-03")
     _wait_month(page, "2027년 3월")
     page.wait_for_timeout(200)
-    # 세로로 움직이면 옮기지 않는다
-    _swipe(page, cdp, ".cal-grid", -60, -150)
+    # 세로로 움직이면 옮기지 않는다(표를 조금 스크롤할 뿐이라 제목의 달은 그대로다)
+    _swipe_at(page, cdp, x, y, -60, -150)
+    page.wait_for_timeout(600)
     assert page.url == f"{BASE}/calendar/2027-03"
     # 마우스로 끄는 것은 쓸어넘기기가 아니다. 칸은 링크라 끌면 브라우저가 링크 끌기로 가져가므로 링크가 아닌 요일 머리에서 끈다
-    box = page.locator(".cal-grid thead").bounding_box()
-    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-    page.mouse.move(x, y)
+    box = page.locator(".cal-grid .cal-weekdays").bounding_box()
+    mx, my = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(mx, my)
     page.mouse.down()
-    page.mouse.move(x - 200, y, steps=8)
+    page.mouse.move(mx - 200, my, steps=8)
     page.mouse.up()
     page.wait_for_timeout(300)
     assert page.url == f"{BASE}/calendar/2027-03"

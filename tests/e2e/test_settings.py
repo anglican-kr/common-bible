@@ -71,11 +71,13 @@ def test_popover_has_labeled_sections_in_order(browser):
         rite = lectionary.get_by_role("switch", name="전례/예식문 보기")
         assert rite.is_checked() is True
         row = lectionary.locator(".settings-toggle-row", has=page.get_by_role("switch", name="전례/예식문 보기"))
-        assert row.locator(".settings-toggle-caption").inner_text() == "감사성찬례와 성무일과를 예식문 전체로"
+        # 줄 아래 안내 글은 없고, 스위치는 설명을 가리키지 않는다(사용자 결정 2026-12-23, ADR-093 §6)
+        assert row.locator(".settings-toggle-caption").count() == 0
+        assert rite.get_attribute("aria-describedby") is None
         assert lectionary.locator(".settings-label:visible").all_inner_texts() == ["대체 독서 표시", "전례/예식문 보기", "요일별 송가", "해 질 때 저녁기도",
                                                                                    "소속교회", "세례명"]
         rite.click()
-        assert row.locator(".settings-toggle-caption").inner_text() == "본기도와 독서만"
+        assert row.locator(".settings-toggle-caption").count() == 0
         assert _ls(page, "bible-office-body") == "readings"
         assert lectionary.locator(".settings-label:visible").all_inner_texts() == ["대체 독서 표시", "전례/예식문 보기", "소속교회", "세례명"]
         appearance = pop.locator(".settings-section", has=page.locator("h2", has_text="모양"))

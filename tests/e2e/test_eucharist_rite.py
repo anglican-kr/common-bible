@@ -28,7 +28,10 @@ RITE_FILE = "**/data/lectionary/eucharist-rite.json"
 BODY_KEY = "bible-office-body"   # 설정 「전례/예식문 보기」. 감사성찬례와 성무일과가 함께 쓴다(ADR-086 §1)
 DAY = "lectionary/2026-12-20"   # 대림 4주일
 NEXT_DAY = "lectionary/2026-12-21"
+# 설정을 따르는 날. 주일과 성탄대축일은 설정과 상관없이 예식문으로 연다(ADR-093 §6)
+WEEKDAY = "lectionary/2026-12-22"
 NEXT_BTN = "#page-title a.lect-datenav-btn[aria-label='다음날']"
+PREV_BTN = "#page-title a.lect-datenav-btn[aria-label='전날']"
 
 
 def _open(page, path):
@@ -111,22 +114,22 @@ def test_one_switch_sets_both_tabs(mobile_context):
     """설정의 스위치 하나가 감사성찬례 탭과 아침기도, 저녁기도 탭을 함께 바꾼다. 켜면 설정을 따라 연 감사성찬례 탭이 예식문이 되고 아침기도 탭의
     링크도 `rite=1`이라 예식문으로 열린다. 끄면 설정을 따라 연 두 탭이 독서만으로 돌아간다(ADR-086 §1, ADR-059 §1)."""
     page = mobile_context.new_page()
-    _open(page, DAY)
+    _open(page, WEEKDAY)
     page.wait_for_selector(".lect-reading .verse", timeout=20_000)
     _choose_setting(page, "예식문 전체")
     page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
-    assert _here(page) == f"/{DAY}?rite=1"
+    assert _here(page) == f"/{WEEKDAY}?rite=1"
     assert page.evaluate(f"() => localStorage.getItem('{BODY_KEY}')") == "rite"
     assert page.evaluate("() => localStorage.getItem('bible-eucharist-body')") is None
-    morning = f"#lect-tabs-slot .lect-tab[href='/{DAY}?office=morning&rite=1']"
+    morning = f"#lect-tabs-slot .lect-tab[href='/{WEEKDAY}?office=morning&rite=1']"
     press_center(page, morning)
-    page.wait_for_url(f"{BASE}/{DAY}?office=morning&rite=1")
+    page.wait_for_url(f"{BASE}/{WEEKDAY}?office=morning&rite=1")
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
-    assert page.locator(f"#lect-tabs-slot .lect-tab[href='/{DAY}?rite=1']").count() == 1
+    assert page.locator(f"#lect-tabs-slot .lect-tab[href='/{WEEKDAY}?rite=1']").count() == 1
     _choose_setting(page, "독서만")
     page.wait_for_function("() => !document.querySelector('.rite-section') && document.querySelector('.lect-reading .verse')", timeout=20_000)
-    assert _here(page) == f"/{DAY}?office=morning"
-    assert page.locator(f"#lect-tabs-slot .lect-tab[href='/{DAY}']").count() == 1
+    assert _here(page) == f"/{WEEKDAY}?office=morning"
+    assert page.locator(f"#lect-tabs-slot .lect-tab[href='/{WEEKDAY}']").count() == 1
 
 
 def test_setting_opens_rite(mobile_context):
@@ -152,19 +155,19 @@ def test_following_entry_follows_a_changed_setting(mobile_context):
     """설정을 따라 연 화면은 설정을 「독서만」으로 바꾸면 독서만이 되고 주소에서 `rite`와 고른 값이 빠진다. 받은 링크(설정과 다른 형식)는
     설정을 바꿔도 주소 그대로다(ADR-086 §1, ADR-059 §1의 규칙)."""
     page = mobile_context.new_page()
-    _open(page, f"{DAY}?office=morning")
+    _open(page, f"{WEEKDAY}?office=morning")
     _set_body(page, "rite")
-    _open(page, f"{DAY}?office=morning")
-    press_center(page, "#lect-tabs-slot .lect-tab[href='/lectionary/2026-12-20?rite=1']")
+    _open(page, f"{WEEKDAY}?office=morning")
+    press_center(page, "#lect-tabs-slot .lect-tab[href='/lectionary/2026-12-22?rite=1']")
     page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
     press_center(page, ".rite-choice[aria-label='형식'] .lect-collect-num:not(.active)")
-    page.wait_for_url(f"{BASE}/{DAY}?rite=1&form=2")
+    page.wait_for_url(f"{BASE}/{WEEKDAY}?rite=1&form=2")
     page.wait_for_selector(".rite-choice[aria-label='형식'] .lect-collect-num.active:has-text('2형식')")
     _choose_setting(page, "독서만")
     _wait_readings(page)
-    assert _here(page) == f"/{DAY}"
+    assert _here(page) == f"/{WEEKDAY}"
     # 받은 링크: 설정이 「독서만」인데 예식문으로 연 주소는 설정을 오가도 그대로다
-    received = f"/{DAY}?rite=1&form=2"
+    received = f"/{WEEKDAY}?rite=1&form=2"
     _open_rite(page, received[1:])
     _choose_setting(page, "예식문 전체")
     page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
@@ -178,15 +181,15 @@ def test_synced_setting_redraws_the_tab(mobile_context):
     """다른 기기에서 동기화로 받은 `bible-office-body`가 바뀌면 설정을 따라 연 감사성찬례 탭을 그 형식으로 다시 그린다
     (routing.js `redrawIfSyncedSettingsChanged`)."""
     page = mobile_context.new_page()
-    _open(page, DAY)
+    _open(page, WEEKDAY)
     page.wait_for_selector(".lect-reading .verse", timeout=20_000)
     assert page.locator(".rite-part").count() == 0
     page.evaluate(f"() => {{ localStorage.setItem('{BODY_KEY}', 'rite'); window.redrawIfSyncedSettingsChanged(); }}")
     page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
-    assert _here(page) == f"/{DAY}?rite=1"
+    assert _here(page) == f"/{WEEKDAY}?rite=1"
     page.evaluate(f"() => {{ localStorage.setItem('{BODY_KEY}', 'readings'); window.redrawIfSyncedSettingsChanged(); }}")
     _wait_readings(page)
-    assert _here(page) == f"/{DAY}"
+    assert _here(page) == f"/{WEEKDAY}"
 
 
 # ── ② 그날의 스위치 ──
@@ -482,19 +485,46 @@ def test_info_text_follows_the_setting(mobile_context):
         ("readings", "늘 예식문으로 보려면 설정의 ‘전례/예식문 보기’를 켭니다.", "늘 예식문 전체로 보려면 설정의 ‘전례/예식문 보기’를 켭니다."),
         ("rite", "늘 본기도와 독서만 보려면 설정의 ‘전례/예식문 보기’를 끕니다.", "늘 시편과 독서만 보려면 설정의 ‘전례/예식문 보기’를 끕니다."),
     ):
-        _open(page, DAY)
+        _open(page, WEEKDAY)
         _set_body(page, body)
-        _open(page, DAY)
+        _open(page, WEEKDAY)
         page.wait_for_selector(".lect-rite-ctl .lect-info-btn", timeout=20_000)
         page.locator(".lect-rite-ctl .lect-info-btn").click()
         text = page.inner_text("#lect-eucharist-info .lect-info-desc")
         assert text.startswith("예식문 스위치는 이 날에만 적용됩니다. ") and eucharist in text, (body, text)
-        _open(page, f"{DAY}?office=morning")
+        _open(page, f"{WEEKDAY}?office=morning")
         page.wait_for_selector("#lect-office-info", state="attached", timeout=20_000)
         page.locator(".lect-info-btn").click()
         text = page.inner_text("#lect-office-info .lect-info-desc")
         assert office in text, (body, text)
 
+
+
+def test_sunday_opens_the_rite_with_readings_only(mobile_context):
+    """주일은 설정 「전례/예식문 보기」가 꺼져 있어도 앱 안에서 연 감사성찬례 탭이 예식문이다(ADR-093 §6). 성무일과 탭의 감사성찬례 링크, ‹ ›, 「오늘」이
+    그날의 형식을 싣는다. ⓘ 안내는 설정을 바꾸는 문장 대신 주일의 까닭을 적는다. `rite=1`이 없는 받은 주일 주소는 주소대로 독서만이다."""
+    page = mobile_context.new_page()
+    # 받은 링크: 주소가 형식을 정한다(ADR-059 §1)
+    _open(page, DAY)
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    assert page.locator(".rite-part").count() == 0
+    assert not page.is_checked("#lect-rite-switch")
+    # 성무일과 탭에서 감사성찬례 탭으로 가는 링크는 주일이라 예식문이다
+    _open(page, f"{DAY}?office=morning")
+    tab = "#lect-tabs-slot .lect-tab[href='/lectionary/2026-12-20?rite=1']"
+    page.wait_for_selector(tab)
+    press_center(page, tab)
+    page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
+    assert page.is_checked("#lect-rite-switch")
+    page.locator(".lect-rite-ctl .lect-info-btn").click()
+    text = page.inner_text("#lect-eucharist-info .lect-info-desc")
+    assert text.startswith("주일과 성탄대축일은 설정과 상관없이 예식문으로 엽니다. 예식문 스위치는 이 날에만 적용됩니다."), text
+    # 날짜 이동: 다음 날(월요일)은 설정대로 독서만, 그다음 주일로 가는 ‹ ›는 예식문이다
+    assert page.get_attribute(NEXT_BTN, "href") == "/lectionary/2026-12-21"
+    _open(page, "lectionary/2026-12-26")
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    assert page.get_attribute(NEXT_BTN, "href") == "/lectionary/2026-12-27?rite=1"
+    assert page.get_attribute(PREV_BTN, "href") == "/lectionary/2026-12-25?rite=1"   # 성탄대축일
 
 def test_escape_closes_info_but_keeps_parts(desktop_context):
     """Esc는 ⓘ 안내를 닫지만 부마다 접기 단추는 건드리지 않는다. 펼친 부의 꺾쇠가 접힌 모양으로 바뀌거나 화면이 맨 아래 부로 내려가지 않는다."""

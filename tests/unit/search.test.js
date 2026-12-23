@@ -1906,7 +1906,8 @@ test("lectRowOf: 연도를 붙여 찾은 줄은 옮겨 온 날과 겹친 날의 
     sets: [], yearDay: YDAY("2027-03-21", { kind: "overlap", by: "성지주일", colors: ["red"] }) };
   const overlap = h.lectRowOf(cranmer, () => null, null, "2026-11-17");
   assert.deepStrictEqual(JSON.parse(JSON.stringify(overlap.lines)), ["축일", "성지주일과 겹침"]);
-  assert.strictEqual(overlap.href, "/lectionary/2027-03-21");
+  // 겹친 날은 주일(성지주일)이라 설정과 상관없이 예식문으로 연다(ADR-093 §6)
+  assert.strictEqual(overlap.href, "/lectionary/2027-03-21?rite=1");
   assert.deepStrictEqual(JSON.parse(JSON.stringify(overlap.colors)), [{ code: "red", name: "적색" }]);
   const by = (name) => h.lectRowOf({ ...cranmer, yearDay: YDAY("2027-03-21", { kind: "overlap", by: name }) }, () => null, null, "2026-11-17").lines[1];
   assert.strictEqual(by("성모 마리아"), "성모 마리아와 겹침", "받침 없는 이름 뒤는 「와」");
@@ -2200,7 +2201,10 @@ test("lectRowOf: 감사성찬례 설정이 예식문 전체이면 날짜를 여�
   assert.strictEqual(h.lectRowOf(item, () => null, null, "", "rite").href, "/lectionary/d/lent-2-sun-A-t1-s1");
   const wef = h.ctx.withEucharistForm;
   assert.strictEqual(wef("/lectionary", "rite"), "/lectionary?rite=1");
-  assert.strictEqual(wef("/lectionary/2027-03-21", "readings"), "/lectionary/2027-03-21");
+  assert.strictEqual(wef("/lectionary/2027-03-22", "readings"), "/lectionary/2027-03-22");
+  // 주일과 성탄대축일은 설정이 독서만이어도 예식문이다(ADR-093 §6)
+  assert.strictEqual(wef("/lectionary/2027-03-21", "readings"), "/lectionary/2027-03-21?rite=1");
+  assert.strictEqual(wef("/lectionary/2026-12-25?obs=x", "readings"), "/lectionary/2026-12-25?obs=x&rite=1");
   assert.strictEqual(wef("/lectionary/d/x?from=2027-03-21", "rite"), "/lectionary/d/x?from=2027-03-21");
   assert.strictEqual(wef("/calendar/list", "rite"), "/calendar/list");
 });

@@ -58,9 +58,15 @@ GLYPH_LEFT = """(sel) => {
 
 # 날짜 이동 줄의 보이는 달이나 날짜 — 표기 셋 가운데 보이는 것
 SHOWN_DATE = """() => {
+  // 달력이 열린 동안의 머리는 해와 달의 두 단추다(ADR-093 §5). 보이는 표기를 빈칸으로 잇는다
+  const chips = document.querySelector('#page-title .cal-picker-ym');
+  if (chips) return [...chips.querySelectorAll('.cal-picker-chip > span')].filter((e) => e.getClientRects().length).map((e) => e.textContent).join(' ');
   const len = [...document.querySelectorAll('#page-title .fit-len')].find((e) => e.getClientRects().length);
   return len ? len.textContent : null;
 }"""
+HEAD = "#page-title > .lect-bar-title > .cal-picker-ym"
+YEAR_CHIP = f"{HEAD} .cal-picker-chip[data-step=year]"
+MONTH_CHIP = f"{HEAD} .cal-picker-chip[data-step=month]"
 
 
 def _context(browser, width=390, height=844, font=None):
@@ -263,10 +269,13 @@ def test_open_calendar_puts_its_head_in_the_bar(browser, path, ready, title):
     press_center(page, "#page-title .cal-picker-trigger")
     page.wait_for_selector(".cal-picker:not([hidden]) .cal-picker-day")
     page.wait_for_timeout(400)
-    head = page.locator("#page-title > .lect-bar-title > button.cal-picker-title")
+    head = page.locator(HEAD)
     assert head.is_visible()
     assert page.evaluate(SHOWN_DATE) == "2027년 1월"
-    assert head.get_attribute("aria-label") == "2027년 1월, 달 고르기"
+    # 머리는 해와 달의 두 단추이고, 날 판에서는 둘 다 눌리지 않았다(ADR-093 §5)
+    assert page.get_attribute(YEAR_CHIP, "aria-label") == "2027년, 해 고르기"
+    assert page.get_attribute(MONTH_CHIP, "aria-label") == "1월, 달 고르기"
+    assert [page.get_attribute(c, "aria-pressed") for c in (YEAR_CHIP, MONTH_CHIP)] == ["false", "false"]
     # 상단 바의 글자와 ‹ ›는 숨고, 달력의 ‹ ›가 그 자리에 있다. 판 안의 머리 줄은 보이지 않는다
     assert not page.locator("#page-title .lect-date").is_visible()
     assert page.locator("#page-title a.lect-datenav-btn").count() == 2
@@ -274,8 +283,7 @@ def test_open_calendar_puts_its_head_in_the_bar(browser, path, ready, title):
     steps = page.locator("#page-title > .lect-bar-title > .cal-picker-step")
     assert steps.count() == 2
     # 달력의 ‹ ›는 머리 제목과 8px 겹쳐 그 바로 오른쪽이다. 「오늘」과 월간 달력 단추는 그대로다
-    assert abs(_box(page, "#page-title > .lect-bar-title > .cal-picker-step")["left"]
-               - (_box(page, "#page-title > .lect-bar-title > button.cal-picker-title")["right"] - 8)) <= 0.5
+    assert abs(_box(page, "#page-title > .lect-bar-title > .cal-picker-step")["left"] - (_box(page, HEAD)["right"] - 8)) <= 0.5
     opened = page.evaluate(
         """() => [...document.querySelectorAll('#page-title > .lect-bar-end > *')].filter((e) => e.getClientRects().length)
             .map((e) => Math.round(e.getBoundingClientRect().left * 10) / 10)"""
@@ -291,11 +299,14 @@ def test_open_calendar_puts_its_head_in_the_bar(browser, path, ready, title):
     page.wait_for_timeout(200)
     assert page.evaluate(SHOWN_DATE) == "2027년 2월"
     assert page.url == url
-    # 제목을 누르면 달 판
-    press_center(page, "#page-title > .lect-bar-title > button.cal-picker-title")
+    # 달 단추를 누르면 달 판이고 그 단추가 눌린다. 다시 누르면 날 판이다
+    press_center(page, MONTH_CHIP)
     page.wait_for_selector(".cal-picker .cal-picker-grid")
-    assert head.inner_text().strip().startswith("2027년")
-    assert head.get_attribute("aria-label") == "2027년, 해 고르기"
+    assert page.get_attribute(MONTH_CHIP, "aria-pressed") == "true"
+    assert page.get_attribute(YEAR_CHIP, "aria-label") == "2027년, 해 고르기"
+    press_center(page, MONTH_CHIP)
+    page.wait_for_selector(".cal-picker .cal-picker-day")
+    assert page.get_attribute(MONTH_CHIP, "aria-pressed") == "false"
 
     # 닫으면 상단 바가 돌아오고 머리는 판으로 돌아간다
     press_center(page, "#page-title .cal-picker-trigger")
@@ -303,36 +314,37 @@ def test_open_calendar_puts_its_head_in_the_bar(browser, path, ready, title):
     assert page.evaluate(SHOWN_DATE) == title
     assert page.locator("#page-title .lect-date").is_visible()
     assert page.locator("#page-title .cal-picker-title").count() == 0
-    assert page.locator(".cal-picker-head > button.cal-picker-title").count() == 1
+    assert page.locator(".cal-picker-head > .cal-picker-ym").count() == 1
     assert _bar_controls(page) == before
     ctx.close()
 
 
-@pytest.mark.parametrize("width, shown", [(390, r"^\d{4}-\d{4}년$"), (320, r"^\d{2}-\d{2}년$")], ids=["390px", "320px"])
+@pytest.mark.parametrize("width, shown", [(390, "2027년"), (320, "27년")], ids=["390px", "320px"])
 def test_year_picker_head_in_the_bar_stays_left_of_the_steps(browser, width, shown):
-    """④ 글자 24px에서 해 판의 머리도 한 줄로 ‹ › 앞에 들어간다. 날짜처럼 폭이 모자라면 두 자리 연도(「16-27년」)로 줄이고, 그래도 넓으면 글씨를
-    줄인다(코드 리뷰 2026-11-29, ADR-062 §4). 판 안에 있던 때는 판의 폭을 다 썼다."""
+    """④ 글자 24px에서 해 판의 머리(해와 달의 두 단추, ADR-093 §5)도 한 줄로 ‹ › 앞에 들어간다. 폭이 모자라면 해를 두 자리(「27년」)로 줄이고, 그래도
+    넓으면 글씨를 줄인다(ADR-062 §4). 단추의 이름은 늘 전체 해다."""
     ctx = _context(browser, width=width, height=568, font=24)
     page = ctx.new_page()
     _open(page, "/lectionary/2027-01-02", ".lect-day")
     press_center(page, "#page-title .cal-picker-trigger")
     page.wait_for_selector(".cal-picker:not([hidden]) .cal-picker-day")
     page.wait_for_timeout(400)
-    for _ in range(2):   # 날 판에서 달 판, 달 판에서 해 판으로
-        press_center(page, "#page-title > .lect-bar-title > button.cal-picker-title")
-        page.wait_for_timeout(200)
+    press_center(page, YEAR_CHIP)   # 해 판
+    page.wait_for_selector(".cal-picker .cal-picker-grid")
+    page.wait_for_timeout(200)
     state = page.evaluate(
-        """() => { const h = document.querySelector('#page-title > .lect-bar-title > span.cal-picker-title:not([hidden])');
+        """() => { const h = document.querySelector('#page-title > .lect-bar-title > .cal-picker-ym');
             const step = document.querySelector('#page-title > .lect-bar-title > .cal-picker-step').getBoundingClientRect();
-            const len = [...h.querySelectorAll('.fit-len')].find((e) => e.getClientRects().length);
-            const r = len.getBoundingClientRect();
-            return { text: len.textContent, full: h.dataset.text, sr: h.querySelector('.sr-only')?.textContent ?? null,
-                     right: r.right, step: step.left, lines: len.getClientRects().length }; }"""
+            const year = h.querySelector('.cal-picker-chip[data-step=year]');
+            const len = [...year.querySelectorAll('span')].find((e) => e.getClientRects().length);
+            const r = h.getBoundingClientRect();
+            return { text: len.textContent, label: year.getAttribute('aria-label'), pressed: year.getAttribute('aria-pressed'),
+                     right: r.right, step: step.left, lines: Math.round(r.height / parseFloat(getComputedStyle(year).minHeight)) }; }"""
     )
-    assert re.match(shown, state["text"]), state
-    assert re.match(r"^\d{4}-\d{4}년$", state["full"]), state   # 알리는 글은 늘 전체 해
-    assert state["sr"] == state["full"], state   # 스크린 리더는 머리를 전체 해로 읽는다(보이는 표기는 숨긴다, 코드 리뷰 2026-11-29)
-    assert state["lines"] == 1, state
+    assert state["text"] == shown, state
+    assert state["label"] == "2027년, 해 고르기", state   # 이름은 늘 전체 해
+    assert state["pressed"] == "true", state
+    assert state["lines"] <= 1, state
     assert state["right"] <= state["step"] + 8.5, state   # ‹의 누르는 영역은 머리와 8px 겹친다(ADR-085 §2)
     ctx.close()
 
@@ -527,15 +539,16 @@ def test_calendar_keeps_its_head_when_the_bar_stops_being_a_date_bar(browser, wi
     page.wait_for_selector(".cal-picker:not([hidden]) .cal-picker-day")
     page.wait_for_timeout(400)
     page.evaluate("() => window.setTitle('전례독서')")   # 실패 화면의 머리와 같다(제목만 있는 상단 바)
-    page.wait_for_function("() => document.querySelector('.cal-picker .cal-picker-head button.cal-picker-title')")
+    page.wait_for_function("() => document.querySelector('.cal-picker .cal-picker-head .cal-picker-ym')")
     head = page.locator(".cal-picker .cal-picker-head")
     assert head.is_visible()
-    shown = page.evaluate("""() => [...document.querySelectorAll('.cal-picker-head .fit-len')].find((e) => e.getClientRects().length)?.textContent""")
+    shown = page.evaluate("""() => [...document.querySelectorAll('.cal-picker-head .cal-picker-chip > span')].filter((e) => e.getClientRects().length)
+        .map((e) => e.textContent).join(' ')""")
     assert shown == "2027년 1월"
-    assert page.locator(".cal-picker .cal-picker-head button.cal-picker-title").is_visible()
+    assert page.locator(".cal-picker .cal-picker-head .cal-picker-ym").is_visible()
     steps = page.locator(".cal-picker .cal-picker-head .cal-picker-step")
     assert steps.count() == 2 and steps.nth(1).is_visible()
     steps.nth(1).click()
     page.wait_for_timeout(200)
-    assert page.locator(".cal-picker .cal-picker-head button.cal-picker-title").get_attribute("aria-label") == "2027년 2월, 달 고르기"
+    assert page.locator(".cal-picker .cal-picker-head .cal-picker-chip[data-step=month]").get_attribute("aria-label") == "2월, 달 고르기"
     ctx.close()

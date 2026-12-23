@@ -94,7 +94,7 @@ const plainDay = (date) => resolvedOf(date, [grid("ordinary-28-weekday-thu", "�
 test("CALENDAR_MODEL 의 최상위 이름이 엔진 · 전례독서 · verse-spec 블록과 겹치지 않는다 — 한 vm 에서 함수가 조용히 덮이지 않게", () => {
   const names = (src) => new Set([...src.matchAll(/^(?:function|const|let|var)\s+([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]));
   const mine = names(extractBlock("CALENDAR_MODEL", CALENDAR_SOURCE));
-  assert.ok(mine.has("buildMonthGrid") && mine.has("calendarDay"), "이름 추출이 동작한다");
+  assert.ok(mine.has("buildWeek") && mine.has("calendarDay"), "이름 추출이 동작한다");
   for (const [name, source] of BLOCKS.slice(0, -1)) {
     const clash = [...names(extractBlock(name, source))].filter((n) => mine.has(n));
     same(clash, [], `${name} 와 겹치는 이름`);
@@ -132,66 +132,80 @@ test("listStepPath: 앞뒤 달 1일의 줄, 그날이 오늘(매달 1일)이면 
 
 // ── 월간 표의 배치 ────────────────────────────────────────────────────────────
 
-test("buildMonthGrid: 2026년 10월 — 1일(목)이 있는 주의 일요일 9.27 부터 6주 42칸, 앞뒤 달 · 오늘 표시", () => {
+/** 그 달 1일이 있는 주부터 여섯 주의 칸 — 월간 표가 그 달을 열 때 처음 보이는 주들(ADR-093 §1). */
+const monthCells = (y, m, today, resolve, rowOf = () => null) => {
+  const first = ctx.toKey(y, m, 1);
+  const sunday = ctx.gridDate(first, -ctx.dayOfWeek(first));
+  return Array.from({ length: 6 }, (_, w) => ctx.buildWeek(ctx.gridDate(sunday, w * 7), today, resolve, rowOf)).flat();
+};
+
+test("buildWeek: 일요일부터 일곱 칸. 칸은 그날의 전례독서로 가고 탭은 시각으로 고른다(ADR-093 §3). 달의 1일은 달을 함께 적는다", () => {
   const calls = [];
-  const m = ctx.buildMonthGrid(2026, 10, "2026-10-15", (d) => { calls.push(d); return plainDay(d); });
-  assert.strictEqual(m.title, "2026년 10월");
-  same(m.lengths, ["2026년 10월", "26년 10월", "10월"]);   // 폭이 모자랄 때의 표기(ADR-062 §4)
-  assert.strictEqual(m.weeks.length, 6);
-  for (const w of m.weeks) assert.strictEqual(w.length, 7);
-  const cells = m.weeks.flat();
-  assert.strictEqual(cells[0].date, "2026-09-27");
-  assert.strictEqual(cells[41].date, "2026-11-07");
-  assert.strictEqual(cells.filter((c) => c.inMonth).length, 31);
-  assert.strictEqual(cells[4].date, "2026-10-01");
-  assert.ok(!cells[3].inMonth && cells[4].inMonth && cells[34].inMonth && !cells[35].inMonth);
-  same(cells.filter((c) => c.isToday).map((c) => c.date), ["2026-10-15"]);
-  for (let i = 0; i < 42; i++) assert.strictEqual(cells[i].weekday, i % 7, cells[i].date);   // 일요일 시작
-  assert.strictEqual(calls.length, 42);   // 칸마다 한 번 — 앞뒤 달 칸도 엔진에 묻는다
-  same(m.hrefs, { prev: "/calendar/2026-09", next: "/calendar/2026-11", today: "/lectionary?office=auto", view: "/calendar/list" });   // 이번 달은 오늘 줄로. 「오늘」은 오늘의 전례독서(사용자 결정 2026-11-27)이고 탭은 시각으로 고른다(ADR-066 §2)
-  assert.strictEqual(cells[0].href, "/calendar/list/2026-09-27");   // 칸은 목록의 그날 줄로 간다(ADR-058 §1)
-  assert.strictEqual(cells.find((c) => c.isToday).href, "/calendar/list");   // 오늘 줄의 주소에는 날짜를 적지 않는다
+  const cells = ctx.buildWeek("2026-09-27", "2026-10-01", (d) => { calls.push(d); return plainDay(d); }, () => null);
+  same(cells.map((c) => c.date), ["2026-09-27", "2026-09-28", "2026-09-29", "2026-09-30", "2026-10-01", "2026-10-02", "2026-10-03"]);
+  same(cells.map((c) => c.weekday), [0, 1, 2, 3, 4, 5, 6]);
+  same(cells.map((c) => c.dateText), ["27", "28", "29", "30", "10월 1일", "2", "3"]);
+  same(cells.map((c) => c.month), ["2026-09", "2026-09", "2026-09", "2026-09", "2026-10", "2026-10", "2026-10"]);
+  assert.strictEqual(cells[0].href, "/lectionary/2026-09-27?office=auto");
+  assert.strictEqual(cells[4].href, "/lectionary/2026-10-01?office=auto");   // 오늘도 날짜를 적는다(목록 줄과 같다)
+  same(cells.filter((c) => c.isToday).map((c) => c.date), ["2026-10-01"]);
+  assert.strictEqual(calls.length, 7);
 });
 
-test("buildMonthGrid: 1일이 일요일인 달(2026년 2월 — 4주로 끝나는 달)도 6주 — 줄 수가 달마다 바뀌지 않는다", () => {
-  const cells = ctx.buildMonthGrid(2026, 2, "2026-10-15", plainDay).weeks.flat();
-  assert.strictEqual(cells.length, 42);
-  assert.strictEqual(cells[0].date, "2026-02-01");
-  assert.strictEqual(cells[27].date, "2026-02-28");
-  assert.ok(cells[27].inMonth && !cells[28].inMonth);
-  assert.strictEqual(cells[41].date, "2026-03-14");
-});
-
-test("buildMonthGrid: 윤년 2월(2028)은 29일까지 · 12월은 다음 해 1월로 넘어간다", () => {
-  const feb = ctx.buildMonthGrid(2028, 2, "2026-10-15", plainDay).weeks.flat();
-  assert.strictEqual(feb[0].date, "2028-01-30");
-  assert.ok(feb.some((c) => c.date === "2028-02-29" && c.inMonth));
-  const dec = ctx.buildMonthGrid(2026, 12, "2026-10-15", plainDay);
-  const cells = dec.weeks.flat();
-  assert.strictEqual(cells[0].date, "2026-11-29");
-  assert.strictEqual(cells[41].date, "2027-01-09");
-  assert.ok(cells.some((c) => c.date === "2027-01-01" && !c.inMonth));
-  same(dec.hrefs, { prev: "/calendar/2026-11", next: "/calendar/2027-01", today: "/lectionary?office=auto", view: "/calendar/list/2026-12-01" });   // 다른 달은 1일의 줄로
-  assert.strictEqual(ctx.buildMonthGrid(2026, 12, "2026-11-17", plainDay).hrefs.prev, "/calendar");   // 이번 달로 가는 ‹는 날짜 없이
-});
-
-test("buildMonthGrid: 계산 범위 끝(1583년 1월 · 9999년 12월) — 범위 밖 칸은 엔진에 묻지 않고 링크가 없다", () => {
+test("buildWeek: 계산 범위 끝(1583년 1월 · 9999년 12월) — 범위 밖 칸은 엔진과 목록 줄에 묻지 않고 링크가 없다", () => {
   const asked = [];
-  const jan = ctx.buildMonthGrid(1583, 1, "2026-10-15", (d) => { asked.push(d); return plainDay(d); });
-  const first = jan.weeks.flat();
-  assert.strictEqual(first[0].date.slice(0, 4), "1582");
+  const first = ctx.buildWeek("1582-12-26", "2026-10-15", (d) => { asked.push(d); return plainDay(d); }, (d) => { asked.push(`row ${d}`); return null; });
+  assert.strictEqual(first[0].date, "1582-12-26");
   assert.strictEqual(first[0].href, null);
   same(first[0].colors, []);
-  assert.ok(asked.every((d) => d >= "1583-01-01"), asked[0]);
-  assert.strictEqual(jan.hrefs.prev, null);
-  assert.strictEqual(jan.hrefs.next, "/calendar/1583-02");
+  same(first[0].saints, []);
+  assert.strictEqual(first[6].date, "1583-01-01");
+  assert.ok(first[6].href);
+  same(asked, ["1583-01-01", "row 1583-01-01"]);
+  const last = ctx.buildWeek("9999-12-26", "2026-10-15", plainDay, () => null);
+  same(last.filter((c) => c.href === null).map((c) => c.date), ["10000-01-01"]);
+});
 
-  const dec = ctx.buildMonthGrid(9999, 12, "2026-10-15", plainDay);
-  const last = dec.weeks.flat();
-  const beyond = last.filter((c) => c.href === null);
-  assert.ok(beyond.length > 0 && beyond.every((c) => !c.inMonth));
-  assert.ok(beyond.every((c) => c.day >= 1 && c.day <= 31), "범위 밖 칸도 날 번호는 있다");
-  assert.strictEqual(dec.hrefs.next, null);
+test("weekCellOf: 다른 성인은 목록 줄의 축일과 그 밖의 줄에서 괄호 설명과 뒤의 설명을 떼고, 칸 이름과 같은 것과 옮김 안내는 뺀다(ADR-093 §2)", () => {
+  const resolved = resolvedOf("2026-12-03", [cand(obs("d1203-프란시스-사베리오", "프란시스 사베리오(선교사, 동양 수호성인, 1552년)", { rank: "minor_feast" }), "proper", { has_proper: true })]);
+  const row = { feasts: ["프란시스 사베리오(선교사, 동양 수호성인, 1552년)", "암브로스(밀라노의 주교, 397년)"], lines: ["삼일절 · 대체 독서", "1월 4일로 옮겨 지킬 수 있음"],
+    readings: [{ name: "감사성찬례", note: null, refs: ["이사 26:1-6", "시편 118:18-27"] }, { name: "아침기도", note: null, refs: ["시편 1"] }] };
+  const cell = ctx.weekCellOf("2026-12-03", "2026-10-15", resolved, row);
+  same(cell.saints, ["암브로스", "삼일절"]);
+  // 절기와 주의 이름으로 시작하는 줄(대체 독서의 안내)은 기리는 이가 아니다
+  same(ctx.weekCellOf("2026-12-03", "2026-10-15", resolved, { ...row, lines: ["연중 4주 · 주의 봉헌 축일 대체 독서", "1992년 9월 29일 관구설립일"] }).saints, ["암브로스"]);
+  // 독서는 감사성찬례만 칸에 적는다. 아침기도와 저녁기도는 미리 보기에 있다
+  same(cell.readings.map((r) => r.name), ["감사성찬례"]);
+  // 링크 이름에 보이는 글을 모두 싣는다(WCAG 2.5.3)
+  assert.ok(cell.label.endsWith("암브로스, 삼일절, 감사성찬례 이사 26:1-6, 시편 118:18-27"), cell.label);
+  // 독서 묶음이 없으면(줄이 null) 캘린더 묶음의 다른 후보 이름이고, 그날 지키지 않는 후보는 뺀다
+  const offline = resolvedOf("2026-12-07", [cand(obs("d1207-성-니콜라", "성 니콜라", { rank: "major_feast" })), cand(obs("d1207-암브로스", "암브로스(밀라노의 주교, 397년)", { rank: "minor_feast" })),
+    cand(obs("d1206-x", "옮겨 간 이", { rank: "minor_feast" }), "transferred_out")]);
+  same(ctx.weekCellOf("2026-12-07", "2026-10-15", offline, null).saints, ["암브로스"]);
+  same(ctx.weekCellOf("2026-12-07", "2026-10-15", offline, null).readings, []);
+});
+
+test("mostVisibleMonth: 보이는 비율만큼 주의 날을 달마다 세어 가장 많은 달, 같으면 앞의 달이다(ADR-093 §1)", () => {
+  const week = (a, n) => [...Array(n).fill(a[0]), ...Array(7 - n).fill(a[1])];
+  // 11.29-12.5 주가 맨 위에 반만 보이고 12월의 두 주가 다 보인다
+  assert.strictEqual(ctx.mostVisibleMonth([{ months: week(["2026-11", "2026-12"], 2), seen: 0.5 }, { months: week(["2026-12"], 7), seen: 1 }]), "2026-12");
+  // 1월이 넷, 12월이 셋인 주 하나뿐이면 1월이다
+  assert.strictEqual(ctx.mostVisibleMonth([{ months: week(["2026-12", "2027-01"], 3), seen: 1 }]), "2027-01");
+  // 같으면 앞의 달
+  assert.strictEqual(ctx.mostVisibleMonth([{ months: week(["2026-12", "2027-01"], 3), seen: 1 }, { months: week(["2026-12"], 7), seen: 1 / 7 }]), "2026-12");
+  assert.strictEqual(ctx.mostVisibleMonth([]), null);
+  assert.strictEqual(ctx.mostVisibleMonth([{ months: week(["2026-12"], 7), seen: 0 }]), null);
+});
+
+test("monthBarOf: 상단 바의 ‹ ›는 앞뒤 달, 「오늘」은 오늘의 전례독서, 오른쪽 단추는 목록이다. 계산 범위 끝에서는 단추가 사라진다", () => {
+  const m = ctx.monthBarOf(2026, 10, "2026-10-15");
+  assert.strictEqual(m.title, "2026년 10월");
+  same(m.lengths, ["2026년 10월", "26년 10월", "10월"]);   // 폭이 모자랄 때의 표기(ADR-062 §4)
+  same(m.hrefs, { prev: "/calendar/2026-09", next: "/calendar/2026-11", today: "/lectionary?office=auto", view: "/calendar/list" });
+  same(ctx.monthBarOf(2026, 12, "2026-10-15").hrefs, { prev: "/calendar/2026-11", next: "/calendar/2027-01", today: "/lectionary?office=auto", view: "/calendar/list/2026-12-01" });
+  assert.strictEqual(ctx.monthBarOf(2026, 12, "2026-11-17").hrefs.prev, "/calendar");   // 이번 달로 가는 ‹는 날짜 없이
+  assert.strictEqual(ctx.monthBarOf(1583, 1, "2026-10-15").hrefs.prev, null);
+  assert.strictEqual(ctx.monthBarOf(9999, 12, "2026-10-15").hrefs.next, null);
 });
 
 // ── 칸의 이름 하나(사용자 결정 2026-10-15) ────────────────────────────────────
@@ -455,7 +469,7 @@ test("dayAriaLabel: 이름은 칸에 보이는 그대로(WCAG 2.5.3) — 사계�
   assert.strictEqual(ctx.dayAriaLabel(plain, false), "10월 16일 금요일, 연중 28주 목요일, 녹색");
 });
 
-test("buildMonthGrid: 칸에 보이는 이름은 늘 그 칸의 링크 이름 안에 있다(WCAG 2.5.3)", () => {
+test("buildWeek: 칸에 보이는 이름은 늘 그 칸의 링크 이름 안에 있다(WCAG 2.5.3)", () => {
   // 주일은 주일의 절기 위치, 18일은 사계재(격자 평일이 대표), 나머지는 이름 없는 평일
   const resolve = (d) => {
     if (ctx.dayOfWeek(d) === 0) return resolvedOf(d, [grid("ordinary-x-sunday", "연중 24주일")], { coord: SUNDAY(24) });
@@ -464,7 +478,7 @@ test("buildMonthGrid: 칸에 보이는 이름은 늘 그 칸의 링크 이름 �
     }
     return plainDay(d);
   };
-  const cells = ctx.buildMonthGrid(2026, 9, "2026-10-15", resolve).weeks.flat();
+  const cells = monthCells(2026, 9, "2026-10-15", resolve);
   const named = cells.filter((c) => c.cellName);
   assert.ok(named.length >= 7, "주일 · 사계재 칸이 이름을 단다");
   for (const c of named) assert.ok(c.label.includes(c.cellName), `${c.date}: 「${c.cellName}」 ⊄ 「${c.label}」`);
@@ -478,21 +492,21 @@ test("calendarDay: 전례년 경계는 주일에만 견준다 — 평일 칸은 
     const resolve = (d) => (ctx.dayOfWeek(d) === 0
       ? resolvedOf(d, [grid("ordinary-x-sunday", "연중 29주일")], { coord: SUNDAY(29) })
       : plainDay(d));
-    ctx.buildMonthGrid(2026, 10, "2026-10-15", resolve);
+    monthCells(2026, 10, "2026-10-15", resolve);
     assert.strictEqual(calls, 6 * 2, "주일 여섯 칸 × (그날 · 앞날)");
   } finally {
     ctx.liturgicalYearOf = original;
   }
 });
 
-test("buildMonthGrid: 엔진 날짜 덧셈이 실패하면 틀린 표를 그리지 않고 멈춘다 — 같은 날짜로 메우지 않는다(PR #348 리뷰)", () => {
+test("buildWeek: 엔진 날짜 덧셈이 실패하면 틀린 표를 그리지 않고 멈춘다 — 같은 날짜로 메우지 않는다(PR #348 리뷰)", () => {
   assert.throws(() => ctx.gridDate("2026-13-01", 1), /calendar grid/);
-  assert.throws(() => ctx.buildMonthGrid(2026, 13, "2026-10-15", plainDay), /calendar grid/);
+  assert.throws(() => ctx.buildWeek("2026-13-01", "2026-10-15", plainDay, () => null), /calendar grid/);
   assert.strictEqual(ctx.gridDate("9999-12-31", 8), "10000-01-08");   // 계산 범위 끝 표의 뒤 칸까지는 낸다
 });
 
-test("buildMonthGrid: 칸의 label 이 dayAriaLabel 과 같고, 오늘 칸만 「오늘」로 시작한다", () => {
-  const cells = ctx.buildMonthGrid(2026, 10, "2026-10-15", plainDay).weeks.flat();
+test("buildWeek: 다른 성인과 독서가 없는 칸의 label 은 dayAriaLabel 과 같고, 오늘 칸만 「오늘」로 시작한다", () => {
+  const cells = monthCells(2026, 10, "2026-10-15", plainDay);
   for (const c of cells) assert.strictEqual(c.label, ctx.dayAriaLabel(c, c.isToday), c.date);
   same(cells.filter((c) => c.label.startsWith("오늘")).map((c) => c.date), ["2026-10-15"]);
 });

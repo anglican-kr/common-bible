@@ -913,7 +913,8 @@ def test_missing_half_verse_table_draws_whole_verses(browser):
     try:
         page = ctx.new_page()
         page.route("**/data/lectionary/half-verses.json", lambda route: route.abort())
-        _open(page, "lectionary/2026-03-01")
+        # 2026-03-01은 주일이라 앱 안의 날짜 이동(‹)이 예식문으로 연다(ADR-093 §6). 예식문 자료까지 받아 두려고 처음부터 예식문으로 연다
+        _open(page, "lectionary/2026-03-01?rite=1")
         first = page.locator(".lect-reading[data-slot='first'] article.chapter-text")
         text = first.inner_text().replace("\u2060", "")
         assert "롯도 함께 떠났다" in text and text.rstrip().endswith("칠십오 세였다."), text[-120:]
@@ -1456,9 +1457,10 @@ def test_sick_day_is_an_alternate_reading(mobile_context):
     # 캘린더 칸은 그날의 전례일 색이다. 월간은 큰 화면에 있다(ADR-058 §1)
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto(f"{BASE}/calendar/2028-02")
-    cell = page.locator('.cal-grid a.cal-cell[href="/calendar/list/2028-02-11"]')
+    cell = page.locator('.cal-grid a.cal-cell[data-date="2028-02-11"]')
     cell.wait_for()
-    assert cell.get_attribute("aria-label") == "2월 11일 금요일, 병자를 위한 기도일, 녹색"
+    # 링크 이름은 날짜, 이름, 색 뒤에 다른 성인과 감사성찬례의 장절을 잇는다(ADR-093 §2)
+    assert cell.get_attribute("aria-label").startswith("2월 11일 금요일, 병자를 위한 기도일, 녹색, "), cell.get_attribute("aria-label")
 
 
 def test_commemoration_is_a_line_not_a_chip(desktop_context):
@@ -2624,9 +2626,10 @@ def _picker_state(page):
       if (!p || p.hidden || p.classList.contains('drop-closing')) return null;
       const a = document.activeElement;
       // 작은 화면에서 달력이 열린 동안 머리는 상단 바에 있다(ADR-062 §3). 날 판의 제목은 표기 셋(ADR-062 §4) 가운데 보이는 것을 읽는다
-      const head = document.querySelector('.cal-picker-title:not([hidden])');
-      const len = [...head.querySelectorAll('.fit-len')].find((e) => e.getClientRects().length);
-      return { name: p.getAttribute('aria-label'), title: (len ?? head).textContent,
+      // 머리는 해와 달의 두 단추다(ADR-093 §5). 보이는 표기를 빈칸으로 잇는다
+      const head = document.querySelector('.cal-picker-ym');
+      const title = [...head.querySelectorAll('.cal-picker-chip > span')].filter((e) => e.getClientRects().length).map((e) => e.textContent).join(' ');
+      return { name: p.getAttribute('aria-label'), title,
                current: p.querySelector('.cal-picker-body [aria-current="true"]')?.getAttribute('href') ?? null,
                focus: p.contains(a) ? a.getAttribute('href') : null };
     }""")
@@ -2651,7 +2654,7 @@ def test_settings_from_another_device_redraw_the_lectionary_under_the_open_calen
     assert page.get_attribute(btn, "aria-expanded") == "true"
     # 달력의 머리는 다시 그린 상단 바에 그대로 있다(ADR-062 §3)
     assert page.evaluate("""() => { const bar = document.getElementById('page-title');
-        const head = bar.querySelector(':scope > .lect-bar-title > button.cal-picker-title');
+        const head = bar.querySelector(':scope > .lect-bar-title > .cal-picker-ym');
         return !!head && head.getClientRects().length > 0 && bar.querySelectorAll(':scope > .lect-bar-title > .cal-picker-step').length === 2
           && !bar.querySelector('.lect-date').getClientRects().length; }""")
     press_center(page, btn)
@@ -2684,8 +2687,9 @@ def test_title_icon_drops_the_month_calendar_and_a_day_opens_its_lectionary(mobi
     page.wait_for_timeout(400)   # 판을 불러와 달력이 내려오고 포커스가 옮겨 간다
     stack = page.evaluate(_DROP_STACK)
     assert abs(stack["panel"]) <= 1 and abs(stack["screen"]) < 0.01, stack   # 첫째 줄, 달력, 탭 줄, 본문의 차례다
-    assert _picker_state(page) == {"name": "날짜 고르기", "title": "2027년 5월", "current": "/lectionary/2027-05-02",
-                                   "focus": "/lectionary/2027-05-02"}, _picker_state(page)
+    # 2027-05-02는 주일이라 그날의 링크는 예식문이다(ADR-093 §6)
+    assert _picker_state(page) == {"name": "날짜 고르기", "title": "2027년 5월", "current": "/lectionary/2027-05-02?rite=1",
+                                   "focus": "/lectionary/2027-05-02?rite=1"}, _picker_state(page)
     assert page.get_attribute(btn, "aria-expanded") == "true"
     pushed = page.evaluate("""() => ({ scrim: document.querySelectorAll('.cal-picker-scrim').length, inert: document.getElementById('app').inert })""")
     assert pushed["scrim"] == 0 and pushed["inert"] is False, pushed
@@ -2889,7 +2893,7 @@ def test_title_date_opens_the_picker_as_a_popover_on_desktop(desktop_context):
     page.keyboard.press("Enter")
     page.wait_for_selector(".cal-picker:not([hidden])")
     page.wait_for_timeout(300)
-    assert _picker_state(page)["focus"] == "/lectionary/2027-05-02"
+    assert _picker_state(page)["focus"] == "/lectionary/2027-05-02?rite=1"   # 주일은 예식문으로 연다(ADR-093 §6)
     box = page.evaluate("""s => { const p = document.querySelector('.cal-picker').getBoundingClientRect();
         const t = document.querySelector(s).getBoundingClientRect();
         return { gap: p.top - t.bottom, mid: (p.left + p.right) / 2 - (t.left + t.right) / 2 }; }""", btn)

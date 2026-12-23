@@ -54,6 +54,14 @@ window.tabHistory = (() => {
   }
 
   /**
+   * 화면이 자리를 주소로 되살리는 캘린더 주소인가 — 목록(맨 위 줄의 날짜)과 큰 화면의 월간 표(그 달의 1일이 있는 주, ADR-093 §1). 스크롤 값을
+   * 기억하지 않는다. 두 화면은 주소의 날을 기준으로 줄을 새로 그려, 떠날 때의 스크롤 값이 다시 그린 화면의 같은 자리가 아니다. @param {string} path
+   */
+  function placesByAddress(path) {
+    return /^\/calendar(?:[/?#]|$)/.test(path);
+  }
+
+  /**
    * 캘린더 탭(데스크톱은 헤더의 캘린더 단추)을 누르면 갈 곳(ADR-038 §1, 사용자 결정 2026-11-30). 다른 탭에서는 이 탭의 마지막
    * 화면(전례독서 포함)이다. 전례독서에서는 보던 독서의 날이다. 작은 화면은 그날의 줄이 맨 위인 목록이고, 큰 화면은 마지막으로 쓴
    * 보기(월간이면 그 달)라 머리의 오른쪽 단추와 같은 곳이다. 목록에서는 오늘 줄, 월간에서는 이번 달이다.
@@ -254,7 +262,7 @@ window.tabHistory = (() => {
     else {
       // 같은 주소를 다시 그리는 라우트(받는 동안 화면 크기가 바뀜)는 링크로 간 것이 아니라 되살리기를 그대로 둔다.
       if (updateRestorePath !== fullPath()) updateRestorePath = null;
-      if (drawn && !isCalendarListPath(currentPath)) {
+      if (drawn && !placesByAddress(currentPath)) {
         scrollMemory.delete(currentPath);
         scrollMemory.set(currentPath, pageScrollY());
       }
@@ -293,7 +301,7 @@ window.tabHistory = (() => {
       const here = fullPath();
       // 첫 화면을 그리기 전에는 스크롤이 0이다. 업데이트로 다시 연 페이지면 이어 온 이 주소의 기억을 그 0으로 덮게 된다.
       const shown = drawn && !routing;
-      if (shown && !isCalendarListPath(here)) {
+      if (shown && !placesByAddress(here)) {
         scrollMemory.delete(here);
         scrollMemory.set(here, pageScrollY());
       }

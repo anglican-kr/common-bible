@@ -1850,7 +1850,8 @@ def test_year_name_search_keeps_overlapped_years_and_drops_unkept_ones(page):
     _goto_year_search(page, "크랜머 2026~2027")
     rows = page.locator(".lect-rows a.cal-row")
     assert rows.count() == 2
-    assert rows.nth(1).get_attribute("href") == "/lectionary/2027-03-21"
+    # 겹친 날은 주일(성지주일)이라 설정과 상관없이 예식문으로 연다(ADR-093 §6)
+    assert rows.nth(1).get_attribute("href") == "/lectionary/2027-03-21?rite=1"
     assert rows.nth(1).get_attribute("aria-label").endswith("다음 2027년 3월 21일 일요일, 축일, 성지주일과 겹침")
 
     _goto_year_search(page, "2026-2028 연중6주일")
@@ -2162,8 +2163,8 @@ def test_row_opens_the_day_of_this_liturgical_year(page):
     page.wait_for_function("() => location.pathname === '/lectionary/2026-03-01'", timeout=15_000)
     page.wait_for_selector(".lect-day", timeout=15_000)
     assert "사순" in page.inner_text(".lect-day")
-    # 그날의 기본 전례일이라 화면의 정식 주소는 날짜뿐이다
-    assert "?" not in page.url
+    # 그날의 기본 전례일이라 화면의 정식 주소는 날짜와, 주일이라 예식문의 표시뿐이다(ADR-093 §6)
+    assert page.url.endswith("/lectionary/2026-03-01?rite=1"), page.url
 
     page.go_back()
     page.wait_for_selector(".lect-rows", timeout=10_000)

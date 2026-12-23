@@ -916,14 +916,19 @@ function lectYearOf(item, day) {
 }
 
 /**
- * 전례독서의 날짜 주소를 감사성찬례 설정의 형식으로 고친 주소(ADR-086 §1). 예식문 전체(`rite`)이면 `rite=1`을 붙인다. 이 줄들의 쿼리는 `obs`뿐이라
+ * 전례독서의 날짜 주소를 그날의 설정 형식으로 고친 주소(ADR-086 §1, ADR-093 §6). 주일과 성탄대축일은 설정과 상관없이 예식문이다. 예식문 전체(`rite`)이면 `rite=1`을 붙인다. 이 줄들의 쿼리는 `obs`뿐이라
  * 뒤에 붙여도 lectionary.js `withPick`의 키 차례와 같다. 보조 주소(`/lectionary/d/…`)는 그 화면이 찾은 날의 주소에 설정의 형식을 붙이므로 그대로 둔다
  * (lectionary.js `openNextReading`). 그 화면의 같은 이름의 도우미(lectionary.js `withEucharistForm`)와 같은 결과를 낸다. 이 모듈은 처음 불러오는
  * 모듈이라 그 화면 모듈을 불러오지 않는다(두 도우미를 둔다, 2026-12-16). 두 결과가 같은지는 tests/unit/lectionary.test.js가 본다.
  * @param {string} href @param {import("../types.js").EucharistBody} form @returns {string}
  */
 function withEucharistForm(href, form) {
-  if (form !== "rite" || !/^\/lectionary(\/\d{4}-\d{2}-\d{2})?(\?|$)/.test(href)) return href;
+  const date = /^\/lectionary(?:\/(\d{4})-(\d{2})-(\d{2}))?(?:\?|$)/.exec(href);
+  if (!date) return href;
+  // 주소의 날짜가 주일이나 성탄대축일이면 설정과 상관없이 예식문이다(ADR-093 §6, storage.js `isRiteAlwaysDay`와 같은 규칙). 날짜가 없는 주소(오늘)는
+  // 부르는 쪽이 그날의 형식(`loadEucharistBodyOn`)을 넘긴다
+  const always = !!date[1] && ((date[2] === "12" && date[3] === "25") || new Date(Date.UTC(+date[1], +date[2] - 1, +date[3])).getUTCDay() === 0);
+  if (form !== "rite" && !always) return href;
   return `${href}${href.includes("?") ? "&" : "?"}rite=1`;
 }
 
