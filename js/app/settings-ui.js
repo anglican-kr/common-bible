@@ -3,7 +3,7 @@
 
 import { eveningStartOf, eveningCaption } from "./sunset.js";
 import { toKey, seasonOf, seasonStarts } from "./season.js";
-import { makeProfileButton, initProfileMenu, refreshProfile, openHomeProfileMenu } from "./profile-menu.js";
+import { makeProfileButton, initProfileMenu, refreshProfile, makeBackButton } from "./profile-menu.js";
 
 // Settings panel + theme/season/font apply + launch screen. Phase 3 of the app.js modularization (ADR-018).
 //
@@ -27,7 +27,7 @@ import { makeProfileButton, initProfileMenu, refreshProfile, openHomeProfileMenu
 window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @typedef {import("../types.js").LaunchPalette} LaunchPalette */
 
-  const { _$, el, clearNode, isModifiedClick, parishGroups, versionFooter, isDevHost, SHEET_INERT_SELECTORS, headerIcon, HEADER_ICON_PATHS, buildSidePanel } = window.appHelpers;
+  const { _$, el, clearNode, parishGroups, versionFooter, isDevHost, SHEET_INERT_SELECTORS, buildSidePanel } = window.appHelpers;
   const { createOverlay } = window.appOverlay;
   const {
     FONT_SIZES, DEFAULT_FONT_SIZE, KEEP_AWAKE_STOPS,
@@ -1904,16 +1904,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     document.documentElement.classList.add(`os-${os}`);
 
     window.setTitle("설정");
-    // 홈으로 돌아가는 ‹ 단추(ADR-092 §3). 설정은 홈의 프로필 메뉴에서만 들어오고, 주소로 바로 열어도 돌아갈 곳이 있도록 브라우저의 뒤로
-    // 가기가 아니라 늘 홈으로 간다. 홈에는 프로필 메뉴를 열어 둔다(사용자 결정 2026-12-23, #1048). 새 탭으로 여는 누름은 링크대로 홈만 연다.
-    // 브라우저의 뒤로 가기는 그대로 앞 화면으로 간다
-    const back = el("a", { className: "title-back-btn settings-back-btn", href: "/", "aria-label": "홈" }, headerIcon(HEADER_ICON_PATHS.back));
-    back.addEventListener("click", (e) => {
-      if (e.defaultPrevented || isModifiedClick(e)) return;
-      e.preventDefault();
-      openHomeProfileMenu();
-    });
-    $title.appendChild(back);
+    // 들어온 화면으로 돌아가는 ‹ 단추(ADR-092 §3, #1053). 프로필 메뉴에서 들어왔으면 메뉴가 열린 홈, 전례독서 ⓘ의 링크로 들어왔으면
+    // 그 전례독서이고, 주소로 바로 열었으면 메뉴가 열린 홈이다(profile-menu.js `makeBackButton`)
+    $title.appendChild(makeBackButton("/settings"));
     window.hideAudioBar();
     clearNode($app);
 

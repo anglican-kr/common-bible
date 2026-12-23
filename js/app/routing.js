@@ -1188,10 +1188,14 @@ document.addEventListener("click", (e) => {
 // driveSync.initDriveSync), several of which still live in app.js.
 // ADR-031: 뒤로/앞으로(POP)는 떠날 때의 스크롤로 복원(scrollRestoration=manual 이라
 // 브라우저가 안 하므로 직접). 일반 링크 이동(PUSH)은 요청하지 않아 복원하지 않는다.
+// The route a popstate started, so a caller that went back (profile-menu.js `goBack`) can wait until it has drawn.
+/** @type {Promise<void>} */
+let _poppedRoute = Promise.resolve();
 window.addEventListener("popstate", () => {
   window.tabHistory?.requestRestore();
-  route();
+  _poppedRoute = route();
 });
+window.poppedRoute = () => _poppedRoute;
 
 // ── Window facade ──
 // route / navigate / parsePath are called as bare globals by app.js bootstrap,
