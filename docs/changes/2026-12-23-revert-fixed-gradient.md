@@ -1,6 +1,7 @@
 ---
 date: 2026-12-23
 branch: revert/fixed-gradient-1049
+pr: 1069
 title: "chore: 읽는 화면의 고정 절기 그라디언트(시험) 되돌리기"
 ---
 
