@@ -1,6 +1,6 @@
 """E2E: 글자를 담는 칸의 폭은 rem이라 글자 크기 설정을 따른다(ADR-055).
 
-본문 칸(`--max-width`)은 40rem이고 화면보다 넓어지지 않는다. 옆 패널과 대화상자는 rem 폭에 화면 폭의 상한을 함께 둔다.
+본문 칸(`--max-width`)은 휴대폰에서 40rem, 큰 화면에서 44rem이고 화면보다 넓어지지 않는다. 옆 패널과 대화상자는 rem 폭에 화면 폭의 상한을 함께 둔다.
 기본 글자 크기(18px)에서는 전의 px 폭과 1px 안에서 같다.
 """
 from urllib.parse import quote
@@ -47,7 +47,8 @@ SCREENS = [
 @pytest.mark.parametrize("viewport, phone", [s[1:] for s in SCREENS], ids=[s[0] for s in SCREENS])
 @pytest.mark.parametrize("font", [16, 18, 24])
 def test_reading_column_is_40rem_up_to_the_screen_width(browser, viewport, phone, font):
-    """본문 칸은 40rem이고 화면보다 넓지 않다. 16px에서 640px, 18px에서 전과 같은 720px, 24px에서 960px이다.
+    """본문 칸은 40rem이고 화면보다 넓지 않다. 16px에서 640px, 18px에서 전과 같은 720px, 24px에서 960px이다. 큰 화면은 44rem이다(18px에서
+    792px, 사용자 결정 2026-12-23, 이슈 #1052).
     작은 화면에서는 헤더도 같은 값이라 본문 칸과 양 끝이 같다."""
     ctx = _ctx(browser, viewport, font, phone)
     try:
@@ -56,7 +57,8 @@ def test_reading_column_is_40rem_up_to_the_screen_width(browser, viewport, phone
         page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
         assert page.evaluate("() => document.documentElement.style.fontSize") == f"{font}px"
         app = _box(page, "#app")
-        assert abs(app["width"] - min(40 * font, viewport["width"])) < 1, (font, app)
+        rem = 40 if phone else 44
+        assert abs(app["width"] - min(rem * font, viewport["width"])) < 1, (font, app)
         if not page.evaluate("() => window.appHelpers.isLargeLayout()"):
             header = _box(page, "#app-header")
             assert abs(header["left"] - app["left"]) < 1 and abs(header["right"] - app["right"]) < 1, (header, app)

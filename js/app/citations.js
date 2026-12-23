@@ -1254,7 +1254,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
       // No scrim (body stays interactive); closeOnEsc off — the custom 2-step
       // Escape below steps expanded→list before closing (ADR-032). closeTransition
       // gives the sheet the same animated slide-out as the drawer: cleanup is
-      // immediate, the panel hides after `.cite-sheet-closing` plays (350ms
+      // immediate, the panel hides after `.cite-sheet-closing` plays (500ms
       // fallback), and the drag-resized inline size resets *after* the slide so
       // the exit animates from wherever the user left it.
       _citeSheetOverlay = createOverlay({
@@ -1281,7 +1281,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
             panel.style.width = "";
           };
           panel.addEventListener("animationend", done, { once: true });
-          _citeSheetCloseTimer = setTimeout(done, 350); // fallback
+          _citeSheetCloseTimer = setTimeout(done, 500); // fallback, past the large layout's 0.4s slide
         },
       });
     }
