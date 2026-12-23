@@ -90,6 +90,21 @@ localStorage.removeItem("bible-drive-silent-blocked");
 // #a11y-announce, WCAG 4.1.3) — callers don't announce it separately.
 // Set up before the machine: without the sync store (store-v2.js failed to load) createSyncMachine throws and the
 // rest of this file never runs, and the bookmark screens still say here what they refused (PR #460 5회차 리뷰).
+// After its 3.5 s the notice fades out (`.snackbar.leaving` in style.css, ADR-096 §3) and is removed when the fade ends.
+// A fade that sends no transitionend (a hidden page, a style that drops the transition) is removed by a timer;
+// with reduced motion there is no fade and it goes at once. The live region got its text when it came, so the fade
+// says nothing more.
+const SNACKBAR_SHOWN_MS = 3500;
+/** @param {HTMLElement} el */
+function _leaveSnackbar(el) {
+  if (!el.isConnected || el.classList.contains("leaving")) return;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { el.remove(); return; }
+  el.classList.add("leaving");
+  const ms = Math.max(0, ...getComputedStyle(el).transitionDuration.split(",").map((d) => parseFloat(d) * (d.trim().endsWith("ms") ? 1 : 1000) || 0));
+  const done = () => el.remove();
+  el.addEventListener("transitionend", (e) => { if (e.target === el && e.propertyName === "opacity") done(); });
+  setTimeout(done, ms + 100);
+}
 window._showSyncSnackbar = function (msg) {
   window.announce?.(msg);
   const stack = document.getElementById("notice-stack") ?? document.body;
@@ -101,7 +116,7 @@ window._showSyncSnackbar = function (msg) {
   el.className = "snackbar";
   el.textContent = msg;
   stack.appendChild(el);
-  setTimeout(() => el.remove(), 3500);
+  setTimeout(() => _leaveSnackbar(el), SNACKBAR_SHOWN_MS);
 };
 
 // The one way this page reloads after another tab signed in with another account (ADR-082 §2): the machine's (found
