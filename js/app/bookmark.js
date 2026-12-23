@@ -392,7 +392,7 @@ const drawerOverlay = createOverlay({
 
 /**
  * 목록이 열린 동안 리본을 숨긴다(ADR-096 §1). 두 열의 패널은 본문 옆에 있으므로 그대로 둔다(ADR-097 §7). 두 열이 아닌 큰 화면의 패널과
- * 태블릿의 팝오버는 읽기 칸의 오른쪽 위를 덮어 리본이 그 모서리 위에 걸린다.
+ * 태블릿의 팝오버는 읽기 칸의 오른쪽 위를 덮어 리본과 겹친다.
  */
 function syncListClasses() {
   document.body.classList.toggle("bm-list-open", drawerOverlay.sideMode !== "dock");
