@@ -1334,7 +1334,7 @@ test("sidePanel popover: without its anchor on screen the CSS places it; near th
   assert.equal(props["--popover-right"], "12px");
 });
 
-test("sidePanel popover: a press outside closes it; one that began inside it or under a dialog over it does not", () => {
+test("sidePanel popover: a pointer pressed and let go outside closes it; one that began inside it or under a dialog does not", () => {
   const env = makeEnv();
   env.setViewport(1180, 820);
   const { panel } = popoverPanel(env);
@@ -1344,31 +1344,35 @@ test("sidePanel popover: a press outside closes it; one that began inside it or 
   const ov = env.createOverlay({ panel, sidePanel: { cover: false, popover: () => true } });
   ov.open();
   env.flushRaf();
-  assert.equal(env.document._listenerCount("click"), 1);
   assert.equal(env.document._listenerCount("pointerdown"), 1);
+  assert.equal(env.document._listenerCount("pointerup"), 1);
+  // Not on click: iOS sends none for a tap on plain text, and a script's click() (the export's link) is no press.
+  assert.equal(env.document._listenerCount("click"), 0);
 
-  // A drag that began on a row and ended outside.
+  // A drag that began on a row and was let go outside.
   env.document._dispatch("pointerdown", clickOn(row, [row, panel]));
-  env.document._dispatch("click", clickOn(outside, [outside]));
+  env.document._dispatch("pointerup", clickOn(outside, [outside]));
   assert.equal(ov.isOpen, true);
 
   // A dialog opened from it (a new folder): its press and its scrim's are not outside.
   const dialogPanel = new env.StubEl();
-  const field = new env.StubEl();
-  dialogPanel.appendChild(field);
   const dialog = env.createOverlay({ panel: dialogPanel });
   dialog.open();
   assert.equal(ov.isOpen, true, "a blocking dialog leaves the popover open (ADR-097 §9)");
   env.document._dispatch("pointerdown", clickOn(outside, [outside]));
-  dialog.close();   // its scrim's own handler closed it before the click reached the document
-  env.document._dispatch("click", clickOn(outside, [outside]));
+  dialog.close();   // its scrim's own handler closed it before the press was let go
+  env.document._dispatch("pointerup", clickOn(outside, [outside]));
   assert.equal(ov.isOpen, true);
 
-  env.document._dispatch("pointerdown", clickOn(outside, [outside]));
-  env.document._dispatch("click", clickOn(outside, [outside]));
+  // A non-blocking overlay (the large layout's player) is outside it: the popover is for a moment's use.
+  const player = new env.StubEl();
+  const playerOv = env.createOverlay({ panel: player, modal: false });
+  playerOv.open();
+  env.document._dispatch("pointerdown", clickOn(player, [player]));
+  env.document._dispatch("pointerup", clickOn(player, [player]));
   assert.equal(ov.isOpen, false);
-  assert.equal(env.document._listenerCount("click"), 0);
   assert.equal(env.document._listenerCount("pointerdown"), 0);
+  assert.equal(env.document._listenerCount("pointerup"), 0);
 });
 
 test("sidePanel popover: closed by a press that took focus elsewhere, it leaves focus there", () => {
@@ -1383,7 +1387,7 @@ test("sidePanel popover: closed by a press that took focus elsewhere, it leaves 
   env.flushRaf();
   env.document._dispatch("pointerdown", clickOn(field, [field]));
   env.setActive(field);
-  env.document._dispatch("click", clickOn(field, [field]));
+  env.document._dispatch("pointerup", clickOn(field, [field]));
   assert.equal(ov.isOpen, false);
   assert.equal(env.getActive(), field);
 
@@ -1394,8 +1398,24 @@ test("sidePanel popover: closed by a press that took focus elsewhere, it leaves 
   env.setActive(env.document.body);
   const page = new env.StubEl();
   env.document._dispatch("pointerdown", clickOn(page, [page]));
-  env.document._dispatch("click", clickOn(page, [page]));
+  env.document._dispatch("pointerup", clickOn(page, [page]));
   assert.equal(env.getActive(), opener);
+});
+
+test("sidePanel popover: a low anchor lifts it to leave room, never over the top bar; one out of sight is the CSS place", () => {
+  const env = makeEnv();
+  env.setViewport(1180, 820);
+  env.document.documentElement.clientWidth = 1180;
+  const { panel, props } = popoverPanel(env);
+  let anchor = anchorAt(env, { top: 720, bottom: 760, left: 1080, right: 1150 });
+  const ov = env.createOverlay({ panel, sidePanel: { cover: false, popover: () => true, anchor: () => anchor } });
+  ov.open();
+  assert.equal(props["--popover-top"], `${820 - 12 - 320}px`);
+  ov.close();
+  anchor = anchorAt(env, { top: -240, bottom: -200, left: 1080, right: 1150 });
+  ov.open();
+  assert.equal(props["--popover-top"], undefined);
+  assert.equal(props["--popover-right"], undefined);
 });
 
 test("sidePanel popover: relayout makes the pinned list the panel and back; a resize switches without an entry", () => {
@@ -1413,7 +1433,7 @@ test("sidePanel popover: relayout makes the pinned list the panel and back; a re
   assert.equal(ov.sideMode, "dock");
   assert.ok(env.classes.has("side-docked"));
   assert.ok(!cls.has("side-panel-instant"), "the panel comes in as on an open");
-  assert.equal(env.document._listenerCount("click"), 0, "the panel stays on a press beside it");
+  assert.equal(env.document._listenerCount("pointerup"), 0, "the panel stays on a press beside it");
   assert.equal(env.document._listenerCount("pointerdown"), 0);
 
   pinned = false;
@@ -1422,7 +1442,7 @@ test("sidePanel popover: relayout makes the pinned list the panel and back; a re
   assert.ok(!env.classes.has("side-docked"));
   assert.ok(cls.has("side-panel-instant"), "no entry plays on a resize");
   env.flushRaf();
-  assert.equal(env.document._listenerCount("click"), 1);
+  assert.equal(env.document._listenerCount("pointerup"), 1);
 
   ov.close();
   assert.ok(!cls.has("side-panel-instant"), "the close plays the popover's exit");

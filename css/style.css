@@ -10409,6 +10409,12 @@ body.bm-select-active .bm-reading-folder a {
   height: auto;
   max-height: calc(100dvh - var(--popover-at) - var(--side-panel-gap) - env(safe-area-inset-bottom));
   transform-origin: top right;
+  /* A short list leaves the popover shorter than the 「더 보기」 menu hanging from its head: the menu reaches past its
+     bottom edge instead of being cut there. The list scrolls inside its own rounded box. */
+  overflow: visible;
+}
+#bookmark-drawer.side-panel[data-side-mode="popover"] > #bookmark-drawer-body {
+  border-radius: 0 0 var(--radius-modal) var(--radius-modal);
 }
 #bookmark-drawer.side-panel[data-side-mode="popover"]:not([hidden]) {
   animation: popover-in var(--popover-in-duration) var(--popover-in-ease) both;

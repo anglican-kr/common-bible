@@ -269,7 +269,10 @@ def test_the_homes_see_all_and_the_book_lists_top_bar_button_open_the_same_popov
     _open(page, top_btn)
     s = _state(page)
     assert s["mode"] == "popover"
-    assert abs(s["top"] - (btn["bottom"] + 8)) <= 1 and abs(s["right"] - btn["right"]) <= 1
+    # Under the top bar's button, or right under the bar when that is lower.
+    bar = page.evaluate("() => document.querySelector('#sticky-group').getBoundingClientRect().bottom")
+    assert btn["bottom"] + 8 - 1 <= s["top"] <= max(btn["bottom"] + 8, bar) + 1
+    assert abs(s["right"] - btn["right"]) <= 1
     ctx.close()
 
 
@@ -293,4 +296,67 @@ def test_reduced_motion_shows_and_hides_the_popover_at_once(browser):
     assert page.evaluate("() => getComputedStyle(document.querySelector('#bookmark-drawer')).animationName") == "none"
     page.click("#bookmark-drawer-close")
     page.wait_for_function("() => document.querySelector('#bookmark-drawer').hidden", timeout=300)
+    ctx.close()
+
+
+def test_the_more_menu_reaches_past_a_short_popover(browser):
+    """③ 북마크 하나의 짧은 팝오버에서도 「더 보기」 메뉴의 마지막 줄까지 누를 수 있다(팝오버의 아래 끝에서 잘리지 않는다)."""
+    ctx = browser.new_context(viewport={"width": 1000, "height": 820}, has_touch=True, is_mobile=True)
+    store = json.dumps(json.dumps(_ITEMS[:1], ensure_ascii=False))
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"try {{ localStorage.setItem('bible-bookmarks', {store}); }} catch(_) {{}}" + COACHMARK_SEEN)
+    page = _page(ctx)
+    _open(page)
+    page.click("#bookmark-drawer-actions .title-actions > button")
+    page.wait_for_selector("#bookmark-drawer .title-action-menu:not([hidden])")
+    page.wait_for_timeout(300)
+    last = page.locator("#bookmark-drawer .title-action-menu [role^=menuitem]").last
+    box = last.bounding_box()
+    assert box["y"] + box["height"] > _state(page)["bottom"], "the menu reaches past the popover's bottom edge"
+    hit = page.evaluate("([x, y]) => { const e = document.elementFromPoint(x, y); return !!e && !!e.closest('.title-action-menu'); }",
+                        [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2])
+    assert hit, "the menu's last row is what a press there reaches"
+    page.locator("#bookmark-drawer .title-action-menu [role^=menuitem]:not([disabled])").last.click()
+    page.wait_for_timeout(200)
+    assert _state(page)["open"]
+    ctx.close()
+
+
+def test_a_low_anchor_lifts_the_popover_under_the_top_bar(browser):
+    """⑥ 홈의 「모두 보기」가 창의 아래쪽에 있으면 팝오버를 올려 320px 이상을 남기고, 상단 바를 덮지 않는다."""
+    ctx = _ctx(browser, 1180, 640)
+    page = _page(ctx, path="")
+    page.wait_for_selector(".home-all", timeout=20_000)
+    page.evaluate("() => { const a = document.querySelector('.home-all'); window.scrollBy(0, a.getBoundingClientRect().bottom - (innerHeight - 30)); }")
+    page.wait_for_timeout(300)
+    link = _box(page, ".home-all")
+    assert link["bottom"] > 640 - 340, link
+    scroll = page.evaluate("() => scrollY")
+    _open(page, ".home-all")
+    s = _state(page)
+    bar = page.evaluate("() => document.querySelector('#sticky-group').getBoundingClientRect().bottom")
+    assert s["top"] >= bar + 12 - 1
+    assert s["bottom"] - s["top"] >= 150
+    # Closing by a press on the page gives focus back to 「모두 보기」 without scrolling to it.
+    page.mouse.click(300, 400)
+    _wait_closed(page)
+    assert page.evaluate("() => scrollY") == scroll
+    ctx.close()
+
+
+def test_a_long_list_scrolls_under_the_popovers_head(browser):
+    """① 목록이 길면 팝오버는 창의 아래 가장자리 12px 위까지이고, 머리는 두고 목록만 스크롤한다."""
+    ctx = browser.new_context(viewport={"width": 1180, "height": 820}, has_touch=True, is_mobile=True)
+    items = [{"type": "bookmark", "id": f"bm-{i}", "bookId": "gen", "chapter": i, "label": f"창세 {i}장", "verseSpec": "all"}
+             for i in range(1, 31)]
+    store = json.dumps(json.dumps(items, ensure_ascii=False))
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"try {{ localStorage.setItem('bible-bookmarks', {store}); }} catch(_) {{}}" + COACHMARK_SEEN)
+    page = _page(ctx)
+    _open(page)
+    s = _state(page)
+    assert abs(s["bottom"] - (820 - 12)) <= 1
+    head = _box(page, "#bookmark-drawer-header")
+    page.evaluate("() => { document.querySelector('#bookmark-drawer-body').scrollTop = 600; }")
+    page.wait_for_timeout(100)
+    assert page.evaluate("() => document.querySelector('#bookmark-drawer-body').scrollTop") > 0
+    assert _box(page, "#bookmark-drawer-header") == head
     ctx.close()

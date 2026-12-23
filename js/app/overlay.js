@@ -235,9 +235,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     let _returnTarget = null;
     /** @type {((e: KeyboardEvent) => void) | null} */
     let _escHandler = null;
-    /** @type {((e: MouseEvent) => void) | null} */
+    /** @type {((e: Event) => void) | null} */
     let _outsideHandler = null;
-    /** A popover's: where the press that ends in a click began (ADR-097 §7). @type {((e: PointerEvent) => void) | null} */
+    /** A popover's: where the press it lets go of began (ADR-097 §7). @type {((e: Event) => void) | null} */
     let _downHandler = null;
     /** Whether that press began inside the popover, or while a blocking layer was over it (a dialog opened from it). */
     let _downIgnored = false;
@@ -268,16 +268,29 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
      * gap from the window's right edge. Without an anchor on screen the CSS places it where a floating panel's top stands.
      */
     function placePopover() {
-      if (_sideMode !== "popover" || typeof panel.style?.setProperty !== "function") return;
-      const anchor = sidePanel?.anchor?.() ?? null;
-      if (!anchor || !anchor.isConnected || !anchor.getClientRects().length) {
+      if (typeof panel.style?.setProperty !== "function") return;
+      const clear = () => {
         panel.style.removeProperty("--popover-top");
         panel.style.removeProperty("--popover-right");
-        return;
-      }
+      };
+      if (_sideMode !== "popover") { clear(); return; }
+      const anchor = sidePanel?.anchor?.() ?? null;
+      if (!anchor || !anchor.isConnected || !anchor.getClientRects().length) { clear(); return; }
       const r = anchor.getBoundingClientRect();
+      const vh = window.innerHeight;
+      const rootStyle = getComputedStyle(document.documentElement);
+      const barH = typeof rootStyle.getPropertyValue === "function" ? parseFloat(rootStyle.getPropertyValue("--top-bar-h")) || 0 : 0;
+      // An anchor scrolled out of sight (the home's 「모두 보기」 after a scroll): where a floating panel's top stands.
+      // (A button in the top bar group — the title row's, the book list's — is never under it.)
+      const inBar = typeof anchor.closest === "function" && !!anchor.closest("#sticky-group");
+      if (r.bottom <= 0 || r.top >= vh || (!inBar && r.bottom < barH)) { clear(); return; }
+      // Too little room under a low anchor: lift it so at least POPOVER_MIN_H shows, at most to the panel's gap under the
+      // top bar. A button in the bar itself (the title row's) hangs it right under the bar.
+      let top = r.bottom + POPOVER_OFFSET;
+      if (vh - top - POPOVER_EDGE < POPOVER_MIN_H) top = Math.max(barH + POPOVER_EDGE, vh - POPOVER_EDGE - POPOVER_MIN_H);
+      top = Math.max(barH, top);
       const vw = document.documentElement.clientWidth || window.innerWidth;
-      panel.style.setProperty("--popover-top", `${Math.round(r.bottom + POPOVER_OFFSET)}px`);
+      panel.style.setProperty("--popover-top", `${Math.round(top)}px`);
       panel.style.setProperty("--popover-right", `${Math.max(POPOVER_EDGE, Math.round(vw - r.right))}px`);
     }
 
@@ -410,44 +423,51 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     // frame of an open that was closed and reopened before it: that reopen queues its own, and two would leave one
     // listener unremovable.
     // A right panel shown as a popover (ADR-097 §7) covers nothing, so the dialogs it opens (a new folder, a confirmation)
-    // and their scrims lie outside it: a press that began while such a layer was open, inside the popover (a drag that
-    // ended outside it), or on another shown overlay is not a press outside. Closed that way, it hands focus back only
-    // when the press did not take it somewhere else.
+    // and their scrims lie outside it. Its outside press is a pointer pressed and let go outside it, read in the capture
+    // phase: iOS Safari sends no click for a tap on the page's plain text, and a script's own `click()` (the export's
+    // download link) is no press. A press that began inside it (a drag let go outside) or while a blocking layer was open
+    // over it is not one. Closed that way, it hands focus back only when the press did not take it somewhere else.
     function attachOutside() {
       const attachSeq = _seq;
       requestAnimationFrame(() => {
         if (!_open || attachSeq !== _seq || _outsideHandler || !wantsOutside()) return;
-        _downHandler = (e) => {
-          const t = e.target;
-          _downIgnored = e.composedPath().includes(panel) || (t instanceof Node && panel.contains(t))
-            || _overlayRegistry.some(({ panel: other, controller: c, blocking }) =>
+        /** @param {Event} e */
+        const inside = (e) => e.composedPath().includes(panel) || (e.target instanceof Node && panel.contains(e.target));
+        if (_sideMode === "popover") {
+          _downHandler = (e) => {
+            _downIgnored = inside(e) || _overlayRegistry.some(({ panel: other, controller: c, blocking }) =>
               other !== panel && other.isConnected && c.isOpen && blocking());
-        };
+          };
+          _outsideHandler = (e) => {
+            const began = _downIgnored;
+            _downIgnored = false;
+            if (began || inside(e)) return;
+            const t = e.target;
+            if (outsideIgnore && t instanceof Element && t.closest(outsideIgnore)) return;
+            close({ fromOutside: true });
+          };
+          document.addEventListener("pointerdown", _downHandler, true);
+          document.addEventListener("pointerup", _outsideHandler, true);
+          return;
+        }
         _outsideHandler = (e) => {
           const t = e.target;
           // The path is fixed when the event is dispatched, so a click whose handler re-rendered the panel (the
           // pressed node is gone from it by now) still counts as inside — panel.contains(t) would say outside.
-          if (e.composedPath().includes(panel) || (t instanceof Node && panel.contains(t))) return;
+          if (inside(e)) return;
           if (outsideIgnore && t instanceof Element && t.closest(outsideIgnore)) return;
-          if (_sideMode === "popover") {
-            const began = _downIgnored;
-            _downIgnored = false;
-            if (began) return;
-            if (t instanceof Node && _overlayRegistry.some(({ panel: other }) =>
-              other !== panel && other.isConnected && !other.hidden && other.contains(t))) return;
-            close({ fromOutside: true });
-            return;
-          }
           close();
         };
-        // Capture: a press whose own handler stops it still tells where it began.
-        if (_sideMode === "popover") document.addEventListener("pointerdown", _downHandler, true);
         document.addEventListener("click", _outsideHandler);
       });
     }
 
     function detachOutside() {
-      if (_outsideHandler) { document.removeEventListener("click", _outsideHandler); _outsideHandler = null; }
+      if (_outsideHandler) {
+        document.removeEventListener("click", _outsideHandler);
+        document.removeEventListener("pointerup", _outsideHandler, true);
+        _outsideHandler = null;
+      }
       if (_downHandler) { document.removeEventListener("pointerdown", _downHandler, true); _downHandler = null; }
       _downIgnored = false;
     }
@@ -525,8 +545,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       const active = document.activeElement;
       if (fromOutside && active && active !== document.body && !panel.contains(active)) target = null;
       if (target && typeof target.focus === "function") {
-        // Guard: a re-render in onClose may have detached the element.
-        try { target.focus(); } catch { /* element gone — ignore */ }
+        // Guard: a re-render in onClose may have detached the element. A popover's button may be scrolled away (the
+        // home's 「모두 보기」): focus goes back without moving the page the reader scrolled.
+        try { target.focus(_sideMode === "popover" ? { preventScroll: true } : undefined); } catch { /* element gone — ignore */ }
       }
       _returnTarget = null;
       // After focus went back: a focused element in an inert panel would lose focus to <body>.
@@ -665,6 +686,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   /** The popover hangs this far under its anchor, and stays this far from the window's right edge (ADR-097 §7). */
   const POPOVER_OFFSET = 8;
   const POPOVER_EDGE = 12;
+  /** The least height a popover is given under a low anchor before it is lifted (ADR-097 §7). */
+  const POPOVER_MIN_H = 320;
 
   /**
    * Call `done` when the panel's own exit animation `name` (just started by a class) ends: at once when none runs, else at
