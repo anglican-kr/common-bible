@@ -58,20 +58,7 @@ function fillTypeBody() {
   if (!body) return;
   const { el, clearNode } = window.appHelpers;
   clearNode(body);
-  body.appendChild(el("div", { className: "settings-card type-card" }, ...window.appSettings.makeAppearanceRows(redrawTypeBody)));
-}
-
-/** Draw the rows again (a press on the theme row). Focus goes back to the control at the same place. */
-function redrawTypeBody() {
-  const body = document.getElementById("type-sheet-body");
-  if (!body) return;
-  const controls = () => [...body.querySelectorAll("button, select")];
-  const active = document.activeElement;
-  const at = active instanceof HTMLElement ? controls().indexOf(active) : -1;
-  fillTypeBody();
-  if (at < 0) return;
-  const again = controls()[at];
-  if (again instanceof HTMLElement) again.focus();
+  body.appendChild(el("div", { className: "settings-card" }, ...window.appSettings.makeAppearanceRows()));
 }
 
 /** @param {HTMLButtonElement} opener */
@@ -116,6 +103,13 @@ window.addEventListener("font-size:change", () => {
       note.hidden = !text;
     }
   }
+});
+
+// A theme from another device while the panel is open: its row marks it, in place.
+window.addEventListener("theme:change", () => {
+  if (!typeOverlay?.isOpen) return;
+  const row = document.querySelector("#type-sheet .settings-theme-group")?.closest(".settings-row");
+  if (row) window.appSettings.updateThemeRow(row);
 });
 
 /**

@@ -259,6 +259,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       _systemThemeListener = (e) => setResolvedTheme(e.matches ? "dark" : "light");
       _darkMQ.addEventListener("change", _systemThemeListener);
     }
+    // The open 글자 패널 shows a theme from another device (sync calls this) on its row (type-panel.js)
+    window.dispatchEvent(new Event("theme:change"));
   }
 
   // ── Season background (ADR-088 §1, §3) ──
@@ -1559,7 +1561,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
   // ── 모양의 줄: 글자 크기, 글꼴, 테마 ──
   // 설정의 「모양」과 장 화면의 글자 패널(type-panel.js)이 같은 줄을 같은 함수(`makeAppearanceRows`)로 만든다(ADR-101 §6, 사용자 결정
-  // 2026-12-24, #1080). 테마의 `rerender`는 누른 뒤 그 표면을 다시 그린다(단추의 눌림을 맞춘다). 글자 크기의 줄은 제자리에서 고친다.
+  // 2026-12-24, #1080). 누르면 줄을 다시 그리지 않고 그 자리에서 고친다(`updateFontSizeRow`, `updateThemeRow`). 포커스가 누른 단추에 남는다.
 
   /**
    * The 글자 크기 row: 「가-」, the size in pt, 「가+」 (ADR-101 §6, 사용자 결정 2026-12-24, #1080). There is no reset: with five
@@ -1616,25 +1618,41 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     if (plus) plus.disabled = idx >= FONT_SIZES.length - 1;
   }
 
-  /** @param {() => void} rerender @returns {HTMLElement} */
-  function makeThemeRow(rerender) {
+  /**
+   * The 테마 row. A press marks the pressed button in place (`updateThemeRow`): drawing the surface again dropped a
+   * keyboard user's focus to the page (the settings screen) or to the panel (the large layout's settings panel).
+   * @returns {HTMLElement}
+   */
+  function makeThemeRow() {
     const themeRow = el("div", { className: "settings-row" });
     const labelId = `settings-theme-${++_toggleIdSeq}`;
     themeRow.appendChild(el("span", { className: "settings-label", id: labelId }, "테마"));
-    const current = loadTheme();
-    const themeGroup = el("div", { className: "btn-group", role: "group", "aria-labelledby": labelId });
+    const themeGroup = el("div", { className: "btn-group settings-theme-group", role: "group", "aria-labelledby": labelId });
     for (const [value, label] of [["light", "라이트"], ["system", "시스템"], ["dark", "다크"]]) {
-      const tbtn = el("button", { className: "toolbar-btn", "aria-pressed": String(current === value) }, label);
+      const tbtn = el("button", { className: "toolbar-btn", "data-theme-value": value }, label);
       tbtn.addEventListener("click", () => {
         saveTheme(value);
         applyTheme(value);
-        rerender();
+        updateThemeRow(themeRow);
         announce(label + " 테마");
       });
       themeGroup.appendChild(tbtn);
     }
     themeRow.appendChild(themeGroup);
+    updateThemeRow(themeRow);
     return themeRow;
+  }
+
+  /**
+   * Mark the stored theme's button in a 테마 row. Its own presses call it, and the 글자 패널 when a theme comes from another
+   * device while it is open (type-panel.js).
+   * @param {Element} row
+   */
+  function updateThemeRow(row) {
+    const current = loadTheme();
+    for (const b of row.querySelectorAll(".settings-theme-group > button")) {
+      if (b instanceof HTMLElement) b.setAttribute("aria-pressed", String(b.dataset.themeValue === current));
+    }
   }
 
   /**
@@ -1682,10 +1700,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   /**
    * The first four rows of 「모양」, in order: 글자 크기, 화면 글꼴, 본문 글꼴 (each font row with its offline note), 테마. The
    * settings card and the chapter screen's 글자 패널 both draw these, so neither can drift from the other (ADR-101 §6).
-   * @param {() => void} rerender @returns {HTMLElement[]}
+   * Every control changes in place, so a press never draws the surface again.
+   * @returns {HTMLElement[]}
    */
-  function makeAppearanceRows(rerender) {
-    return [makeFontSizeRow(), ...makeFontRows(), makeThemeRow(rerender)];
+  function makeAppearanceRows() {
+    return [makeFontSizeRow(), ...makeFontRows(), makeThemeRow()];
   }
 
   // ── Settings section builder (shared) ──
@@ -1836,7 +1855,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const appearanceSection = makeSection("모양");
 
     // 글자 크기, 화면 글꼴, 본문 글꼴, 테마. 글자 패널(type-panel.js)도 이 네 줄을 그대로 쓴다(ADR-101 §6)
-    for (const node of makeAppearanceRows(rerender)) appearanceSection.appendChild(node);
+    for (const node of makeAppearanceRows()) appearanceSection.appendChild(node);
 
     // 「절기에 맞춰 바탕색 적용」(ADR-088 §3). 끄면 화면의 바탕이 종이 색이다
     appearanceSection.appendChild(makeToggleRow({
@@ -2110,6 +2129,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     fillSelect,
     makeAppearanceRows,
     updateFontSizeRow,
+    updateThemeRow,
   };
 })();
 

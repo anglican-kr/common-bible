@@ -306,6 +306,36 @@ def test_폭_320px_가장_큰_글자에서_글자_크기의_줄이_넘치지_않
     ctx.close()
 
 
+@pytest.mark.parametrize("root", ["settings", "panel"])
+def test_테마를_누르면_그_자리에서_바뀌고_포커스가_남으며_열린_패널은_다른_기기의_테마를_맞춘다(browser, root):
+    """테마의 단추는 누르면 표면을 다시 그리지 않고 눌림만 바꾼다. 키보드로 누르면 포커스가 그 단추에 남는다(전에는 설정 화면에서 페이지로
+    빠졌다). 글자 패널이 열린 동안 다른 기기의 테마가 오면(동기화가 `applyTheme`을 부른다) 패널의 테마 줄이 그것을 보인다(#1080 리뷰)."""
+    ctx = _mobile(browser)
+    page = ctx.new_page()
+    if root == "panel":
+        page.goto(f"{BASE}/ps/23")
+        wait_app_ready(page)
+        page.locator("#page-title > .title-type-btn").click()
+        scope = page.locator("#type-sheet")
+        scope.wait_for(state="visible")
+    else:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-view .btn-group")
+        scope = page.locator(".settings-view")
+    dark = scope.get_by_role("button", name="다크")
+    dark.focus()
+    page.keyboard.press("Enter")
+    expect(dark).to_have_attribute("aria-pressed", "true")
+    assert page.evaluate("() => document.documentElement.dataset.theme") == "dark"
+    assert dark.evaluate("b => b === document.activeElement")
+    assert scope.get_by_role("button", name="라이트").get_attribute("aria-pressed") == "false"
+    if root == "panel":
+        page.evaluate("() => { localStorage.setItem('bible-theme', 'light'); window.applyTheme('light'); }")
+        expect(scope.get_by_role("button", name="라이트")).to_have_attribute("aria-pressed", "true")
+        assert dark.get_attribute("aria-pressed") == "false"
+    ctx.close()
+
+
 def test_휴대폰의_글자_시트는_내용만큼의_높이다(browser):
     """시트는 네 줄의 카드만큼이라 본문이 많이 보인다(#1080). 402x874에서 화면의 절반보다 낮고, 안을 스크롤하지 않는다."""
     ctx = browser.new_context(viewport={"width": 402, "height": 874}, user_agent=IPHONE_UA)
