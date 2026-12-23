@@ -1,5 +1,5 @@
 """E2E: 절기 바탕색(ADR-088) — 절기마다의 바탕과 theme-color, 설정 「절기 바탕색」, 다시 열 때의 시작 화면 색, 앱을 켜 둔 채 절기가 바뀐 날,
-시트와 팝오버의 바탕, 없앤 설정 「색상」의 저장된 값, 홈의 상태 표시줄 자리가 될 수 있는 색(이슈 #1024)과 시작할 때 theme-color의 차례.
+시트와 팝오버의 바탕(이슈 #1037), 없앤 설정 「색상」의 저장된 값, 홈의 상태 표시줄 자리가 될 수 있는 색(이슈 #1024)과 시작할 때 theme-color의 차례.
 
 색 값은 css/style.css와 DESIGN.md §2의 표다. 대비와 두 곳의 값이 같은지는 tests/unit/style.test.js가 본다.
 """
@@ -138,29 +138,86 @@ def test_background_changes_when_the_app_is_seen_again_on_another_day(browser):
         ctx.close()
 
 
-def test_sheets_and_popovers_stay_on_paper(browser):
-    """시트, 팝오버, 대화상자의 바탕은 절기와 상관없다(ADR-088 §1)."""
-    ctx = _context(browser, viewport={"width": 1280, "height": 800})
+# 플레이어 시트를 열 수 있게 mp3를 받지 않는 오디오(test_audio.py `_STUB_AUDIO`와 같은 방법)
+_STUB_AUDIO = """(() => { const R = window.Audio; window.Audio = function () { const a = new R();
+  Object.defineProperty(a, 'src', { set: () => {}, get: () => '' }); Object.defineProperty(a, 'duration', { get: () => 100 }); return a; }; })();"""
+
+# 요소의 바탕색과 그 요소에서의 --bg(안의 고른 줄, 입력 칸, 유리 층이 섞는 색)
+_SURFACE = """(sel) => {
+  const s = getComputedStyle(document.querySelector(sel));
+  return ["#" + s.backgroundColor.match(/\\d+/g).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, "0")).join(""),
+    s.getPropertyValue("--bg").trim()];
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("season_bg", [True, False])
+def test_sheets_take_the_season_background(browser, scheme, season_bg):
+    """휴대폰에서 화면 아래에서 올라오는 시트(인용된 구절, 북마크, 플레이어, 「절기에 맞는 다른 글」, 책 선택)의 바탕은 그 절기의 바탕색이다.
+    설정 「절기 바탕색」을 끄면 종이 색이다. 시트 안의 --bg도 같은 색이다(이슈 #1037, ADR-088 §1)."""
+    ctx = _context(browser, scheme, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True, service_workers="block")
+    ctx.add_init_script(_STUB_AUDIO)
+    if not season_bg:
+        ctx.add_init_script("localStorage.setItem('bible-season-bg', 'false');")
     page = ctx.new_page()
-    color = """(sel) => "#" + getComputedStyle(document.querySelector(sel)).backgroundColor.match(/\\d+/g).slice(0, 3)
-      .map((n) => Number(n).toString(16).padStart(2, "0")).join("")"""
+    expected = (SEASONS[0][2] if scheme == "light" else SEASONS[0][3]) if season_bg else PAPER[scheme]
+
+    def check(sheet):
+        page.locator(f"{sheet}:not([hidden])").wait_for()
+        assert page.evaluate(_SURFACE, sheet) == [expected, expected], sheet
+
     try:
-        _open(page, "2026-12-22")
-        page.locator("#settings-anchor button").first.click()
-        assert page.evaluate(color, ".settings-popover") == PAPER["light"]
-        page.keyboard.press("Escape")
+        _open(page, "2026-12-22", "/matt/16")
+        page.locator(".cite-chip").first.click()
+        check("#cite-sheet")
+        page.locator("#cite-sheet-close").click()
+        page.locator("#cite-sheet").wait_for(state="hidden")
         page.evaluate("() => window.openBookmarkDrawer(null, null)")
-        page.locator("#bookmark-drawer").wait_for(state="visible")
-        assert page.evaluate(color, "#bookmark-drawer") == PAPER["light"]
-        page.keyboard.press("Escape")
+        check("#bookmark-drawer")
+        page.locator("#bookmark-drawer-close").click()
         page.locator("#bookmark-drawer").wait_for(state="hidden")
-        # 장 고르기 패널은 큰 화면에서 팝오버, 작은 화면에서 제목 표시줄과 이어지는 면이다
-        for size, expected in (({"width": 1280, "height": 800}, PAPER["light"]), (MOBILE_VIEWPORT, "#f1eff4")):
+        page.locator("#audio-bar .audio-open-btn").click()
+        check("#audio-sheet")
+        _open(page, "2026-12-22", "/lectionary/2026-12-20?rite=1")
+        link = page.locator(".rite-rubric .rite-propers-link:text-is('절기에 맞는 다른 영성체후기도')").first
+        link.wait_for(timeout=20_000)
+        link.scroll_into_view_if_needed()
+        link.click()
+        check("#propers-sheet")
+        _open(page, "2026-12-22", "/search?q=%EC%82%AC%EB%9E%91")
+        pick = page.locator(".search-pick-btn:visible").first
+        pick.wait_for(timeout=20_000)
+        pick.click()
+        check("#book-filter-sheet")
+    finally:
+        ctx.close()
+
+
+def test_popovers_menus_and_dialogs_stay_on_paper(browser):
+    """프로필 메뉴, 큰 화면의 장 고르기 팝오버, 대화상자의 바탕은 절기와 상관없는 종이 색이다. 작은 화면의 장 고르기 패널은 제목 표시줄과
+    이어지는 면이라 절기의 바탕이고, 큰 화면의 떠 있는 오른쪽 패널은 시트와 같은 절기의 바탕이다(ADR-088 §1, ADR-097 §3)."""
+    ctx = _context(browser, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True)
+    page = ctx.new_page()
+    advent = SEASONS[0][2]
+    try:
+        _open(page, "2026-12-22", "/")
+        page.locator(".home-greeting .profile-btn").click()
+        page.locator("#profile-menu").wait_for(state="visible")
+        assert page.evaluate(_SURFACE, "#profile-menu") == [PAPER["light"], PAPER["light"]]
+        # 확인 창은 카드의 바탕이고(ADR-095), 안의 칸이 쓰는 --bg는 종이 색이다
+        assert page.evaluate(_SURFACE, "#bm-confirm-modal") == ["#ffffff", PAPER["light"]]
+        for size, popover, panel in ((MOBILE_VIEWPORT, advent, None), ({"width": 1280, "height": 800}, PAPER["light"], advent)):
             page.set_viewport_size(size)
             _open(page, "2026-12-22")
             page.locator("#page-title .title-picker-btn").click()
             page.locator(".chapter-popover").wait_for(state="visible")
-            assert page.evaluate(color, ".chapter-popover") == expected, size
+            assert page.evaluate(_SURFACE, ".chapter-popover")[0] == popover, size
+            page.keyboard.press("Escape")
+            page.locator(".chapter-popover").wait_for(state="hidden")
+            if panel:
+                page.evaluate("() => window.openBookmarkDrawer(null, null)")
+                page.locator("#bookmark-drawer[data-side-mode]").wait_for()
+                assert page.evaluate(_SURFACE, "#bookmark-drawer") == [panel, panel]
     finally:
         ctx.close()
 
