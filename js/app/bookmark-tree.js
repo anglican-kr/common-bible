@@ -48,13 +48,14 @@ import { readingPlace, readingHref } from "./reading-progress.js";
 // glyph without importing bookmark.js back. Declared under the same names the
 // builders call, so the extracted bodies need no rewrite. No-op defaults guard a
 // pre-init call.
-let closeBookmarkDrawer = () => {};
+/** Closes the list for a pick that goes to `href` — or keeps the PC's panel beside it (bookmark.js). @param {string} _href */
+let closeBookmarkDrawer = (_href) => {};
 let refreshBookmarkHeaderBtn = () => {};
 /** @param {SVGElement} _svg @param {boolean} _hasBookmark */
 let _setBookmarkBtnIcon = (_svg, _hasBookmark) => {};
 /**
  * @param {{
- *   closeDrawer: () => void,
+ *   closeDrawer: (href: string) => void,
  *   refreshHeaderBtn: () => void,
  *   bookmarkBtnIcon: (svg: SVGElement, hasBookmark: boolean) => void,
  * }} deps
@@ -206,7 +207,7 @@ function _buildBookmarkItem(bm, depth) {
       return;
     }
     markBookmarkViewed(bm.id);
-    closeBookmarkDrawer();
+    closeBookmarkDrawer(_bookmarkHref(bm));
     navigate(_bookmarkHref(bm));
   });
 
@@ -528,7 +529,7 @@ function _buildReadingBookmark(book, reading) {
     e.preventDefault();
     // 선택 모드에서는 이 행을 고를 수 없고, 다른 화면으로 가지도 않는다(ADR-069 §5)
     if (_bmSelectMode) return;
-    closeBookmarkDrawer();
+    closeBookmarkDrawer(href);
     navigate(href);
   });
   content.appendChild(typeIcon);

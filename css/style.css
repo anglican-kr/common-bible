@@ -132,7 +132,7 @@
   --shadow-2: 0 4px 12px rgba(0, 0, 0, 0.12);
   --shadow-3: 0 4px 16px rgba(0, 0, 0, 0.12);   /* 헤더 스크롤 elevation (ADR-025) */
   --shadow-sheet: 0 -4px 24px rgba(0, 0, 0, 0.18); /* 바텀 시트 (위로 뜨는 그림자) */
-  --shadow-drawer: -4px 0 24px rgba(0, 0, 0, 0.15); /* 데스크탑 사이드 패널 (수평 그림자 — 다섯 단계에 없는 축, DESIGN.md §5) */
+  --shadow-drawer: 0 8px 24px rgba(0, 0, 0, 0.15); /* 큰 화면의 오른쪽 패널. 떠 있는 패널(ADR-097 §3)이라 사방으로 드리운다 */
   --shadow-4: 0 12px 32px rgba(0, 0, 0, 0.25);  /* 모달 */
 
   /* ── Liquid-glass 질감(ADR-030). sheen은 background-image로 바탕 위에 겹치고, inset은 box-shadow 뒤에 붙인다 ── */
@@ -266,7 +266,7 @@
   --shadow-2: 0 4px 12px rgba(0, 0, 0, 0.35);
   --shadow-3: 0 4px 20px rgba(0, 0, 0, 0.25); /* 헤더 스크롤 elevation (ADR-025) */
   --shadow-sheet: 0 -4px 24px rgba(0, 0, 0, 0.4);
-  --shadow-drawer: -4px 0 24px rgba(0, 0, 0, 0.4);
+  --shadow-drawer: 0 8px 24px rgba(0, 0, 0, 0.4);
   --shadow-4: 0 12px 32px rgba(0, 0, 0, 0.5);
 
   /* Liquid-glass 질감 */
@@ -368,7 +368,7 @@ html.vv-shifted #bm-select-bar { translate: 0 var(--vv-bottom-shift); }
    상단 바와 같이 옮긴다. 그래야 스크롤해 길이가 바뀌어도 상단 바에 붙어 있다 */
 html.vv-shifted .drop-panel,
 html.vv-shifted .drop-backing,
-html.vv-shifted .settings-popover { translate: 0 var(--vv-shift); }
+html.vv-shifted .side-panel[data-side-mode]:not([data-side-mode="cover"]) { translate: 0 var(--vv-shift); }
 html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
 @media not all and (min-width: 700px) and (min-height: 600px) {
   html.vv-shifted #audio-bar { translate: 0 var(--vv-bottom-shift); }
@@ -707,38 +707,38 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   font-weight: 700;
 }
 
+/* The large layout's settings and profile editor: floating right panels (`.side-panel`, ADR-097 §3), whose head
+   (`.side-panel-head`) stays while the body below it scrolls. */
 .settings-popover {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  position: fixed;
-  z-index: 25;
   background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-2);
-  padding: var(--space-2);
-  /* 19rem: the longest label (~5.1rem) + 0.75rem gap + 11rem btn-group fit on one row inside the padding; the cards
-     (ADR-092 §5) take their own padding on top. */
-  width: calc(19rem + 2 * var(--space-3));
-  max-width: calc(100vw - 1rem);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.settings-popover[hidden] { display: none; }
+.settings-popover > .side-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 var(--space-2) var(--space-2);
   /* Unlike the rest of the app the scrollbar stays visible (thin): without it the rows below the fold of a laptop
      window look missing (ADR-041 §1). */
-  max-height: calc(100vh - 5rem);
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--text) 24%, transparent) transparent;
 }
 
 /* Safari before 18.2 has no scrollbar-width; undo the global display:none. */
-.settings-popover::-webkit-scrollbar,
+.settings-popover > .side-panel-body::-webkit-scrollbar,
 .title-action-menu::-webkit-scrollbar {
   display: block;
   width: 7px;
 }
-.settings-popover::-webkit-scrollbar-track,
+.settings-popover > .side-panel-body::-webkit-scrollbar-track,
 .title-action-menu::-webkit-scrollbar-track {
   background: transparent;
 }
-.settings-popover::-webkit-scrollbar-thumb,
+.settings-popover > .side-panel-body::-webkit-scrollbar-thumb,
 .title-action-menu::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--text) 24%, transparent);
   border: 2px solid transparent;
@@ -4238,38 +4238,11 @@ a.search-tab:active { opacity: 0.7; }
   pointer-events: none;
 }
 
-/* Desktop: right-side slide-in panel like #cite-sheet and #bookmark-drawer. */
-@media (min-width: 700px) and (min-height: 600px) {
-  .book-filter-sheet {
-    top: 2.5vh;
-    right: 0;
-    left: auto;
-    bottom: auto;
-    transform: none;
-    margin-inline: 0;
-    width: min(23.3rem, 90vw);
-    max-width: none;
-    height: 95vh;
-    max-height: none;
-    border-radius: var(--radius-xl) 0 0 var(--radius-xl);
-    box-shadow: var(--shadow-drawer);
-    padding-bottom: 0;
-  }
-
-  .book-filter-sheet:not([hidden]):not(.book-filter-closing) { animation-name: bm-drawer-in-right; }
-  .book-filter-sheet.book-filter-closing { animation-name: bm-drawer-out-right; }
-}
+/* Large layout: the floating right panel (`.side-panel`, ADR-097 §3). */
 
 /* Left-edge resize handle (desktop only). Its base look is the shared rule beside #bookmark-drawer-resize. */
 .book-filter-resize { display: none; }
 
-@media (min-width: 700px) and (min-height: 600px) {
-  @media (pointer: fine) {
-    .book-filter-resize:hover::after {
-      background: var(--accent);
-    }
-  }
-}
 
 .book-filter-handle {
   display: flex;
@@ -6443,11 +6416,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
   pointer-events: none;
 }
 
-/* Desktop: right-side panel like the bookmark drawer. */
+/* Desktop: the player sheet is a right-side panel. The cite and propers sheets are floating right panels there
+   (`.side-panel`, ADR-097 §3). */
 @media (min-width: 700px) and (min-height: 600px) {
-  #cite-sheet,
-  #audio-sheet,
-  #propers-sheet {
+  #audio-sheet {
     top: 2.5vh;
     right: 0;
     bottom: auto;
@@ -6462,12 +6434,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
     padding-bottom: 0;
   }
 
-  #cite-sheet:not([hidden]):not(.cite-sheet-closing),
-  #audio-sheet:not([hidden]):not(.audio-sheet-closing),
-  #propers-sheet:not([hidden]):not(.propers-sheet-closing) { animation-name: bm-drawer-in-right; }
-  #cite-sheet.cite-sheet-closing,
-  #audio-sheet.audio-sheet-closing,
-  #propers-sheet.propers-sheet-closing { animation-name: bm-drawer-out-right; }
+  #audio-sheet:not([hidden]):not(.audio-sheet-closing) { animation-name: bm-drawer-in-right; }
+  #audio-sheet.audio-sheet-closing { animation-name: bm-drawer-out-right; }
 }
 
 /* Padding makes a touch target around the 4px bar; touch-action: none keeps a drag-resize from scrolling the
@@ -6502,9 +6470,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
 
 @media (min-width: 700px) and (min-height: 600px) {
   @media (pointer: fine) {
-    #cite-sheet-resize:hover::after,
-    #audio-sheet-resize:hover::after,
-    #propers-sheet-resize:hover::after {
+    #audio-sheet-resize:hover::after {
       background: var(--accent);
     }
   }
@@ -8947,30 +8913,8 @@ body.verse-select-active .cite-chip {
   to   { transform: translateY(100%); }
 }
 
-/* ── Bookmark drawer (desktop: right side panel) ── */
+/* ── Bookmark drawer (large layout: the floating right panel, `.side-panel`, ADR-097 §3) ── */
 @media (min-width: 700px) and (min-height: 600px) {
-  #bookmark-drawer {
-    top: 2.5vh;
-    right: 0;
-    bottom: auto;
-    left: auto;
-    margin-inline: 0;
-    width: min(20rem, 90vw);
-    max-width: none;
-    height: 95vh;
-    max-height: none;
-    border-radius: var(--radius-xl) 0 0 var(--radius-xl);
-    box-shadow: var(--shadow-drawer);
-  }
-
-  #bookmark-drawer:not([hidden]):not(.drawer-closing) {
-    animation-name: bm-drawer-in-right;
-  }
-
-  #bookmark-drawer.drawer-closing {
-    animation-name: bm-drawer-out-right;
-  }
-
   @keyframes bm-drawer-in-right {
     from { transform: translateX(100%); }
     to   { transform: translateX(0); }
@@ -9015,11 +8959,7 @@ body.verse-select-active .cite-chip {
 
 @media (min-width: 700px) and (min-height: 600px) {
   @media (pointer: fine) {
-    .book-filter-resize,
-    #cite-sheet-resize,
-    #audio-sheet-resize,
-    #propers-sheet-resize,
-    #bookmark-drawer-resize {
+    #audio-sheet-resize {
       display: flex;
       position: absolute;
       left: 0;
@@ -9033,11 +8973,7 @@ body.verse-select-active .cite-chip {
       z-index: 1;
     }
 
-    .book-filter-resize::after,
-    #cite-sheet-resize::after,
-    #audio-sheet-resize::after,
-    #propers-sheet-resize::after,
-    #bookmark-drawer-resize::after {
+    #audio-sheet-resize::after {
       content: '';
       width: 0.22rem;
       height: 2.2rem;
@@ -9046,9 +8982,6 @@ body.verse-select-active .cite-chip {
       transition: background var(--duration-fast);
     }
 
-    #bookmark-drawer-resize:hover::after {
-      background: var(--accent);
-    }
   }
 }
 
@@ -10297,19 +10230,17 @@ body.bm-select-active .bm-reading-folder a {
 .cache-clear-btn:active:not(:disabled) { opacity: 0.7; }
 
 
-/* ── 프로필 편집(ADR-094 §4) ── 휴대폰은 `/profile` 화면(.settings-view), 큰 화면은 프로필 단추 아래의 팝오버(.settings-popover)다. */
-.profile-edit-popover {
-  width: calc(19rem + 2 * var(--space-3));
-}
+/* ── 프로필 편집(ADR-094 §4) ── 휴대폰은 `/profile` 화면(.settings-view), 큰 화면은 떠 있는 오른쪽 패널(.settings-popover, ADR-097 §3)이고
+   편집기는 그 몸통(.side-panel-body)에 그린다. */
 .profile-edit-view,
-.profile-edit-popover {
+.profile-edit-popover > .side-panel-body {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-.profile-edit-popover[hidden] { display: none; }
+.profile-edit-popover > .side-panel-body { padding: var(--space-4) var(--space-3); }
 /* 줄의 이름(「이름」, 「Google 계정」)은 한 줄이고, 긴 이메일은 오른쪽 값이 접힌다. */
 .profile-edit-row > .settings-label,
 .profile-edit-label > .settings-label {
@@ -10581,4 +10512,105 @@ body.bm-select-active .bm-reading-folder a {
 .profile-crop-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (hover: hover) {
   .profile-crop-btn:hover { opacity: 0.88; }
+}
+
+/* ── 떠 있는 오른쪽 패널과 두 열(ADR-097 §3-§6) ──
+   큰 화면에서 북마크, 설정, 프로필 편집, 「절기에 맞는 다른 글」, 책 선택, 인용된 구절이 쓰는 한 부품이다. overlay.js의 `sidePanel`이 열 때
+   방식을 `data-side-mode`에 적는다: 두 열(dock, 창 1180px 이상), 덮지 않음(float), 덮음(cover). 작은 화면이나 세로로 든 태블릿의 인용된 구절처럼
+   방식이 없으면 그 패널의 시트 규칙 그대로다. 창의 가장자리에서 12px 띄우고 네 모서리를 둥글게 한다. 덮지 않는 패널은 상단 바와 제목 줄
+   (`--top-bar-h`) 아래에서 시작하고, 덮는 패널은 상단 바까지 덮는다. 아이디 선택자로 쓴 각 패널의 시트 규칙보다 앞서도록 `:is()`에 아이디를 둔다. */
+:root {
+  --side-panel-w: 22.25rem;   /* 400px at the default 18px root; the left column at 1180px is then 752px (ADR-097 §4) */
+  --side-panel-gap: var(--space-3);   /* from the window's edges */
+  --side-dock-space: calc(var(--side-panel-w) + var(--side-panel-gap) + var(--space-4));   /* the panel, its gap and the gap to the screen */
+}
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode] {
+  position: fixed;
+  top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap));
+  right: calc(var(--side-panel-gap) + env(safe-area-inset-right));
+  bottom: calc(var(--side-panel-gap) + env(safe-area-inset-bottom));
+  left: auto;
+  margin: 0;
+  width: var(--side-panel-w);
+  max-width: calc(100vw - 2 * var(--side-panel-gap));
+  height: auto;
+  max-height: none;
+  padding-bottom: 0;
+  z-index: 19;   /* under the top bar (#sticky-group, 20): a panel beside the screen never covers the bar or its popovers */
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-modal);
+  box-shadow: var(--shadow-drawer);
+  overflow: hidden;
+  --bg: var(--paper);
+}
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode="cover"] {
+  top: calc(var(--side-panel-gap) + env(safe-area-inset-top));
+  z-index: 72;   /* over its scrim (71) and the top bar */
+}
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:not([hidden]) {
+  animation: side-panel-in var(--duration-base) cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+}
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:is(.drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .book-filter-closing) {
+  animation: side-panel-out var(--duration-base) ease-in both;
+  pointer-events: none;
+}
+@keyframes side-panel-in {
+  from { transform: translateX(calc(100% + var(--side-panel-gap))); }
+  to   { transform: translateX(0); }
+}
+@keyframes side-panel-out {
+  from { transform: translateX(0); }
+  to   { transform: translateX(calc(100% + var(--side-panel-gap))); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:not([hidden]) { animation: none; }
+}
+/* The head of a panel built in script (helpers.js `buildSidePanel`: the settings, the profile editor), as the sheets' heads
+   (#cite-sheet-header). */
+.side-panel-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.side-panel-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-base);
+  font-weight: 600;
+  color: var(--text);
+}
+.side-panel-close { min-height: var(--icon-btn-touch); }
+.side-panel-body:focus { outline: none; }
+/* Beside the results each pick searches at once: no 「적용」 (search.js `atOnce`, ADR-097 §8). The limit note stays. While the
+   panel is open the search field's popover leaves out its 「책 선택」 row: the panel is already there. */
+.book-filter-sheet.book-filter-at-once .book-filter-apply { display: none; }
+html:has(#book-filter-sheet:not([hidden])) #search-panel .search-book-row { display: none; }
+/* The panels' own sheet chrome (drag handle, width handle) is not drawn on the floating panel. */
+.side-panel[data-side-mode] :is(#bookmark-drawer-handle, #cite-sheet-handle, #propers-sheet-handle, .book-filter-handle,
+  #bookmark-drawer-resize, #cite-sheet-resize, #propers-sheet-resize, .book-filter-resize) { display: none; }
+/* The scrim of a covering panel without one of its own (overlay.js `sidePanelScrim`). Like the sheets' scrims it sits over
+   the top bar as well, so the bar's buttons cannot be pressed under it. */
+.side-panel-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 71;
+  background: rgba(0, 0, 0, 0.4);
+  animation: bm-scrim-in var(--duration-base) ease both;
+}
+.side-panel-scrim[hidden] { display: none; }
+
+/* The second column: the screen is laid out in what is left beside the panel; the top bar and the title row keep the
+   window's whole width (ADR-097 §4). Nothing is dimmed. */
+html.side-docked body { padding-inline-end: var(--side-dock-space); }
+html.side-docked #sticky-group { margin-inline-end: calc(-1 * var(--side-dock-space)); }
+/* The rows under the title row belong to the screen (the lectionary's tabs, the book list's divisions): they stay over it. */
+html.side-docked :is(#lect-tabs-slot, #division-tabs-slot) { margin-inline-end: var(--side-dock-space); }
+/* The ribbon hangs at the right end of the reading column, which moved left with the column (ADR-096 §1). */
+html.side-docked #chapter-ribbon {
+  --ribbon-right: calc(var(--side-dock-space) + (100% - var(--side-dock-space) - min(var(--max-width), 100% - var(--side-dock-space))) / 2 + var(--space-4));
 }

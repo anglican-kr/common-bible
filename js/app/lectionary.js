@@ -3513,6 +3513,8 @@ function propersSheetOverlay() {
   const overlay = createOverlay({
     panel: sheet,
     closeOnEsc: false,
+    // 큰 화면에서는 떠 있는 오른쪽 패널이고 뒤를 덮지 않는다. 고른 특정문을 예식문과 나란히 본다(ADR-097 §5)
+    sidePanel: { cover: false },
     initialFocus: () => document.getElementById("propers-sheet-close"),
     onOpen: () => {
       if (propersCloseTimer) { clearTimeout(propersCloseTimer); propersCloseTimer = null; }

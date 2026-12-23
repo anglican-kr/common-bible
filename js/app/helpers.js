@@ -672,6 +672,16 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     return !isLargeLayout();
   }
 
+  // Two columns (ADR-097 §4): inside the large layout, a window at least 1180px wide (an 11-inch iPad held sideways) lays
+  // the screen out in what is left beside an open right panel instead of covering it. Asked only together with
+  // isLargeLayout: the query alone also holds for a short, wide window that shows the small layout.
+  const TWO_COLUMN_QUERY = "(min-width: 1180px)";
+
+  /** @returns {boolean} whether an open right panel stands beside the screen as a second column right now */
+  function isTwoColumn() {
+    return isLargeLayout() && window.matchMedia(TWO_COLUMN_QUERY).matches;
+  }
+
   // Touch input (ADR-050 §3): the primary pointer is a finger and cannot hover. What is made for fingers follows this
   // as well as the layout, so an iPad keeps it in the large layout (the bookmark swipe: small layout OR touch).
   const TOUCH_INPUT_QUERY = "(hover: none) and (pointer: coarse)";
@@ -679,6 +689,24 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   /** @returns {boolean} whether the primary input is touch right now */
   function isTouchInput() {
     return typeof window.matchMedia === "function" && window.matchMedia(TOUCH_INPUT_QUERY).matches;
+  }
+
+  /**
+   * The large layout's floating right panel built in script (ADR-097 §3): a head with the title and 「닫기」, and the body
+   * that scrolls under it. The settings and the profile editor use it; the sheets in index.html carry their own head.
+   * Hidden; the caller adds it to the page and opens it with an overlay whose `sidePanel` sets its mode and role.
+   * @param {{ className: string, title: string, id: string, onClose: () => void }} o
+   * @returns {{ panel: HTMLElement, head: HTMLElement, body: HTMLElement, close: HTMLButtonElement }}
+   */
+  function buildSidePanel({ className, title, id, onClose }) {
+    const titleId = `${id}-title`;
+    const close = /** @type {HTMLButtonElement} */ (el("button", { type: "button", className: "sheet-close side-panel-close" }, "닫기"));
+    close.addEventListener("click", onClose);
+    const head = el("div", { className: "side-panel-head" }, el("h2", { id: titleId, className: "side-panel-title" }, title), close);
+    const body = el("div", { className: "side-panel-body" });
+    const panel = el("div", { id, className: `${className} side-panel`, role: "dialog", "aria-labelledby": titleId, tabindex: "-1" }, head, body);
+    panel.hidden = true;
+    return { panel, head, body, close };
   }
 
   // What a bottom sheet over the current screen blocks (inert) while it is open: the top bar, the screen, the tab dock
@@ -1154,7 +1182,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   return {
     _$, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, wrapQuoteRuns, missingQuotes, verseRuns, fillMissingQuotes, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, headerIcon,
     HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, revealScrollLeft, revealTopTab, SCROLL_ANCHORING,
-    isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TOUCH_INPUT_QUERY, isTouchInput,
+    isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TWO_COLUMN_QUERY, isTwoColumn, buildSidePanel, TOUCH_INPUT_QUERY, isTouchInput,
     SHEET_INERT_SELECTORS, APP_NAME,
     DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger, versionFooter, versionLabel, shownVersion, isDevHost, releaseUrl,
   };

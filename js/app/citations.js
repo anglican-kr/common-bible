@@ -1261,6 +1261,10 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
         panel: sheet,
         rootClass: "cite-sheet-open",
         closeOnEsc: false,
+        // The large layout's floating right panel, beside or over the text without dimming it, so the reader goes on
+        // reading the verse it was cited from. A tablet held upright opens the bottom sheet instead: the panel would
+        // cover half the reading column (ADR-097 §5).
+        sidePanel: { cover: false, asSheet: () => !window.appHelpers.isTwoColumn() && window.matchMedia("(orientation: portrait)").matches },
         initialFocus: () => document.getElementById("cite-sheet-close"),
         onOpen: () => {
           if (_citeSheetCloseTimer) { clearTimeout(_citeSheetCloseTimer); _citeSheetCloseTimer = null; }

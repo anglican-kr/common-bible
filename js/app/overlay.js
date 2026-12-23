@@ -22,7 +22,8 @@
 // The return type is declared so a member missing from `AppOverlay` (types.d.ts) fails typecheck here, not
 // later in whichever module destructures it (helpers.js does the same for `AppHelpers`).
 window.appOverlay = (/** @returns {AppOverlay} */ () => {
-  const { setInert, trapFocus, dragReleaseAction, isLargeLayout } = window.appHelpers;
+  const { setInert, trapFocus, dragReleaseAction, isLargeLayout, isTwoColumn, LARGE_LAYOUT_QUERY, TWO_COLUMN_QUERY, SHEET_INERT_SELECTORS } =
+    window.appHelpers;
 
   /**
    * @typedef {Object} OverlayOptions
@@ -57,7 +58,38 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    *   the screen it pushed down back in place (ADR-058 §3).
    * @property {boolean} [followsAudio]  A sheet that stays open while the audio engine moves the screen along
    *   (`route({ followsAudio })`), and that `anyOverlayShown({ exceptFollowsAudio })` does not count (ADR-073 §3).
+   * @property {(() => boolean) | null} [staysOnNavigate]  Asked by a route change (closeAllOverlays) with the new address
+   *   already in place: true keeps the open panel open over the new screen. The PC's bookmark panel stays while the reader
+   *   moves inside the Bible tab (ADR-097 §7).
+   * @property {SidePanelOptions | null} [sidePanel]  On the large layout the panel is the floating right panel (ADR-097 §3-§6).
+   *   Its mode follows the window, not `modal`: beside the screen as a second column ("dock", 1180px and wider), over the
+   *   screen without dimming it ("float"), or over a dimmed screen ("cover", when `cover` says so). Only "cover" blocks the
+   *   app. The mode is set again when the window crosses either width while the panel is open. On the small layout the
+   *   overlay is what its other options say (a sheet).
    */
+
+  /**
+   * @typedef {Object} SidePanelOptions
+   * @property {boolean | (() => boolean)} [cover]  Whether the panel dims and blocks the screen when there are no two columns.
+   * @property {(() => boolean) | null} [asSheet]  True where the large layout opens it as its bottom sheet after all (the
+   *   citations on a tablet held upright, ADR-097 §5). Asked again when the window turns.
+   * @property {(() => void) | null} [onLayoutChange]  Runs after the mode was set again on a crossing of either width, with
+   *   the panel still open — or, when the window became the small layout, instead of setting it (the caller decides
+   *   whether the panel goes on as a sheet, is closed, or becomes a screen).
+   */
+
+  /** @typedef {"dock" | "float" | "cover"} SidePanelMode */
+
+  /**
+   * The right panel's mode now (ADR-097 §4, §5). Null on the small layout.
+   * @param {SidePanelOptions} side @returns {SidePanelMode | null}
+   */
+  function sidePanelMode(side) {
+    if (!isLargeLayout() || side.asSheet?.()) return null;
+    if (isTwoColumn()) return "dock";
+    const cover = typeof side.cover === "function" ? side.cover() : !!side.cover;
+    return cover ? "cover" : "float";
+  }
 
   // Registry of every createOverlay instance so closeAllOverlays() can dismiss
   // all open overlays on a route change without the router hardcoding each one
@@ -65,7 +97,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   /**
    * `blocking` says whether the overlay, while open, blocks the rest of the app (its `modal` at the last open).
    * `followsAudio` marks a sheet that stays open while the audio engine moves the screen along (ADR-073 §3).
-   * @type {{ panel: HTMLElement, controller: { close: () => void, readonly isOpen: boolean }, onNavigateAway: (() => void) | null, blocking: () => boolean, followsAudio: boolean }[]}
+   * `relayout` is set for a side panel (ADR-097): it sets the mode again when the window crosses a width.
+   * `staysOnNavigate` keeps an open panel over the new screen when it says so (closeAllOverlays).
+   * @type {{ panel: HTMLElement, controller: { close: () => void, readonly isOpen: boolean }, onNavigateAway: (() => void) | null, blocking: () => boolean, followsAudio: boolean, relayout: (() => void) | null, staysOnNavigate: (() => boolean) | null }[]}
    */
   const _overlayRegistry = [];
 
@@ -90,8 +124,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   /** @param {{ keepNonBlocking?: boolean, keepFollowsAudio?: boolean }} [opts] */
   function closeAllOverlays({ keepNonBlocking = false, keepFollowsAudio = false } = {}) {
     for (let i = _overlayRegistry.length - 1; i >= 0; i--) {
-      const { panel, controller, onNavigateAway, blocking, followsAudio } = _overlayRegistry[i];
+      const { panel, controller, onNavigateAway, blocking, followsAudio, staysOnNavigate } = _overlayRegistry[i];
       if (!panel.isConnected) { _overlayRegistry.splice(i, 1); continue; }
+      if (controller.isOpen && staysOnNavigate?.()) continue;
       // Also when it is mid-dismiss: its own exit animation finishes and settles it. onNavigateAway would cut that short.
       if (keepFollowsAudio && followsAudio && (controller.isOpen || !panel.hidden)) continue;
       if (keepNonBlocking && !blocking() && (controller.isOpen || !panel.hidden)) continue;
@@ -143,7 +178,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * or `close` while closed is a no-op).
    *
    * @param {OverlayOptions} opts
-   * @returns {{ open: (returnFocusEl?: HTMLElement | null) => void, close: () => void, readonly isOpen: boolean }}
+   * @returns {import("../types.js").OverlayController}
    */
   function createOverlay(opts) {
     const {
@@ -164,7 +199,14 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       closeTransition = null,
       onNavigateAway = null,
       followsAudio = false,
+      staysOnNavigate = null,
+      sidePanel = null,
     } = opts;
+    // The right panel's own role and modality, put back on the small layout (a sheet keeps what the markup says).
+    const _sheetRole = panel.getAttribute("role");
+    const _sheetAriaModal = panel.getAttribute("aria-modal");
+    /** @type {SidePanelMode | null} */
+    let _sideMode = null;
 
     // A swipe on the scrim never scrolls the page behind it (_containTouchScroll).
     if (scrim) _containTouchScroll(scrim);
@@ -201,6 +243,44 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       return initialFocus;
     }
 
+    /** The background a blocking open makes inert: the caller's, or for a covering right panel the sheets' list. */
+    const blockSelectors = () => inertSelectors ?? (_sideMode === "cover" ? SHEET_INERT_SELECTORS : null);
+
+    /** What the panel blocks while it is modal: the scrim, the inert background, the focus trap. @param {boolean} on */
+    function setBlocking(on) {
+      // A covering right panel without a scrim of its own (the profile editor) dims the screen with the shared one.
+      const shade = scrim ?? (_sideMode === "cover" ? sidePanelScrim() : null);
+      if (shade) shade.hidden = !on;
+      const inert = blockSelectors();
+      if (inert) setInert(on, inert);
+      if (on && !_trapCleanup) _trapCleanup = trapFocus(trapContainer || panel);
+      if (!on && _trapCleanup) { _trapCleanup(); _trapCleanup = null; }
+    }
+
+    /**
+     * Mark the right panel with its mode (ADR-097): `data-side-mode` for CSS, and its role — a dialog only while it blocks
+     * the screen; beside or over a usable screen it is a named region (complementary content, not a dialog). The root
+     * gets `side-docked` while a panel stands as the second column.
+     */
+    function markSideMode() {
+      if (!sidePanel) return;
+      if (_sideMode) {
+        panel.dataset.sideMode = _sideMode;
+        if (_sideMode === "cover") {
+          panel.setAttribute("role", "dialog");
+          panel.setAttribute("aria-modal", "true");
+        } else {
+          panel.setAttribute("role", "region");
+          panel.removeAttribute("aria-modal");
+        }
+      } else {
+        delete panel.dataset.sideMode;
+        if (_sheetRole) panel.setAttribute("role", _sheetRole); else panel.removeAttribute("role");
+        if (_sheetAriaModal) panel.setAttribute("aria-modal", _sheetAriaModal); else panel.removeAttribute("aria-modal");
+      }
+      syncDockedRoot();
+    }
+
     /**
      * @param {HTMLElement | null} [explicitReturn]  Override the focus-restore
      *   target (else the element focused just before open, when returnFocus).
@@ -209,7 +289,14 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       if (_open) return;
       _open = true;
       _seq++; // cancel any pending deferred hide from a prior animated close
-      _modal = typeof modal === "function" ? modal() : modal;
+      _sideMode = sidePanel ? sidePanelMode(sidePanel) : null;
+      _modal = _sideMode ? _sideMode === "cover" : typeof modal === "function" ? modal() : modal;
+      // One right panel at a time (ADR-097 §3): opening one closes another that is open, a docked one too.
+      if (_sideMode) {
+        for (const entry of _overlayRegistry) {
+          if (entry.controller !== controller && entry.controller.isOpen && entry.relayout) entry.controller.close();
+        }
+      }
       // One layer at a time: a blocking overlay closes any open non-blocking one first. The small layout's drop-down
       // calendar sits above every sheet and scrim, so a sheet opened from the screen it pushed down (a citation chip in
       // the lectionary) would otherwise open under it and leave it usable (ADR-058 §3). Before the focus capture below,
@@ -229,13 +316,13 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
               ? returnFocus
               : null;
 
-      if (scrim) scrim.hidden = false;
+      markSideMode();
       panel.hidden = false;
       if (rootClass) document.documentElement.classList.add(rootClass);
-      if (inertSelectors && _modal) setInert(true, inertSelectors);
+      // A scrim shows only while the overlay blocks the app: a right panel beside or over a usable screen dims nothing.
+      if (scrim && !_modal) scrim.hidden = true;
+      if (_modal) setBlocking(true);
       setAriaExpanded("true");
-
-      if (_modal) _trapCleanup = trapFocus(trapContainer || panel);
 
       if (closeOnEsc) {
         _escHandler = (e) => {
@@ -247,24 +334,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
         document.addEventListener("keydown", _escHandler);
       }
 
-      if (closeOnOutside && _modal) {
-        // Attach next frame so the very click that opened the overlay doesn't
-        // bubble straight into this handler and close it immediately. The seq check drops the frame of an open that
-        // was closed and reopened before it: that reopen queues its own, and two would leave one listener unremovable.
-        const attachSeq = _seq;
-        requestAnimationFrame(() => {
-          if (!_open || attachSeq !== _seq) return;
-          _outsideHandler = (e) => {
-            const t = e.target;
-            // The path is fixed when the event is dispatched, so a click whose handler re-rendered the panel (the
-            // pressed node is gone from it by now) still counts as inside — panel.contains(t) would say outside.
-            if (e.composedPath().includes(panel) || (t instanceof Node && panel.contains(t))) return;
-            if (outsideIgnore && t instanceof Element && t.closest(outsideIgnore)) return;
-            close();
-          };
-          document.addEventListener("click", _outsideHandler);
-        });
-      }
+      if (closeOnOutside && _modal) attachOutside();
 
       if (onOpen) onOpen();
 
@@ -278,6 +348,55 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       });
     }
 
+    // A press outside the open panel closes it (popovers, a covering right panel). Attached next frame so the very click
+    // that opened the overlay doesn't bubble straight into this handler and close it immediately. The seq check drops the
+    // frame of an open that was closed and reopened before it: that reopen queues its own, and two would leave one
+    // listener unremovable.
+    function attachOutside() {
+      const attachSeq = _seq;
+      requestAnimationFrame(() => {
+        if (!_open || attachSeq !== _seq || _outsideHandler || !_modal) return;
+        _outsideHandler = (e) => {
+          const t = e.target;
+          // The path is fixed when the event is dispatched, so a click whose handler re-rendered the panel (the
+          // pressed node is gone from it by now) still counts as inside — panel.contains(t) would say outside.
+          if (e.composedPath().includes(panel) || (t instanceof Node && panel.contains(t))) return;
+          if (outsideIgnore && t instanceof Element && t.closest(outsideIgnore)) return;
+          close();
+        };
+        document.addEventListener("click", _outsideHandler);
+      });
+    }
+
+    /**
+     * The window crossed 700 × 600 or 1180px with the right panel open (ADR-097 §6): set its mode again and block or free the
+     * screen to match, keeping the panel open with what is in it. Focus already in the panel stays; a panel that starts to
+     * block takes focus when it is elsewhere, since the rest is inert now. On the small layout the caller's hook decides.
+     */
+    function relayout() {
+      if (!_open || !sidePanel) return;
+      const next = sidePanelMode(sidePanel);
+      // Several queries change at one resize (and a turn changes the orientation alone): only a new mode does anything.
+      if (next === _sideMode) return;
+      if (!next) {
+        if (sidePanel.onLayoutChange) { sidePanel.onLayoutChange(); return; }
+      }
+      const wasModal = _modal;
+      // Free what the old mode blocked before the mode (and with it the inert list) changes.
+      if (wasModal) setBlocking(false);
+      _sideMode = next;
+      _modal = next ? next === "cover" : typeof modal === "function" ? modal() : modal;
+      markSideMode();
+      if (_modal) setBlocking(true);
+      if (_outsideHandler && !_modal) { document.removeEventListener("click", _outsideHandler); _outsideHandler = null; }
+      if (closeOnOutside && _modal && !_outsideHandler) attachOutside();
+      if (_modal && !wasModal && !panel.contains(document.activeElement)) {
+        const target = resolveInitialFocus() ?? panel;
+        if (typeof target.focus === "function") target.focus();
+      }
+      if (next) sidePanel.onLayoutChange?.();
+    }
+
     function close() {
       if (!_open) return;
       _open = false;
@@ -288,12 +407,13 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       // so the app is interactive even while an exit animation plays.
       if (scrim) scrim.hidden = true;
       if (rootClass) document.documentElement.classList.remove(rootClass);
-      if (inertSelectors && _modal) setInert(false, inertSelectors);
+      if (_modal) setBlocking(false);
       setAriaExpanded("false");
 
-      if (_trapCleanup) { _trapCleanup(); _trapCleanup = null; }
       if (_escHandler) { document.removeEventListener("keydown", _escHandler); _escHandler = null; }
       if (_outsideHandler) { document.removeEventListener("click", _outsideHandler); _outsideHandler = null; }
+      // The panel leaves the second column now, so the screen takes the whole width back while the panel slides out.
+      if (sidePanel) syncDockedRoot();
 
       if (onClose) onClose();
 
@@ -319,11 +439,52 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       open,
       close,
       get isOpen() { return _open; },
+      get sideMode() { return _open ? _sideMode : null; },
     };
     // Per-open-rebuilt overlays push a fresh instance each time; closeAllOverlays
     // prunes detached panels (ADR-034 PR5b).
-    _overlayRegistry.push({ panel, controller, onNavigateAway, blocking: () => _modal, followsAudio });
+    _overlayRegistry.push({
+      panel, controller, onNavigateAway, blocking: () => _modal, followsAudio, relayout: sidePanel ? relayout : null, staysOnNavigate,
+    });
     return controller;
+  }
+
+  // ── The covering right panel's scrim (ADR-097 §5) ──
+  /** @type {HTMLElement | null} */
+  let _sideScrim = null;
+  /**
+   * The one scrim the covering right panels without their own share, made the first time. A press on it is a press
+   * outside the panel; the panel's outside-click closes it when it has one.
+   */
+  function sidePanelScrim() {
+    if (!_sideScrim) {
+      _sideScrim = document.createElement("div");
+      _sideScrim.className = "side-panel-scrim";
+      _sideScrim.setAttribute("aria-hidden", "true");
+      _sideScrim.hidden = true;
+      _containTouchScroll(_sideScrim);
+      document.body.appendChild(_sideScrim);
+    }
+    return _sideScrim;
+  }
+
+  // ── The right panel's second column (ADR-097 §4) ──
+  // `side-docked` on the root while an open right panel stands beside the screen; CSS lays the screen out in what is left.
+  function syncDockedRoot() {
+    const docked = _overlayRegistry.some(({ panel, controller, relayout }) =>
+      relayout && controller.isOpen && panel.isConnected && panel.dataset.sideMode === "dock");
+    document.documentElement.classList.toggle("side-docked", docked);
+  }
+
+  // Crossing either width sets the open right panel's mode again (ADR-097 §6): rotating an iPad (820 ↔ 1180px) or resizing
+  // a window keeps the panel open with what is in it.
+  if (typeof window.matchMedia === "function") {
+    const relayoutAll = () => {
+      for (const entry of [..._overlayRegistry]) if (entry.relayout && entry.controller.isOpen) entry.relayout();
+      syncDockedRoot();
+    };
+    // Turning a tablet that stays below 1180px both ways (an iPad mini: 744 ↔ 1133px) crosses neither width.
+    for (const q of [LARGE_LAYOUT_QUERY, TWO_COLUMN_QUERY, "(orientation: portrait)"]) window.matchMedia(q).addEventListener?.("change", relayoutAll);
   }
 
   // ── A swipe on a sheet or a scrim does not scroll the page behind ───────────

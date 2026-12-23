@@ -266,7 +266,7 @@
   </div>
   <!-- ── Bookmark Drawer ── -->
   <div id="bookmark-scrim" aria-hidden="true" hidden></div>
-  <div id="bookmark-drawer" role="dialog" aria-modal="true" aria-labelledby="bookmark-drawer-title" hidden>
+  <div id="bookmark-drawer" class="side-panel" role="dialog" aria-modal="true" aria-labelledby="bookmark-drawer-title" hidden>
     <div id="bookmark-drawer-resize" aria-hidden="true"></div>
     <div id="bookmark-drawer-handle" aria-hidden="true"><span></span></div>
     <!-- ADR-096 §5: 목록의 머리. 제목 옆에 「새 폴더」와 「더 보기」(bookmark.js가 bookmark-menu.js의 메뉴로 채운다), 「닫기」다 -->
@@ -474,7 +474,7 @@
   <script type="module" src="/js/app/bookmark-modals.js"></script>
   <script type="module" src="/js/app/bookmark.js"></script>
   <!-- ADR-022: cite sheet (bottom sheet on mobile, right side panel on desktop) -->
-  <aside id="cite-sheet" role="dialog" aria-modal="true" aria-labelledby="cite-sheet-title" hidden>
+  <aside id="cite-sheet" class="side-panel" role="dialog" aria-modal="true" aria-labelledby="cite-sheet-title" hidden>
     <div id="cite-sheet-resize" aria-hidden="true"></div>
     <div id="cite-sheet-handle" aria-hidden="true"><span></span></div>
     <header id="cite-sheet-header">
@@ -486,7 +486,7 @@
   </aside>
   <!-- ADR-086 §9: the eucharist rite's 「절기에 맞는 다른 …」 sheet (bottom sheet on mobile, right side panel on desktop, like the
        cite sheet). lectionary.js builds its body each time it opens. -->
-  <aside id="propers-sheet" role="dialog" aria-modal="true" aria-labelledby="propers-sheet-title" hidden>
+  <aside id="propers-sheet" class="side-panel" role="dialog" aria-modal="true" aria-labelledby="propers-sheet-title" hidden>
     <div id="propers-sheet-resize" aria-hidden="true"></div>
     <div id="propers-sheet-handle" aria-hidden="true"><span></span></div>
     <header id="propers-sheet-header">
