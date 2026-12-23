@@ -133,7 +133,8 @@ window.appBars = (/** @returns {AppBars} */ () => {
   // 위에 무엇을 두는 코드(하단 알림 열, tabbar.js)와 이 막대들에 가린 글을 빼는 코드(장을 읽은 시간, reading-progress.js)가 이 목록을
   // 쓴다. 새 하단 막대는 여기에 더한다. 전에는 두 곳이 목록을 따로 적어, 읽은 시간은 선택 바와 알약에 가린 절도 보인 것으로 셌다
   // (사용자 결정 2026-12-07로 합쳤다, pending-decisions 1-1).
-  const BOTTOM_BARS = "#tab-dock, #audio-bar, #bm-select-bar, #bm-select-count";
+  // 큰 화면의 떠 있는 플레이어도 화면 아래에 있는 동안 하단 막대로 센다(ADR-100 §4). 위로 옮겼거나 붙였으면 화면의 위쪽 절반이라 세지 않는다.
+  const BOTTOM_BARS = "#tab-dock, #audio-bar, #audio-sheet[data-place='float'], #bm-select-bar, #bm-select-count";
 
   /**
    * The highest top among `rects` that lies in the lower half of a viewport `viewportHeight` tall, or `viewportHeight` when

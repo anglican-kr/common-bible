@@ -48,6 +48,8 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   // 장이 끝나면 다음 장을 이어서 재생할지. 기본은 켬이다(ADR-073 §1). "1"/"0" 또는 sync가 쓰는 "true"/"false"
   const AUDIO_CONTINUOUS_KEY = "bible-audio-continuous";
   const AUDIO_POS_KEY = "bible-audio-pos";
+  // 큰 화면의 플레이어(ADR-100 §2, §5, §6): 숨겼는지, PC에 붙였는지, 옮긴 자리. 기기마다 창이 달라 동기화하지 않는다. 로컬 전용
+  const AUDIO_PLAYER_KEY = "bible-audio-player";
   const AUDIO_HEARD_KEY = "bible-audio-heard"; // heard ranges per chapter; not synced (설계 reading-progress §5)
   const BOOKMARK_KEY = "bible-bookmarks";
   const INSTALL_NUDGE_KEY = "bible-install-nudge";
@@ -344,6 +346,36 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
       window.syncStoreV2?.saveSetting("audioContinuous", on);
       if (window.driveSync) window.driveSync.scheduleUpload();
     } catch (_) {}
+  }
+
+  // ── The large layout's player (ADR-100) ──
+
+  /**
+   * Read the large layout's player state: hidden, docked on the PC, and where it was moved (`at`: "top", or the floating
+   * bar's centre as fractions of the window). Anything unreadable falls back to the start: shown, floating, in its
+   * first place.
+   * @returns {import("../types.js").AudioPlayerPrefs}
+   */
+  function loadAudioPlayerPrefs() {
+    /** @type {import("../types.js").AudioPlayerPrefs} */
+    const prefs = { hidden: false, docked: false, at: null };
+    try {
+      const raw = JSON.parse(localStorage.getItem(AUDIO_PLAYER_KEY) ?? "null");
+      if (!raw || typeof raw !== "object") return prefs;
+      prefs.hidden = raw.hidden === true;
+      prefs.docked = raw.docked === true;
+      const at = raw.at;
+      if (at === "top") prefs.at = "top";
+      else if (at && typeof at === "object" && Number.isFinite(at.x) && Number.isFinite(at.y)) {
+        prefs.at = { x: Math.min(1, Math.max(0, at.x)), y: Math.min(1, Math.max(0, at.y)) };
+      }
+    } catch { /* unreadable: the start */ }
+    return prefs;
+  }
+
+  /** @param {import("../types.js").AudioPlayerPrefs} prefs */
+  function saveAudioPlayerPrefs(prefs) {
+    try { localStorage.setItem(AUDIO_PLAYER_KEY, JSON.stringify(prefs)); } catch { /* storage blocked: kept until reload */ }
   }
 
   // ── Font size ──
@@ -961,6 +993,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     loadCiteShow, saveCiteShow,
     loadAudioShow, saveAudioShow,
     loadAudioContinuous, saveAudioContinuous,
+    loadAudioPlayerPrefs, saveAudioPlayerPrefs,
     loadFontSize, saveFontSize,
     loadSeasonBg, saveSeasonBg, saveLaunchPalette,
     loadTheme, saveTheme,
