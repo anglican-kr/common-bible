@@ -387,3 +387,74 @@ def test_글자_패널을_열면_북마크_팝오버나_고정한_패널이_닫�
     page.wait_for_selector("#type-sheet", state="hidden")
     assert page.evaluate("() => document.activeElement.classList.contains('title-type-btn')")
     ctx.close()
+
+
+
+def _open_type_panel_with_audio(browser, viewport, touch):
+    from .test_audio import _STUB_AUDIO
+    opts = {"viewport": viewport, "service_workers": "block"}
+    if touch:
+        opts.update(has_touch=True, is_mobile=True, user_agent=IPHONE_UA)
+    ctx = browser.new_context(**opts)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_STUB_AUDIO)
+    page = ctx.new_page()
+    page.route("**/data/audio/**", lambda route: route.fulfill(status=404))
+    page.goto(f"{BASE}/gen/12")
+    wait_app_ready(page)
+    page.locator("#page-title > .title-type-btn").click()
+    page.locator("#type-sheet").wait_for(state="visible")
+    page.wait_for_timeout(400)   # the panel's slide-in ends
+    return ctx, page
+
+
+def _type_open(page):
+    return page.evaluate("() => !document.getElementById('type-sheet').hidden")
+
+
+def _space_plays(page):
+    from .test_audio_continuous import _NATURAL_PLAYER
+    page.evaluate(_NATURAL_PLAYER)
+    page.evaluate("() => document.activeElement?.blur()")
+    page.locator("body").press(" ")
+    page.wait_for_timeout(300)
+    return page.evaluate("() => window.__audio.paused") is False
+
+
+@pytest.mark.parametrize("viewport, mode", [({"width": 1280, "height": 800}, "dock"), ({"width": 1024, "height": 768}, "float")])
+def test_큰_화면에서_글자_패널이_열린_채_단축키가_동작하고_패널은_열린_채로_있다(browser, viewport, mode):
+    """글자 패널은 뒤를 막지 않는다(`modal: false`, ADR-101 §6). 열린 채 「/」는 위 막대의 검색 창으로, 「?」는 검색 방법으로 간다. 패널
+    안의 단추에 포커스가 있어도 「/」가 동작한다. 스페이스 키는 재생을 바꾼다. 그동안 패널은 열린 채로 있다(ADR-091 §8, #1065)."""
+    ctx, page = _open_type_panel_with_audio(browser, viewport, False)
+    assert page.locator("#type-sheet").get_attribute("data-side-mode") == mode
+    for key, row in (("/", ".search-book-row"), ("?", ".search-guide-head")):
+        page.evaluate("() => document.activeElement?.blur()")
+        page.locator("body").press(key)
+        assert page.evaluate("document.activeElement.id") == "search-input"
+        page.wait_for_selector(f"#search-panel:not([hidden]) {row}", timeout=5_000)
+        assert _type_open(page)
+    page.evaluate("() => document.activeElement?.blur()")
+    page.locator("#type-sheet-close").focus()
+    page.keyboard.press("/")
+    assert page.evaluate("document.activeElement.id") == "search-input"
+    assert _type_open(page)
+    assert _space_plays(page)
+    assert _type_open(page)
+    assert page.evaluate("() => location.pathname") == "/gen/12"
+    ctx.close()
+
+
+@pytest.mark.parametrize("key", ["/", "?"])
+def test_휴대폰에서_글자_시트가_열린_채_단축키가_동작한다(browser, key):
+    """휴대폰(키보드를 붙인 경우): 글자 시트도 뒤를 막지 않는다. 열린 채 스페이스 키는 재생을 바꾸고 시트는 열린 채로 있다. 「/」와
+    「?」는 휴대폰 배치의 길대로 검색 화면의 입력 칸으로 가고, 화면을 옮기므로 시트는 닫힌다. 시트 안의 단추에 포커스가 있어도 같다."""
+    ctx, page = _open_type_panel_with_audio(browser, {"width": 390, "height": 844}, True)
+    assert page.locator("#type-sheet").get_attribute("data-side-mode") is None
+    assert _space_plays(page)
+    assert _type_open(page)
+    page.locator("#type-sheet-close").focus()
+    page.keyboard.press(key)
+    page.wait_for_function("() => document.activeElement?.id === 'search-inpage-input'", timeout=5_000)
+    assert page.evaluate("() => location.pathname") == "/search"
+    assert not _type_open(page)
+    ctx.close()
