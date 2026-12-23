@@ -642,8 +642,79 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   /** @type {Animation[]} */
   let _shiftAnims = [];
 
+  // ── The chapter picker beside the right column (ADR-099 §3, issue #1078) ──
+  // `side-aside` on the root while something stands in the right column: an open right panel in any mode but the tablet's
+  // popover (beside, over or covering the screen), or the PC's docked player in two columns. CSS then ends the chapter picker
+  // and its backing 12px short of the column's left edge (`--side-aside-right`), so it no longer covers the panel's head.
+  // `side-aside:change` tells the picker to count its grid's columns for the new width. An open or a close moves the
+  // picker's right end in the time and curve the panel comes in and goes out with; a resize sets it at once.
+  /** What narrows beside the right column: the chapter picker and the backing that moves with the screen it pushes. */
+  const NARROWED = ".chapter-popover.drop-panel, .drop-backing";
+  /** @type {Animation[]} */
+  let _asideAnims = [];
+
+  /** Whether something stands in the right column now. */
+  function asideNow() {
+    return _overlayRegistry.some(({ panel, controller, relayout }) => {
+      const mode = controller.sideMode;
+      return relayout && panel.isConnected && !!mode && mode !== "popover";
+    }) || (_playerDocked && isTwoColumn());
+  }
+
+  /**
+   * Tell the chapter picker to count its columns for its width (views.js). `later`: the picker is about to widen, and counts
+   * once it has (another of these comes then): at the start it is still narrow, and the wide count would squeeze the cells.
+   * @param {boolean} [later]
+   */
+  function announceAside(later = false) {
+    window.dispatchEvent?.(new CustomEvent("side-aside:change", { detail: { later } }));
+  }
+
+  /** Stop the picker's move to a new right end: a resize, or the move to come, sets its own. The count follows its width. */
+  function cancelAsideMove() {
+    if (!_asideAnims.length) return;
+    for (const a of _asideAnims) a.cancel();
+    _asideAnims = [];
+    announceAside();
+  }
+
   /** @param {boolean} [animate] */
   function syncDockedRoot(animate = false) {
+    const root = document.documentElement;
+    const aside = asideNow();
+    const asideChanged = root.classList.contains("side-aside") !== aside;
+    const narrowing = asideChanged && animate && !reducedMotion() && typeof Element.prototype.animate === "function"
+      ? /** @type {HTMLElement[]} */ ([...document.querySelectorAll(NARROWED)]).filter((el) => el.getClientRects().length > 0)
+      : [];
+    // Where each right end is seen now, partway through the last move when the panel was reopened or swapped during it.
+    const rightFrom = narrowing.map((el) => getComputedStyle(el).right);
+    if (asideChanged || !animate) {
+      for (const a of _asideAnims) a.cancel();
+      _asideAnims = [];
+    }
+    syncDockedColumns(animate);
+    // After the two columns' places: the picker's right end reads the docked panel's left edge from them.
+    root.classList.toggle("side-aside", aside);
+    const { duration, easing } = sideMotion(aside ? "in" : "out");
+    const moves = narrowing.map((el, i) => {
+      const to = getComputedStyle(el).right;
+      return Math.abs(parseFloat(rightFrom[i]) - parseFloat(to)) < 1 ? null : { el, from: rightFrom[i], to };
+    }).filter((m) => m !== null);
+    const widening = !aside && moves.length > 0;
+    // Narrowing, the new count fits at once; nothing to say when the picker stays as wide as it was.
+    if (asideChanged || aside) announceAside(widening);
+    for (const { el, from, to } of moves) {
+      const anim = el.animate([{ right: from }, { right: to }], { duration, easing });
+      _asideAnims.push(anim);
+      anim.addEventListener("finish", () => {
+        _asideAnims = _asideAnims.filter((a) => a !== anim);
+        if (widening && !_asideAnims.length) announceAside();
+      });
+    }
+  }
+
+  /** @param {boolean} [animate] */
+  function syncDockedColumns(animate = false) {
     const docked = _overlayRegistry.some(({ panel, controller, relayout }) =>
       relayout && controller.isOpen && panel.isConnected && panel.dataset.sideMode === "dock") || (_playerDocked && isTwoColumn());
     const root = document.documentElement;
@@ -828,7 +899,13 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     // Between those widths the window, the screen's own width (another screen drawn under a panel kept open, its `max-width`
     // set by what it holds) and the font size still move the two columns' places, at once. Not a ResizeObserver: with both
     // margins fixed a wider `max-width` leaves the screen's box as it was, and it would see nothing.
-    const replace = () => { if (document.documentElement.classList?.contains("side-docked")) placeTwoColumns(); };
+    // The chapter picker beside the right column counts its columns again for the new width (ADR-099 §3).
+    const replace = () => {
+      const classes = document.documentElement.classList;
+      if (classes?.contains("side-docked")) placeTwoColumns();
+      cancelAsideMove();
+      if (classes?.contains("side-aside")) announceAside();
+    };
     window.addEventListener?.("resize", replace);
     window.addEventListener?.("font-size:change", replace);
     const app = typeof document.getElementById === "function" ? document.getElementById("app") : null;
