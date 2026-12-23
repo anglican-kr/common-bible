@@ -535,6 +535,8 @@ function _pressMove() {
     announce(up ? "플레이어를 위로 옮겼습니다." : "플레이어를 아래로 옮겼습니다.");
   }
   _savePrefs();
+  // The new place shows its coming in, also after a drag left the player still (ADR-100 §9).
+  _sheetEl().classList.remove("audio-sheet-still");
   _applyPlace();
 }
 
@@ -561,7 +563,8 @@ function _attachMoveDrag(move) {
       if (!dragging) {
         if (dx * dx + dy * dy < 64) return;   // a press drifts a few pixels
         dragging = true;
-        sheet.classList.add("audio-sheet-dragging");
+        // The player follows the pointer without its coming in, now (undocking changes its place) and after the release.
+        sheet.classList.add("audio-sheet-dragging", "audio-sheet-still");
         if (_placeNow() === "dock") {
           // Off the edge: the floating bar takes over under the pointer, held by its handle.
           _prefs.docked = false;
@@ -588,6 +591,7 @@ function _attachMoveDrag(move) {
       setTimeout(() => { _dragged = false; }, 0);
       if (ev.type === "pointerup" && _canDock() && ev.clientX >= window.innerWidth - DOCK_ZONE_PX) {
         _prefs.docked = true;
+        sheet.classList.remove("audio-sheet-still");   // the dock shows its coming in
       } else {
         const r = sheet.getBoundingClientRect();
         _prefs.at = _setFreeAt(r.left + r.width / 2, r.top + r.height / 2);
@@ -645,8 +649,8 @@ function _ensureOverlay() {
   const sheet = _sheetEl();
   _ui = _buildBody(/** @type {HTMLElement} */ (document.getElementById("audio-sheet-body")));
   const { createOverlay, attachSheetDrag } = window.appOverlay;
-  // Same animated dismiss as the cite sheet: the panel hides after `.audio-sheet-closing` plays (350 ms fallback, which
-  // reduced motion relies on), and the size a drag left inline resets after the slide (attachSheetDrag's contract).
+  // Same animated dismiss as the cite sheet: the panel hides after `.audio-sheet-closing` plays (350 ms fallback; under
+  // reduced motion it hides at once), and the size a drag left inline resets after the slide (attachSheetDrag's contract).
   // closeOnEsc stays off and the sheet takes Escape on its own panel below: the page behind stays usable (a verse
   // selection, the note tooltip), and a document-level Escape would close the sheet together with that layer (app.js:
   // one Escape never closes two layers). Focus is not restored by the controller but in onClose, as the chapter picker
@@ -666,7 +670,7 @@ function _ensureOverlay() {
       if (_closeTimer) { clearTimeout(_closeTimer); _closeTimer = null; }
       // Opened again during the close animation: the next animation's end (the opening one) must not run the cleanup.
       if (_closeDone) { sheet.removeEventListener("animationend", _closeDone); _closeDone = null; }
-      sheet.classList.remove("audio-sheet-closing");
+      sheet.classList.remove("audio-sheet-closing", "audio-sheet-still");
     },
     onClose: () => {
       _unlisten();
@@ -677,8 +681,11 @@ function _ensureOverlay() {
       // (WCAG 2.4.3). On the small layout it goes to the bar's open button; the bar is redrawn when the screen follows the
       // player (ADR-073 §3), so the button that opened the sheet may be gone and the new bar's one takes focus. On the
       // large layout it goes to the headphone button (ADR-100 §7).
+      // The large layout's player also closes without the user (a screen with no chapter, a layout change, a redraw):
+      // focus that was nowhere stays nowhere then, or the next Tab would start at the title row (ADR-100 §7).
       const active = document.activeElement;
-      if (!active || active === document.body || sheet.contains(active)) {
+      const nowhere = !active || active === document.body;
+      if (sheet.contains(active) || (nowhere && !sheet.dataset.place)) {
         const barOpen = /** @type {HTMLElement | null} */ (document.querySelector("#audio-bar .audio-open-btn"));
         const headphone = _headphone();
         // The headphone button is hidden on the small layout: a close for a layout change gives focus to the bar.
@@ -701,7 +708,8 @@ function _ensureOverlay() {
         // The panels under a docked player move up once it is gone, not under its slide.
         _syncDock();
       };
-      if (_instantClose) { done(); return; }
+      // Reduced motion plays no animation: the panel hides at once, not after the fallback below.
+      if (_instantClose || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { done(); return; }
       _closeDone = done;
       panel.addEventListener("animationend", done, { once: true });
       _closeTimer = setTimeout(done, 350);

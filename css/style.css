@@ -10707,20 +10707,33 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
   }
   #audio-sheet[data-place="dock"] #audio-sheet-header { padding: var(--space-2) var(--space-2) var(--space-2) var(--space-1); }
 
-  /* Coming and going. */
-  #audio-sheet[data-place="float"]:not([hidden]):not(.audio-sheet-closing) { animation: player-float-in var(--duration-base) ease both; }
-  #audio-sheet[data-place="float"].audio-sheet-closing { animation: player-float-out var(--duration-base) ease-in both; }
-  #audio-sheet[data-place="dock"]:not([hidden]):not(.audio-sheet-closing) { animation: side-panel-in var(--duration-base) cubic-bezier(0.25, 0.46, 0.45, 0.94) both; }
-  #audio-sheet[data-place="dock"].audio-sheet-closing { animation: side-panel-out var(--duration-base) ease-in both; }
-  #audio-sheet.audio-sheet-dragging { animation: none; transition: none; }
+  /* Coming and going (ADR-100 §9): transform and opacity only, so a frame repaints the player alone. It comes in with the
+     decelerating curve over --duration-base and goes in 0.2s. The bar rises a little from below, or comes down from above
+     at the top of the screen; the docked player comes in a little from the right edge. The position is the `translate`
+     property, which adds to `transform` (the vv-shifted rules above), so the motion does not undo it. A place the user
+     moved the player to by dragging shows it without the motion (`.audio-sheet-still`, audio-sheet.js); docking and
+     undocking show the new place's. */
+  #audio-sheet[data-place] { --player-enter: translateY(var(--space-3)); }
+  #audio-sheet[data-place="float"][data-at="top"] { --player-enter: translateY(calc(-1 * var(--space-3))); }
+  #audio-sheet[data-place="dock"] { --player-enter: translateX(var(--space-5)); }
+  #audio-sheet[data-place="float"]:not([hidden]):not(.audio-sheet-closing) { animation: player-float-in var(--duration-base) var(--ease-out) both; }
+  #audio-sheet[data-place="dock"]:not([hidden]):not(.audio-sheet-closing) { animation: player-dock-in var(--duration-base) var(--ease-out) both; }
+  #audio-sheet[data-place].audio-sheet-closing { animation: player-out calc(var(--duration-base) * 0.8) ease-in both; }
+  #audio-sheet[data-place].audio-sheet-still:not([hidden]):not(.audio-sheet-closing) { animation: none; }
+  #audio-sheet.audio-sheet-dragging { transition: none; }
 }
+/* Two names for one motion: changing the place changes the animation's name, so the new place plays its coming in. */
 @keyframes player-float-in {
-  from { opacity: 0; }
-  to   { opacity: 1; }
+  from { opacity: 0; transform: var(--player-enter); }
+  to   { opacity: 1; transform: none; }
 }
-@keyframes player-float-out {
-  from { opacity: 1; }
-  to   { opacity: 0; }
+@keyframes player-dock-in {
+  from { opacity: 0; transform: var(--player-enter); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes player-out {
+  from { opacity: 1; transform: none; }
+  to   { opacity: 0; transform: var(--player-enter); }
 }
 /* The move handle and the cross are the large layout's. */
 @media not all and (min-width: 700px) and (min-height: 600px) {
@@ -10728,5 +10741,7 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
   .audio-sheet-close-icon { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #audio-sheet[data-place]:not([hidden]) { animation: none; }
+  /* As specific as the motion's rules above, and after them. */
+  #audio-sheet[data-place]:not([hidden]):not(.audio-sheet-closing),
+  #audio-sheet[data-place].audio-sheet-closing { animation: none; }
 }

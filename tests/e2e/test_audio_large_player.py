@@ -405,3 +405,77 @@ def test_작은_화면이_되면_플레이어_안의_포커스는_바의_열기_
     assert page.evaluate("() => document.activeElement.matches('#audio-bar .audio-open-btn')"), \
         page.evaluate("() => document.activeElement.outerHTML.slice(0, 80)")
     ctx.close()
+
+
+_MOTION = """() => { const s = document.getElementById('audio-sheet'); const cs = getComputedStyle(s);
+  const props = s.getAnimations().flatMap(a => a.effect.getKeyframes().flatMap(k => Object.keys(k)))
+    .filter(k => !['offset', 'computedOffset', 'easing', 'composite'].includes(k));
+  return { name: cs.animationName, duration: cs.animationDuration, easing: cs.animationTimingFunction,
+    pointer: cs.pointerEvents, closing: s.classList.contains('audio-sheet-closing'), hidden: s.hidden, props: [...new Set(props)] }; }"""
+
+
+def test_나타나고_사라지는_움직임은_transform과_opacity만_쓴다(browser):
+    """나타날 때는 --duration-base(0.25초)와 감속 곡선, 사라질 때는 0.2초다. 사라지는 동안 누를 수 없고, 그사이 다시 열면 멈추지 않고 보인다(ADR-100 §8)."""
+    ctx, page = _open(browser)
+    page.locator(HEADPHONE).click()
+    page.locator(HEADPHONE).click()
+    shown = page.evaluate(_MOTION)
+    assert shown["name"] == "player-float-in" and shown["duration"] == "0.25s", shown
+    assert shown["easing"] == "cubic-bezier(0, 0, 0.58, 1)", shown
+    assert sorted(shown["props"]) == ["opacity", "transform"], shown
+    page.wait_for_timeout(400)
+    page.locator(HEADPHONE).click()
+    going = page.evaluate(_MOTION)
+    assert going["closing"] and going["name"] == "player-out" and going["duration"] == "0.2s", going
+    assert going["pointer"] == "none" and sorted(going["props"]) == ["opacity", "transform"], going
+    page.wait_for_timeout(350)
+    assert page.evaluate(_MOTION)["hidden"]
+    # Opened again halfway through the closing: it comes back and stays.
+    page.locator(HEADPHONE).click()
+    page.wait_for_timeout(400)
+    page.locator(HEADPHONE).click()
+    page.wait_for_timeout(80)
+    page.locator(HEADPHONE).click()
+    page.wait_for_timeout(500)
+    back = page.evaluate(_MOTION)
+    assert not back["hidden"] and not back["closing"] and back["pointer"] != "none", back
+    expect(page.locator(HEADPHONE)).to_have_attribute("aria-expanded", "true")
+    ctx.close()
+
+
+def test_움직임_줄이기에서는_바로_보이고_숨는다(browser):
+    ctx, page = _open(browser)
+    page.emulate_media(reduced_motion="reduce")
+    hidden = page.evaluate(f"() => {{ document.querySelector('{HEADPHONE}').click(); return document.getElementById('audio-sheet').hidden; }}")
+    assert hidden, "hidden at once, not after the fallback"
+    page.locator(HEADPHONE).click()
+    assert page.evaluate(_MOTION)["name"] == "none"
+    ctx.close()
+
+
+def test_끌어_옮긴_자리에서는_움직임을_다시_보이지_않고_붙이면_보인다(browser):
+    ctx, page = _open(browser)
+    _drag(page, MOVE, 400, 500)
+    assert page.evaluate(_MOTION)["name"] == "none", "no fade-in again after the release"
+    page.locator(MOVE).click()
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    assert page.evaluate(_MOTION)["name"] == "player-dock-in"
+    ctx.close()
+
+
+def test_PC에서_붙였다_떼도_읽던_자리는_그대로다(browser):
+    """붙이면 본문은 왼쪽 열로 옮겨 가지만 폭을 프레임마다 바꾸지 않고, 보던 절이 화면의 같은 높이에 있다(ADR-100 §6)."""
+    ctx, page = _open(browser, path="ps/119")
+    page.evaluate("() => window.scrollTo({ top: 3000, behavior: 'instant' })")
+    page.wait_for_timeout(300)
+    seen = """() => { const v = [...document.querySelectorAll('#app .verse')].find(e => e.getBoundingClientRect().top >= 120);
+      return [v.id || v.dataset.verse || v.textContent.slice(0, 20), Math.round(v.getBoundingClientRect().top)]; }"""
+    before = page.evaluate(seen)
+    page.locator(MOVE).click()
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    page.wait_for_timeout(400)
+    assert page.evaluate(seen) == before
+    page.locator(MOVE).click()
+    page.wait_for_timeout(400)
+    assert page.evaluate(seen) == before
+    ctx.close()
