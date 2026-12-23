@@ -69,6 +69,8 @@ import {
   riteAvailable, buildEucharistRite, preloadEucharistRite, eucharistDayPropers, eucharistPropersLink, eucharistPropersSheet,
 } from "./eucharist-rite.js";
 import { eveningStartOf, officeTabAt } from "./sunset.js";
+import { buildTypeButton } from "./type-panel.js";
+import { settleBodyFont } from "./fonts.js";
 
 const {
   _$, el, clearNode, emptyState, isModifiedClick, headerIcon, HEADER_ICON_PATHS, isFormerNorthChurch,
@@ -2135,9 +2137,11 @@ document.addEventListener("visibilitychange", () => {
  * 레이아웃이 바뀌면 다시 그린다(캘린더는 화면을, 전례독서는 이 줄을, 아래 `LARGE_LAYOUT_QUERY` 처리).
  * @param {{ title: HTMLElement, todayHref: string, shownDate?: string,
  *   prev: { href: string | null, label: string }, next: { href: string | null, label: string },
- *   view?: { href: string, label: string, icon: string } | { trigger: HTMLElement } | Array<{ href: string, label: string, icon: string }> }} o
+ *   view?: { href: string, label: string, icon: string } | { trigger: HTMLElement } | Array<{ href: string, label: string, icon: string }>,
+ *   typeButton?: boolean }} o
  *   `view`가 여럿이면 그 차례로 둔다(전례독서의 목록과 월간). 같은 `data-focus-key`(view)라, 다른 보기로 가면 그 화면에 남은 보기 단추가 포커스를 받는다
  *   `shownDate`는 전례독서가 그린 날이다. 오늘이면 「오늘」 자리를 비운다(ADR-084 §1, `buildTodaySlot`)
+ *   `typeButton`이면 오른쪽 칸의 맨 앞에 글자 단추를 둔다(전례독서, ADR-101 §6). 「오늘」과 보기 단추는 캘린더와 같은 자리에 남는다(ADR-085 §1)
  */
 function commitDateBar(o) {
   const small = !isLargeLayout();
@@ -2157,6 +2161,7 @@ function commitDateBar(o) {
     }
   }
   clearNode($title);
+  if (o.typeButton) end.appendChild(buildTypeButton());
   end.append(today, ...views);
   if (small) $title.append(el("span", { className: "lect-bar-title" }, date, prev, next), end);
   else $title.append(el("span", { className: "lect-bar-mid" }, prev, date, next), end);
@@ -2212,6 +2217,7 @@ function commitTitleDateNav(m) {
       prev: { href: m.hrefs.prev, label: "전날" },
       next: { href: m.hrefs.next, label: "다음날" },
       view: { trigger: drop },
+      typeButton: true,
     });
     // 달력이 열린 채 같은 화면을 다시 그리면(다른 기기에서 받은 설정) 새 단추가 패널의 단추다(calendar.js `adoptPickerTrigger`)
     window.adoptCalendarPickerTrigger?.(drop, "lectionary");
@@ -2223,7 +2229,7 @@ function commitTitleDateNav(m) {
   const trigger = datePickerTrigger(label, `${full}, 날짜 고르기`);
   trigger.dataset.date = m.date;
   trigger.addEventListener("click", (e) => openDatePicker(trigger, e.detail > 0));
-  // 제목 줄의 오른쪽 끝에 「오늘」, 목록, 월간의 세 단추를 둔다(ADR-093 §7). 목록과 월간은 그날이 있는 곳으로 간다
+  // 제목 줄의 오른쪽 끝에 「오늘」, 목록, 월간의 세 단추를 두고 그 앞에 글자 단추를 둔다(ADR-093 §7, ADR-101 §6). 목록과 월간은 그날이 있는 곳으로 간다
   commitDateBar({
     title: trigger,
     todayHref: m.hrefs.today,
@@ -2234,6 +2240,7 @@ function commitTitleDateNav(m) {
       { href: `/calendar/list/${m.date}`, label: "목록으로 보기", icon: HEADER_ICON_PATHS.viewList },
       { href: `/calendar/${m.date.slice(0, 7)}`, label: "월간으로 보기", icon: HEADER_ICON_PATHS.viewMonth },
     ],
+    typeButton: true,
   });
 }
 
@@ -3877,6 +3884,7 @@ function commitOffice(o, tabs, chapters, rite) {
     });
   }
   $app.appendChild(root);
+  settleBodyFont();   // 본문의 글꼴이 오기까지 보이지 않게 둔다(최대 0.8초, ADR-101 §7)
   if (scrollTop !== null && window.scrollY !== scrollTop) window.scrollTo({ top: scrollTop, behavior: "instant" });
   // 받지 못했으면 안 된 것도 함께 읽힌다. 제목만 들리면 성공한 화면과 귀로 구별되지 않는다(views.js `commitFailure`와 같다)
   announce(`${dateLabel(o.date)} — ${shortName(o.dayName)} ${OFFICE_NAME[o.tab]}${failure ? ` — ${failure}` : ""}`);
@@ -3922,6 +3930,7 @@ function commit(m, tabs, chapters, rite = null, switchable = false, note = null)
   // 붙이기 · 알리기 — 빈 전례일 화면도 같은 끝이다. 누른 컨트롤로 포커스를 돌려주는 것은 그 뒤 라우터의 몫이다(routing.js).
   const finish = () => {
     $app.appendChild(root);
+    settleBodyFont();   // 본문의 글꼴이 오기까지 보이지 않게 둔다(최대 0.8초, ADR-101 §7)
     if (scrollTop !== null && window.scrollY !== scrollTop) window.scrollTo({ top: scrollTop, behavior: "instant" });
     announceDay(m);
   };

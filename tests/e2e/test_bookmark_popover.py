@@ -267,9 +267,11 @@ def test_the_homes_see_all_and_the_book_lists_top_bar_button_open_the_same_popov
     _wait_closed(page)
 
     page.goto(f"{BASE}/old_testament")
-    page.wait_for_selector(".book-list, .division-tabs, .top-tabs", timeout=20_000)
+    # 큰 화면의 성서 목록은 탭 없이 모든 묶음을 그린다(ADR-099 §5). 탭 막대는 숨은 채 DOM에 남아 있어 기다리지 않는다
+    page.wait_for_selector(".book-list", timeout=20_000)
     page.wait_for_timeout(300)
     top_btn = "#header-list-slot .title-bookmark-btn"
+    assert page.locator(top_btn).is_visible()
     btn = _box(page, top_btn)
     _open(page, top_btn)
     s = _state(page)

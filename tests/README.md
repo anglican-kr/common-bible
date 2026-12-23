@@ -149,6 +149,8 @@ pytest tests/e2e/test_a11y_axe.py::test_a11y_search_results -q   # 시험 한 �
 
 > 고정한 날짜를 「오늘이 아닌 날」로 여는 시험(「오늘」 단추가 있어야 하는 날짜 줄, 오늘 칸이 아닌 달력 칸 등)은 브라우저의 오늘을 고정한다. 파일 머리에 `pytestmark = pytest.mark.usefixtures("frozen_today")`를 두면 그 파일의 모든 컨텍스트가 `conftest.py`의 `TODAY`(2026-11-17) 낮 12시로 열린다. 다른 날이나 시각이 필요한 시험은 페이지에서 `page.clock.set_fixed_time`으로 다시 고정한다. 실행한 날에 따라 실패하던 시험이 있었다(이슈 #1063, 2026-12-24에 `lectionary/2026-12-24`가 오늘이 되어 「오늘」 단추가 빠졌다). 지금 이 규칙을 쓰는 파일은 캘린더, 전례독서, 성무일과(낮기도, 독서, 예식문), 감사성찬례, 제목 표시줄(큰 화면, 휴대폰), 오른쪽 패널의 시험이다.
 
+> e2e는 바깥 CDN의 글꼴을 받지 않는다(ADR-101). `conftest.py`가 모든 컨텍스트에서 글꼴의 요청을 막아 본문은 대체 글꼴(바탕, serif)로, 화면 글은 기기의 글꼴로 그린다. 기기의 글꼴이 기계마다 달라 폭을 재는 시험이 흔들리지 않게, `conftest.py`가 브라우저의 글꼴 설정을 `tests/e2e/fonts.conf`로 정해 sans-serif를 본고딕(로컬의 Noto Sans KR이나 `fonts-noto-cjk`의 Noto Sans CJK KR)으로 둔다. 둘 다 없는 기계에서는 제목 줄과 상단 바의 폭을 재는 시험 몇이 실패할 수 있다. CI는 `fonts-noto-cjk`를 설치한다.
+
 > e2e의 컨텍스트는 서비스 워커를 막는다. `conftest.py`의 `browser`가 `browser.new_context`를 감싸, 시험이 `service_workers`를 넘기지 않으면 `"block"`을 넣는다(`desktop_context`, `mobile_context`, pytest-playwright의 `context`와 `page`도 이 메서드로 만든다). 로컬 서버에서도 워커가 처음 방문에 설치를 마치고 화면을 넘겨받게 된 뒤(known-issues §80, 2026-12-02) 앱이 시험 도중에 화면을 다시 불러 많은 시험이 아무 때나 실패했기 때문이다. 워커가 필요한 시험은 `service_workers="allow"`를 직접 넘긴다. 넘긴 값은 `None`이라도 그대로 둔다.
 
 > e2e의 컨텍스트는 설정 「전례/예식문 보기」를 꺼진 채(독서만)로 연다. 앱의 처음 값은 2026-12-16부터 켬(예식문 전체)인데(ADR-086 §1), 그 전에 쓴 시험 여럿이 감사성찬례와 성무일과 탭을 독서만으로 연다고 본다. 같은 `browser.new_context` 감싸기가 키(`bible-office-body`)가 없을 때만 `readings`를 넣는 초기화 스크립트를 붙인다(`PIN_READINGS_DEFAULT`). 시험이 넣은 값과 실행 차례가 어떻든 맞는다. 처음 값(켬)을 보는 시험은 `@pytest.mark.real_office_body`를 단다.
