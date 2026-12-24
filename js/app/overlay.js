@@ -604,8 +604,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     /** @type {SidePanelMode | null} */
     let _sideMode = null;
     const dock = sidePanel?.dock ?? null;
-    /** The side it stands on while it has a mode (ADR-104 §2): "left" only docked, or as the bookmark popover of a panel
-     * placed left (then the side its button is on). @type {"left" | "right"} */
+    /** The side it stands on while it has a mode (ADR-104 §2): "left" only docked, or as a popover of a panel placed left
+     * (then the side its button is on; the bookmark popover shows only below two columns, where every panel is right). @type {"left" | "right"} */
     let _side = "right";
     /** When it was opened, against the other panels: where two no longer fit, the one opened first closes (ADR-104 §2). */
     let _openSeq = 0;
@@ -967,8 +967,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
      * block takes focus when it is elsewhere, since the rest is inert now. On the small layout the caller's hook decides.
      */
     /**
-     * @param {{ animate?: boolean }} [opts]  `animate`: the reader asked for the change (the bookmark list's pin, ADR-097 §7),
-     *   so the screen moves to or from the second column and the panel comes in as on an open. A resize sets it at once.
+     * @param {{ animate?: boolean }} [opts]  `animate`: the reader asked for the change (a panel moved to the other side from its
+     *   menu, ADR-104 §4), so the screen moves to or from the second column and the panel comes in as on an open. A resize sets it at once.
      */
     function relayout({ animate = false } = {}) {
       if (!_open || !sidePanel) return;
@@ -986,8 +986,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       // `animation-name`, which a resize must not show (ADR-097 §11). Cleared by the next open or close.
       if (!animate && (_sideMode === "popover" || next === "popover")) panel.classList?.add(SIDE_INSTANT);
       else if (animate) panel.classList?.remove(SIDE_INSTANT);
-      // Pinned, the popover becomes the panel where it stands (ADR-097 §11): it moves from its place to the panel's instead
-      // of the panel sliding in from the window's edge as another window would.
+      // A popover asked to become the panel moves from its place to the panel's instead of sliding in from the window's edge
+      // as another window would (ADR-097 §11; no caller asks since the bookmark pin went, 2026-12-24).
       // Moved to the other side from its menu, it goes from where it stood to its new place the same way (ADR-104 §11).
       const pinnedFrom = animate && ((_sideMode === "popover" && (next === "dock" || next === "float")) || (sideOnly && next === "dock"))
         && !reducedMotion() && typeof panel.animate === "function" ? panel.getBoundingClientRect() : null;

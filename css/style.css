@@ -11090,7 +11090,7 @@ body.bm-select-active .bm-reading-folder a {
     animation: side-panel-out 1ms linear both;
   }
 }
-/* The tablet's bookmark popover (ADR-097 §7): the list under the element that opened it (overlay.js `placePopover` sets
+/* The bookmark popover below two columns (ADR-097 §7, ADR-105 §5): the list under the element that opened it (overlay.js `placePopover` sets
    `--popover-top` and `--popover-right`; without them it stands where a floating panel's top does), as wide as the panel and
    as tall as the list, down to the panel's gap above the window's bottom edge. It covers nothing. It grows in from the
    corner by its button as the popovers do, and fades out in the right panel's exit time (the same token, ADR-097 §11). */
@@ -11126,7 +11126,7 @@ body.bm-select-active .bm-reading-folder a {
   to { opacity: 0; scale: 0.97; }
 }
 /* The 글자 popover (ADR-101 §6, issue #1110): on the large layout, at every width, the panel hangs under the 글자 button as the
-   tablet's bookmark popover does (the same placement, the same tokens in and out). As wide as its four rows need: the names,
+   bookmark popover does (the same placement, the same tokens in and out). As wide as its four rows need: the names,
    the 11rem controls and the card's and body's padding (`--type-popover-w`), and as tall as they are. Over an open right panel
    (19) and level with the top bar (20), after it in the page: it hangs under the bar, so it never covers the bar itself, and
    focus moving into the bar closes it (type-panel.js), so it never covers the search helper or the profile menu either. */

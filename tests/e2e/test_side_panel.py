@@ -373,6 +373,35 @@ def test_citations_open_as_sheet_below_two_columns_and_as_panel_otherwise(browse
     ctx.close()
 
 
+def test_open_citations_turn_into_the_sheet_below_two_columns_and_back(browser):
+    """⑦ 인용된 구절을 연 채 가로 창을 1180px 아래로 좁히면 같은 내용의 아래 시트가 되고, 다시 넓히면 패널로 돌아온다. 든 방향은
+    그대로이고 폭만 바뀐다(ADR-105 §5, 2026-12-24부터)."""
+    ctx = _ctx(browser, 1280, 800)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/matt/16")
+    page.wait_for_selector(".cite-chip", timeout=10_000)
+    page.click(".cite-chip")
+    page.wait_for_selector(f"{CITE}:not([hidden])")
+    page.wait_for_timeout(400)
+    assert _mode(page, CITE) == "dock"
+    text = page.inner_text(CITE)
+
+    page.set_viewport_size({"width": 1000, "height": 800})
+    page.wait_for_timeout(400)
+    assert page.is_visible(CITE), "the citations stay open"
+    assert _mode(page, CITE) is None
+    assert page.get_attribute(CITE, "role") == "dialog"
+    assert abs(_box(page, CITE)["bottom"] - 800) <= 1, "the bottom sheet sits on the window's bottom edge"
+    assert page.inner_text(CITE) == text, "with what is in them"
+
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.wait_for_timeout(400)
+    assert page.is_visible(CITE)
+    assert _mode(page, CITE) == "dock"
+    assert page.get_attribute(CITE, "role") == "region"
+    ctx.close()
+
+
 # ── ⑧ Esc ──
 
 def test_escape_closes_a_floating_panel_and_gives_focus_back(browser):

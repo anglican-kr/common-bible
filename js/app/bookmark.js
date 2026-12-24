@@ -17,7 +17,7 @@
 /** @typedef {import("../types.js").BooksData} BooksData */
 /** @typedef {import("../types.js").AppBookmark} AppBookmark */
 
-const { _$, el, SHEET_INERT_SELECTORS, isTwoColumn, TWO_COLUMN_QUERY } = window.appHelpers;
+const { _$, el, SHEET_INERT_SELECTORS, isTwoColumn } = window.appHelpers;
 const { createOverlay, attachSheetDrag, attachSheetResize } = window.appOverlay;
 const { readingContext } = window;
 
@@ -308,7 +308,7 @@ window.visibleBookmarkListBtn = visibleListBtn;
 /** @param {string} path */
 function drawerStaysFor(path) {
   const mode = drawerOverlay.sideMode;
-  return (mode === "dock" || mode === "float") && window.tabHistory?.tabOf(new URL(path, location.href).pathname) === "bible";
+  return mode === "dock" && window.tabHistory?.tabOf(new URL(path, location.href).pathname) === "bible";
 }
 
 // ── The popover below two columns (ADR-097 §7, ADR-105 §5) ──
@@ -391,12 +391,8 @@ function syncListClasses() {
   document.body.classList.toggle("bm-list-open", drawerOverlay.sideMode !== "dock");
 }
 
-// Turning a tablet across 1180px, or resizing a window across it, sets the open list's form again at once (ADR-097 §6).
-window.matchMedia(TWO_COLUMN_QUERY).addEventListener?.("change", () => {
-  if (!drawerOverlay.isOpen) return;
-  drawerOverlay.relayout();
-  syncListClasses();
-});
+// Turning a tablet across 1180px, or resizing a window across it, sets the open list's form again at once (ADR-097 §6):
+// overlay.js `relayoutAll` does it and calls `onLayoutChange` above, which runs syncListClasses.
 
 /** The chapter the open list was opened on (its menu's 「절 선택」 needs it), or null. */
 /** @type {{ bookId: string, chapter: number } | null} */

@@ -1843,7 +1843,7 @@ export interface OverlayController {
   open: (returnFocusEl?: HTMLElement | null) => void;
   // `fromOutside`: 바깥 누르기처럼 닫는다. 초점이 이미 다른 곳으로 갔으면 여는 단추로 돌려주지 않는다(ADR-097 §9).
   close: (opts?: { fromOutside?: boolean }) => void;
-  // 열린 오른쪽 패널의 방식을 지금의 조건으로 다시 정한다. `animate`는 사용자가 바꾼 때(북마크 목록의 핀, ADR-097 §7)라 화면과 패널이 움직인다.
+  // 열린 오른쪽 패널의 방식을 지금의 조건으로 다시 정한다. `animate`는 사용자가 바꾼 때(손잡이 메뉴로 다른 쪽에 둘 때, ADR-104 §4)라 화면과 패널이 움직인다.
   relayout: (opts?: { animate?: boolean }) => void;
   readonly isOpen: boolean;
   // 떠 있는 오른쪽 패널의 지금 방식. 작은 화면이거나 패널이 아니면 null이다(ADR-097 §4, §5).
