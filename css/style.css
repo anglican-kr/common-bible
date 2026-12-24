@@ -8828,13 +8828,15 @@ body.bm-select-active .bm-select-allbtn { display: inline-flex; }
   font-weight: 500;
 }
 
-/* The side menu's row for the side the panel stands on (ADR-104 §4): it stays in place, dimmed like a disabled row, and takes
-   focus (WAI-ARIA APG) but no press. */
-.title-action-menu-item[aria-disabled="true"],
 .title-action-menu-item:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
+/* The side menu's row for the side the panel stands on (ADR-104 §4): it stays in place, dimmed as a disabled row is, and takes
+   focus (WAI-ARIA APG) but no press. Only its words are dimmed: dimming the row would dim the focus background with it, and
+   the focused row could not be seen (WCAG 2.4.7). */
+.title-action-menu-item[aria-disabled="true"] { cursor: not-allowed; }
+.title-action-menu-item[aria-disabled="true"] .title-action-menu-label { opacity: 0.4; }
 
 .title-action-menu-item[aria-disabled="true"]:active,
 .title-action-menu-item:disabled:active {

@@ -247,6 +247,13 @@ def test_손잡이_메뉴는_키보드로_쓰고_Esc는_메뉴만_닫는다(brow
     page.wait_for_timeout(200)
     assert page.locator(MENU).is_visible(), "the row of the side it stands on does nothing"
     assert abs(_box(page, DRAWER)["right"] - 1772.5) < 1
+    # Focused, the dimmed row still shows the focus background: only its words are dimmed.
+    seen = page.evaluate("""() => { const i = document.activeElement; return { row: getComputedStyle(i).opacity,
+        label: getComputedStyle(i.querySelector('.title-action-menu-label')).opacity, bg: getComputedStyle(i).backgroundColor }; }""")
+    assert seen["row"] == "1" and seen["label"] == "0.4" and seen["bg"] not in ("rgba(0, 0, 0, 0)", "transparent"), seen
+    page.click(".dock-menu-item[data-side='right']", force=True)   # Playwright waits on an aria-disabled element otherwise
+    page.wait_for_timeout(200)
+    assert page.locator(MENU).is_visible(), "a press on the row of the side it stands on does nothing either"
     page.keyboard.press("Escape")
     page.wait_for_timeout(200)
     assert page.locator(MENU).is_hidden()
