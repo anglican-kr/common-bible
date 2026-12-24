@@ -1565,3 +1565,23 @@ test("_maybeRequestPersist: only the first call invokes persist (one-shot)", asy
   await drain();
   assert.equal(h.persistCalls.count, 1);
 });
+
+
+test("loadPanelSides and savePanelSide: an object of left and right by panel; other values and malformed data dropped, other keys kept (ADR-104 §6)", () => {
+  assert.deepEqual({ ...loadStorage().appStorage.loadPanelSides() }, {});
+  assert.deepEqual({ ...loadStorage({ localStorageInit: { "bible-panel-sides": "[1,2]" } }).appStorage.loadPanelSides() }, {});
+  assert.deepEqual({ ...loadStorage({ localStorageInit: { "bible-panel-sides": "{oops" } }).appStorage.loadPanelSides() }, {});
+  const h = loadStorage({ localStorageInit: { "bible-panel-sides": JSON.stringify({ notes: "left", citations: "up" }) } });
+  assert.deepEqual({ ...h.appStorage.loadPanelSides() }, { notes: "left" });
+  h.appStorage.savePanelSide("bookmarks", "left");
+  assert.deepEqual({ ...h.appStorage.loadPanelSides() }, { notes: "left", bookmarks: "left" });
+  assert.equal(JSON.parse(h.localStorage._raw["bible-panel-sides"]).citations, "up", "another key's unknown value is kept");
+  h.appStorage.savePanelSide("bookmarks", "right");
+  assert.deepEqual({ ...h.appStorage.loadPanelSides() }, { notes: "left", bookmarks: "right" });
+});
+
+test("savePanelSide and loadPanelSides: swallow localStorage errors", () => {
+  const h = loadStorage({ localStorageThrowOn: "all" });
+  assert.doesNotThrow(() => h.appStorage.savePanelSide("bookmarks", "left"));
+  assert.deepEqual({ ...h.appStorage.loadPanelSides() }, {});
+});

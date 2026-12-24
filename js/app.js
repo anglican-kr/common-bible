@@ -103,7 +103,8 @@ document.addEventListener("keydown", (e) => {
     // here also keeps the same key from closing the ⓘ note under it.
     const propersOpen = document.querySelector("#propers-sheet:not([hidden]):not(.propers-sheet-closing)");
     if (propersOpen && document.querySelector("#note-tooltip:not([hidden])")) return;
-    if (window.closePropersSheet?.()) return;
+    if (propersOpen instanceof HTMLElement && !window.appOverlay.escClaims(propersOpen)) { /* the other panel's to close */ }
+    else if (window.closePropersSheet?.()) return;
     // Fallback: reset any stray aria-expanded trigger (e.g. bookmark overflow).
     // Fold buttons that keep their own state (the rite parts and the reading list, ADR-086 §6, and the titles in the
     // propers sheet, §9) are not popups: Escape must not flip them, or every rite part shows a folded chevron and focus

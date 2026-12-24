@@ -1284,8 +1284,10 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     sheet.style.height = "";
     sheet.style.width = "";
     // One sheet at a time: close the eucharist rite's propers sheet (ADR-086 §9) through its own close path first. Both
-    // sheets share z-index 60 and the propers sheet comes later in the DOM, so this one would open unseen under it.
-    window.closePropersSheet?.();
+    // sheets share z-index 60 and the propers sheet comes later in the DOM, so this one would open unseen under it. On a
+    // window two columns wide both are docked panels: the overlay closes the propers panel when it stands on this one's
+    // side, and leaves it open on the other where both fit (ADR-104 §2).
+    if (!window.appHelpers.isLargeLayout() || !window.appHelpers.isTwoColumn()) window.closePropersSheet?.();
     _citeSheetOverlay.open(returnFocusEl);
     _updateSheetHeader();
 
@@ -1316,7 +1318,12 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
         // The large layout's floating right panel, beside or over the text without dimming it, so the reader goes on
         // reading the verse it was cited from. A tablet held upright opens the bottom sheet instead: the panel would
         // cover half the reading column (ADR-097 §5).
-        sidePanel: { cover: false, asSheet: () => !window.appHelpers.isTwoColumn() && window.matchMedia("(orientation: portrait)").matches },
+        // On a window two columns wide it can stand on the left too (ADR-104 §1): the handle leads its head.
+        sidePanel: {
+          cover: false,
+          asSheet: () => !window.appHelpers.isTwoColumn() && window.matchMedia("(orientation: portrait)").matches,
+          dock: { id: "citations", name: "인용된 구절", head: () => document.getElementById("cite-sheet-header") },
+        },
         initialFocus: () => document.getElementById("cite-sheet-close"),
         onOpen: () => {
           if (_citeSheetCloseTimer) { clearTimeout(_citeSheetCloseTimer); _citeSheetCloseTimer = null; }
@@ -1351,7 +1358,8 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
         // Escape (ADR-101 §6, ADR-092 §3)
         if (window.typePopoverOpen?.() || window.settingsPopoverOpen?.()) return;
         const sheet = document.getElementById("cite-sheet");
-        if (sheet && !sheet.hidden) {
+        // With a panel on each side open, one Escape closes one: the one focus is in, else the one opened last (ADR-104 §10)
+        if (sheet && !sheet.hidden && window.appOverlay.escClaims(sheet)) {
           e.stopPropagation();
           // In expanded ref view, Esc steps back to the compact list first
           // before closing — mirrors the visual nav stack the back button

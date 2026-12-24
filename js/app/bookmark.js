@@ -349,6 +349,8 @@ const drawerOverlay = createOverlay({
     cover: false,
     popover: showsPopover,
     anchor: popoverAnchor,
+    // On a window two columns wide the list can stand on the left too, and its list buttons go with it (ADR-104 §1, §5).
+    dock: { id: "bookmarks", name: "북마크", buttons: ".title-bookmark-btn", head: () => document.getElementById("bookmark-drawer-header"), escInside: true },
     // Crossing into or out of the small layout: the sheet locks the page, the panel frees it.
     onLayoutChange: () => {
       syncListClasses();
@@ -508,6 +510,8 @@ document.addEventListener("keydown", (e) => {
     const aside = drawerOverlay.isOpen && !!drawerOverlay.sideMode && drawerOverlay.sideMode !== "cover";
     const active = document.activeElement;
     if (aside && active && active !== document.body && !$bookmarkDrawer.contains(active)) return;
+    // With a panel on each side open, one Escape closes one: the one focus is in, else the one opened last (ADR-104 §10).
+    if (drawerOverlay.isOpen && !window.appOverlay.escClaims($bookmarkDrawer)) return;
     // The select mode is a layer inside the list: one Escape ends it, the next closes the list (ADR-096 §5).
     if (_bmSelectMode) { exitBookmarkSelectMode(); return; }
     if (drawerOverlay.isOpen) { closeBookmarkDrawer(); return; }

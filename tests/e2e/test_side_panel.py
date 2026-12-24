@@ -824,10 +824,11 @@ _READ = """() => { const bar = document.getElementById('sticky-group').getBoundi
     return [found.id, Math.round(found.getBoundingClientRect().top - bar)]; }"""
 
 
-@pytest.mark.parametrize("width,mode,left", [(1180, "beside", 0), (1330, "bundle", 49), (1500, "bundle", 134), (1720, "still", None)])
+@pytest.mark.parametrize("width,mode,left", [(1180, "beside", 0), (1330, "bundle", 60.75), (1500, "bundle", 145.75), (1720, "still", None)])
 def test_two_columns_leave_a_wide_screen_and_centre_the_column_with_the_panel(browser, width, mode, left):
-    """§4: 읽기 칸(44rem, 792px)의 오른쪽 여백이 패널, 창 가장자리와의 12px, 화면과의 40px을 담으면(1697px부터) 화면은 그 자리에 있고 패널은
-    창의 가장자리에 뜬다. 담지 못하면 화면, 40px, 패널의 묶음이 창의 가운데에 서서(1257px부터) 화면의 왼쪽 여백과 패널의 오른쪽 여백이 같다.
+    """§4, ADR-104 §3: 읽기 칸(44rem, 792px)의 오른쪽 여백이 패널, 창 가장자리와의 12px, 화면과의 16px을 담으면(1649px부터) 화면은 그 자리에
+    있고 패널은 읽기 칸에서 16px 떨어져 선다(1720px에서 창 가장자리와 47.5px). 담지 못하면 화면, 16px, 패널의 묶음이 창의 가운데에
+    서서(1233px부터) 화면의 왼쪽 여백과 패널의 오른쪽 여백이 같다.
     묶음도 들어가지 않으면(1180px) 화면은 패널 옆의 남은 폭으로 좁아지고, 읽는 줄의 절은 그 자리에 있다(사용자 결정 2026-12-23, 이슈 #1052).
     리본은 패널에 닿지 않는다. 성서 목록으로 옮기면(PC에서 패널이 열려 있다) 목록은 제 폭(57.75rem, ADR-099 §5)으로 같은 규칙의 자리에 서고
     패널과 겹치지 않는다."""
@@ -846,12 +847,12 @@ def test_two_columns_leave_a_wide_screen_and_centre_the_column_with_the_panel(br
     assert page.evaluate(_READ) == read, "the verse read at the top stays where it was"
     if mode == "still":
         assert c["width"] == before["width"] and abs(c["left"] - before["left"]) <= 0.5, "a wide window leaves the screen as it was"
-        assert abs(c["panelRight"] - 12) <= 1, c
-        assert c["gap"] >= 40 - 0.5, c
+        assert abs(c["panelRight"] - ((width - before["width"]) / 2 - 16 - 400.5)) <= 1, c
+        assert abs(c["gap"] - 16) <= 1, c
     elif mode == "bundle":
         assert c["width"] == before["width"], "the screen keeps its width: its lines do not wrap anew"
         assert abs(c["left"] - left) <= 1 and abs(c["panelRight"] - left) <= 1, c
-        assert abs(c["gap"] - 40) <= 1, c
+        assert abs(c["gap"] - 16) <= 1, c
     else:
         assert c["width"] < before["width"] and abs(c["left"] - left) <= 1, c
         assert abs(c["panelRight"] - 12) <= 1 and abs(c["gap"] - 16) <= 1, c
