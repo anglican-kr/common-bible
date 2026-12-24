@@ -244,6 +244,7 @@ createOverlay({
 
 ## 8. 장 고르기 패널과 화면에 맞춰 선 것
 
+- 2026-12-24 이슈 #1142: 큰 화면의 장 고르기가 제목 단추 아래의 팝오버가 되어(ADR-099 §3) 아래 첫 둘의 「장 고르기 패널과 가림막」, 「왼쪽 끝이 옮겨 가는 움직임」과 §6 표의 `side-aside`, `side-aside-left`는 없앴다. 이 절은 1단계 때의 설계로 남긴다.
 - 장 고르기 패널과 가림막: `html.side-aside-left`이면 `left: var(--side-aside-left)`, 값은 `--two-col-panel-left-edge + 12px + 안전 영역 왼쪽`이다. 오른쪽 끝은 지금 규칙 그대로다. 1920px에서 양쪽이 열리면 560px에서 1360px까지 800px이고 칸 수는 그 폭에 들어가는 만큼(13칸)이다. ADR-099 §3의 「「그 자리」의 넓은 창은 20칸 그대로」는 오른쪽 열만 열린 경우의 서술이고, 왼쪽 열이 열리면 남은 폭으로 센다. 왼쪽만 열린 1440px은 911.75px(14칸)이다. 칸 수를 세는 `views.js` `fitPickerColumns`는 지금 `side-aside`가 없으면 CSS의 20칸으로 돌아가므로, `side-aside-left`도 보게 고친다. `side-aside:change`도 왼쪽 열이 바뀔 때 알린다. 왼쪽 열은 두 열에서만 생기므로 `float`, `cover`의 경우는 없다.
 - 왼쪽 끝이 옮겨 가는 움직임: `syncDockedRoot`의 오른쪽 끝 처리(`right`의 `animate`)에 `left`를 더한다. 칸 수를 다시 세는 때(좁아질 때 처음, 넓어질 때 끝)는 두 끝을 함께 본다.
 - 리본: `html.side-docked #chapter-ribbon`의 식을 `max(var(--two-col-panel-edge, 0px) + (var(--touch-target) - var(--ribbon-w)) / 2, var(--two-col-right) + var(--ribbon-inset))`으로 고친다. 왼쪽 열만 있을 때 `--two-col-panel-edge`가 없어 식이 무효가 되지 않게 한다. 그때 리본은 옮겨 간 읽기 칸의 오른쪽 끝(`--two-col-right`)을 따른다.
