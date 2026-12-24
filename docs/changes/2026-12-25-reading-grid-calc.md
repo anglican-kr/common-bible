@@ -1,4 +1,5 @@
 ---
+pr: 1196
 date: 2026-12-25
 branch: feat/938-grid-calc
 title: "feat: 독서 통계 격자의 계산과 서비스 워커의 경로"
