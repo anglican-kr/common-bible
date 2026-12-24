@@ -754,8 +754,6 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       if (changed("fontSize")    && typeof window.applyFontSize    === "function") window.applyFontSize(/** @type {number | string} */ (s.fontSize.v));
       if (changed("theme")       && typeof window.applyTheme       === "function") window.applyTheme(/** @type {string} */ (s.theme.v));
       if (changed("seasonBg")    && typeof window.applySeasonBg    === "function") window.applySeasonBg(/** @type {boolean} */ (s.seasonBg.v));
-      if (changed("uiFont")      && typeof window.applyFontChoice  === "function") window.applyFontChoice("ui", /** @type {string} */ (s.uiFont.v));
-      if (changed("bodyFont")    && typeof window.applyFontChoice  === "function") window.applyFontChoice("body", /** @type {string} */ (s.bodyFont.v));
       if (changed("citeShow")    && typeof window.applyCiteShow    === "function") window.applyCiteShow(/** @type {boolean} */ (s.citeShow.v));
       if (changed("audioShow")   && typeof window.applyAudioShow   === "function") window.applyAudioShow(/** @type {boolean} */ (s.audioShow.v));
       // A settings screen on screen still shows the values it was drawn with: draw it again, as an auth change does.
