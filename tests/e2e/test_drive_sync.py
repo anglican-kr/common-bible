@@ -1882,7 +1882,8 @@ def test_drive_sync_log_leaves_out_the_account(browser, fake_drive, fake_oauth):
         info_row = page.locator(f"#{info_btn.get_attribute('aria-controls')}")
         info_row.wait_for()
         assert "test@example.com" in info_row.text_content()
-        assert info_row.locator("button").count() == 1, "닫기 단추만 있다"
+        # 동기화 기록을 복사하던 단추는 「디버그 모드」로 옮겼고, 설명에는 닫기 단추도 없다(2026-12-23, #1048)
+        assert info_row.locator("button").count() == 0, "설명에 단추가 없다"
 
         dump = page.evaluate("() => window.syncDebugLog.dump()")
         assert "EMAIL_FETCHED ok:true" in dump
