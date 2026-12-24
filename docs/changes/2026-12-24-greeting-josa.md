@@ -36,7 +36,7 @@ title: "feat: 홈의 인사말을 「주님께서 ○○과 함께」로"
 ## 검증
 
 - `node --test tests/unit/*.test.js`(3516개)와 `npm run typecheck` 통과. 새 유닛: 받침 있음, 없음, ㄹ 받침, 음절 범위의 처음과 끝, 띄어 쓴 이름, 로마자, 숫자, 기호, 그림 문자, 낱자, 앞뒤 공백.
-- e2e: 인사말을 보는 파일(`test_home.py`, `test_profile_menu.py`, `test_drive_sync.py`의 프로필 시험)을 고쳤다. `test_home.py`에 폭 320px에서 줄이 낱말 사이에서 고르게 바뀌고 비둘기와 프로필 원이 가운데에 있는지 보는 시험(두 줄, 가장 긴 이름, 세 줄)을 더했다. 실행 결과는 아래 「리뷰 반영」 뒤에 적는다.
+- e2e: 인사말을 보는 파일(`test_home.py`, `test_profile_menu.py`, `test_drive_sync.py`의 프로필 시험)을 고쳤다. `test_home.py`에 폭 320px에서 줄이 낱말 사이에서 고르게 바뀌고 비둘기와 프로필 원이 가운데에 있는지 보는 시험(두 줄, 가장 긴 이름, 세 줄)을 더했다. `test_home.py`와 `test_profile_menu.py` 전체, `test_drive_sync.py`의 프로필 시험 넷이 통과했다(95개).
 
 ## 갱신한 문서
 
@@ -44,3 +44,7 @@ title: "feat: 홈의 인사말을 「주님께서 ○○과 함께」로"
 - `docs/decisions/094-profile-name-photo-and-sync.md` §7: 문구와 계정의 이름.
 - `docs/topics/routing.md` 「홈과 탭」, `docs/design/redesign-screens.md` 「인사말의 문구」: 예의 문구.
 - `DESIGN.md` 「인사말 줄」: 두 줄과 세 줄의 높이와 정렬.
+
+## 리뷰 반영
+
+- PR 뒤 `/code-review high --fix --include-pre-existing` 1회차에서 고칠 것이 나오지 않았다. 폭 320px, 높이 568px에서 인사말이 세 줄이 되어도(글자 24px, 「주님께서 Maria Goretti 님과 함께」) 기도 단추의 아래 끝이 358px로 탭 바(504px) 위에 있음을 따로 재어 확인했다.
