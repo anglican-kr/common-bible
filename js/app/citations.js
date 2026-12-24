@@ -1387,7 +1387,8 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
 
   /** Whether the citations stand as the large layout's floating panel now. @param {HTMLElement} sheet */
   function _floating(sheet) {
-    return window.appHelpers.isLargeLayout() && _shownAsSheet(sheet);
+    // Not while it fades out after a close: a drag let go or a press then moves nothing and says nothing
+    return window.appHelpers.isLargeLayout() && _shownAsSheet(sheet) && !sheet.classList.contains("cite-sheet-closing");
   }
 
   /** Put the panel at the top or the bottom and return its top there. @param {HTMLElement} sheet @param {"top" | null} at */

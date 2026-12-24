@@ -7040,8 +7040,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
     animation: player-out var(--duration-slow) ease-in both;
   }
 }
-#cite-sheet-move { display: none; }
-#cite-sheet-move svg { width: 1.25rem; height: 1.25rem; }
 /* Reduced motion: no motion here either (the phone's sheet has none there already) */
 @media (prefers-reduced-motion: reduce) {
   #cite-sheet:not([data-side-mode]):not([hidden]):not(.cite-sheet-closing),
@@ -11297,7 +11295,8 @@ html.player-docked.player-dock-right #bookmark-drawer.side-panel[data-side-mode=
 .side-panel-close { min-height: var(--icon-btn-touch); }
 /* The handle at the head's start of a panel that can stand on either side (overlay.js `makeDockHandle`, ADR-104 §4): the
    large player's handle (#audio-sheet-move), six dots. A press opens the side menu; dragging comes in stage 3. */
-.dock-handle {
+.dock-handle,
+#cite-sheet-move {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -11314,11 +11313,16 @@ html.player-docked.player-dock-right #bookmark-drawer.side-panel[data-side-mode=
   cursor: pointer;
 }
 .dock-handle[hidden] { display: none; }
-.dock-handle svg { width: 1.25rem; height: 1.25rem; }
+/* The citations' own handle shows only on the large layout's floating panel (#1169, `#cite-sheet:not([data-side-mode]) #cite-sheet-move` above) */
+#cite-sheet-move { display: none; }
+.dock-handle svg,
+#cite-sheet-move svg { width: 1.25rem; height: 1.25rem; }
 @media (hover: hover) {
-  .dock-handle:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+  .dock-handle:hover,
+  #cite-sheet-move:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 }
-.dock-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.dock-handle:focus-visible,
+#cite-sheet-move:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* The side menu: the bookmark list's 「더 보기」 menu (.title-action-menu), hung under the handle (its place set in script). */
 .title-action-menu.dock-menu {
   position: fixed;
