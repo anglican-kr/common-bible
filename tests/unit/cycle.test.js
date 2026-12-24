@@ -2187,7 +2187,7 @@ test("66. a progress file holding a field this build does not know keeps its dev
   const world = makeDriveWorld();
   const A = loadDevice({ world });
   await A.run();
-  const ids = putDevice(world, OTHER, { request: true, progress: { counts: { [OTHER]: { gen: [2] } }, verses: { gen: { 1: [1, 2] } } } });
+  const ids = putDevice(world, OTHER, { request: true, progress: { counts: { [OTHER]: { gen: [2] } }, future: { gen: { 1: [1, 2] } } } });
   const progress = ids[3];
   const held = () => logged(A, "CLEANUP_HELD").filter((e) => e.reason === "unknown_field");
 
@@ -2200,7 +2200,7 @@ test("66. a progress file holding a field this build does not know keeps its dev
   assert.deepEqual(A.last.map((r) => r.kind), ["list"], "본 결과를 기억해 다시 받지 않는다");
   assert.equal(held().length, 1);
 
-  world.set(progress, wrapFor(OTHER, { counts: { [OTHER]: { gen: [2, 3] } }, verses: { gen: { 1: [1] } } }));
+  world.set(progress, wrapFor(OTHER, { counts: { [OTHER]: { gen: [2, 3] } }, future: { gen: { 1: [1] } } }));
   await A.run();
   assert.equal(held().length, 2, "체크섬이 바뀌면 다시 기록한다");
   assert.deepEqual(deletes(A), []);
@@ -2660,7 +2660,7 @@ test("86. a device held for an unknown progress field does not keep the next dev
   const A = loadDevice({ world });
   await A.run();
   // Both asked for deletion; the held one is older, so pick chooses it first and the cycle asks again without it.
-  const held = putDevice(world, OTHER, { at: OLD, request: true, progress: { verses: { gen: { 1: [1] } } } });
+  const held = putDevice(world, OTHER, { at: OLD, request: true, progress: { future: { gen: { 1: [1] } } } });
   const clean = putDevice(world, OTHER2, { at: "2026-10-01T00:00:00.000Z", request: true, items: { k: bm("k", 1) } });
 
   const out = await A.run();
