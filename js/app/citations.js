@@ -423,6 +423,8 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   let _tooltipSizeObserver = null;
   /** Stops following the top bar's size (bars.js `onBarResize`). @type {(() => void) | null} */
   let _stopFollowingBar = null;
+  /** Follows the reading column's move (`layout:change`, #1143). @type {(() => void) | null} */
+  let _tooltipLayoutListener = null;
   // Truncate the tooltip's label if it exceeds this many characters.
   const TOOLTIP_ANCHOR_MAX = 18;
 
@@ -440,7 +442,13 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
 
   /**
    * Position the tooltip just above the anchor element; if not enough room
-   * above, flip below. Clamp horizontally to viewport edges.
+   * above, flip below. Clamp horizontally to the reading column (#1143): the
+   * screen (`main#app`) the anchor is in, or the viewport for an anchor outside
+   * it. A side panel beside the column (ADR-097, ADR-104) paints over the
+   * tooltip, so a tooltip past the column's edge would open under it. The
+   * column's edges are read on every call: they move with the two columns, and
+   * during that move (a transform, overlay.js `shiftFrom`) the anchor and the
+   * column move together. The tooltip is never wider than the column.
    *
    * "Room above" ends at the bottom of the sticky header (#sticky-group), not
    * at the viewport top: the header paints over the tooltip (z-index 20 > 15),
@@ -460,15 +468,18 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
    * @param {HTMLElement} anchorEl
    */
   function _positionNoteTooltip(tt, anchorEl) {
-    tt.style.position = "fixed";
-    tt.style.left = "0px";
-    tt.style.top  = "0px";
-    tt.style.maxWidth = "min(90vw, 22rem)";
-    const ttRect = tt.getBoundingClientRect();
-    const aRect  = anchorEl.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const GAP = 8;
+    const col = anchorEl.closest("main#app")?.getBoundingClientRect();
+    const colLeft  = Math.max(0, col ? col.left : 0) + GAP;
+    const colRight = Math.min(vw, col ? col.right : vw) - GAP;
+    tt.style.position = "fixed";
+    tt.style.left = "0px";
+    tt.style.top  = "0px";
+    tt.style.maxWidth = `min(90vw, 22rem, ${Math.max(0, Math.floor(colRight - colLeft))}px)`;
+    const ttRect = tt.getBoundingClientRect();
+    const aRect  = anchorEl.getBoundingClientRect();
     const drop = isSmallLayout() ? document.querySelector(".drop-panel:not([hidden]):not(.drop-closing)") : null;
     // The lectionary's tab row is pushed down under the calendar with the screen (ADR-058 §3), so it is the lower edge there.
     const dropBottom = drop
@@ -486,7 +497,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
       top = Math.max(minTop, vh - ttRect.height - GAP);
     }
     let left = aRect.left + aRect.width / 2 - ttRect.width / 2;
-    left = Math.max(GAP, Math.min(left, vw - ttRect.width - GAP));
+    left = Math.max(colLeft, Math.min(left, colRight - ttRect.width));
     tt.style.top  = `${top}px`;
     tt.style.left = `${left}px`;
     tt.setAttribute("data-placement", placedAbove ? "above" : "below");
@@ -557,6 +568,21 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     // Repositioning moves the tooltip without resizing it — its left edge is
     // clamped so its width fits — so this cannot loop.
     _stopFollowingBar = onBarResize(reposition);
+    // And the reading column, which moves with no scroll or resize event when a side panel docks beside it or leaves
+    // (overlay.js `syncDockedColumns`, `layout:change`): the new place is set at once, then the screen slides there with a
+    // transform. Follow it frame by frame until the slide ends (#1143).
+    _tooltipLayoutListener = () => {
+      reposition();
+      const app = document.querySelector("main#app");
+      const until = performance.now() + 1000;
+      const step = () => {
+        if (!_currentNoteAnchor || tt.hidden) return;
+        reposition();
+        if (app?.getAnimations?.().some((a) => a.playState === "running") && performance.now() < until) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    };
+    window.addEventListener("layout:change", _tooltipLayoutListener);
     if (typeof ResizeObserver !== "undefined") {
       _tooltipSizeObserver = new ResizeObserver(reposition);
       _tooltipSizeObserver.observe(tt, { box: "border-box" });
@@ -575,6 +601,10 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     }
     _stopFollowingBar?.();
     _stopFollowingBar = null;
+    if (_tooltipLayoutListener) {
+      window.removeEventListener("layout:change", _tooltipLayoutListener);
+      _tooltipLayoutListener = null;
+    }
   }
 
   // Hide the tooltip and stop following its anchor, leaving focus where it is. Also the route change's close

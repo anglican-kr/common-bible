@@ -714,3 +714,100 @@ def test_parallel_tooltip_keeps_its_range(browser):
         assert got["text"].startswith("5:1-10 — 1역대 11:1-9"), got
     finally:
         ctx.close()
+
+
+# 툴팁의 좌우, 읽기 칸(`main#app`)의 좌우, 열린 옆 패널의 좌우. 툴팁 왼쪽 끝 가운데를 누른 것이 툴팁인지도 본다(패널이 덮으면 거짓).
+_COLUMN = """() => {
+  const t = document.getElementById('note-tooltip').getBoundingClientRect();
+  const a = document.getElementById('app').getBoundingClientRect();
+  const box = (s) => { const e = document.querySelector(s); if (!e || e.hidden) return null; const r = e.getBoundingClientRect(); return { left: r.left, right: r.right }; };
+  const hit = document.elementFromPoint(t.left + 4, t.top + t.height / 2);
+  return { left: t.left, right: t.right, appLeft: a.left, appRight: a.right, vw: innerWidth,
+           drawer: box('#bookmark-drawer'), cite: box('#cite-sheet'),
+           visible: !!hit && document.getElementById('note-tooltip').contains(hit) };
+}"""
+
+
+_MARKS = ".parallel-anchor, .note-anchor:not(.note-anchor--variant)"
+
+
+def _tap_mark(page, which):
+    """Press the mark nearest the reading column's left edge (`first`) or right edge (`last`)."""
+    idx = page.evaluate(
+        """([s, which]) => { const ms = [...document.querySelectorAll(s)];
+            const xs = ms.map((m) => { const r = m.getBoundingClientRect(); return r.width ? (which === 'first' ? -r.left : r.right) : -Infinity; });
+            return xs.indexOf(Math.max(...xs)); }""", [_MARKS, which])
+    mark = page.locator(_MARKS).nth(idx)
+    mark.evaluate("(m) => m.scrollIntoView({ block: 'center', behavior: 'instant' })")
+    page.evaluate(_SETTLE)
+    mark.evaluate("(m) => m.click()")   # the ※'s box can be 0px high (Playwright would call it not visible)
+    page.wait_for_function(NOTE_TOOLTIP_OPEN)
+    page.evaluate(_SETTLE)
+
+
+@pytest.mark.parametrize("width,height,side", [(1920, 1000, "left"), (1920, 1000, "right"), (1180, 820, "left"), (820, 1180, None)])
+@pytest.mark.parametrize("path,which", [("matt/1", "first"), ("2sam/5", "last")])
+def test_note_tooltip_stays_inside_the_reading_column(browser, width, height, side, path, which):
+    """#1143: 본문의 표시에서 연 툴팁은 읽기 칸(`main#app`)의 좌우 안에 있다. 왼쪽이나 오른쪽에 둔 북마크 패널(ADR-104) 밑으로 들어가지
+    않는다. 마태 1장의 첫 ※(읽기 칸의 첫 글자 가까이)와 2사무 5장의 가장 오른쪽 표시를 누른다."""
+    ctx = browser.new_context(viewport={"width": width, "height": height})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_COACHMARK_SEEN)
+    if side:
+        ctx.add_init_script(f"try {{ localStorage.setItem('bible-panel-sides', JSON.stringify({{ bookmarks: '{side}' }})); }} catch(_) {{}}")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/{path}")
+        page.wait_for_selector(".parallel-anchor", state="attached", timeout=10_000)
+        page.wait_for_timeout(300)
+        if side:
+            page.click("#page-title .title-bookmark-btn")
+            page.wait_for_selector("#bookmark-drawer:not([hidden])")
+            page.wait_for_timeout(500)
+        _tap_mark(page, which)
+        m = page.evaluate(_COLUMN)
+        assert m["left"] >= max(m["appLeft"], 8) - 0.5 and m["right"] <= min(m["appRight"], m["vw"] - 8) + 0.5, m
+        for panel in (m["drawer"], m["cite"]):
+            if panel:
+                assert m["right"] <= panel["left"] + 0.5 or m["left"] >= panel["right"] - 0.5, m
+        assert m["visible"], m
+    finally:
+        ctx.close()
+
+def test_note_tooltip_on_a_phone_is_where_it_was(browser):
+    """#1143: 휴대폰(읽기 칸이 창의 폭)에서는 툴팁이 창의 가장자리에서 8px 안이다. 읽기 칸의 안쪽 여백(16px)까지 좁히지 않는다."""
+    ctx, page = _open_chapter(browser, MOBILE_VIEWPORT)
+    try:
+        page.evaluate(_PLACE_ANCHOR, 200)
+        page.evaluate(_SETTLE)
+        _tap_anchor(page)
+        m = page.evaluate(_COLUMN)
+        assert m["left"] >= 8 - 0.5 and m["right"] <= m["vw"] - 8 + 0.5, m
+    finally:
+        ctx.close()
+
+
+def test_note_tooltip_follows_the_column_when_a_panel_docks_beside_it(browser):
+    """#1143: 툴팁이 열린 채 왼쪽에 북마크 패널이 들어와 읽기 칸이 옮겨 가면(창이 패널을 여백에 둘 만큼 넓지 않다), 툴팁은 옮겨 간 읽기
+    칸 안에 있다. 칸은 새 자리를 바로 정하고 변환으로 미끄러져 가므로(`layout:change`) 스크롤이나 창 크기 이벤트 없이 따라간다."""
+    ctx = browser.new_context(viewport={"width": 1400, "height": 900})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_COACHMARK_SEEN)
+    ctx.add_init_script("try { localStorage.setItem('bible-panel-sides', JSON.stringify({ bookmarks: 'left' })); } catch(_) {}")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/matt/1")
+        page.wait_for_selector(".parallel-anchor", state="attached", timeout=10_000)
+        page.wait_for_timeout(300)
+        _tap_mark(page, "first")
+        before = page.evaluate(_COLUMN)
+        page.evaluate("() => window.appBookmark.openBookmarkDrawer()")
+        page.wait_for_selector("#bookmark-drawer:not([hidden])")
+        page.wait_for_timeout(700)
+        m = page.evaluate(_COLUMN)
+        assert m["appLeft"] > before["appLeft"] + 50, (before, m)   # the column moved right
+        assert page.evaluate("() => !document.getElementById('note-tooltip').hidden"), m
+        assert m["left"] >= m["appLeft"] - 0.5 and m["right"] <= m["appRight"] + 0.5, m
+        assert m["right"] <= m["drawer"]["left"] + 0.5 or m["left"] >= m["drawer"]["right"] - 0.5, m
+    finally:
+        ctx.close()
