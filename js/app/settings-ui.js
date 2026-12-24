@@ -814,10 +814,14 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   // Every 「해 질 때 저녁기도」 row built so far, so a location that arrives after the settings surface was rebuilt
   // (the user left and came back, a sync change redrew it) shows on the row now on screen too. Rows no longer on
   // screen are dropped when the rows are redrawn.
-  /** @type {Set<{ row: HTMLElement, show: () => void, showFailure: (text: string) => void }>} */
+  /** @type {Set<{ row: HTMLElement, show: () => void }>} */
   const _sunsetRows = new Set();
   // One count for all rows: any later change, on whichever row, drops a location still on its way.
   let _sunsetAsking = 0;
+  // Why the last request failed, until the switch is changed again. Kept here, not on a row, so a row drawn after the
+  // failure (the user had left settings while the location was on its way) shows it too (ADR-074 §3).
+  /** @type {string | null} */
+  let _sunsetFailNote = null;
   const showSunsetRows = () => {
     for (const r of _sunsetRows) {
       if (r.row.isConnected) r.show();
@@ -857,20 +861,20 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const infoRow = makeInfoRow(infoBtn, SUNSET_INFO, { extra: [el("div", { className: "settings-drive-info-desc sunset-allow-how" }, SUNSET_ALLOW_HOW[detectOS()])] });
 
     const zoneNow = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-    // The switch and the caption always come from what is stored, so they can never disagree with it.
+    // The switch and the caption always come from what is stored, so they can never disagree with it. With no place
+    // stored, the reason of the last failed request stays in the caption until the next change.
     const show = () => {
       const place = loadSunsetPlace();
       input.checked = !!place;
-      caption.textContent = eveningCaption(eveningStartOf(place, new Date(), zoneNow()));
+      caption.textContent = !place && _sunsetFailNote ? _sunsetFailNote : eveningCaption(eveningStartOf(place, new Date(), zoneNow()));
     };
     show();
-    /** @param {string} text */
-    const showFailure = (text) => { show(); caption.textContent = text; };
 
-    _sunsetRows.add({ row, show, showFailure });
+    _sunsetRows.add({ row, show });
 
     input.addEventListener("change", () => {
       const turn = ++_sunsetAsking;
+      _sunsetFailNote = null;
       if (!input.checked) {
         saveSunsetPlace(null);
         show();
@@ -880,17 +884,14 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       }
       caption.textContent = SUNSET_ASKING;
       // 받지 못하면 스위치를 끈 채로 두고 받지 못한 까닭을 먼저 알린다(ADR-074 §3, pitfalls §29). 스위치만 다시 꺼지면 왜 꺼졌는지
-      // 보이지 않아 이름 옆의 글에도 다음에 바꿀 때까지 보인다. 받는 동안 설정 화면을 다시 그렸으면 지금 보이는 줄에도 보인다
+      // 보이지 않아 이름 옆의 글에도 다음에 바꿀 때까지 보인다. 받는 동안 설정 화면을 다시 그렸거나 떠났다가 돌아와도 보인다
       /** @param {GeolocationPositionError} [err] */
       const fail = (err) => {
         if (turn !== _sunsetAsking) return;
-        const text = sunsetFailText(err);
-        showFailure(text);
-        for (const r of _sunsetRows) {
-          if (r.row.isConnected) r.showFailure(text);
-          else _sunsetRows.delete(r);
-        }
-        announce(text);
+        _sunsetFailNote = sunsetFailText(err);
+        show();
+        showSunsetRows();
+        announce(_sunsetFailNote);
       };
       const zone = zoneNow();
       if (!navigator.geolocation || !zone) { fail(); return; }

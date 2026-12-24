@@ -663,6 +663,32 @@ def test_위치를_받는_동안_설정_화면을_다시_열면_실패의_글도
         ctx.close()
 
 
+def test_설정_화면을_떠난_동안_받지_못해도_돌아오면_까닭이_보인다(browser):
+    """받는 동안 설정 화면을 떠나 그사이에 받지 못하면, 돌아와 새로 그린 줄에도 까닭의 글이 보인다. 다시 바꾸면 사라진다(#1088 리뷰)."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        page.add_init_script("""
+          navigator.geolocation.getCurrentPosition = (ok, fail) => { window.__failGeo = () => fail({ code: 3, message: '' }); };""")
+        _open_settings(page)
+        _toggle(page)
+        page.locator("#tab-bar [data-tab='home']").click()
+        page.wait_for_function("() => location.pathname === '/'")
+        page.evaluate("() => window.__failGeo()")
+        _said(page, UNAVAILABLE)
+        open_settings_view(page)
+        page.wait_for_selector(SWITCH, state="attached")
+        assert page.locator(SWITCH).is_checked() is False
+        assert _caption(page) == UNAVAILABLE
+        # 다시 켜면(받는 중) 그리고 끄면 까닭의 글은 사라진다
+        _toggle(page)
+        assert _caption(page) == "위치를 확인하는 중…"
+        _toggle(page)
+        assert _caption(page) == "오후 5시부터"
+    finally:
+        ctx.close()
+
+
 def test_시간대가_다르면_까닭을_보인다(browser):
     ctx = _place_context(browser)
     try:
