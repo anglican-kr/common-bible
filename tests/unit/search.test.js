@@ -2522,6 +2522,10 @@ test("goCanticles: 이름에 검색어가 들어 있으면 그 송가다. 공백
   assert.deepStrictEqual(g("즈가리야 송가"), [11]);
   assert.deepStrictEqual(g("성모마리아송가"), [12]);
   assert.deepStrictEqual(g("이사야"), [4, 5, 6]);
+  assert.deepStrictEqual(g("이사야 송가"), [4, 5, 6], "띄어 쓴 낱말은 따로 찾는다");
+  assert.deepStrictEqual(g("송가 이사야"), [4, 5, 6]);
+  assert.deepStrictEqual(g("마리아 송가"), [12]);
+  assert.deepStrictEqual(g("하느님"), [2], "이름 가운데의 낱말에도 맞는다");
   assert.deepStrictEqual(g("송가"), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
   assert.deepStrictEqual(g("시편"), []);
   assert.deepStrictEqual(g("모"), [], "한 글자는 찾지 않는다");
@@ -2537,7 +2541,7 @@ test("goCanticles: 12장은 「성모송가」와 「성모 마리아 송가」 
   assert.deepStrictEqual(Array.from(h.goCanticles("성모 마리아 송가", old, CANT_LA)), [12], "이름을 바꾸기 전의 데이터에서도 새 이름으로 찾는다");
 });
 
-test("goCanticles: 라틴어 이름은 대소문자, 공백, 쉼표를 가리지 않고 앞부분으로 찾는다", () => {
+test("goCanticles: 라틴어 이름은 대소문자, 공백, 문장 부호를 가리지 않고 앞부분 세 글자 이상으로 찾는다", () => {
   const h = loadPureHelpers();
   const g = (q) => Array.from(h.goCanticles(q, CANT_TITLES, CANT_LA));
   assert.deepStrictEqual(g("Magnificat"), [12]);
@@ -2546,7 +2550,9 @@ test("goCanticles: 라틴어 이름은 대소문자, 공백, 쉼표를 가리지
   assert.deepStrictEqual(g("TeDeum"), [2]);
   assert.deepStrictEqual(g("benedictus"), [10, 11]);
   assert.deepStrictEqual(g("Benedicite, omnia"), [3]);
-  assert.deepStrictEqual(g("es"), [], "이름 가운데의 두 글자로는 찾지 않는다");
+  assert.deepStrictEqual(g("es"), [], "이름 가운데의 글로는 찾지 않는다");
+  assert.deepStrictEqual(g("ma"), [], "세 글자보다 짧으면 찾지 않는다");
+  assert.deepStrictEqual(g("mag"), [9, 12]);
   assert.deepStrictEqual(g("deum"), []);
 });
 

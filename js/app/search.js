@@ -1355,8 +1355,9 @@ const goFlat = (s) => s.replace(/\s/g, "");
 const goLatin = (s) => s.toLowerCase().replace(/[^a-z]/g, "");
 
 /**
- * 검색어가 이름을 가리키는 송가의 장 번호, 장 번호 차례(ADR-091 §5). 한국어 이름과 다른 이름은 공백을 빼고 검색어가 들어 있으면,
- * 라틴어 이름은 대소문자, 공백, 쉼표를 가리지 않고 앞부분이 같으면 맞는다. 두 글자보다 짧으면 찾지 않는다.
+ * 검색어가 이름을 가리키는 송가의 장 번호, 장 번호 차례(ADR-091 §5). 한국어 이름과 다른 이름은 공백을 뺀 이름에 검색어의 낱말이
+ * 모두 들어 있으면, 라틴어 이름은 대소문자, 공백, 문장 부호를 가리지 않고 앞부분 세 글자 이상이 같으면 맞는다. 검색어가 두 글자보다
+ * 짧으면 찾지 않는다.
  * @param {string} query
  * @param {{ [chapter: string]: string } | undefined} titles  books.json `cant.titles`
  * @param {{ [chapter: string]: string } | undefined} titlesLa  books.json `cant.titles_la`
@@ -1365,6 +1366,8 @@ const goLatin = (s) => s.toLowerCase().replace(/[^a-z]/g, "");
 function goCanticles(query, titles, titlesLa) {
   const flat = goFlat(query);
   if (Array.from(flat).length < 2) return [];
+  // 띄어 쓴 낱말은 따로 찾는다: 「이사야 송가」는 「이사야 첫째 송가」에 맞는다
+  const words = query.trim().split(/\s+/);
   const latin = /^[a-z\s,.'-]+$/i.test(query.trim()) ? goLatin(query) : "";
   /** @type {Set<string>} */
   const chapters = new Set(Object.keys(titles || {}));
@@ -1372,9 +1375,9 @@ function goCanticles(query, titles, titlesLa) {
   return [...chapters]
     .filter((ch) => {
       const names = [titles?.[ch], ...(Object.hasOwn(CANTICLE_ALIASES, ch) ? CANTICLE_ALIASES[ch] : [])];
-      if (names.some((n) => typeof n === "string" && goFlat(n).includes(flat))) return true;
+      if (names.some((n) => typeof n === "string" && words.every((w) => goFlat(n).includes(w)))) return true;
       const la = titlesLa?.[ch];
-      return latin.length >= 2 && typeof la === "string" && goLatin(la).startsWith(latin);
+      return latin.length >= 3 && typeof la === "string" && goLatin(la).startsWith(latin);
     })
     .map(Number)
     .filter((n) => Number.isInteger(n) && n > 0)

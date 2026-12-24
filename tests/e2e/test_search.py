@@ -2810,6 +2810,11 @@ def test_go_lines_for_the_psalter_and_a_latin_name_in_the_popover(desktop_contex
         "() => [...document.querySelectorAll('#search-panel a.search-go-row')].map((a) => a.getAttribute('href')).join() === '/cant/12'",
         timeout=20_000)
     page.locator("#search-input").fill("")
+    page.keyboard.type("전례시편")
+    page.wait_for_function("() => document.querySelector('#search-panel a.search-go-row')?.getAttribute('href')?.startsWith('/lps/')", timeout=20_000)
+    first = _go_lines(page, "#search-panel")[0]
+    assert first["label"] == "전례시편" and first["href"] == "/lps/1" and first["end"] == "1편", first
+    page.locator("#search-input").fill("")
     page.keyboard.type("전례시편 23편")
     page.wait_for_function("() => document.querySelector('#search-panel a.search-go-row')?.getAttribute('href') === '/lps/23'", timeout=20_000)
     assert _go_lines(page, "#search-panel")[0] == {"label": "전례시편 23편", "end": "성시", "href": "/lps/23"}
