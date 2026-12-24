@@ -117,8 +117,8 @@ def test_전례시편_150편_다음은_송가의_첫_장이고_송가의_마지�
     page = open_page("/lps/150", PC, init=f"localStorage.setItem('bible-book-order', '{order}');")
     page.wait_for_selector('#page-title a.title-step[data-dir="next"]')
     assert page.get_attribute('#page-title .title-step[data-dir="prev"]', "href") == "/lps/149"
-    # 송가의 보이는 첫 장과 마지막 장(`chapterOrder`). 지금은 1장과 13장이고, #1108(PR #1117)이 머지되면 그 차례의 첫 장과 마지막 장으로 바꾼다
-    first, last = 1, 13
+    # 송가의 보이는 첫 장과 마지막 장(`chapterOrder`): 성모 마리아 송가(12)와 시므온 송가(13)다(ADR-047 §6)
+    first, last = 12, 13
     assert page.get_attribute('#page-title .title-step[data-dir="next"]', "href") == f"/cant/{first}"
     page.goto(f"{BASE}/cant/{first}")
     page.wait_for_selector('#page-title a.title-step[data-dir="prev"]')

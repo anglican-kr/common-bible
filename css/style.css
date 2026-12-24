@@ -6359,6 +6359,17 @@ html.home-view #app-header { background: var(--home-top); }
   overflow-wrap: anywhere;
 }
 
+/* 송가의 출처(데이터 ADR-039, ADR-047 §6)는 제목 아래, 1절 위의 작은 글이다. 기도서가 송가 제목 옆에 인쇄한 글이다(「루가 1:46-55」).
+   예식문 소제목 줄의 출처(`.rite-source`)와 같은 색이고, 시편 표제처럼 고딕이다(장 화면에서 본문이 아닌 글). */
+.canticle-source {
+  margin: 0 0 var(--space-4);
+  font-family: var(--font-ui);
+  font-size: var(--font-sm);
+  line-height: var(--leading-normal);
+  color: var(--text-tertiary);
+  word-break: keep-all;
+}
+
 /* Dual numbering (alt_ref) note */
 .dual-numbering-note {
   font-family: var(--font-ui);
