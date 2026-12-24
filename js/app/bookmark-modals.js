@@ -1022,8 +1022,8 @@ function closeTopmostModal(e) {
   if (!$bmNewFolderModal.hidden) { e.preventDefault(); e.stopPropagation(); closeNewFolderModal(); return true; }
   if (!$bmMoveModal.hidden) { closeMoveModal(); return true; }
   if (!$bmImportModal.hidden) { closeImportModal(); return true; }
-  // The confirm dialog can open over the large layout's settings panel (the 「해 질 때 저녁기도」 notice, ADR-074 §3): this
-  // Escape closes only the dialog, not the panel under it too (app.js closes the settings on the same key otherwise).
+  // The confirm dialog can open over the large layout's settings popover (the 「해 질 때 저녁기도」 notice, ADR-074 §3, and
+  // the offline confirm): this Escape closes only the dialog, not the popover under it too.
   if (!$bmConfirmModal.hidden) { e.stopImmediatePropagation(); closeConfirmModal(); return true; }
   if (!$bmMergeModal.hidden) { closeMergeModal(); return true; }
   if (!$bmSaveModal.hidden) { closeSaveModal(); return true; }

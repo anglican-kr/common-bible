@@ -78,8 +78,9 @@ document.addEventListener("keydown", (e) => {
     // 달력이 열린 채면 아래의 「aria-expanded」 정리도 건너뛴다. 달력 아이콘이 열린 상태를 그대로 알려야 한다
     if (document.querySelector("#note-tooltip:not([hidden])") && document.querySelector(".drop-panel:not([hidden]):not(.drop-closing)")) return;
     if (window.closeCalendarPicker?.()) return;
-    // The profile menu and the chapter picker open over the settings and profile-editor panels, which no longer block
-    // the screen (ADR-097 §9), so they close first. Neither can open over the editor's crop dialog or photo menu.
+    // The profile menu and the chapter picker open over the profile-editor panel, which no longer blocks the screen
+    // (ADR-097 §9), so they close first. Neither can open over the editor's crop dialog or photo menu. Neither is open
+    // with the settings popover either: it takes the menu's place, and opening it closes the picker (ADR-092 §3).
     if (window.closeProfileMenu?.()) return;
     if (document.querySelector(".chapter-popover:not([hidden])")) { window.closeChapterPopover?.(); return; }
     // The 글자 panel (ADR-101 §6). On the large layout a popover hanging over any open right panel (the settings, the
@@ -90,9 +91,13 @@ document.addEventListener("keydown", (e) => {
     // The profile editor's layers (ADR-094 §4): the crop dialog, the photo menu, then the large layout's panel. Its
     // panel is a .settings-popover too, so it goes before the settings check below.
     if (window.closeProfileEdit?.()) return;
-    // With a panel on each side open, one Escape closes one: the one focus is in, else the one opened last (ADR-104 §10).
-    const settingsOpen = document.querySelector(".settings-popover:not([hidden]):not(.side-panel-closing)");
-    if (settingsOpen instanceof HTMLElement && window.appOverlay.escClaims(settingsOpen)) { window.closeSettings?.(); return; }
+    // The large layout's settings popover (ADR-092 §3, #1131) hangs over any open right panel as the 글자 popover does: it
+    // closes whole (not one step back to the menu), and the key stops here as above. A dialog opened over it (the
+    // 「해 질 때 저녁기도」 notice) takes this key itself (bookmark.js `closeTopmostModal`), and nothing under the popover does.
+    if (window.settingsPopoverOpen?.()) {
+      if (window.settingsPopoverOnTop?.()) { window.closeSettings?.(); e.stopImmediatePropagation(); }
+      return;
+    }
     // The propers sheet (ADR-086 §9) sits under the layers above, so it closes only once they are gone. A note tooltip
     // opened from the rite behind it closes on this key in citations.js, so the sheet waits for the next Escape. Returning
     // here also keeps the same key from closing the ⓘ note under it.

@@ -279,9 +279,10 @@ function positionMenu() {
  */
 function openProfileMenu(trigger, byKeyboard) {
   if (!_panel || !_overlay) return;
-  // The settings and profile-editor panels stay open under the menu (ADR-097 §9): beside or over a usable screen they
-  // do not close on a press outside, and a covering editor leaves no button to press. The menu's 「설정」 and 「프로필
-  // 편집」 swap the panel (one right panel at a time).
+  // The profile-editor panel stays open under the menu (ADR-097 §9): beside or over a usable screen it does not close on
+  // a press outside, and a covering editor leaves no button to press. The menu's 「프로필 편집」 swaps the panel (one
+  // right panel at a time); its 「설정」 turns into the settings popover in the menu's place (ADR-092 §3). A press on
+  // this button closes an open settings popover first (a press outside it).
   _trigger = trigger;
   _openScrollY = window.scrollY;
   fillMenu(_panel);
@@ -296,6 +297,18 @@ function openProfileMenu(trigger, byKeyboard) {
 
 function closeProfileMenu() {
   _overlay?.close();
+}
+
+/**
+ * The large layout's settings popover's ‹ (ADR-092 §3, #1131): the menu opens again under `trigger`, focus on the item at
+ * `itemHref`, so a screen reader hears the menu's name and then the item the popover was opened from.
+ * @param {HTMLButtonElement} trigger  the top bar's profile button
+ * @param {string} itemHref
+ */
+function reopenProfileMenu(trigger, itemHref) {
+  if (!_panel || trigger.getClientRects().length === 0) return;
+  openProfileMenu(trigger, false);
+  /** @type {HTMLElement | null} */ (_panel.querySelector(`a[href="${itemHref}"]`))?.focus();
 }
 
 // ── Screens with a back button (ADR-092 §3, 사용자 결정 2026-12-23, #1053) ──
@@ -476,4 +489,4 @@ window.closeProfileMenu = () => { if (!isOpen()) return false; closeProfileMenu(
 // lectionary.js opens the settings screen from its ⓘ link with this, without importing the menu.
 window.enterScreen = enterScreen;
 
-export { makeProfileButton, initProfileMenu, refreshProfile, closeProfileMenu, enterScreen, makeBackButton, profileInitial, aboutLines };
+export { makeProfileButton, initProfileMenu, refreshProfile, closeProfileMenu, reopenProfileMenu, enterScreen, makeBackButton, profileInitial, aboutLines };
