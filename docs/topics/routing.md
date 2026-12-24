@@ -30,12 +30,12 @@
   - 테스트: 유닛(`views.test.js`의 「‹ ›」와 「장 고르기」, `audio-engine.test.js`의 `readingStep`), e2e(`test_chapter_title.py`).
 - **마지막으로 읽은 때** (2026-12-23, ADR-099 §4). 장 본문 아래 오른쪽에 `p.chapter-last-read`를 두고, 그 위에 양 끝이 사라지는 가로선(`::before`, 2026-12-24 #1089)을 그린다. 읽은 때의 기록(`ReadingRecord.log`)에서 그 장의 가장 늦은 건을 장을 그릴 때 한 번 읽는다(`lastReadAt`, `lastReadText`). 기록이 없으면 그리지 않는다.
 - **성서 목록의 「성시」와 큰 화면의 한 화면 목록** (2026-12-23, ADR-099 §5).
-  - 구분 탭의 맨 끝에 「성시」(`/liturgical`)가 있다(`listTabOrder`, `listTabLabel`). `parsePath`가 이 주소를 구분 화면으로 읽는다. 전례시편 한 줄(읽던 편으로 가는 `bookListHref`), 「성무일과 송가」 머리 아래 송가 열셋의 이름이다. 전례시편과 송가 화면에서 성서 탭을 누르면 「성시」로 간다(`bookListPath`). 성서의 구분만 쓰는 곳(읽던 위치 폴더, 검색의 책 선택, 연속 재생)은 `divisionOrder` 그대로다.
+  - 구분 탭의 맨 끝에 「성시」(`/liturgical`)가 있다(`listTabOrder`, `listTabLabel`). `parsePath`가 이 주소를 구분 화면으로 읽는다. 전례시편(읽던 편으로 가는 `bookListHref`)과 송가 열셋의 이름이 한 목록이다(2026-12-24 #1106부터 휴대폰도). 전례시편과 송가 화면에서 성서 탭을 누르면 「성시」로 간다(`bookListPath`). 성서의 구분만 쓰는 곳(읽던 위치 폴더, 검색의 책 선택, 연속 재생)은 `divisionOrder` 그대로다.
   - `renderBookList`는 휴대폰에서 고른 탭의 묶음(`section.book-group`) 하나를 그리고 그 머리는 스크린 리더에만 남긴다. 큰 화면은 구분 탭을 숨기고 모든 구분의 묶음을 머리(이름과 권수)와 함께 그린다. 성서 목록이 열린 채 작은 화면과 큰 화면의 경계를 넘으면 그 구분으로 다시 그린다(스크롤은 맨 위).
   - 설정 「외경을 구약에 포함」을 켜면 구약의 외경 일곱 권은 이름의 색을 달리하고(`.is-deutero`) 스크린 리더는 이름 뒤에 「외경」을 읽는다.
 - **줄 모양의 책 목록, 읽던 장** (2026-12-24, ADR-099 §5, 이슈 #1087, #1106).
   - 휴대폰의 구분 탭은 전례독서와 같은 밑줄 탭(`buildDivisionTabs`, `.top-tabs`)이다. #1087에서 구획 단추로 바꿨다가 사용자가 실제 기기에서 보고 같은 날 되돌렸다(#1106). 탭 줄 아래의 선과 첫 줄 사이는 8px이다.
-  - 책은 줄(`buildBookListItem`, `a.book-row`)이다. 이름 칸 `.book-row-main` 안에 이름(`.book-row-name`)이 있고, 1장이 아닌 곳으로 가는 책은 끝에 그 장(`.book-row-place`)을 적는다. 장은 그 줄의 링크에서 읽는다(`bookListPlace`). 링크에 `aria-label`이 있는 신약은 레이블에, 다른 책은 숨긴 글 「, 읽던 곳」으로 스크린 리더에 알린다. 휴대폰의 전례시편 줄은 읽던 편이 없으면 편 수(`.book-row-total`)와 ›를 둔다.
+  - 책은 줄(`buildBookListItem`, `a.book-row`)이다. 이름 칸 `.book-row-main` 안에 이름(`.book-row-name`)이 있고, 1장이 아닌 곳으로 가는 책은 끝에 그 장(`.book-row-place`)을 적는다. 장은 그 줄의 링크에서 읽는다(`bookListPlace`). 링크에 `aria-label`이 있는 신약은 레이블에, 다른 책은 숨긴 글 「, 읽던 곳」으로 스크린 리더에 알린다. 외경이 든 구약 묶음의 머리는 권수 뒤 괄호에 그 권수를 적는다(「구약 46권 (외경 7권 포함)」, #1106).
   - 신약의 짧은 이름으로 바꾸는 측정(`applyBookListCompactness`)은 줄 끝의 장만큼 뺀 폭을 이름의 자리로 본다.
   - 큰 화면의 배치는 창이 아니라 화면(`#app`)의 안쪽 폭으로 고른다(컨테이너 쿼리 `book-list`). 53rem 이상이면 57.75rem(기본 글자에서 1040px)의 두 열(왼쪽 구약, 외경, 성시, 오른쪽 신약), 더 좁으면 40rem(720px)의 한 열이다. 오른쪽 패널이 화면을 좁히면(ADR-097 §4) 한 열이 된다.
   - 테스트: 유닛(`views.test.js`의 `bookListPlace`, `buildDivisionTabs`), e2e(`test_book_list.py`, `test_navigation.py`의 탭 모양).
