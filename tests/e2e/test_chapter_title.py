@@ -604,19 +604,17 @@ def _open_beside(open_page, width, key, height=820, init=None):
 
 
 @pytest.mark.parametrize("side", ["right", "left"])
-@pytest.mark.parametrize("width, two_col", [(1200, "beside"), (1400, "bundle"), (1920, "still"), (1000, None)],
-                         ids=["beside", "bundle", "still", "float"])
+# 두 열이 아닌 창(1180px 아래)의 북마크는 팝오버라 장 고르기와 함께 열리지 않는다(#1147, 아래 시험)
+@pytest.mark.parametrize("width, two_col", [(1200, "beside"), (1400, "bundle"), (1920, "still")],
+                         ids=["beside", "bundle", "still"])
 def test_좌우의_패널이_열려_있어도_장_고르기는_제목_아래에_같은_10칸으로_뜨고_패널을_닫지_않는다(open_page, side, width, two_col):
-    """두 열의 세 경우(ADR-097 §4)와 두 열이 아닌 떠 있는 패널, 왼쪽에 둔 패널(ADR-104)에서 팝오버는 패널 때문에 좁아지지 않고 제목 단추 아래에
+    """두 열의 세 경우(ADR-097 §4)와 왼쪽에 둔 패널(ADR-104)에서 팝오버는 패널 때문에 좁아지지 않고 제목 단추 아래에
     10칸으로 뜬다. 패널과 겹치면 팝오버가 위다. 패널은 열린 채로 있고, 팝오버를 닫으면 패널의 닫기 단추를 누를 수 있다."""
-    if side == "left" and not two_col:
-        pytest.skip("왼쪽 자리는 두 열인 창에만 있다(ADR-104 §7)")
     init = "localStorage.setItem('bible-panel-sides', JSON.stringify({ bookmarks: 'left' }));" if side == "left" else None
     _, panel, close = RIGHT_PANELS["bookmark"]
     page = _open_beside(open_page, width, "bookmark", init=init)
-    if two_col:
-        assert page.evaluate("() => document.documentElement.dataset.twoCol") == two_col
-        assert page.get_attribute(panel, "data-side-at") == side
+    assert page.evaluate("() => document.documentElement.dataset.twoCol") == two_col
+    assert page.get_attribute(panel, "data-side-at") == side
     _assert_floats(page.evaluate(_FLOAT))
     assert page.locator(panel).is_visible()
     page.keyboard.press("Escape")
@@ -625,10 +623,11 @@ def test_좌우의_패널이_열려_있어도_장_고르기는_제목_아래에_
     assert page.evaluate(_UNCOVERED, close)
 
 
-def test_태블릿의_북마크_팝오버와_장_고르기는_함께_열리지_않는다(open_page):
-    """태블릿의 북마크 팝오버(ADR-097 §7)를 연 채 장 고르기를 열면(누르기와 키보드 모두) 북마크 팝오버가 닫힌다. 장 고르기가 열린 채
-    북마크 단추를 누르면 장 고르기가 닫히고 북마크 팝오버가 열린다."""
-    page = open_page("/gen/1", {"width": 1280, "height": 800}, touch=True)
+@pytest.mark.parametrize("width, height, touch", [(1133, 744, True), (1000, 800, False)], ids=["tablet", "mouse"])
+def test_두_열이_아닌_창의_북마크_팝오버와_장_고르기는_함께_열리지_않는다(open_page, width, height, touch):
+    """두 열이 아닌 창(1180px 아래)의 북마크 팝오버(ADR-097 §7, ADR-105 §5)는 터치든 마우스든 같다. 연 채 장 고르기를 열면(누르기와 키보드
+    모두) 북마크 팝오버가 닫힌다. 장 고르기가 열린 채 북마크 단추를 누르면 장 고르기가 닫히고 북마크 팝오버가 열린다."""
+    page = open_page("/gen/1", {"width": width, "height": height}, touch=touch)
     picker_open = "() => { const p = document.querySelector('.chapter-popover'); return !!p && !p.hidden && !p.classList.contains('drop-closing'); }"
     bm_open = "() => { const d = document.getElementById('bookmark-drawer'); return !d.hidden && !d.inert; }"
     page.click(RIGHT_PANELS["bookmark"][0])

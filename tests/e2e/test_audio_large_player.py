@@ -387,14 +387,18 @@ def test_헤드폰_단추의_포커스는_장을_다시_그려도_남는다(brow
     ctx.close()
 
 
-def test_두_열이_아닌_창에서_오른쪽_패널을_열면_바는_남은_폭으로_비킨다(browser):
-    """창 1000px에서 북마크 패널은 본문 위에 뜬다. 바는 남은 폭의 가운데로 가고 패널과 겹치지 않는다(ADR-100 §4)."""
+def test_두_열이_아닌_창의_북마크_팝오버는_바를_옮기지_않는다(browser):
+    """창 1000px에서 북마크 목록은 목록 단추 아래의 팝오버다(ADR-105 §5, #1147). 팝오버는 화면을 옮기지 않으므로 바도 제자리에 있고,
+    팝오버와 겹치지 않는다. (예전에는 떠 있는 오른쪽 패널이라 바가 남은 폭으로 비켰다, ADR-100 §4. 1180px 아래의 장 화면에는 이제 떠 있는
+    오른쪽 패널이 없다: 인용된 구절은 시트, 설정과 글자는 팝오버다.)"""
     ctx, page = _open(browser, viewport={"width": 1000, "height": 800})
+    before = _box(page, SHEET)
     page.locator(".title-bookmark-btn").click()
-    page.wait_for_selector("#bookmark-drawer[data-side-mode='float']:not([hidden])")
+    page.wait_for_selector("#bookmark-drawer[data-side-mode='popover']:not([hidden])")
     page.wait_for_timeout(400)
     bar, drawer = _box(page, SHEET), _box(page, "#bookmark-drawer")
-    assert bar["right"] <= drawer["left"], (bar, drawer)
+    assert bar == before, (before, bar)
+    assert bar["top"] >= drawer["bottom"] or bar["right"] <= drawer["left"], (bar, drawer)
     assert page.locator(SHEET).is_visible()
     ctx.close()
 
