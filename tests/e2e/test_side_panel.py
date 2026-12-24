@@ -397,6 +397,32 @@ def test_citations_opened_from_the_keyboard_close_the_bookmark_popover(browser):
     ctx.close()
 
 
+@pytest.mark.parametrize("width, height, touch, share", [
+    (1133, 744, True, 0.45),    # 가로로 든 아이패드 mini
+    (820, 1180, True, 0.45),    # 세로로 든 태블릿
+    (1000, 800, False, 0.45),   # 좁힌 PC 창
+    (390, 844, True, 0.65),     # 휴대폰은 그대로
+])
+def test_the_citations_sheet_is_lower_on_the_large_layout(browser, width, height, touch, share):
+    """⑦ 1180px 아래의 큰 화면에서 인용 시트는 창 높이의 45%, 휴대폰은 65%다. 긴 인용(마태 21장의 이사 62:11과 즈가 9:9)은 시트
+    안에서 스크롤된다(사용자 결정 2026-12-24, #1166)."""
+    ctx = _ctx(browser, width, height, touch)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/matt/21")
+    page.wait_for_selector(".cite-chip", timeout=10_000)
+    page.click(".cite-chip")
+    page.wait_for_selector(f"{CITE}:not([hidden])")
+    page.wait_for_timeout(500)
+    assert _mode(page, CITE) is None
+    box = _box(page, CITE)
+    assert abs((box["bottom"] - box["top"]) - height * share) <= 2, (box, height * share)
+    assert abs(box["bottom"] - height) <= 1
+    body = page.evaluate("""() => { const b = document.getElementById('cite-sheet-body');
+        const tall = b.scrollHeight > b.clientHeight; b.scrollTop = 120; return { tall, moved: b.scrollTop > 0 }; }""")
+    assert body == {"tall": True, "moved": True}, body
+    ctx.close()
+
+
 def test_open_citations_turn_into_the_sheet_below_two_columns_and_back(browser):
     """⑦ 인용된 구절을 연 채 가로 창을 1180px 아래로 좁히면 같은 내용의 아래 시트가 되고, 다시 넓히면 패널로 돌아온다. 든 방향은
     그대로이고 폭만 바뀐다(ADR-105 §5, 2026-12-24부터)."""
