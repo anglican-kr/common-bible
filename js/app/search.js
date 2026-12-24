@@ -18,9 +18,11 @@
 /** @typedef {typeof import("./liturgical-engine.js")} Engine */
 
 import { verseNumberSpec } from "./verse-spec.js";
+// The book shortcut opens the first chapter the book's list shows (canticles: 성모 마리아 송가, ADR-047 §6).
+import { chapterOrder } from "./audio-engine.js";
 
 const {
-  _$, el, clearNode, chUnit, missingChapterText, emptyState, churchName, SHEET_INERT_SELECTORS, isSmallLayout,
+  _$, el, clearNode, chUnit, chapterTitle, missingChapterText, emptyState, churchName, SHEET_INERT_SELECTORS, isSmallLayout,
   LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline,
 } = window.appHelpers;
 const { barBottom } = window.appBars;
@@ -1548,12 +1550,13 @@ function buildAnswer(result, screen) {
   }
   if (result.bookOnly) {
     const { bookId, bookNameKo } = result.bookOnly;
-    // 송가는 첫 송가의 이름이다(「모세송가」, ADR-046 §4)
-    const title = result.bookOnly.title || `${bookNameKo} 1${chUnit(bookId)}`;
+    const first = firstListedChapter(bookId);
+    // 송가는 목록에 보이는 차례의 첫 송가 이름이다(「성모 마리아 송가」, ADR-046 §4, ADR-047 §6)
+    const title = first.title || result.bookOnly.title || `${bookNameKo} 1${chUnit(bookId)}`;
     const wrap = el("div", { className: "search-answer" });
     const list = el("ul", { className: "search-results", role: "list" });
     const li = el("li", { className: "search-result-item ref-match-item" });
-    const link = el("a", { href: `/${bookId}/1`, className: "search-result-ref-card" });
+    const link = el("a", { href: `/${bookId}/${first.chapter}`, className: "search-result-ref-card" });
     link.appendChild(el("span", { className: "search-result-ref-label" }, "책 바로가기"));
     link.appendChild(el("span", { className: "search-result-ref-title" }, title));
     li.appendChild(link);
@@ -2650,7 +2653,8 @@ function goDayText(date, today) {
 
 /**
  * Where a book's 「바로 가기」 line goes: where its card in the book list goes (`bookListHref`, ADR-069 §4), and what the
- * line's end says — 「1장」 for a book with no record, else 「읽던 곳 3장」.
+ * line's end says — 「1장」 for a book with no record, else 「읽던 곳 3장」. A book with no record opens the first chapter its
+ * list shows, and the canticles' line ends with that canticle's name (성모 마리아 송가, ADR-047 §6), as the book shortcut card does.
  * @param {(reading: any, book: BookEntry, lastRead: any) => string} bookListHref  reading-progress.js
  * @param {BookEntry} book @param {any} reading @param {any} lastRead
  * @returns {{ href: string, end: string }}
@@ -2658,7 +2662,10 @@ function goDayText(date, today) {
 function bookGoOf(bookListHref, book, reading, lastRead) {
   const href = bookListHref(reading, book, lastRead);
   const unit = chUnit(book.id);
-  if (href === `/${book.id}/1`) return { href, end: `1${unit}` };
+  if (href === `/${book.id}/1`) {
+    const chapter = chapterOrder(book)[0] ?? 1;
+    return { href: `/${book.id}/${chapter}`, end: chapterTitle(book, chapter) ?? `${chapter}${unit}` };
+  }
   const chapter = /^\/[^/]+\/([^/?]+)/.exec(href)?.[1] || "1";
   return { href, end: chapter === "prologue" ? "읽던 곳 머리말" : `읽던 곳 ${chapter}${unit}` };
 }
@@ -4246,6 +4253,18 @@ async function withReadingLabels(result, screen, ms) {
 }
 
 /**
+ * 책 바로가기가 여는 장과 그 장의 송가 이름: 책의 목록에 보이는 차례의 첫 장이다(`chapterOrder`). 송가는 성모 마리아 송가(12번)이고
+ * (ADR-047 §6, 사용자 결정 2026-12-24), 다른 책은 1장이다. 책 목록을 아직 받지 못했으면 1장이고 이름은 워커가 넘긴 것을 쓴다.
+ * @param {string} bookId
+ * @returns {{ chapter: number, title: string | null }}
+ */
+function firstListedChapter(bookId) {
+  const book = window.getBooksCache?.()?.find((b) => b.id === bookId);
+  const chapter = book ? (chapterOrder(book)[0] ?? 1) : 1;
+  return { chapter, title: book ? chapterTitle(book, chapter) : null };
+}
+
+/**
  * Where Enter goes without showing the results (ADR-044 §1, §2), or null to show them.
  * @param {any} result
  * @param {SearchScreen} screen
@@ -4259,7 +4278,7 @@ function autoNavigateTarget(result, screen) {
     const count = screen.chapterCount(result.refMatch.bookId);
     return count !== null && targets[0].chapter > count ? null : targets[0].path;
   }
-  if (result.bookOnly && result.total === 0 && !shownPsalter(result)) return `/${result.bookOnly.bookId}/1`;
+  if (result.bookOnly && result.total === 0 && !shownPsalter(result)) return `/${result.bookOnly.bookId}/${firstListedChapter(result.bookOnly.bookId).chapter}`;
   return null;
 }
 
