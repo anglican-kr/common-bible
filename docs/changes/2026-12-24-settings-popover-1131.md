@@ -1,7 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/settings-popover-1131
-pr:
+pr: 1140
 title: "feat: 큰 화면의 설정을 프로필 단추 아래의 팝오버로"
 ---
 
