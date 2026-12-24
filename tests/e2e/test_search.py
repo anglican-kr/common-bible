@@ -2438,7 +2438,8 @@ def test_canticle_results_show_the_canticle_name(page):
 def test_psalter_verse_reference_and_book_name(page):
     """전례시편과 송가의 책 이름도 구절로 읽는다. 송가의 카드는 송가 이름이다. `전례시편 23`은 `시편 23`과 같이 그 시편을 읽는 전례일을
     찾는다. 책 이름만 치면 첫 편의 카드이고, 송가는 첫 송가의 이름이다(ADR-046 §4, §5). 「송가」라는 낱말은 공동번역(에페 5:19, 골로
-    3:16)에 있어 결과도 함께 나온다. 결과가 없는 「성무일과 송가」는 Enter로 첫 송가를 연다고 알린다."""
+    3:16)에 있어 결과도 함께 나온다. 결과가 없는 「성무일과 송가」는 Enter로 첫 송가를 연다고 알린다. 첫 송가는 목록에 보이는 차례의 첫 송가인 성모 마리아 송가다
+    (ADR-047 §6)."""
     _goto_search(page, "송가 11:1-3")
     assert page.inner_text(".search-result-ref-title") == "즈가리야 송가 1-3절"
     assert page.locator(".search-result-ref-card").get_attribute("href") == "/cant/11/1-3"
@@ -2453,14 +2454,14 @@ def test_psalter_verse_reference_and_book_name(page):
     assert page.inner_text(".search-result-ref-title") == "시편 23편"
 
     _goto_search(page, "송가")
-    assert page.inner_text(".search-result-ref-title") == "모세송가"
-    assert page.locator(".search-result-ref-card").get_attribute("href") == "/cant/1"
+    assert page.inner_text(".search-result-ref-title") == "성모 마리아 송가"
+    assert page.locator(".search-result-ref-card").get_attribute("href") == "/cant/12"
     assert page.inner_text("h2.search-count") == "성서 본문 2건 (1/1쪽)"
 
     _goto_search(page, "성무일과 송가")
-    assert page.inner_text(".search-result-ref-title") == "모세송가"
+    assert page.inner_text(".search-result-ref-title") == "성모 마리아 송가"
     assert page.inner_text(".search-note") == (
-        "‘성무일과 송가’가 들어간 성서 본문, 성시, 전례일은 없습니다. 검색창에서 Enter를 누르면 모세송가를 바로 엽니다."
+        "‘성무일과 송가’가 들어간 성서 본문, 성시, 전례일은 없습니다. 검색창에서 Enter를 누르면 성모 마리아 송가를 바로 엽니다."
     )
 
 
@@ -2731,6 +2732,17 @@ def test_go_lines_for_a_book_name_are_the_books_it_names(mobile_context):
     page.keyboard.press("Enter")
     page.wait_for_function("() => new URLSearchParams(location.search).get('q') === '요한'", timeout=10_000)
 
+
+
+def test_go_line_for_the_canticles_opens_the_first_listed_canticle(mobile_context):
+    """「성무일과」를 치면 「성무일과 송가」 책 줄은 책 바로가기 카드와 같이 목록에 보이는 차례의 첫 송가(성모 마리아 송가)로 가고,
+    줄 끝에 그 송가의 이름을 적는다(ADR-047 §6)."""
+    page = mobile_context.new_page()
+    _type_in_page(page, "성무일과")
+    page.wait_for_function("""() => [...document.querySelectorAll('#search-inpage-panel a.search-go-row .search-go-label')]
+      .some((n) => n.textContent === '성무일과 송가')""", timeout=20_000)
+    lines = [l for l in _go_lines(page, "#search-inpage-panel") if l["label"] == "성무일과 송가"]
+    assert lines == [{"label": "성무일과 송가", "end": "성모 마리아 송가", "href": "/cant/12"}], lines
 
 def test_go_line_for_a_chapter_opens_it_without_the_results(mobile_context):
     """「창세 12」는 「창세기 12장」 줄이고, 누르면 결과 화면을 거치지 않고 그 장을 연다(ADR-091 §5)."""
