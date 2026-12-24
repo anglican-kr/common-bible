@@ -1,11 +1,12 @@
-"""E2E: 성서 목록의 줄 모양, 구분 탭, 제목 「성서 & 성시」, 읽던 장, 큰 화면의 배치 (ADR-099 §5, 이슈 #1087).
+"""E2E: 성서 목록의 줄 모양, 구분 탭, 제목 「성서 & 성시」, 읽던 장, 장별 독서 표시, 큰 화면의 배치 (ADR-099 §5, 이슈 #1087, #1134).
 
-  ① 휴대폰: 제목 「성서 & 성시」, 두 열의 줄(아래 1px 선, 왼쪽 정렬, 48px), 읽던 책의 줄 끝에 읽던 장, 신약의 짧은 이름
+  ① 휴대폰: 제목 「성서 & 성시」, 두 열의 줄(아래 1px 선, 왼쪽 정렬, 48px), 다 읽은 장이 있는 책의 줄 끝에 독서율, 신약의 짧은 이름
   ② 휴대폰의 「성시」: 큰 화면처럼 전례시편이 첫 칸인 한 목록(두 열)
   ③ PC: 1040px의 두 열(구약 네 칸과 성시 세 칸 / 신약 두 칸), 줄 40px, 「구약 46권 (외경 7권 포함)」
   ④ 태블릿: 720px 한 열(구약 다섯 칸, 신약 세 칸, 성시 다섯 칸), 터치라 줄 44px
   ⑤ 배치는 화면의 폭으로 고른다: 오른쪽 패널이 화면을 좁히면 태블릿의 배치
   ⑥ 폭 320px에 가장 큰 글자, 외경을 따로 보이는 외경 탭
+  ⑦ 장별 독서 표시: 다 읽은 장이 있는 책은 줄의 선 위에 읽은 장을 짙게 칠한 이어진 선과 줄 끝의 독서율, 읽지 않은 책은 1px 선(이슈 #1134)
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
@@ -52,7 +53,7 @@ ROW = """(id) => {
   const a = document.querySelector(`.book-list a[data-book-id="${id}"]`), r = a.getBoundingClientRect(), cs = getComputedStyle(a);
   const name = a.querySelector('.book-row-name').getBoundingClientRect(), place = a.querySelector('.book-row-place');
   return { left: Math.round(name.left - r.left), height: Math.round(r.height), line: cs.borderBottomWidth + ' ' + cs.borderBottomStyle,
-           place: place ? place.textContent.replace(', 읽던 곳 ', '') : null, placeEnd: place ? Math.round(r.right - place.getBoundingClientRect().right) : null,
+           place: place ? [...place.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('') : null, placeEnd: place ? Math.round(r.right - place.getBoundingClientRect().right) : null,
            width: Math.round(r.width) };
 }"""
 
@@ -72,18 +73,19 @@ def _name(page, book_id):
 
 # ── ① 휴대폰의 줄 ────────────────────────────────────────────────────────────
 
-def test_휴대폰의_성서_목록은_제목이_성서_성시이고_책은_두_열의_줄이며_읽던_책에_읽던_장을_적는다(open_list):
+def test_휴대폰의_성서_목록은_제목이_성서_성시이고_책은_두_열의_줄이며_읽기_시작한_책에_독서율을_적는다(open_list):
     page = open_list("/old_testament", PHONE, touch=True, init=SEED_READING)
     assert page.evaluate("() => document.getElementById('page-title').firstChild.textContent") == "성서 & 성시"
     assert page.evaluate(COLUMNS, "old_testament") == 2
     gen, exod = page.evaluate(ROW, "gen"), page.evaluate(ROW, "exod")
     assert gen["left"] == 0 and gen["height"] >= 48 and gen["line"] == "1px solid", gen
-    # 읽던 장은 줄의 오른쪽 끝, 가는 곳과 같다
-    assert gen["place"] == "12장" and gen["placeEnd"] == 0, gen
+    # 다 읽은 장이 있는 책은 줄 끝에 읽던 장 대신 독서율을 적고(11/50), 누르면 지금처럼 읽던 곳으로 간다(이슈 #1134)
+    assert gen["place"] == "22%" and gen["placeEnd"] == 0, gen
     assert page.get_attribute('.book-list a[data-book-id="gen"]', "href") == "/gen/12"
     assert exod["place"] is None and page.get_attribute('.book-list a[data-book-id="exod"]', "href") == "/exod/1"
-    assert page.evaluate(ROW, "ps")["place"] == "23편"
-    assert _name(page, "gen") == "창세기, 읽던 곳 12장"
+    assert page.evaluate(ROW, "ps")["place"] == "15%"
+    assert _name(page, "gen") == "창세기, 독서율 22%, 50장 가운데 11장 읽음"
+    assert _name(page, "ps") == "시편, 독서율 15%, 150편 가운데 22편 읽음"
     assert _name(page, "exod") == "출애굽기"
     # 줄을 누르면 적힌 장으로 간다
     page.click('.book-list a[data-book-id="gen"]')
@@ -107,13 +109,13 @@ def test_휴대폰의_구분은_밑줄_탭이고_탭_아래의_선과_첫_줄_�
     assert look["gap"] == 8 and look["rowLine"] == "1px" and look["rowH"] >= 48, look
 
 
-def test_휴대폰의_신약은_짧은_이름이고_읽던_장은_스크린_리더가_정식_이름과_함께_읽는다(open_list):
+def test_휴대폰의_신약은_짧은_이름이고_독서율은_스크린_리더가_정식_이름과_함께_읽는다(open_list):
     page = open_list("/new_testament", PHONE, touch=True, init=SEED_READING)
     shown = page.evaluate("""() => [...document.querySelectorAll('.book-list a .book-row-name')].slice(0, 2)
       .map((n) => n.innerText)""")
     assert shown == ["마태오", "마르코"]
-    assert page.evaluate(ROW, "matt")["place"] == "5장"
-    assert _name(page, "matt") == "마태오의 복음서, 읽던 곳 5장"
+    assert page.evaluate(ROW, "matt")["place"] == "14%"
+    assert _name(page, "matt") == "마태오의 복음서, 독서율 14%, 28장 가운데 4장 읽음"
     assert _name(page, "mark") == "마르코의 복음서"
 
 
@@ -168,7 +170,7 @@ def test_PC의_성서_목록은_1040px의_두_열이다(open_list):
     assert round(ot["width"]) == 520 and round(nt["x"] - (ot["x"] + ot["width"])) == 48, (ot, nt)
     assert [page.evaluate(COLUMNS, d) for d in ("old_testament", "new_testament", "liturgical")] == [4, 2, 3]
     gen = page.evaluate(ROW, "gen")
-    assert gen["height"] == 40 and gen["line"] == "1px solid" and gen["place"] == "12장", gen
+    assert gen["height"] == 40 and gen["line"] == "1px solid" and gen["place"] == "22%", gen
     # 외경의 권수는 권수 뒤 괄호에 적어 한 줄이다. 괄호도 권수와 같은 보조 글자 색이다(ADR-099 §5, 이슈 #1106)
     head = page.evaluate("""() => { const h = document.querySelector('.book-group[data-div="old_testament"] .book-group-head');
       const c = h.querySelector('.book-group-count'), n = h.querySelector('.book-group-name');
@@ -282,20 +284,131 @@ def test_외경을_따로_보이면_외경_탭의_책도_같은_줄이다(open_l
 # ── 절 단위 읽기 기록의 읽던 위치(ADR-078 §3, 사용자 결정 (나)) ──
 
 def test_읽던_장의_표시와_책의_링크는_사용자_결정_나의_읽던_위치를_따른다(open_list):
-    """마태오 4장까지 읽고 전례독서로 5:1-12(더 읽은 횟수)와 6장 전체(장 횟수로 올라감)를 읽으면 읽던 위치는 5장 처음이다. 줄 끝의
-    읽던 장, 스크린 리더의 「읽던 곳」, 누르면 가는 곳이 모두 5장이다. 5장을 마저 읽고 6장을 두 기기가 나눠 다 읽었으면 6장을
+    """마태오 4장까지 읽고 전례독서로 5:1-12(더 읽은 횟수)와 6장 전체(장 횟수로 올라감)를 읽으면 읽던 위치는 5장 처음이다. 누르면
+    가는 곳이 5장이고, 줄 끝은 독서율이다(이슈 #1134). 5장을 마저 읽고 6장을 두 기기가 나눠 다 읽었으면 6장을
     건너뛰어 7장이다."""
     dev = "dev-e2e"
     first = {"reading": {"counts": {dev: {"matt": [1, 1, 1, 1, 0, 1]}}, "verses": {dev: {"matt": {"5": [48, 0, 0, 11, 1]}}}}}
     seed = lambda doc: f"try {{ localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))}); }} catch (_) {{}}"
     page = open_list("/new_testament", PHONE, touch=True, init=seed(first))
     assert page.get_attribute('.book-list a[data-book-id="matt"]', "href") == "/matt/5"
-    assert page.evaluate(ROW, "matt")["place"] == "5장"
-    assert _name(page, "matt") == "마태오의 복음서, 읽던 곳 5장"
+    # 줄 끝은 읽던 장 대신 독서율이다(이슈 #1134). 5장은 가운데만 읽어 다 읽은 장이 아니다(1-4, 6장)
+    assert page.evaluate(ROW, "matt")["place"] == "18%"
+    assert _name(page, "matt") == "마태오의 복음서, 독서율 18%, 28장 가운데 5장 읽음"
 
     # 6장은 두 기기가 나눠 읽었다(어느 기기의 장 횟수도 아니다). 장 횟수만 보던 앞 규칙이면 6장으로 간다
     done = {"reading": {"counts": {dev: {"matt": [1, 1, 1, 1, 1]}},
                         "verses": {dev: {"matt": {"6": [34, 0, 0, 16, 1]}}, "other": {"matt": {"6": [34, 0, 17, 33, 1]}}}}}
     page = open_list("/new_testament", PHONE, touch=True, init=seed(done))
     assert page.get_attribute('.book-list a[data-book-id="matt"]', "href") == "/matt/7"
-    assert page.evaluate(ROW, "matt")["place"] == "7장"
+    assert page.evaluate(ROW, "matt")["place"] == "21%"   # 6장도 다 읽은 장이다
+
+
+# ── ⑦ 장별 독서 표시(이슈 #1134) ─────────────────────────────────────────────
+
+# 창세기 1-11장, 시편 1-22편, 오바디야를 읽었다. 출애굽기와 이사야는 읽지 않았다
+PROGRESS = {"reading": {"counts": {"dev-e2e": {"gen": [1] * 11, "ps": [1] * 22, "obad": [1]}}}}
+SEED_PROGRESS = f"try {{ localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(PROGRESS))}); }} catch (_) {{}}"
+
+GAUGE = """(id) => {
+  const a = document.querySelector(`.book-list a[data-book-id="${id}"]`), g = a.querySelector(':scope > .book-row-gauge');
+  const r = a.getBoundingClientRect(), cs = getComputedStyle(a);
+  if (!g) return { gauge: false, line: cs.borderBottomWidth, lineColor: cs.borderBottomColor, height: Math.round(r.height) };
+  const gr = g.getBoundingClientRect(), gs = getComputedStyle(g);
+  return { gauge: true, hidden: g.getAttribute('aria-hidden'), h: gr.height, bottom: gr.bottom - r.bottom,
+           width: Math.round(gr.width) === Math.round(r.width), line: cs.borderBottomWidth, lineColor: cs.borderBottomColor,
+           height: Math.round(r.height), image: gs.backgroundImage.startsWith('linear-gradient'), mask: gs.maskImage !== 'none' };
+}"""
+
+
+def test_읽기_시작한_책은_줄의_선_위에_읽은_장을_짙게_칠하고_읽지_않은_책은_1px_선_그대로다(open_list):
+    page = open_list("/old_testament", PHONE, touch=True, init=SEED_PROGRESS)
+    gen, obad, exod = (page.evaluate(GAUGE, i) for i in ("gen", "obad", "exod"))
+    # 줄의 1px 선은 그대로이고, 짙은 선은 그 위에서 아래 끝을 맞춰 2px 솟는다(3px). 줄의 폭이고 줄 높이는 그대로다.
+    # 선은 화면 읽기 프로그램에 숨긴다(같은 뜻의 글이 이름에 있다)
+    assert gen["gauge"] and gen["hidden"] == "true" and gen["h"] == 3 and gen["bottom"] == 0 and gen["width"], gen
+    assert gen["line"] == "1px" and gen["lineColor"] != "rgba(0, 0, 0, 0)" and gen["height"] >= 48, gen
+    assert gen["image"] and gen["mask"], gen
+    assert obad["gauge"], obad
+    assert page.evaluate(ROW, "obad")["place"] == "100%"
+    assert exod == {**exod, "gauge": False, "line": "1px"} and exod["lineColor"] != "rgba(0, 0, 0, 0)", exod
+    assert page.evaluate(ROW, "exod")["place"] is None
+    # 신약과 성시: 읽지 않은 신약의 책, 전례시편과 송가에는 선도 독서율도 없다
+    page.click('#division-tabs-slot a.top-tab[href="/liturgical"]')
+    page.wait_for_selector('.book-group[data-div="liturgical"] .book-list a')
+    assert page.evaluate("() => document.querySelectorAll('.book-row-gauge, .book-row-rate').length") == 0
+
+
+def _ink(page, book_id):
+    """선의 픽셀(2배 해상도): 줄마다 가로의 밝기 목록. 바탕을 희게 칠해 먹의 농담만 남긴다."""
+    from io import BytesIO
+    from PIL import Image
+
+    loc = page.locator(f'.book-list a[data-book-id="{book_id}"] > .book-row-gauge')
+    loc.evaluate("(g) => g.scrollIntoView({ block: 'center' })")   # 화면 아래의 탭 바에 가리지 않게
+    page.wait_for_timeout(100)
+    box = loc.bounding_box()
+    shot = page.screenshot(clip={"x": box["x"], "y": box["y"] - 2, "width": box["width"], "height": box["height"] + 4}, scale="device")
+    img = Image.open(BytesIO(shot)).convert("L")
+    return [[img.getpixel((x, y)) for x in range(img.width)] for y in range(img.height)]
+
+
+def test_짙은_선은_아래가_또렷하고_위와_양_끝이_부드럽게_풀리며_띄엄띄엄_읽어도_끊기지_않는다(browser):
+    """사용자 결정(2026-12-24): 장마다 나눈 칸이 아니라 이어진 선이고, 아래 끝은 바탕 선과 맞춰 또렷하며 위와 좌우 끝은 부드럽게
+    풀린다. 세 장마다 한 장을 읽은 사무엘상도 점선이 아니라 짙어졌다 옅어지는 선이다."""
+    doc = {"reading": {"counts": {"dev-e2e": {"gen": [1] * 12, "1sam": [1 if i % 3 == 0 else 0 for i in range(31)]}}}}
+    seed = f"try {{ localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))}); }} catch (_) {{}}"
+    ctx = browser.new_context(viewport=PHONE, device_scale_factor=2, has_touch=True, is_mobile=True, user_agent=IPHONE_UA)
+    try:
+        ctx.add_init_script(CLEAR_APP_STORAGE + seed)
+        page = ctx.new_page()
+        page.goto(f"{BASE}/old_testament")
+        page.wait_for_selector("#launch-screen", state="detached", timeout=20_000)   # 시작 화면이 덮은 동안은 흐리게 찍힌다
+        page.evaluate("""() => { for (const n of [document.body, document.getElementById('app'), ...document.querySelectorAll('.book-row')])
+          n.style.setProperty('background', '#fff', 'important'); }""")
+        gen = _ink(page, "gen")
+        rows = len(gen)          # 위아래로 2px씩 더 찍었고, 2배 해상도라 2px은 4줄이다
+        bottom = gen[rows - 5]   # 선의 맨 아랫줄
+        below = gen[rows - 2]    # 선 아래(다음 줄의 위)
+        top = gen[4]             # 선의 맨 윗줄
+        x = 10                   # 창세기 1-12장 안
+        assert bottom[x] < 80, bottom[:20]                 # 아래는 짙고
+        assert below[x] > 230, below[:20]                  # 바로 아래에는 번지지 않는다(또렷한 아래 끝)
+        assert bottom[x] + 40 < top[x] < 250, (bottom[x], top[x])   # 위는 옅게 풀린다
+        # 오른쪽 끝은 몇 픽셀에 걸쳐 바탕 선으로 풀린다: 짙음과 바탕 선 사이의 중간 밝기가 여럿이다
+        line = bottom[-5]
+        middle = [v for v in bottom if bottom[x] + 25 < v < line - 25]
+        assert len(middle) >= 4, (bottom, line)
+        # 사무엘상: 읽은 장 사이에서도 바탕 선 색까지 옅어지지 않는다(끊기지 않는다)
+        sam = _ink(page, "1sam")
+        sam_bottom = sam[len(sam) - 5]
+        assert max(sam_bottom[4: len(sam_bottom) * 9 // 10]) < line - 20, (sam_bottom, line)
+    finally:
+        ctx.close()
+
+
+def test_동기화로_받은_기록이_바뀌면_열린_목록의_독서율이_바뀐다(open_list):
+    page = open_list("/old_testament", PHONE, touch=True, init=SEED_PROGRESS)
+    assert page.evaluate(ROW, "gen")["place"] == "22%"
+    page.evaluate("""() => { const r = window.syncStoreV2.loadReading();
+      r.counts['other-device'] = { gen: Array(25).fill(1), exod: [1] }; window.syncStoreV2.saveReading(r);
+      window.redrawIfSyncedSettingsChanged(); }""")
+    page.wait_for_function("""() => document.querySelector('.book-list a[data-book-id="gen"] .book-row-rate')?.textContent.includes('50%')""")
+    assert page.evaluate(ROW, "exod")["place"] == "3%"
+    assert page.evaluate(GAUGE, "exod")["gauge"]
+
+
+def test_장을_읽고_돌아오면_독서율과_선이_바뀐다(open_list):
+    page = open_list("/old_testament", PHONE, touch=True, init=SEED_PROGRESS)
+    assert page.evaluate(ROW, "gen")["place"] == "22%"
+    page.click('.book-list a[data-book-id="gen"]')
+    page.wait_for_url(f"{BASE}/gen/12")
+    # 장 화면이 12장을 다 읽은 것으로 센 것과 같은 기록을 저장한다
+    page.evaluate("""() => { const r = window.syncStoreV2.loadReading();
+      window.readingProgress.addChapterRead(r, 'dev-e2e', 'gen', 12); window.syncStoreV2.saveReading(r); }""")
+    page.go_back()
+    page.wait_for_function("""() => { const p = document.querySelector('.book-list a[data-book-id="gen"] .book-row-rate');
+      return p && p.textContent.includes('24%'); }""")
+    assert _name(page, "gen") == "창세기, 독서율 24%, 50장 가운데 12장 읽음"
+    assert "24%" in page.evaluate("""() => document.querySelector('.book-list a[data-book-id="gen"] > .book-row-gauge')
+      .style.getPropertyValue('--book-gauge-ink')""")

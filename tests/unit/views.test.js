@@ -824,6 +824,47 @@ test("bookListPlace: a row names the chapter its link opens, only when that is n
   assert.equal(place({ id: "gen" }, "/gen/x"), null);
 });
 
+// ── BOOK_GAUGE ───────────────────────────────────────────────────────────────
+
+function loadBookGauge() {
+  const ctx = { Object, Array, String, Number, console,
+    chUnit: (id) => (id === "cant" ? "" : id === "ps" || id === "lps" ? "편" : "장") };
+  vm.createContext(ctx);
+  vm.runInContext(`${extractBlock("BOOK_GAUGE")}\nthis.fns = { bookGaugeImage, bookRateText };`, ctx, { filename: "views-book-gauge.js" });
+  return ctx.fns;
+}
+
+test("bookGaugeImage: 이어 읽은 장마다 짙은 구간이고 양 끝은 풀림 폭만큼 투명으로 풀린다 (ADR-099 §5)", () => {
+  const { bookGaugeImage } = loadBookGauge();
+  const R = "var(--book-gauge-read)";
+  // 차례로 읽은 책: 왼쪽부터 한 구간, 끝에서 풀림 폭(줄의 8%)만큼 풀린다
+  assert.deepEqual({ ...bookGaugeImage([true, true, false, false], 8) }, {
+    soft: `linear-gradient(to right, transparent -8%, ${R} 0% 50%, transparent 58%)`,
+    hard: `linear-gradient(to right, transparent 0%, ${R} 0% 50%, transparent 50%)`,
+  });
+  // 틈이 풀림 폭의 두 배 이상이면 그 사이는 바탕 선이다
+  assert.equal(bookGaugeImage([true, false, false, false, false, true], 8).soft,
+    `linear-gradient(to right, transparent -8%, ${R} 0% 16.6667%, transparent 24.6667%, transparent 75.3333%, ${R} 83.3333% 100%, transparent 108%)`);
+  // 틈이 짧으면 투명까지 가지 않고, 두 풀림이 만나는 가운데에서 1 - 틈 ÷ (2 × 풀림)만큼의 짙기로만 옅어진다
+  assert.equal(bookGaugeImage([true, false, true, false], 20).soft,
+    `linear-gradient(to right, transparent -20%, ${R} 0% 25%, color-mix(in srgb, ${R} 38%, transparent) 37.5%, ${R} 50% 75%, transparent 95%)`);
+  // 다 읽은 책과 한 장짜리 책(오바디야), 읽은 장이 없는 책
+  assert.equal(bookGaugeImage([true], 8).soft, `linear-gradient(to right, transparent -8%, ${R} 0% 100%, transparent 108%)`);
+  assert.deepEqual({ ...bookGaugeImage([false, false]) }, { soft: "none", hard: "none" });
+  // 정지점은 구간 수만큼이다(시편 150칸이어도). 기본 풀림은 BOOK_GAUGE_FADE
+  const alt = bookGaugeImage(Array.from({ length: 150 }, (_, i) => i % 2 === 0)).soft;
+  assert.equal((alt.match(/var\(--book-gauge-read\) [\d.]+% [\d.]+%/g) ?? []).length, 75);
+  assert.match(alt, /color-mix\(in srgb, var\(--book-gauge-read\) 96%, transparent\)/);   // 0.67% 틈, 풀림 8%
+});
+
+test("bookRateText: 보이는 독서율과 화면 읽기 프로그램이 읽는 장 수, 시편은 편 (ADR-099 §5)", () => {
+  const { bookRateText } = loadBookGauge();
+  assert.deepEqual({ ...bookRateText({ id: "gen" }, { read: 12, total: 50, rate: 24 }) },
+    { shown: "24%", spoken: "50장 가운데 12장 읽음" });
+  assert.deepEqual({ ...bookRateText({ id: "ps" }, { read: 3, total: 150, rate: 2 }) },
+    { shown: "2%", spoken: "150편 가운데 3편 읽음" });
+});
+
 // ── Richer DOM stub for POPOVER + COMPACT_HEADER ─────────────────────────────
 // The popover/compact-header functions need a richer surface than the basic
 // makeDom() above: addEventListener, hidden, classList, focus(), contains(),

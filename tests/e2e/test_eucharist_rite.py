@@ -809,8 +809,7 @@ def test_propers_sheet_320(browser):
 def test_propers_sheet_is_a_side_panel_on_desktop(desktop_context):
     """큰 화면에서는 떠 있는 오른쪽 패널로 열린다(인용 패널과 같다). 창의 아래 가장자리에서 12px, 제목 줄 아래 12px에서 시작한다(ADR-097 §3).
     오른쪽 가장자리와의 거리는 두 열의 배치를 따른다(ADR-097 §4, #1059). 기본 창 폭 1280px은 화면과 패널의 묶음이 창의 가운데에 서는
-    구간(1257px부터)이라, 패널은 화면의 왼쪽 여백만큼 떨어진다(1280px에서 약 23.5px). 12px은 묶음이 들어가지 않거나 화면이 그 자리에 있을
-    때다."""
+    구간(1233px부터, ADR-104 §3)이라, 패널은 화면의 왼쪽 여백만큼 떨어진다(1280px에서 35.75px). 12px은 묶음이 들어가지 않을 때다."""
     page = desktop_context.new_page()
     _open_rite(page, f"{DAY}?rite=1")
     _open_sheet(page, "절기에 맞는 다른 축복문")

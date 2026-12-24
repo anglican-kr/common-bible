@@ -204,6 +204,9 @@ function makeEnv() {
     attachSheetDrag: ctx.appOverlay.attachSheetDrag,
     attachSheetResize: ctx.appOverlay.attachSheetResize,
     setPlayerDocked: ctx.appOverlay.setPlayerDocked,
+    twoColumnPlaces: ctx.appOverlay.twoColumnPlaces,
+    dockSide: ctx.appOverlay.dockSide,
+    escClaims: ctx.appOverlay.escClaims,
     document,
     StubEl,
     setActive: (el) => { activeElement = el; },
@@ -1508,4 +1511,39 @@ test("sidePanel popover overOthers: a right panel opened from the keyboard keeps
   assert.equal(env.getActive(), chip, "focus is not pulled back to the 글자 button");
   cite.close();
   assert.equal(env.getActive(), chip, "and closing the panel returns it to the chip");
+});
+
+
+// ── Panels on the left and the right (ADR-104) ──
+
+test("twoColumnPlaces: the reading column (792px) and a 400.5px panel 16px beside it, at the widths of design §4 (ADR-104 §3)", () => {
+  const { twoColumnPlaces } = makeEnv();
+  const at = (vw, side, width = 792) => twoColumnPlaces({ vw, width, panelW: 400.5, edge: 12, gap: 16, left: side === "left" || side === "both", right: side === "right" || side === "both" });
+  // still: the screen does not move, each panel 16px beside it; both sides fit from 1649px
+  assert.deepEqual({ ...at(1920, "both") }, { mode: "still", colLeft: 564, colWidth: 792, leftPanel: 147.5, rightPanel: 147.5 });
+  assert.deepEqual({ ...at(1649, "left") }, { mode: "still", colLeft: 428.5, colWidth: 792, leftPanel: 12, rightPanel: null });
+  // bundle from 1233px: the screen and the panel in the middle as one, mirrored for the left
+  assert.deepEqual({ ...at(1440, "right") }, { mode: "bundle", colLeft: 115.75, colWidth: 792, leftPanel: null, rightPanel: 115.75 });
+  assert.deepEqual({ ...at(1440, "left") }, { mode: "bundle", colLeft: 532.25, colWidth: 792, leftPanel: 115.75, rightPanel: null });
+  assert.equal(at(1648, "left").mode, "bundle");
+  assert.equal(at(1233, "right").mode, "bundle");
+  // beside: under 1232.5px the panel stands 12px from its edge and the screen takes what is left
+  assert.deepEqual({ ...at(1180, "right") }, { mode: "beside", colLeft: 0, colWidth: 751.5, leftPanel: null, rightPanel: 12 });
+  assert.deepEqual({ ...at(1180, "left") }, { mode: "beside", colLeft: 428.5, colWidth: 751.5, leftPanel: 12, rightPanel: null });
+  // a wider screen moves the bounds: the month table (1116px) is still only from 1973px
+  assert.equal(at(1972, "left", 1116).mode, "bundle");
+  assert.equal(at(1973, "left", 1116).mode, "still");
+  // both asked where they do not fit (a dialog holds the close back): placed as still, no nearer the edge than 12px
+  assert.deepEqual({ ...at(1440, "both") }, { mode: "still", colLeft: 324, colWidth: 792, leftPanel: 12, rightPanel: 12 });
+  assert.equal(at(1440, "none"), null);
+});
+
+test("dockSide: right without two columns or without a remembered left; escClaims: any panel while fewer than two stand in columns (ADR-104 §5, §10)", () => {
+  const env = makeEnv();
+  env.setViewport(1000, 800);
+  assert.equal(env.dockSide("bookmarks"), "right");
+  env.setViewport(1920, 1000);
+  assert.equal(env.dockSide("bookmarks"), "right", "nothing remembered: the right");
+  const panel = new env.StubEl();
+  assert.equal(env.escClaims(panel), true);
 });

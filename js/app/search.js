@@ -1399,6 +1399,19 @@ function deleteClearsAll(e, input) {
   const end = input.value.length;
   return end > 0 && input.selectionStart === end && input.selectionEnd === end;
 }
+
+/**
+ * 「바로 가기」에 남은 `room`줄에 송가 줄을 넣는 방법(ADR-091 §5, #1130). 맞는 송가가 다 들어가면 모두 두고, 넘치면 마지막 한 줄을
+ * 송가 목록 줄에 내준다(`more`). 남은 줄이 없으면 아무것도 두지 않는다. 송가의 책 줄이 이미 있으면 그 줄이 송가 목록이라 쓰지 않는다.
+ * @param {number[]} chapters  goCanticles, in the order shown
+ * @param {number} room
+ * @returns {{ shown: number[], more: boolean }}
+ */
+function goCanticleFit(chapters, room) {
+  if (chapters.length <= room) return { shown: chapters, more: false };
+  if (room < 1) return { shown: [], more: false };
+  return { shown: chapters.slice(0, room - 1), more: true };
+}
 // ── END SEARCH_GO ──
 
 /**
@@ -1551,12 +1564,13 @@ function buildAnswer(result, screen) {
   if (result.bookOnly) {
     const { bookId, bookNameKo } = result.bookOnly;
     const first = firstListedChapter(bookId);
-    // 송가는 목록에 보이는 차례의 첫 송가 이름이다(「성모 마리아 송가」, ADR-046 §4, ADR-047 §6)
-    const title = first.title || result.bookOnly.title || `${bookNameKo} 1${chUnit(bookId)}`;
+    // 송가는 송가 목록이다(「성무일과 송가 목록」, ADR-091 §5, #1130). 다른 책은 목록에 보이는 차례의 첫 장이다
+    const title = bookId === "cant" ? `${bookNameKo} 목록`
+      : first.title || result.bookOnly.title || `${bookNameKo} 1${chUnit(bookId)}`;
     const wrap = el("div", { className: "search-answer" });
     const list = el("ul", { className: "search-results", role: "list" });
     const li = el("li", { className: "search-result-item ref-match-item" });
-    const link = el("a", { href: `/${bookId}/${first.chapter}`, className: "search-result-ref-card" });
+    const link = el("a", { href: bookShortcutHref(bookId), className: "search-result-ref-card" });
     link.appendChild(el("span", { className: "search-result-ref-label" }, "책 바로가기"));
     link.appendChild(el("span", { className: "search-result-ref-title" }, title));
     li.appendChild(link);
@@ -2631,7 +2645,7 @@ function shownPickControl() {
 /**
  * A line of 「바로 가기」 (ADR-091 §5). `end` is what the line's right end says (the day's name, 「성서」, 「읽던 곳 3장」, a
  * date). `date` and `item` let the lines fill their ends once the liturgical engine loads (`fillGoLines`).
- * @typedef {{ kind: "date" | "ref" | "book" | "lect", label: string, href: string, end: string, date?: string, item?: any }} GoLine
+ * @typedef {{ kind: "date" | "ref" | "book" | "list" | "lect", label: string, href: string, end: string, date?: string, item?: any }} GoLine
  */
 
 /** This device's today, 「YYYY-MM-DD」. @returns {string} */
@@ -2654,7 +2668,7 @@ function goDayText(date, today) {
 /**
  * Where a book's 「바로 가기」 line goes: where its card in the book list goes (`bookListHref`, ADR-069 §4), and what the
  * line's end says — 「1장」 for a book with no record, else 「읽던 곳 3장」. A book with no record opens the first chapter its
- * list shows, and the canticles' line ends with that canticle's name (성모 마리아 송가, ADR-047 §6), as the book shortcut card does.
+ * list shows (ADR-047 §6). Not used for the canticles, whose line goes to their list (`canticleListLine`, #1130).
  * @param {(reading: any, book: BookEntry, lastRead: any) => string} bookListHref  reading-progress.js
  * @param {BookEntry} book @param {any} reading @param {any} lastRead
  * @returns {{ href: string, end: string }}
@@ -2668,6 +2682,16 @@ function bookGoOf(bookListHref, book, reading, lastRead) {
   }
   const chapter = /^\/[^/]+\/([^/?]+)/.exec(href)?.[1] || "1";
   return { href, end: chapter === "prologue" ? "읽던 곳 머리말" : `읽던 곳 ${chapter}${unit}` };
+}
+
+/**
+ * The line to the 송가 list (`/cant`, ADR-091 §5, #1130): the 송가 book's line, and the last line when the 송가 found do
+ * not fit.
+ * @param {BookEntry} cant
+ * @returns {GoLine}
+ */
+function canticleListLine(cant) {
+  return { kind: "list", label: `${cant.name_ko} 목록`, href: "/cant", end: `${cant.chapter_count}개` };
 }
 
 /**
@@ -2717,7 +2741,9 @@ async function goLinesFor(query) {
     for (const id of sug.books) {
       const book = byId.get(id);
       if (!book) continue;
-      books.push({ kind: "book", label: book.name_ko, ...bookGoOf(bookListHref, book, reading, lastRead) });
+      // 송가의 책 줄은 송가 목록으로 간다(ADR-091 §5, #1130 사용자 결정): 첫 송가로 가면 바로 아래의 송가 줄과 같은 곳이다
+      if (id === "cant") books.push(canticleListLine(book));
+      else books.push({ kind: "book", label: book.name_ko, ...bookGoOf(bookListHref, book, reading, lastRead) });
     }
   }
   /** @type {GoLine[]} */
@@ -2728,11 +2754,19 @@ async function goLinesFor(query) {
     const all = await window.loadBooks().catch(() => /** @type {BooksData} */ ([]));
     const cant = all.find((b) => b.id === "cant");
     if (cant) {
-      for (const chapter of goCanticles(query, cant.titles, cant.titles_la)) {
-        const label = cant.titles?.[String(chapter)];
-        if (!label || chapter > cant.chapter_count) continue;
-        canticles.push({ kind: "book", label, href: `/cant/${chapter}`, end: "성시" });
+      // 송가 줄은 송가 목록에 보이는 차례다(성모 마리아 송가가 맨 앞, ADR-047 §6, `chapterOrder`)
+      const order = chapterOrder(cant);
+      const found = goCanticles(query, cant.titles, cant.titles_la)
+        .filter((chapter) => !!cant.titles?.[String(chapter)] && !(chapter > cant.chapter_count))
+        .sort((a, b) => order.indexOf(a) - order.indexOf(b));
+      // 넘치는 송가는 송가 목록 줄로 보인다(#1130). 책 줄이 이미 그 줄이면 더 두지 않는다. 남은 줄은 앞의 날짜, 구절, 책 줄을 뺀 수다
+      const listed = books.some((l) => l.kind === "list");
+      const room = GO_LIMIT - dates.length - refs.length - books.length;
+      const { shown, more } = listed ? { shown: found.slice(0, Math.max(0, room)), more: false } : goCanticleFit(found, room);
+      for (const chapter of shown) {
+        canticles.push({ kind: "book", label: /** @type {string} */ (cant.titles?.[String(chapter)]), href: `/cant/${chapter}`, end: "성시" });
       }
+      if (more) canticles.push(canticleListLine(cant));
     }
   }
   const items = sug && sug.lectionary && Array.isArray(sug.lectionary.items) ? sug.lectionary.items : [];
@@ -2775,8 +2809,9 @@ async function fillGoLines(lines, isStale) {
   return !isStale();
 }
 
-/** The glyph a 「바로 가기」 line leads with: a calendar for days, a book for the rest. @param {GoLine} line */
+/** The glyph a 「바로 가기」 line leads with: a calendar for days, a list for the 송가 list, a book for the rest. @param {GoLine} line */
 function goIcon(line) {
+  if (line.kind === "list") return svgIcon("search-go-icon", ["M9 6h11", "M9 12h11", "M9 18h11", "M4 6h1", "M4 12h1", "M4 18h1"]);
   return line.kind === "date" || line.kind === "lect"
     ? svgIcon("search-go-icon", ["M4 9h16", "M8 3v4", "M16 3v4", "M5 5h14v15H5z"])
     : svgIcon("search-go-icon", ["M6 4h11v16H6z", "M9 4v16"]);
@@ -4265,6 +4300,16 @@ function firstListedChapter(bookId) {
 }
 
 /**
+ * Where the book shortcut goes (the results' card, Enter with no results): the 송가 list for the canticles (ADR-091 §5,
+ * #1130 사용자 결정), the first chapter the list shows for any other book.
+ * @param {string} bookId
+ * @returns {string}
+ */
+function bookShortcutHref(bookId) {
+  return bookId === "cant" ? "/cant" : `/${bookId}/${firstListedChapter(bookId).chapter}`;
+}
+
+/**
  * Where Enter goes without showing the results (ADR-044 §1, §2), or null to show them.
  * @param {any} result
  * @param {SearchScreen} screen
@@ -4278,7 +4323,7 @@ function autoNavigateTarget(result, screen) {
     const count = screen.chapterCount(result.refMatch.bookId);
     return count !== null && targets[0].chapter > count ? null : targets[0].path;
   }
-  if (result.bookOnly && result.total === 0 && !shownPsalter(result)) return `/${result.bookOnly.bookId}/${firstListedChapter(result.bookOnly.bookId).chapter}`;
+  if (result.bookOnly && result.total === 0 && !shownPsalter(result)) return bookShortcutHref(result.bookOnly.bookId);
   return null;
 }
 
