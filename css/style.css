@@ -98,6 +98,12 @@
   /* 루브릭 색: 읽는 글의 표지(절 번호, 단락 기호, 응송과 계응의 표시, 꺾쇠, 예식문의 기호)와 지시문에만 쓴다(ADR-088 §5).
      기도서가 지시문을 붉은 글자로 인쇄한다(ADR-059 §5). 단추, 탭, 알림에는 쓰지 않는다. */
   --rubric: #a3402c;
+  /* 기도의 점(ADR-103 §5, 이슈 #1172): 홈 히어로의 이번 주 줄과 통계의 「기도와 독서」가 쓴다. 낮기도의 별표는 아침기도,
+     밤기도의 별표는 저녁기도의 색이다. 다섯 절기의 히어로(아래쪽 절반), PC의 상자, 종이 위에서 3:1 이상이라 절기마다 바꾸지 않는다.
+     감사성찬례는 라이트에서 루브릭 색과 같은 값이지만 그림 요소의 토큰이라 따로 둔다. */
+  --office-eucharist: #a3402c;
+  --office-morning: #7f5600;
+  --office-evening: #2c4a96;
   /* 전례색(ADR-036 §8, DESIGN.md §2 「전례색」): 그날의 색 자체라 테마와 다크 모드에 상관없는 고정값이다.
      색 점으로만 쓰고 글자 색으로는 쓰지 않는다. */
   --lit-white: #f7f5f0;
@@ -260,6 +266,10 @@
   /* 큰 화면에서 떠 있는 패널(절기의 바탕에 흰색 10%)에서도 4.5:1이다(#1072, 전에는 #ee8888로 4.19:1). */
   --danger-text: #f19595;
   --rubric: #dc8c77;
+  /* 다크의 루브릭 색은 다크 부활의 히어로 끝 색(#4f593a) 위에서 2.86:1이라 감사성찬례의 점에는 조금 밝힌 값(3.28:1)을 쓴다. */
+  --office-eucharist: #e49a85;
+  --office-morning: #f0c96c;
+  --office-evening: #9db4f2;
   --lit-swatch-border: rgba(255, 255, 255, 0.35);
   --cal-today-bg: var(--accent);
   --cal-today-text: #232229;
@@ -5993,8 +6003,8 @@ html.home-view #app-header { background: var(--home-top); }
 /* 이번 주 줄(ADR-103 §5, 설계 docs/design/office-days-week-line.md §9). 일곱 칸이 폭을 똑같이 나누고, 요일 글자(11px) 바로 아래에 그날의
    날짜 숫자(15px, 이슈 #1157), 그 아래 5px에 그날 읽은 기도의 점(지름 6px, 사이 3px, 감사성찬례, 아침기도, 저녁기도의 차례), 그 아래 5px에
    낮기도와 밤기도의 별표(8px)를 칸의 가운데에 모은다. 점과 별표가 없는 날도 두 줄의 높이는 비워 둔다. 오늘은 요일 글자 위 10px에
-   비둘기(14px)다. 글자, 숫자, 비둘기, 별표는 처음 글자 크기 18px에서 그림의 크기이고 글자 크기를 따른다(--wk: 18px에서 1px). 색은 모두
-   히어로의 글자 색이고 흐리게 하지 않는다. 다크 테마에서 흐린 글자는 부활의 끝 색 위에서 4.5:1에 못 미쳐(설계 §9 「대비」) 오늘은 굵기로만
+   비둘기(14px)다. 글자, 숫자, 비둘기, 별표는 처음 글자 크기 18px에서 그림의 크기이고 글자 크기를 따른다(--wk: 18px에서 1px). 글자, 숫자,
+   비둘기는 히어로의 글자 색이고 흐리게 하지 않는다. 점과 별표는 기도마다의 색이다(--office-*, 아래 .home-week-dot). 다크 테마에서 흐린 글자는 부활의 끝 색 위에서 4.5:1에 못 미쳐(설계 §9 「대비」) 오늘은 굵기로만
    구별하고, 지난 날과 오는 날의 숫자도 같은 짙기다.
    기도 단추와 줄 사이의 가는 선은 양 끝 30%에서 투명해진다(이슈 #1172). 끝이 사라진 만큼 옅어 보여 가운데는 글자 색 20%다(끝까지 같은 짙기였을 때는 14%). */
 .home-week-rule {
@@ -6049,11 +6059,19 @@ html.home-view #app-header { background: var(--home-top); }
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: currentColor;
+  background: var(--week-dot, currentColor);
 }
-/* 강제 색상(Windows 고대비)에서는 점의 배경이 페이지 색으로 칠해져 점이 사라진다. 예식문 기호처럼 글자의 시스템 색으로 그린다 */
+/* 점과 별표는 기도마다의 색이다(ADR-103 §5, 이슈 #1172). 별표는 currentColor로 그린다. */
+.home-week-dot[data-office="eucharist"] { --week-dot: var(--office-eucharist); }
+.home-week-dot[data-office="morning"] { --week-dot: var(--office-morning); }
+.home-week-dot[data-office="evening"] { --week-dot: var(--office-evening); }
+.home-week-bonus-mark[data-office="midday"] { color: var(--office-morning); }
+.home-week-bonus-mark[data-office="compline"] { color: var(--office-evening); }
+/* 강제 색상(Windows 고대비)에서는 점의 배경이 페이지 색으로 칠해져 점이 사라진다. 예식문 기호처럼 글자의 시스템 색으로 그린다.
+   SVG의 별표에 준 색은 강제 색상이 바꾸지 않으므로 별표도 글자의 시스템 색으로 되돌린다 */
 @media (forced-colors: active) {
   .home-week-dot { forced-color-adjust: none; background: CanvasText; }
+  .home-week-bonus-mark[data-office] { color: CanvasText; }
 }
 .home-week-bonus {
   display: flex;
