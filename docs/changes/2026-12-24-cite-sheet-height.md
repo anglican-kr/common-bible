@@ -1,7 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/cite-sheet-height-1166
-pr:
+pr: 1167
 title: "style: 큰 화면의 1180px 아래 인용된 구절 시트의 높이를 창 높이의 45%로 낮춤"
 ---
 
