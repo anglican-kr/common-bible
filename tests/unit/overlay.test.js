@@ -207,6 +207,8 @@ function makeEnv() {
     twoColumnPlaces: ctx.appOverlay.twoColumnPlaces,
     dockSide: ctx.appOverlay.dockSide,
     escClaims: ctx.appOverlay.escClaims,
+    arrangeDock: ctx.appOverlay.arrangeDock,
+    dockMenuRows: ctx.appOverlay.dockMenuRows,
     document,
     StubEl,
     setActive: (el) => { activeElement = el; },
@@ -1013,16 +1015,42 @@ test("sidePanel: without two columns `cover` decides — a covering panel is a m
   assert.equal(env.inertCalls.length, inertBefore);
 });
 
-test("sidePanel: one right panel at a time — opening one closes the other", () => {
+test("sidePanel: two right panels stand in one column, the later below; a third closes the first opened (ADR-106 §4, §5)", () => {
   const env = makeEnv();
   env.setViewport(1280, 800);
+  const pa = new env.StubEl(), pb = new env.StubEl(), pc = new env.StubEl();
+  const a = env.createOverlay({ panel: pa, sidePanel: { cover: false } });
+  const b = env.createOverlay({ panel: pb, sidePanel: { cover: true } });
+  const c = env.createOverlay({ panel: pc, sidePanel: { cover: false } });
+  a.open();
+  assert.equal(pa.dataset.dockCell, "full");
+  b.open();
+  assert.equal(a.isOpen, true);
+  assert.equal(b.isOpen, true);
+  assert.equal(pa.dataset.dockCell, "top");
+  assert.equal(pb.dataset.dockCell, "bottom");
+  assert.ok(env.classes.has("side-docked"));
+  c.open();
+  assert.equal(a.isOpen, false, "the first opened's cell");
+  assert.equal(pc.dataset.dockCell, "top");
+  assert.equal(pb.dataset.dockCell, "bottom");
+});
+
+test("sidePanel: under two columns one panel at a time — opening one closes the other (ADR-104 §7)", () => {
+  const env = makeEnv();
+  env.setViewport(1000, 800);
   const a = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false } });
-  const b = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: true } });
+  const b = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false } });
   a.open();
   b.open();
   assert.equal(a.isOpen, false);
   assert.equal(b.isOpen, true);
-  assert.ok(env.classes.has("side-docked"));
+  // A covering panel opened over a floating one closes it too: it is no dialog holding the close back.
+  const c = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: true } });
+  c.open();
+  assert.equal(c.sideMode, "cover");
+  assert.equal(b.isOpen, false);
+  assert.equal(c.isOpen, true);
 });
 
 test("sidePanel: crossing 1180px with the panel open sets the mode again and blocks or frees the screen (ADR-097 §6)", () => {
@@ -1618,4 +1646,127 @@ test("dockSide: right without two columns or without a remembered left; escClaim
   assert.equal(env.dockSide("bookmarks"), "right", "nothing remembered: the right");
   const panel = new env.StubEl();
   assert.equal(env.escClaims(panel), true);
+});
+
+// ── ADR-106: two panels a side (design §15.4, §15.5) ──
+// 북 bookmarks, 인 citations, 특 propers, 플 the docked player (pinned), 책 the book choice (right only). Written as in the
+// design's tables: an item standing is [id, place, seq, side, cell]; the one opened has no side or cell.
+const D = (id, place, seq, side = null, cell = null, extra = {}) => ({ id, place, seq, side, cell, ...extra });
+const PLAYER = { pinned: true };
+const BOOK = { rightOnly: true };
+/** The result as "L=[a/b] R=[c]" in the design's notation, and what closed. */
+function layout(r) {
+  const col = (side) => {
+    const at = r.items.filter((it) => it.side === side);
+    const full = at.find((it) => it.cell === "full");
+    if (full) return [full.id];
+    return ["top", "bottom"].map((c) => at.find((it) => it.cell === c)?.id).filter(Boolean);
+  };
+  const L = col("left"), R = col("right");
+  return [L.length ? `L=[${L.join("/")}]` : "", R.length ? `R=[${R.join("/")}]` : ""].filter(Boolean).join(" ")
+    + (r.close.length ? ` closes ${r.close.join(",")}` : "");
+}
+const arrange = (env, columns, items, event, extra = {}) => layout(env.arrangeDock({ items, columns, event, ...extra }));
+
+test("arrangeDock: opening on a window that holds both sides (design §15.4 rows 1-14-4)", () => {
+  const env = makeEnv();
+  assert.equal(arrange(env, 2, [D("북", "right", 1)], { type: "open", id: "북" }), "R=[북]");
+  assert.equal(arrange(env, 2, [D("북", "right", 1, "right", "full"), D("인", "right", 2)], { type: "open", id: "인" }), "R=[북/인]", "2: the later below");
+  assert.equal(arrange(env, 2, [D("북", "right", 1, "right", "full"), D("인", "right-top", 2)], { type: "open", id: "인" }), "R=[인/북]", "3");
+  assert.equal(arrange(env, 2, [D("북", "right-bottom", 1, "right", "full"), D("인", "right", 2)], { type: "open", id: "인" }), "R=[인/북]", "4");
+  assert.equal(arrange(env, 2, [D("플", "right", 1, "right", "full", PLAYER), D("북", "right", 2)], { type: "open", id: "북" }), "R=[플/북]", "5");
+  assert.equal(arrange(env, 2, [D("북", "right", 1, "right", "full"), D("플", "right", 2, null, null, PLAYER)], { type: "open", id: "플" }), "R=[플/북]", "6: the player on top");
+  assert.equal(arrange(env, 2, [D("북", "right-top", 1, "right", "full"), D("플", "right", 2, null, null, PLAYER)], { type: "open", id: "플" }), "R=[북/플]", "7");
+  assert.equal(arrange(env, 2, [D("북", "left", 1, "left", "full"), D("인", "right", 2)], { type: "open", id: "인" }), "L=[북] R=[인]", "8");
+  const fullR = [D("플", "right", 1, "right", "top", PLAYER), D("북", "right", 2, "right", "bottom")];
+  assert.equal(arrange(env, 2, [...fullR, D("인", "right", 3)], { type: "open", id: "인" }), "R=[플/인] closes 북", "9");
+  assert.equal(arrange(env, 2, [...fullR, D("인", "right-top", 3)], { type: "open", id: "인" }), "R=[플/인] closes 북", "10: never the player's cell");
+  const fullL = [D("북", "left", 1, "left", "top"), D("인", "left", 2, "left", "bottom")];
+  assert.equal(arrange(env, 2, [...fullL, D("특", "left", 3)], { type: "open", id: "특" }), "L=[특/인] closes 북", "11: takes the closed one's cell");
+  assert.equal(arrange(env, 2, [...fullL, D("특", "left-bottom", 3)], { type: "open", id: "특" }), "L=[북/특] closes 인", "12");
+  assert.equal(arrange(env, 2, [D("북", "right", 1, "right", "top"), D("인", "right", 2, "right", "bottom"), D("플", "right", 3, null, null, PLAYER)],
+    { type: "open", id: "플" }), "R=[플/인] closes 북", "13, 14-4: docking is opening");
+  assert.equal(arrange(env, 2, [D("북", "left", 1, "left", "full"), D("플", "right", 2, "right", "top", PLAYER), D("인", "right", 3, "right", "bottom"), D("책", "right", 4, null, null, BOOK)],
+    { type: "open", id: "책" }), "L=[북] R=[플/책] closes 인", "14-2: four on the chapter screen");
+  assert.equal(arrange(env, 2, [D("북", "left", 1, "left", "top"), D("인", "left", 2, "left", "bottom"), D("특", "right", 3, "right", "full"), D("책", "right", 4, null, null, BOOK)],
+    { type: "open", id: "책" }), "L=[북/인] R=[특/책]", "14-3: all four stand");
+});
+
+test("arrangeDock: opening on a window of one column (design §15.4 rows 15-22-3)", () => {
+  const env = makeEnv();
+  assert.equal(arrange(env, 1, [D("북", "left", 1)], { type: "open", id: "북" }), "L=[북]", "15");
+  assert.equal(arrange(env, 1, [D("북", "left", 1, "left", "full"), D("인", "right", 2)], { type: "open", id: "인" }), "L=[북/인]", "16: gathered on the left");
+  assert.equal(arrange(env, 1, [D("인", "right", 1, "right", "full"), D("북", "left", 2)], { type: "open", id: "북" }), "R=[인/북]", "17");
+  assert.equal(arrange(env, 1, [D("플", "right", 1, "right", "full", PLAYER), D("북", "left", 2)], { type: "open", id: "북" }), "R=[플/북]", "18");
+  assert.equal(arrange(env, 1, [D("북", "left", 1, "left", "top"), D("인", "right", 2, "left", "bottom"), D("특", "right", 3)], { type: "open", id: "특" }),
+    "R=[특/인] closes 북", "19: gathered again on the first opened's side");
+  assert.equal(arrange(env, 1, [D("책", "right", 1, "right", "full", BOOK), D("북", "left", 2)], { type: "open", id: "북" }), "R=[책/북]", "20");
+  assert.equal(arrange(env, 1, [D("플", "left", 1, "left", "full", PLAYER), D("책", "right", 2, null, null, BOOK)], { type: "open", id: "책" }), "R=[플/책]", "21");
+  assert.equal(arrange(env, 1, [D("플", "left", 1, "left", "top", PLAYER), D("북", "left", 2, "left", "bottom"), D("인", "right", 3)], { type: "open", id: "인" }),
+    "L=[플/인] closes 북", "22");
+  assert.equal(arrange(env, 1, [D("북", "left", 1, "left", "top"), D("인", "right", 2, "left", "bottom"), D("플", "right", 3, null, null, PLAYER)], { type: "open", id: "플" }),
+    "R=[플/인] closes 북", "22-2: the column goes to the player's side");
+  assert.equal(arrange(env, 1, [D("플", "left", 1, "right", "top", PLAYER), D("책", "right", 2, "right", "bottom", BOOK), D("북", "left", 3)], { type: "open", id: "북" }),
+    "L=[플/북] closes 책", "the book choice closed lets the player go back left, with the list");
+  assert.equal(arrange(env, 0, [D("플", "right", 1, "right", "full", PLAYER), D("인", "right", 2)], { type: "open", id: "인" }), "R=[플/인]", "22-3: under two columns");
+  assert.equal(arrange(env, 0, [D("북", "left", 1, "right", "full"), D("인", "right", 2)], { type: "open", id: "인" }), "R=[인] closes 북", "one panel under two columns");
+  const r = env.arrangeDock({ items: [D("플", "right", 1, "right", "full", PLAYER), D("책", "right", 2, null, null, { rightOnly: true, covers: true })],
+    columns: 0, event: { type: "open", id: "책" } });
+  assert.deepEqual(r.items.map((it) => `${it.id}:${it.cell}`).sort(), ["책:full", "플:full"], "a covering panel shares no column with the player");
+});
+
+test("arrangeDock: moving from the menu (design §15.4 rows 25-38)", () => {
+  const env = makeEnv();
+  const move = (columns, items, id, to) => { const r = env.arrangeDock({ items, columns, event: { type: "move", id, to } }); return `${layout(r)} ${JSON.stringify(r.places)}`; };
+  assert.equal(move(2, [D("북", "right", 1, "right", "full")], "북", "left-top"), 'L=[북] {"북":"left-top"}', "25");
+  assert.equal(move(2, [D("북", "right", 1, "right", "top"), D("인", "right", 2, "right", "bottom")], "북", "left-bottom"), 'L=[북] R=[인] {"북":"left-bottom"}', "26");
+  assert.equal(move(2, [D("북", "right", 1, "right", "top"), D("인", "right", 2, "right", "bottom")], "인", "right-top"), 'R=[인/북] {"인":"right-top"}', "27: the other keeps its memory");
+  assert.equal(move(2, [D("북", "left", 1, "left", "full"), D("인", "right", 2, "right", "full")], "인", "left-top"), 'L=[인/북] {"인":"left-top"}', "28");
+  assert.equal(move(2, [D("북", "left-top", 1, "left", "full"), D("인", "right", 2, "right", "full")], "인", "left-top"), 'L=[인/북] {"인":"left-top"}', "29: the one moved has the cell");
+  const full = [D("북", "left", 1, "left", "full"), D("플", "right", 2, "right", "top", PLAYER), D("인", "right", 3, "right", "bottom")];
+  assert.equal(move(2, full, "북", "right-bottom"), 'L=[인] R=[플/북] {"북":"right-bottom","인":"left"}', "30: a swap, both remembered");
+  assert.equal(move(2, full, "북", "right-top"), 'L=[플] R=[북/인] {"북":"right-top","플":"left"}', "31");
+  assert.equal(move(1, [D("북", "left", 1, "left", "full")], "북", "right-top"), 'R=[북] {"북":"right-top"}', "33");
+  assert.equal(move(1, [D("북", "left", 1, "left", "top"), D("인", "right", 2, "left", "bottom")], "인", "right-bottom"), 'R=[북/인] {"인":"right-bottom"}', "34: the column goes");
+  assert.equal(move(1, [D("북", "left", 1, "left", "top"), D("인", "right", 2, "left", "bottom")], "북", "left-bottom"), 'L=[인/북] {"북":"left-bottom"}', "35");
+  assert.equal(move(1, [D("플", "right", 1, "right", "top", PLAYER), D("북", "left", 2, "right", "bottom")], "북", "right-top"), 'R=[북/플] {"북":"right-top"}', "37");
+  assert.equal(move(1, [D("플", "right", 1, "right", "top", PLAYER), D("북", "left", 2, "right", "bottom")], "플", "left-top"), 'L=[플/북] {"플":"left-top"}', "38");
+});
+
+test("arrangeDock: closing and the window changing (design §15.4 rows 39-55)", () => {
+  const env = makeEnv();
+  const close = (columns, items, id) => arrange(env, columns, items, { type: "close", id });
+  const refit = (columns, items, focusId = null) => arrange(env, columns, items, { type: "refit" }, { focusId });
+  assert.equal(close(2, [D("북", "right", 1, "right", "top"), D("인", "right", 2, "right", "bottom")], "북"), "R=[인]", "39");
+  assert.equal(close(2, [D("플", "right", 1, "right", "top", PLAYER), D("북", "right", 2, "right", "bottom")], "플"), "R=[북]", "40");
+  assert.equal(close(1, [D("북", "left", 1, "left", "top"), D("인", "right", 2, "left", "bottom")], "북"), "R=[인]", "41: back to its side");
+  assert.equal(close(1, [D("북", "left", 1, "left", "top"), D("인", "right", 2, "left", "bottom")], "인"), "L=[북]", "42");
+  assert.equal(close(1, [D("플", "right", 1, "right", "top", PLAYER), D("북", "left", 2, "right", "bottom")], "플"), "L=[북]", "43");
+  assert.equal(refit(1, [D("북", "left", 1, "left", "full"), D("인", "right", 2, "right", "full")]), "L=[북/인]", "45");
+  assert.equal(refit(1, [D("북", "right", 1, "right", "top"), D("인", "right", 2, "right", "bottom")]), "R=[북/인]", "46");
+  assert.equal(refit(1, [D("북", "left", 1, "left", "top"), D("특", "left", 3, "left", "bottom"), D("인", "right", 2, "right", "full")], "인"),
+    "R=[인/특] closes 북", "47: the focused and the last opened stay, met anew");
+  assert.equal(refit(1, [D("북", "left", 2, "left", "full"), D("플", "right", 1, "right", "top", PLAYER), D("인", "right", 3, "right", "bottom")]),
+    "R=[플/인] closes 북", "48");
+  assert.equal(refit(2, [D("북", "left", 1, "left", "top"), D("인", "right", 2, "left", "bottom")]), "L=[북] R=[인]", "49");
+  assert.equal(refit(2, [D("플", "right", 1, "right", "top", PLAYER), D("북", "left", 2, "right", "bottom")]), "L=[북] R=[플]", "50");
+  assert.equal(refit(0, [D("북", "left", 1, "left", "full"), D("인", "right", 2, "right", "full")], "북"), "R=[북] closes 인", "51");
+  assert.equal(refit(2, [D("북", "left", 1, "right", "full")]), "L=[북]", "52");
+  assert.equal(refit(1, [D("북", "left", 1, "right", "bottom")]), "L=[북]", "55: alone, back to its side");
+  assert.equal(refit(1, [D("북", "left", 1, "right", "top"), D("인", "right-bottom", 2, "right", "bottom")]), "R=[북/인]", "together they keep their cells");
+});
+
+test("dockMenuRows: which of the four rows can be pressed (design §15.5)", () => {
+  const env = makeEnv();
+  const rows = (columns, items, id) => env.dockMenuRows({ items, columns, event: { type: "refit" } }, id)
+    .map((r) => (r.disabled ? "-" : "+")).join("");
+  assert.equal(rows(2, [D("북", "right", 1, "right", "full")], "북"), "++--", "alone on the right");
+  assert.equal(rows(2, [D("북", "right", 1, "right", "top"), D("인", "right", 2, "right", "bottom")], "북"), "++-+", "right top, another below");
+  assert.equal(rows(2, [D("인", "left", 1, "left", "top"), D("북", "left", 2, "left", "bottom")], "북"), "+-++", "left bottom");
+  assert.equal(rows(1, [D("북", "left", 1, "left", "full")], "북"), "--++", "one column, alone on the left");
+  assert.equal(rows(1, [D("플", "right", 1, "right", "top", PLAYER), D("북", "left", 2, "right", "bottom")], "북"), "--+-", "under the player");
+  assert.equal(rows(1, [D("북", "right", 1, "right", "top"), D("책", "right", 2, "right", "bottom", BOOK)], "북"), "---+", "above the book choice");
+  assert.equal(rows(1, [D("플", "right", 1, "right", "top", PLAYER), D("북", "left", 2, "right", "bottom")], "플"), "++-+", "the player's own menu moves the column, or swaps within it");
+  assert.equal(rows(2, [D("북", "left", 1, "left", "full"), D("플", "right", 2, "right", "top", PLAYER), D("책", "right", 3, "right", "bottom", BOOK)], "북"), "--+-",
+    "32: the book choice's cell cannot be swapped to the left");
 });

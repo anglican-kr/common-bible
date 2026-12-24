@@ -8237,6 +8237,14 @@ body.cites-shown .note-anchor--variant:focus-visible {
   html.player-dock-right #page-title:has(> .title-audio-btn) > .title-type-btn { right: calc(var(--space-6) + 2 * var(--icon-btn-touch)); }
   html.player-dock-right[data-dock-left~="bookmarks"] #page-title:has(> .title-audio-btn) > .title-audio-btn.title-start { right: var(--space-6); }
   html.player-dock-right[data-dock-left~="bookmarks"] #page-title:has(> .title-audio-btn) > .title-type-btn { right: calc(var(--space-6) + var(--icon-btn-touch)); }
+  /* Both buttons on one side (ADR-106 §7): the one remembered for the top cell is outermost, the player's when both are
+     remembered by side only (`data-dock-first`, overlay.js `updateDockRoot`). */
+  html.player-dock-right[data-dock-first="player"]:not([data-dock-left~="bookmarks"]) #page-title:has(> .title-audio-btn) > .title-audio-btn.title-start { right: var(--space-6); }
+  html.player-dock-right[data-dock-first="player"]:not([data-dock-left~="bookmarks"]) #page-title:has(> .title-audio-btn) > .title-bookmark-btn { right: calc(var(--space-6) + var(--icon-btn-touch)); }
+  html.player-dock-left[data-dock-first="player"][data-dock-left~="bookmarks"] #page-title:has(> .title-audio-btn) > .title-start { left: var(--space-6); }
+  html.player-dock-left[data-dock-first="player"][data-dock-left~="bookmarks"] #page-title:has(> .title-audio-btn) > .title-bookmark-btn { left: calc(var(--space-6) + var(--icon-btn-touch)); }
+  html.player-dock-left[data-dock-first="player"][data-dock-left~="bookmarks"] #page-title:has(> .title-back-btn):has(> .title-audio-btn) > .title-start { left: calc(var(--space-6) + var(--icon-btn-touch)); }
+  html.player-dock-left[data-dock-first="player"][data-dock-left~="bookmarks"] #page-title:has(> .title-back-btn):has(> .title-audio-btn) > .title-bookmark-btn { left: calc(var(--space-6) + 2 * var(--icon-btn-touch)); }
   #page-title {
     grid-area: title;
     position: relative;
@@ -11002,6 +11010,15 @@ body.bm-select-active .bm-reading-folder a {
   /* The panel, its gap and 16px to the screen: what the panel takes off the window when the screen is too wide to stand
      beside it otherwise (overlay.js `placeTwoColumns`, "beside"). */
   --side-dock-space: calc(var(--side-panel-w) + var(--side-panel-gap) + var(--space-4));
+  /* Two panels a side (ADR-106 §1, §3): a column's top, the height its two cells share (the window less the bars, the gap
+     above and below and the gap between), and the top cell's height on each side as the root's split says: half each, the
+     player's content height (it leaves the other a head and a row, 6.5rem), or what the player under it leaves. */
+  --dock-top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap));
+  --dock-room: calc(100dvh - var(--top-bar-h, 0px) - 3 * var(--side-panel-gap) - env(safe-area-inset-bottom));
+  --dock-player-h: min(var(--player-dock-h, 0px), calc(var(--dock-room) - 6.5rem));
+  --dock-top-h-left: calc(var(--dock-room) / 2);
+  --dock-top-h-right: calc(var(--dock-room) / 2);
+  --dock-h-side: var(--dock-top-h-right);
   /* How a right panel comes in and goes out, and the screen moves to and from the second column with it (ADR-097 §11).
      overlay.js `sideMotion` reads these for the screen's move, so the two are one motion. */
   --side-panel-in-duration: var(--duration-base);
@@ -11009,10 +11026,14 @@ body.bm-select-active .bm-reading-folder a {
   --side-panel-out-duration: var(--duration-slow);   /* 0.4s: going out is slower than coming in (user decision 2026-12-23) */
   --side-panel-out-ease: var(--ease-standard);
 }
+html[data-dock-split-left="top-content"] { --dock-top-h-left: var(--dock-player-h); }
+html[data-dock-split-left="bottom-content"] { --dock-top-h-left: calc(var(--dock-room) - var(--dock-player-h)); }
+html[data-dock-split-right="top-content"] { --dock-top-h-right: var(--dock-player-h); }
+html[data-dock-split-right="bottom-content"] { --dock-top-h-right: calc(var(--dock-room) - var(--dock-player-h)); }
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode] {
   position: fixed;
-  /* Under the PC's docked player when it is on the right (ADR-100 §6, `--player-stack-right`). A covering panel covers it. */
-  top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap) + var(--player-stack-right, 0px));
+  /* A column's top; a panel in the bottom cell of two starts lower (ADR-106 §1, `data-dock-cell` below). */
+  top: var(--dock-top);
   right: calc(var(--side-panel-gap) + env(safe-area-inset-right));
   bottom: calc(var(--side-panel-gap) + env(safe-area-inset-bottom));
   left: auto;
@@ -11053,13 +11074,21 @@ body.bm-select-active .bm-reading-folder a {
   --side-panel-off: var(--two-col-panel-right, var(--side-panel-gap));
 }
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode="dock"][data-side-at="left"] {
-  /* A panel placed left (ADR-104 §3): beside the screen on its left, and in and out over the left edge. Under the PC's
-     docked player when it is on the left (ADR-104 §8, `--player-stack-left`). */
+  /* A panel placed left (ADR-104 §3): beside the screen on its left, and in and out over the left edge. */
   left: calc(var(--two-col-panel-left, var(--side-panel-gap)) + env(safe-area-inset-left));
   right: auto;
-  top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap) + var(--player-stack-left, 0px));
   --side-panel-off: var(--two-col-panel-left, var(--side-panel-gap));
   --side-panel-dir: -1;
+  --dock-h-side: var(--dock-top-h-left);
+}
+/* Two in a column (ADR-106 §1, §3): the top cell as tall as its side's split says, the bottom one below it to the column's
+   end. overlay.js writes the cell (`data-dock-cell`) and the root's split (`data-dock-split-*`). */
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode][data-dock-cell="top"] {
+  bottom: auto;
+  height: var(--dock-h-side);
+}
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode][data-dock-cell="bottom"] {
+  top: calc(var(--dock-top) + var(--dock-h-side) + var(--side-panel-gap));
 }
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode="cover"] {
   top: calc(var(--side-panel-gap) + env(safe-area-inset-top));
@@ -11107,9 +11136,10 @@ body.bm-select-active .bm-reading-folder a {
   overflow: visible;
 }
 /* Below the PC's player docked right it starts under the player, as the floating panel it replaced did (ADR-100 §6, #1147):
-   hanging from its button it would cover the player's controls. */
-html.player-docked:not(.player-docked-left) #bookmark-drawer.side-panel[data-side-mode="popover"] {
-  --popover-at: max(var(--popover-top, 0px), calc(var(--top-bar-h, 0px) + var(--side-panel-gap) + var(--player-stack-right, 0px)));
+   hanging from its button it would cover the player's controls. The player shown docked (`player-docked`) on the right
+   (`player-dock-right`, audio-sheet.js), its content height and the gap (ADR-106 §3). */
+html.player-docked.player-dock-right #bookmark-drawer.side-panel[data-side-mode="popover"] {
+  --popover-at: max(var(--popover-top, 0px), calc(var(--top-bar-h, 0px) + 2 * var(--side-panel-gap) + var(--player-dock-h, 0px)));
 }
 /* Placed left, it hangs from the left end of its button (ADR-104 §5) and grows from that corner. */
 #bookmark-drawer.side-panel[data-side-mode="popover"][data-side-at="left"] {
@@ -11652,9 +11682,6 @@ a.title-step:focus-visible { background: var(--bg-card); }
    자리를 `data-place`에 적는다: 떠 있는 한 줄짜리 바(float, 태블릿과 PC), PC의 왼쪽이나 오른쪽 열에 붙인 패널(dock, `data-side`). 바탕은 시트의 규칙대로 절기의
    바탕색이고(`--sheet-bg`), 다크에서는 오른쪽 패널처럼 흰색 10%를 섞는다(이슈 #1037, ADR-097 §3). 오른쪽 패널(z 19)과 상단 바 아래(z 18)에 서서 그 위의 창과 시트가 덮는다. */
 :root { --player-float-w: min(40rem, calc(100vw - 2 * var(--side-panel-gap))); }
-/* The panels on the docked player's side stand under it (ADR-104 §8): its height and the gap, on that side only. */
-html.player-docked:not(.player-docked-left) { --player-stack-right: calc(var(--player-dock-h, 0px) + var(--side-panel-gap)); }
-html.player-docked.player-docked-left { --player-stack-left: calc(var(--player-dock-h, 0px) + var(--side-panel-gap)); }
 
 .title-audio-btn {
   display: flex;
@@ -11896,7 +11923,7 @@ html.player-docked.player-docked-left { --player-stack-left: calc(var(--player-d
   #audio-sheet[data-place="float"][data-picker-below="true"] .audio-timer-picker { bottom: auto; top: calc(100% + var(--space-2)); }
 
   /* ── The PC's docked player (ADR-100 §6): the player sheet's shape, where a panel on its side stands, as tall as its
-     content. The panels on that side that do not cover the screen stand under it (`--player-stack-*` above). ── */
+     content. It stands in a cell of its side as a panel does (ADR-106 §1, `data-dock-cell`). ── */
   /* It stands where the right panels do: with the screen in the middle when the two columns put them there (ADR-097 §4,
      `--two-col-panel-right`), and slides in and out over that distance. */
   #audio-sheet[data-place="dock"] {
@@ -11908,10 +11935,12 @@ html.player-docked.player-docked-left { --player-stack-left: calc(var(--player-d
     left: auto;
     width: var(--side-panel-w);
     height: auto;
-    max-height: calc(100vh - var(--top-bar-h, 0px) - 2 * var(--side-panel-gap));
+    max-height: calc(100dvh - var(--top-bar-h, 0px) - 2 * var(--side-panel-gap) - env(safe-area-inset-bottom));
     border-radius: var(--radius-modal);
     box-shadow: var(--shadow-drawer);
-    overflow: hidden;
+    /* Held under its content's height in a low window (its cell, below), it scrolls rather than cut its controls off. */
+    overflow-x: hidden;
+    overflow-y: auto;
   }
   /* Docked on the left (issue #1158, ADR-104 §8): where a left panel stands, and in and out over the left edge. */
   #audio-sheet[data-place="dock"][data-side="left"] {
@@ -11919,6 +11948,15 @@ html.player-docked.player-docked-left { --player-stack-left: calc(var(--player-d
     right: auto;
     --side-panel-off: var(--two-col-panel-left, var(--side-panel-gap));
     --side-panel-dir: -1;
+    --dock-h-side: var(--dock-top-h-left);
+  }
+  /* Its cell (ADR-106 §1, §3): as tall as its content in each, held under the top cell's height, or from below the top cell
+     to the column's end (the top cell then takes what its content leaves). */
+  #audio-sheet[data-place="dock"][data-dock-cell="top"] { max-height: var(--dock-h-side); }
+  #audio-sheet[data-place="dock"][data-dock-cell="bottom"] {
+    top: calc(var(--dock-top) + var(--dock-h-side) + var(--side-panel-gap));
+    bottom: calc(var(--side-panel-gap) + env(safe-area-inset-bottom));
+    max-height: none;
   }
   #audio-sheet[data-place="dock"] #audio-sheet-header { padding: var(--space-2) var(--space-2) var(--space-2) var(--space-1); }
 

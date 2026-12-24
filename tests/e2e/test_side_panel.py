@@ -6,7 +6,7 @@
      창 전체 폭이고 뒤는 덮지 않는다. 패널은 dialog가 아닌 영역이다(§4, §9)
   ② 두 열이 아닌 큰 화면 — 북마크는 목록 단추 아래의 팝오버로 덮지 않고, 인용된 구절은 아래의 시트이고, 책 선택은 덮는다(§5, ADR-105 §5). 설정과 프로필 편집은 프로필 단추 아래의 팝오버다
      (ADR-105 §5, test_settings_popover.py, test_profile_menu.py)
-  ③ 한쪽에 하나 — 인용된 구절을 열면 같은 오른쪽의 북마크 패널이 닫힌다(§3, ADR-104 §2)
+  ③ 한쪽에 둘 — 인용된 구절을 열면 같은 오른쪽의 북마크 패널 아래 칸에 선다(ADR-106 §2, 이전에는 닫혔다. ADR-104 §2)
   ④ 창의 크기가 바뀔 때 — 태블릿을 돌리면 패널이 열린 채 방식(패널과 팝오버)이 바뀌고, 덮게 되면 포커스가 패널로 간다. 작은 화면이 되면 설정은 설정 화면으로
      간다(§6)
   ⑤ 두 열의 북마크 패널 — 장을 넘겨도 열려 있고 홈으로 가면 닫힌다. 두 열이 아닌 창의 팝오버는 화면을 옮기면 닫힌다(§7)
@@ -194,17 +194,23 @@ def test_book_filter_covers_an_upright_tablet_keeps_apply_and_a_press_outside_cl
     ctx.close()
 
 
-# ── ③ 한쪽에 하나 ──
+# ── ③ 한쪽에 둘 ──
 
-def test_opening_the_citations_closes_the_bookmark_panel_on_the_same_side(browser):
-    """③ 한쪽에는 패널이 하나다(ADR-104 §2). 처음에는 둘 다 오른쪽이라 인용된 구절을 열면 북마크 패널이 닫히고 화면은 두 열에 남는다."""
+def test_opening_the_citations_stacks_it_under_the_bookmark_panel_on_the_same_side(browser):
+    """③ 한쪽에는 패널이 둘까지 위아래로 선다(ADR-106 §1, §2). 처음에는 둘 다 오른쪽이라 인용된 구절을 열면 먼저 연 북마크 패널이 위 칸에
+    남고 인용된 구절이 아래 칸에 서며(설계 §15.4의 2), 화면은 두 열에 남는다."""
     ctx = _ctx(browser, 1280, 800)
     page = ctx.new_page()
     _open_chapter(page, "matt/16")
     _open_list(page)
     _open_cite(page)
-    page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
-    assert _mode(page, CITE) == "dock"
+    page.wait_for_timeout(200)
+    assert page.locator(DRAWER).is_visible() and page.locator(CITE).is_visible()
+    assert _mode(page, CITE) == "dock" and _mode(page, DRAWER) == "dock"
+    cells = page.evaluate("() => [document.querySelector('#bookmark-drawer').dataset.dockCell, document.querySelector('#cite-sheet').dataset.dockCell]")
+    assert cells == ["top", "bottom"], cells
+    drawer, cite = _box(page, DRAWER), _box(page, CITE)
+    assert abs(drawer["left"] - cite["left"]) < 1 and abs(cite["top"] - (drawer["bottom"] + 12)) < 1, (drawer, cite)
     assert page.evaluate("() => document.documentElement.classList.contains('side-docked')")
     ctx.close()
 
@@ -706,8 +712,8 @@ def test_a_closing_panel_takes_no_press_and_gives_focus_back_at_once(browser):
 
 
 def test_reopening_or_swapping_a_panel_while_it_slides_out_never_leaves_it_stuck(browser):
-    """⑩ 나가는 도중에 다시 열면 패널은 열린 채 누를 수 있고, 두 열도 그대로다. 같은 쪽의 다른 패널(인용된 구절)로 바꾸면 북마크가 나가는
-    동안에도 화면은 두 열에 남는다."""
+    """⑩ 나가는 도중에 다시 열면 패널은 열린 채 누를 수 있고, 두 열도 그대로다. 북마크를 닫자마자 같은 쪽의 다른 패널(인용된 구절)을 열어
+    바꾸면, 북마크가 나가는 동안에도 화면은 두 열에 남고 인용된 구절은 나간 뒤 열 전체에 선다(ADR-106, 설계 §15.4의 39)."""
     ctx = _ctx(browser, 1280, 800)
     page = ctx.new_page()
     _open_chapter(page, "matt/16")
@@ -721,13 +727,14 @@ def test_reopening_or_swapping_a_panel_while_it_slides_out_never_leaves_it_stuck
     assert state == {"hidden": False, "inert": False, "closing": False}, state
     assert _docked(page)
     assert abs(_box(page, ".chapter-text")["left"] - docked_left) <= 1
-    # The citations take the list's place (one panel a side, both on the right at first): the screen stays in the left column.
-    page.click(".cite-chip")
+    # The list closes and the citations open in the same moment (both on the right at first): the screen stays in the left column.
+    page.evaluate("""() => { document.getElementById('bookmark-drawer-close').click(); document.querySelector('.cite-chip').click(); }""")
     page.wait_for_selector(f"{CITE}:not([hidden])")
     assert _anims(page, "main#app") == []
     page.wait_for_timeout(500)
     page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
     assert page.locator(CITE).is_visible()
+    assert page.evaluate("() => document.querySelector('#cite-sheet').dataset.dockCell") == "full"
     assert _docked(page) and abs(_box(page, ".chapter-text")["left"] - docked_left) <= 1
     ctx.close()
 

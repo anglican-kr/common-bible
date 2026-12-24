@@ -1600,6 +1600,13 @@ test("loadPanelSides and savePanelSide: an object of left and right by panel; ot
   assert.deepEqual({ ...h.appStorage.loadPanelSides() }, { notes: "left", bookmarks: "right" });
 });
 
+test("loadPanelSides and savePanelSide: a cell of a side too (ADR-106 §8); stage 1's sides read as they are", () => {
+  const h = loadStorage({ localStorageInit: { "bible-panel-sides": JSON.stringify({ bookmarks: "left", citations: "right-top", player: "left-bottom", x: "middle-top" }) } });
+  assert.deepEqual({ ...h.appStorage.loadPanelSides() }, { bookmarks: "left", citations: "right-top", player: "left-bottom" });
+  h.appStorage.savePanelSide("bookmarks", "left-top");
+  assert.deepEqual(JSON.parse(h.localStorage._raw["bible-panel-sides"]), { bookmarks: "left-top", citations: "right-top", player: "left-bottom", x: "middle-top" });
+});
+
 test("savePanelSide and loadPanelSides: swallow localStorage errors", () => {
   const h = loadStorage({ localStorageThrowOn: "all" });
   assert.doesNotThrow(() => h.appStorage.savePanelSide("bookmarks", "left"));
