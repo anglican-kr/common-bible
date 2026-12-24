@@ -1,15 +1,16 @@
-"""E2E: 큰 화면의 패널을 왼쪽이나 오른쪽에 둔다(ADR-104, 이슈 #1112 1단계).
+"""E2E: 큰 화면의 패널을 왼쪽이나 오른쪽에 둔다(ADR-104, 이슈 #1112 1단계. 한쪽에 둘은 ADR-106, test_dock_cells.py).
 
-  ① 1920px: 북마크 머리의 손잡이 메뉴로 왼쪽에 둔다. 패널은 읽기 칸에서 16px 떨어져 서고, 목록 단추가 제목 줄 왼쪽 끝으로 간다. 기기에 기억한다
+  ① 1920px: 북마크 머리의 손잡이 메뉴(네 줄)로 왼쪽 위에 둔다. 혼자라 열 전체에 서고, 읽기 칸에서 16px 떨어지고, 목록 단추가 제목 줄 왼쪽
+     끝으로 간다. 기기에 칸으로 기억한다
   ② 1920px: 왼쪽 북마크와 오른쪽 인용된 구절을 함께 연다. 읽기 칸은 그 자리이고, 장 고르기 패널은 두 열 사이에서 끝난다
-  ③ 1440px: 양쪽이 들어가지 않아 반대쪽 패널을 열면 먼저 연 패널이 닫히고 읽기 칸이 반대쪽 묶음으로 간다
+  ③ 1440px: 양쪽이 들어가지 않는 창에서 반대쪽 패널을 열면 먼저 연 패널의 열에 위아래로 모이고 읽기 칸은 그 자리다(ADR-106 §15.4의 16)
   ④ 1180px: 묶음도 들어가지 않으면 왼쪽 패널은 창 가장자리 12px, 읽기 칸은 남는 폭
-  ⑤ 양쪽이 열린 채 창이 좁아지면 포커스가 든 패널이 남고, 닫히는 패널은 선 자리에서 나간다
+  ⑤ 양쪽에 하나씩 열린 채 창이 좁아지면 둘 다 남아 먼저 연 패널의 열에 모인다(45). 셋일 때 닫히는 것은 test_dock_cells.py
   ⑥ 패널이 둘이면 Esc 한 번은 하나만 닫는다
   ⑦ 1180px 아래에서는 모두 오른쪽, 넓어지면 다시 왼쪽
   ⑧ 손잡이 메뉴는 키보드로 쓴다. 메뉴의 Esc는 메뉴만 닫는다
   ⑨ 태블릿의 북마크 팝오버는 왼쪽 목록 단추의 왼쪽 끝에 맞추고, 핀을 누르면 왼쪽 열의 패널이 된다
-  ⑩ PC에 붙인 플레이어가 있고 양쪽이 들어가지 않으면 왼쪽에 둔 북마크도 플레이어 아래 오른쪽이다
+  ⑩ PC에 붙인 플레이어가 있고 양쪽이 들어가지 않으면 왼쪽에 둔 북마크도 플레이어 아래 오른쪽이다. 손잡이는 보이고 왼쪽 줄은 흐리다
   ⑪ 성서 목록에서는 상단 바의 목록 단추가 주 내비게이션 뒤로 간다
   ⑫ 「절기에 맞는 다른 글」도 같은 틀로 왼쪽에 선다
 """
@@ -73,11 +74,10 @@ def _open_cite(page):
     page.wait_for_timeout(450)
 
 
-def _put(page, side):
-    page.click(HANDLE)
-    page.wait_for_selector(f"{MENU}:not([hidden])")
-    page.click(f".dock-menu-item[data-side='{side}']")
-    page.wait_for_timeout(450)
+def _menu_rows(page):
+    """The open menu's rows: (`data-row`, words, dimmed)."""
+    return page.evaluate("""() => [...document.querySelectorAll('.dock-menu:not([hidden]) .dock-menu-item')].map((i) =>
+      [i.dataset.row, i.textContent, i.getAttribute('aria-disabled') === 'true'])""")
 
 
 def _open_now(page, selector):
@@ -95,13 +95,13 @@ def test_1920px에서_손잡이_메뉴로_북마크를_왼쪽에_둔다(browser)
     page.click(HANDLE)
     expect(page.locator(MENU)).to_be_visible()
     expect(page.locator(HANDLE)).to_have_attribute("aria-expanded", "true")
-    # Each row is a move: the side it stands on (the right) is there but cannot be pressed, and focus starts on the other.
-    expect(page.locator(".dock-menu-item[data-side='right']")).to_have_attribute("aria-disabled", "true")
-    expect(page.locator(".dock-menu-item[data-side='left']")).to_have_text("왼쪽으로 이동")
-    expect(page.locator(".dock-menu-item[data-side='right']")).to_have_text("오른쪽으로 이동")
-    assert page.evaluate("() => document.activeElement.dataset.side") == "left"
+    # Four rows in a fixed order (ADR-106 §6). Alone in the right column, both right rows would change nothing seen: they
+    # are there but cannot be pressed, and focus starts on the first row that can (design §15.5).
+    assert _menu_rows(page) == [["left-top", "왼쪽 위로 이동", False], ["left-bottom", "왼쪽 아래로 이동", False],
+                                ["right-top", "오른쪽 위로 이동", True], ["right-bottom", "오른쪽 아래로 이동", True]]
+    assert page.evaluate("() => document.activeElement.dataset.row") == "left-top"
     assert page.evaluate("() => [...document.querySelectorAll('.dock-menu-item')].every((i) => i.getAttribute('role') === 'menuitem')")
-    page.click(".dock-menu-item[data-side='left']")
+    page.click(".dock-menu-item[data-row='left-top']")
     page.wait_for_timeout(450)
     app = _box(page, "main#app")
     panel = _box(page, DRAWER)
@@ -111,8 +111,10 @@ def test_1920px에서_손잡이_메뉴로_북마크를_왼쪽에_둔다(browser)
     btn = _box(page, LIST_BTN)
     assert btn["left"] < 100, btn
     assert page.evaluate("() => document.activeElement.classList.contains('dock-handle')")
-    expect(page.locator("#a11y-announce")).to_contain_text("북마크 패널을 왼쪽으로 옮겼습니다")
-    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-panel-sides'))") == {"bookmarks": "left"}
+    expect(page.locator("#a11y-announce")).to_contain_text("북마크 패널을 왼쪽 위로 옮겼습니다")
+    assert page.evaluate("() => document.querySelector('#bookmark-drawer').dataset.dockCell") == "full", "alone: the whole column"
+    assert abs(panel["top"] - 125) < 1 and abs(panel["bottom"] - (1000 - 12)) < 1, panel
+    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-panel-sides'))") == {"bookmarks": "left-top"}
     page.reload()
     page.wait_for_selector(".chapter-text .verse")
     page.wait_for_timeout(200)
@@ -144,16 +146,22 @@ def test_1920px에서는_양쪽에_하나씩_열고_장_고르기는_제목_아�
     ctx.close()
 
 
-def test_1440px에서는_반대쪽을_열면_먼저_연_패널이_닫힌다(browser):
-    """③ 왼쪽 북마크의 묶음(읽기 칸 왼쪽 끝 532.25px)에서 인용 칩을 누르면 북마크가 닫히고, 읽기 칸은 115.75px로 간다."""
+def test_1440px에서는_반대쪽을_열면_한_열에_모인다(browser):
+    """③ 왼쪽 북마크의 묶음(읽기 칸 왼쪽 끝 532.25px)에서 인용 칩을 누르면 오른쪽을 기억한 인용된 구절이 왼쪽 열의 아래 칸에 모인다
+    (ADR-106 §5, 설계 §15.4의 16). 북마크는 닫히지 않고 위 칸, 읽기 칸은 그 자리, 목록 단추는 왼쪽 끝이다."""
     ctx = _ctx(browser, 1440, sides={"bookmarks": "left"})
     page = _page(ctx)
     _open_list(page)
     assert abs(_box(page, "main#app")["left"] - 532.25) < 1
     _open_cite(page)
     page.wait_for_timeout(200)
-    assert not _open_now(page, DRAWER)
-    assert abs(_box(page, "main#app")["left"] - 115.75) < 1
+    assert _open_now(page, DRAWER) and _open_now(page, CITE)
+    assert abs(_box(page, "main#app")["left"] - 532.25) < 1
+    drawer, cite = _box(page, DRAWER), _box(page, CITE)
+    assert abs(cite["left"] - drawer["left"]) < 1 and abs(cite["top"] - (drawer["bottom"] + 12)) < 1, (drawer, cite)
+    cells = page.evaluate("() => [document.querySelector('#bookmark-drawer').dataset.dockCell, document.querySelector('#cite-sheet').dataset.dockCell, document.documentElement.dataset.dockSplitLeft]")
+    assert cells == ["top", "bottom", "half"], cells
+    assert _box(page, LIST_BTN)["left"] < 100
     assert page.evaluate("() => document.querySelector('#cite-sheet').contains(document.activeElement)")
     ctx.close()
 
@@ -170,10 +178,10 @@ def test_1180px에서는_왼쪽_패널_옆에_남는_폭이다(browser):
     ctx.close()
 
 
-@pytest.mark.parametrize("focus_in, closed", [("main", DRAWER), (DRAWER, CITE)])
-def test_창이_좁아지면_포커스가_든_패널이_남는다(browser, focus_in, closed):
-    """⑤ 1700px의 양쪽에서 1500px로: 포커스가 본문이면 먼저 연 북마크가, 북마크 안이면 인용된 구절이 닫힌다. 닫히는 패널은 창 가장자리로
-    튀지 않고 선 자리에서 나간다."""
+@pytest.mark.parametrize("focus_in", ["main", DRAWER])
+def test_창이_좁아지면_양쪽의_둘이_한_열에_모인다(browser, focus_in):
+    """⑤ 1700px의 양쪽(왼쪽 북마크를 먼저, 오른쪽 인용된 구절)에서 1500px로: 포커스가 어디 있든 둘 다 남는다(설계 §15.4의 45). 모으는 쪽은
+    먼저 연 북마크의 왼쪽이고, 북마크가 위, 인용된 구절이 아래다. 셋이 열려 하나가 닫히는 경우(47)는 test_dock_cells.py에서 본다."""
     ctx = _ctx(browser, 1700, sides={"bookmarks": "left"})
     page = _page(ctx)
     _open_list(page)
@@ -182,22 +190,12 @@ def test_창이_좁아지면_포커스가_든_패널이_남는다(browser, focus
         page.evaluate("() => { document.activeElement.blur(); }")
     else:
         page.focus("#bookmark-drawer-close")
-    was = _box(page, closed)
     page.set_viewport_size({"width": 1500, "height": 1000})
-    page.wait_for_timeout(30)
-    leaving = _box(page, closed)
-    if leaving:   # it slides from where it stood, as far from its window edge as it was: no jump to the edge's 12px first
-        # The place it is pinned at (`left`, `right`), not its box: the box moves with the slide-out, and how far it has gone
-        # 30ms after the resize depends on when its first frame came (it failed now and then by 1-2px under load).
-        off = page.evaluate("(s) => { const cs = getComputedStyle(document.querySelector(s)); return { left: parseFloat(cs.left), right: parseFloat(cs.right) }; }", closed)
-        if closed == DRAWER:
-            assert abs(off["left"] - was["left"]) <= 0.5 and was["left"] > 30, (was, off)
-        else:
-            assert abs(off["right"] - (1700 - was["right"])) <= 0.5 and 1700 - was["right"] > 30, (was, off)
     page.wait_for_timeout(600)
-    assert not _open_now(page, closed)
-    kept = CITE if closed == DRAWER else DRAWER
-    assert _open_now(page, kept)
+    assert _open_now(page, DRAWER) and _open_now(page, CITE)
+    drawer, cite = _box(page, DRAWER), _box(page, CITE)
+    assert abs(drawer["left"] - cite["left"]) < 1 and drawer["right"] < 750, ("one column, on the left", drawer, cite)
+    assert abs(drawer["top"] - 125) < 1 and abs(cite["top"] - (drawer["bottom"] + 12)) < 1 and abs(cite["bottom"] - 988) < 1, (drawer, cite)
     ctx.close()
 
 
@@ -238,17 +236,19 @@ def test_1180px_아래에서는_오른쪽이고_넓어지면_다시_왼쪽이다
 
 
 def test_손잡이_메뉴는_키보드로_쓰고_Esc는_메뉴만_닫는다(browser):
-    """⑧ Enter로 열면 반대쪽으로 옮기는 줄에 포커스. 지금 쪽의 줄은 화살표로 가도 Enter가 아무것도 하지 않는다. 메뉴의 Esc는 메뉴만 닫고
-    손잡이로 돌아간다."""
+    """⑧ Enter로 열면 누를 수 있는 첫 줄(「왼쪽 위로 이동」)에 포커스. 흐린 줄(혼자 선 오른쪽 열의 두 줄)은 화살표로 가도 Enter가 아무것도
+    하지 않는다. 메뉴의 Esc는 메뉴만 닫고 손잡이로 돌아간다."""
     ctx = _ctx(browser, 1920)
     page = _page(ctx)
     _open_list(page)
     page.focus(HANDLE)
     page.keyboard.press("Enter")
     page.wait_for_selector(f"{MENU}:not([hidden])")
-    assert page.evaluate("() => document.activeElement.dataset.side") == "left"
+    assert page.evaluate("() => document.activeElement.dataset.row") == "left-top"
     page.keyboard.press("ArrowDown")
-    assert page.evaluate("() => document.activeElement.dataset.side") == "right"
+    assert page.evaluate("() => document.activeElement.dataset.row") == "left-bottom"
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("() => document.activeElement.dataset.row") == "right-top"
     page.keyboard.press("Enter")
     page.wait_for_timeout(200)
     assert page.locator(MENU).is_visible(), "the row of the side it stands on does nothing"
@@ -257,7 +257,7 @@ def test_손잡이_메뉴는_키보드로_쓰고_Esc는_메뉴만_닫는다(brow
     seen = page.evaluate("""() => { const i = document.activeElement; return { row: getComputedStyle(i).opacity,
         label: getComputedStyle(i.querySelector('.title-action-menu-label')).opacity, bg: getComputedStyle(i).backgroundColor }; }""")
     assert seen["row"] == "1" and seen["label"] == "0.4" and seen["bg"] not in ("rgba(0, 0, 0, 0)", "transparent"), seen
-    page.click(".dock-menu-item[data-side='right']", force=True)   # Playwright waits on an aria-disabled element otherwise
+    page.click(".dock-menu-item[data-row='right-bottom']", force=True)   # Playwright waits on an aria-disabled element otherwise
     page.wait_for_timeout(200)
     assert page.locator(MENU).is_visible(), "a press on the row of the side it stands on does nothing either"
     page.keyboard.press("Escape")
@@ -267,7 +267,7 @@ def test_손잡이_메뉴는_키보드로_쓰고_Esc는_메뉴만_닫는다(brow
     assert page.evaluate("() => document.activeElement.classList.contains('dock-handle')")
     page.keyboard.press("Enter")
     page.wait_for_selector(f"{MENU}:not([hidden])")
-    assert page.evaluate("() => document.activeElement.dataset.side") == "left"
+    assert page.evaluate("() => document.activeElement.dataset.row") == "left-top"
     page.keyboard.press("Enter")
     page.wait_for_timeout(450)
     assert abs(_box(page, DRAWER)["left"] - 147.5) < 1
@@ -294,8 +294,9 @@ def test_태블릿의_팝오버는_왼쪽_단추에_맞추고_핀은_왼쪽_열�
 
 
 def test_붙인_플레이어가_있으면_좁은_창에서는_왼쪽_북마크도_오른쪽이다(browser):
-    """⑩ 1440px에서 플레이어를 붙이면 왼쪽에 둔 북마크가 플레이어 아래 오른쪽에 서고, 손잡이가 숨고, 목록 단추가 오른쪽이다. 1920px이면
-    왼쪽에 서고 위 끝은 플레이어만큼 내려가지 않는다."""
+    """⑩ 1440px에서 플레이어를 붙이면 왼쪽에 둔 북마크가 플레이어 아래 오른쪽에 서고, 목록 단추가 오른쪽이다. 손잡이는 보이고(위아래를
+    고를 수 있다), 메뉴의 왼쪽 두 줄은 흐리다(플레이어가 열을 정한다, 설계 §15.4의 36, §15.5). 1920px이면 왼쪽에 서고 위 끝은 플레이어만큼
+    내려가지 않는다."""
     ctx = _ctx(browser, 1440, 900, sides={"bookmarks": "left"}, audio=True)
     page = _page(ctx, "gen/1")
     page.wait_for_selector("#audio-sheet:not([hidden])")
@@ -309,7 +310,11 @@ def test_붙인_플레이어가_있으면_좁은_창에서는_왼쪽_북마크�
     player = _box(page, "#audio-sheet")
     drawer = _box(page, DRAWER)
     assert abs(drawer["right"] - player["right"]) < 1 and drawer["top"] > player["bottom"], (player, drawer)
-    assert page.locator(HANDLE).is_hidden()
+    assert page.locator(HANDLE).is_visible()
+    page.click(HANDLE)
+    page.wait_for_selector(f"{MENU}:not([hidden])")
+    assert [r[2] for r in _menu_rows(page)] == [True, True, False, True], _menu_rows(page)
+    page.keyboard.press("Escape")
     page.set_viewport_size({"width": 1920, "height": 900})
     page.wait_for_timeout(400)
     drawer = _box(page, DRAWER)
@@ -346,18 +351,18 @@ def test_절기에_맞는_다른_글도_같은_틀로_왼쪽에_선다(browser):
     handle = f"{SHEET} .dock-handle"
     expect(page.locator(handle)).to_have_attribute("aria-label", "절기에 맞는 다른 글 패널 자리")
     page.click(handle)
-    page.click(".dock-menu-item[data-side='left']")
+    page.click(".dock-menu-item[data-row='left-top']")
     page.wait_for_timeout(450)
     app = _box(page, "main#app")
     sheet = _box(page, SHEET)
     assert abs(app["left"] - GAP - sheet["right"]) < 1, (app, sheet)
-    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-panel-sides'))") == {"propers": "left"}
+    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-panel-sides'))") == {"propers": "left-top"}
     ctx.close()
 
 
 def test_태블릿의_팝오버에서_손잡이_메뉴로_왼쪽에_둔다(browser):
     """⑨-2 1366px 터치 기기: 팝오버 머리의 손잡이 메뉴는 팝오버 밖에 뜨지만, 그 메뉴를 누른 것은 바깥 누름이 아니다. 고르면 팝오버가
-    열린 채 왼쪽 목록 단추 아래로 가고 기억한다."""
+    열린 채 왼쪽 목록 단추 아래로 가고 고른 칸을 기억한다(팝오버는 열에 서지 않으므로 지금 쪽의 두 줄만 흐리다)."""
     ctx = _ctx(browser, 1366, 1024, touch=True)
     page = _page(ctx)
     if not page.evaluate("() => window.appHelpers.isTouchInput()"):
@@ -367,10 +372,11 @@ def test_태블릿의_팝오버에서_손잡이_메뉴로_왼쪽에_둔다(brows
     assert page.evaluate("() => document.querySelector('#bookmark-drawer').dataset.sideMode") == "popover"
     page.tap(HANDLE)
     page.wait_for_selector(f"{MENU}:not([hidden])")
-    page.tap(".dock-menu-item[data-side='left']")
+    assert [r[2] for r in _menu_rows(page)] == [False, False, True, True], _menu_rows(page)
+    page.tap(".dock-menu-item[data-row='left-top']")
     page.wait_for_timeout(450)
     assert _open_now(page, DRAWER), "picking a side is not a press outside the popover"
-    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-panel-sides'))") == {"bookmarks": "left"}
+    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-panel-sides'))") == {"bookmarks": "left-top"}
     btn = _box(page, LIST_BTN)
     assert btn["left"] < 100 and abs(_box(page, DRAWER)["left"] - max(12, btn["left"])) < 1.5
     ctx.close()
