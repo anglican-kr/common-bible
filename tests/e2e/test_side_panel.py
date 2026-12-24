@@ -4,14 +4,14 @@
 
   ① 두 열(폭 1180px 이상) — 패널은 창의 가장자리에서 12px, 제목 줄 아래에서 시작하고, 화면은 왼쪽 칸에 다시 놓인다. 상단 바와 제목 줄은
      창 전체 폭이고 뒤는 덮지 않는다. 패널은 dialog가 아닌 영역이다(§4, §9)
-  ② 두 열이 아닌 큰 화면 — 북마크와 인용된 구절은 덮지 않고, 책 선택은 덮는다(§5). 설정과 프로필 편집은 프로필 단추 아래의 팝오버다
+  ② 두 열이 아닌 큰 화면 — 북마크는 목록 단추 아래의 팝오버로 덮지 않고, 인용된 구절은 아래의 시트이고, 책 선택은 덮는다(§5, ADR-105 §5). 설정과 프로필 편집은 프로필 단추 아래의 팝오버다
      (ADR-105 §5, test_settings_popover.py, test_profile_menu.py)
   ③ 한쪽에 하나 — 인용된 구절을 열면 같은 오른쪽의 북마크 패널이 닫힌다(§3, ADR-104 §2)
-  ④ 창의 크기가 바뀔 때 — 태블릿을 돌리면 패널이 열린 채 방식이 바뀌고, 덮게 되면 포커스가 패널로 간다. 작은 화면이 되면 설정은 설정 화면으로
+  ④ 창의 크기가 바뀔 때 — 태블릿을 돌리면 패널이 열린 채 방식(패널과 팝오버)이 바뀌고, 덮게 되면 포커스가 패널로 간다. 작은 화면이 되면 설정은 설정 화면으로
      간다(§6)
-  ⑤ PC의 북마크 패널 — 장을 넘겨도 열려 있고 홈으로 가면 닫힌다(§7)
+  ⑤ 두 열의 북마크 패널 — 장을 넘겨도 열려 있고 홈으로 가면 닫힌다. 두 열이 아닌 창의 팝오버는 화면을 옮기면 닫힌다(§7)
   ⑥ 책 선택 — 두 열에서 결과 옆에 서면 「적용」 없이 고르는 즉시 결과에 반영한다(§8)
-  ⑦ 인용된 구절 — 세로로 든 태블릿은 아래의 시트, 두 열에서는 패널(§5)
+  ⑦ 인용된 구절 — 두 열이 아닌 창(1180px 아래)은 기기와 방향에 상관없이 아래의 시트, 두 열에서는 패널(§5, ADR-105 §5)
   ⑧ Esc — 덮지 않는 패널을 닫고 연 단추로 포커스를 돌려준다(§9)
   ⑨ 상단 바와 제목 줄 — 검색 창은 창의 가운데, 성서 목록에는 제목 줄이 없고 목록 단추가 상단 바에 있다. 검색 화면에서는 어느 탭도 표시하지
      않는다. 전례독서의 제목 줄 오른쪽 끝은 「오늘」, 목록, 월간이다(§1, §2, ADR-093 §7)
@@ -155,14 +155,17 @@ def test_two_columns_lay_the_screen_beside_the_panel(browser):
 
 # ── ② 두 열이 아닌 큰 화면 ──
 
-def test_without_two_columns_the_list_floats_over_a_usable_screen(browser):
-    """② 폭 1024px: 북마크는 뒤를 덮지 않는다. 화면은 제자리이고 누를 수 있다. (설정은 오른쪽 패널이 아니다, test_settings_popover.py)"""
+def test_without_two_columns_the_list_is_a_popover_over_a_usable_screen(browser):
+    """② 마우스로 쓰는 폭 1024px: 북마크는 목록 단추 아래의 팝오버이고 뒤를 덮지 않는다(#1147). 화면은 제자리이고 누를 수 있다.
+    (설정은 오른쪽 패널이 아니다, test_settings_popover.py)"""
     ctx = _ctx(browser, 1024, 768)
     page = ctx.new_page()
     _open_chapter(page)
     before = _box(page, ".chapter-text")
     _open_list(page)
-    assert _mode(page, DRAWER) == "float"
+    assert _mode(page, DRAWER) == "popover"
+    btn = _box(page, "#page-title .title-bookmark-btn")
+    assert abs(_box(page, DRAWER)["top"] - (btn["bottom"] + 8)) <= 1
     assert not page.evaluate("() => document.documentElement.classList.contains('side-docked')")
     assert page.get_attribute(DRAWER, "role") == "region"
     assert page.locator("#bookmark-scrim").is_hidden()
@@ -209,7 +212,7 @@ def test_opening_the_citations_closes_the_bookmark_panel_on_the_same_side(browse
 # ── ④ 창의 크기가 바뀔 때 ──
 
 def test_turning_a_tablet_keeps_the_panel_open_in_the_new_mode(browser):
-    """④ 가로(1180 × 820)에서 연 북마크 패널은 세로(820 × 1180)로 돌려도 열려 있고 덮지 않는 패널이 된다. 다시 돌리면 두 열이다."""
+    """④ 가로(1180 × 820)에서 연 북마크 패널은 세로(820 × 1180)로 돌려도 열려 있고 덮지 않는 팝오버가 된다. 다시 돌리면 두 열이다."""
     ctx = _ctx(browser, 1180, 820)
     page = ctx.new_page()
     _open_chapter(page)
@@ -218,7 +221,7 @@ def test_turning_a_tablet_keeps_the_panel_open_in_the_new_mode(browser):
     page.set_viewport_size({"width": 820, "height": 1180})
     page.wait_for_timeout(300)
     assert page.locator(DRAWER).is_visible()
-    assert _mode(page, DRAWER) == "float"
+    assert _mode(page, DRAWER) == "popover"
     assert not page.evaluate("() => document.documentElement.classList.contains('side-docked')")
     page.set_viewport_size({"width": 1180, "height": 820})
     page.wait_for_timeout(300)
@@ -276,9 +279,9 @@ def test_pc_bookmark_panel_stays_while_turning_chapters_and_closes_at_home(brows
     ctx.close()
 
 
-def test_tablet_bookmark_panel_closes_on_a_new_screen(browser):
-    """⑤ 터치로 쓰는 태블릿은 고정하지 않은 목록(팝오버)을 화면을 옮기면 닫는다(ADR-097 §7, test_bookmark_popover.py)."""
-    ctx = browser.new_context(viewport={"width": 1180, "height": 820}, has_touch=True, is_mobile=True)
+def test_tablet_bookmark_popover_closes_on_a_new_screen(browser):
+    """⑤ 두 열이 아닌 태블릿(가로로 든 아이패드 mini, 1133px)의 팝오버는 화면을 옮기면 닫는다(ADR-097 §7, test_bookmark_popover.py)."""
+    ctx = browser.new_context(viewport={"width": 1133, "height": 744}, has_touch=True, is_mobile=True)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     _open_chapter(page)
@@ -286,6 +289,7 @@ def test_tablet_bookmark_panel_closes_on_a_new_screen(browser):
         ctx.close()
         pytest.skip("this Chromium does not report a coarse, non-hovering pointer")
     _open_list(page)
+    assert _mode(page, DRAWER) == "popover"
     page.evaluate("() => window.navigate('/gen/2')")
     page.wait_for_function("() => location.pathname === '/gen/2'")
     page.wait_for_timeout(400)
@@ -340,9 +344,15 @@ def test_books_picked_in_the_sheet_apply_at_once_on_widening_to_two_columns(brow
 
 # ── ⑦ 인용된 구절 ──
 
-@pytest.mark.parametrize("width, height, mode", [(820, 1180, None), (1280, 800, "dock"), (1024, 768, "float")])
-def test_citations_open_as_sheet_on_an_upright_tablet_and_as_panel_otherwise(browser, width, height, mode):
-    """⑦ 세로로 든 태블릿은 아래의 시트, 그 밖의 큰 화면은 덮지 않는 패널."""
+@pytest.mark.parametrize("width, height, mode", [
+    (820, 1180, None),      # 세로로 든 태블릿
+    (1024, 768, None),      # 가로로 든 창이어도 두 열이 아니면 시트(#1147)
+    (1133, 744, None),      # 가로로 든 아이패드 mini
+    (1180, 820, "dock"),    # 가로로 든 11인치 아이패드: 두 열
+    (1280, 800, "dock"),
+])
+def test_citations_open_as_sheet_below_two_columns_and_as_panel_otherwise(browser, width, height, mode):
+    """⑦ 두 열이 아닌 창(1180px 아래)은 방향에 상관없이 아래의 시트, 두 열에서는 덮지 않는 패널."""
     ctx = _ctx(browser, width, height)
     page = ctx.new_page()
     page.goto(f"{BASE}/matt/16")
@@ -356,10 +366,57 @@ def test_citations_open_as_sheet_on_an_upright_tablet_and_as_panel_otherwise(bro
         assert abs(box["bottom"] - height) <= 1, "the bottom sheet sits on the window's bottom edge"
         assert page.get_attribute(CITE, "role") == "dialog"
     else:
-        # Docked, the panel and the column stand in the middle as one (§4); floating, it is 12px from the window's edge.
-        right = _box(page, "main#app")["left"] if mode == "dock" else 12
-        assert abs((width - box["right"]) - right) <= 1
+        # Docked, the panel and the column stand in the middle as one (§4); with no room to spare ("beside", 1180px) the panel
+        # is 12px from the window's edge.
+        assert abs((width - box["right"]) - max(12, _box(page, "main#app")["left"])) <= 1
         assert page.get_attribute(CITE, "role") == "region"
+    ctx.close()
+
+
+def test_citations_opened_from_the_keyboard_close_the_bookmark_popover(browser):
+    """⑦ 1180px 아래에서 북마크 팝오버를 연 채 키보드로 인용 칩을 열면, 인용 시트가 팝오버를 닫는다. 바깥 누르기가 없어도 패널이
+    다른 패널을 닫던 것과 같다. 시트가 뒤를 막으므로 남은 팝오버에는 갈 수 없다(#1147)."""
+    ctx = _ctx(browser, 1000, 800)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/matt/16")
+    page.wait_for_selector(".cite-chip", timeout=10_000)
+    page.click("#page-title .title-bookmark-btn")
+    page.wait_for_selector(f"{DRAWER}[data-side-mode='popover']:not([hidden])")
+    page.wait_for_timeout(400)
+    page.locator(".cite-chip").first.focus()
+    page.keyboard.press("Enter")
+    page.wait_for_selector(f"{CITE}:not([hidden])")
+    page.locator(DRAWER).wait_for(state="hidden")
+    assert _mode(page, CITE) is None
+    ctx.close()
+
+
+def test_open_citations_turn_into_the_sheet_below_two_columns_and_back(browser):
+    """⑦ 인용된 구절을 연 채 가로 창을 1180px 아래로 좁히면 같은 내용의 아래 시트가 되고, 다시 넓히면 패널로 돌아온다. 든 방향은
+    그대로이고 폭만 바뀐다(ADR-105 §5, 2026-12-24부터)."""
+    ctx = _ctx(browser, 1280, 800)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/matt/16")
+    page.wait_for_selector(".cite-chip", timeout=10_000)
+    page.click(".cite-chip")
+    page.wait_for_selector(f"{CITE}:not([hidden])")
+    page.wait_for_timeout(400)
+    assert _mode(page, CITE) == "dock"
+    text = page.inner_text(CITE)
+
+    page.set_viewport_size({"width": 1000, "height": 800})
+    page.wait_for_timeout(400)
+    assert page.is_visible(CITE), "the citations stay open"
+    assert _mode(page, CITE) is None
+    assert page.get_attribute(CITE, "role") == "dialog"
+    assert abs(_box(page, CITE)["bottom"] - 800) <= 1, "the bottom sheet sits on the window's bottom edge"
+    assert page.inner_text(CITE) == text, "with what is in them"
+
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.wait_for_timeout(400)
+    assert page.is_visible(CITE)
+    assert _mode(page, CITE) == "dock"
+    assert page.get_attribute(CITE, "role") == "region"
     ctx.close()
 
 
@@ -698,9 +755,8 @@ def test_reduced_motion_switches_the_columns_and_panels_at_once(browser):
 
 def test_turning_the_tablet_switches_between_two_columns_without_motion(browser):
     """⑩ 패널이 열린 채 창의 폭이 1180px을 넘나들면(태블릿을 돌리면) 화면은 움직임 없이 바로 바뀌고, 맨 위에 읽던 절은 그 자리에 있다.
-    태블릿은 핀으로 고정한 목록이라야 패널이다(고정하지 않으면 팝오버, ADR-097 §7, test_bookmark_popover.py)."""
+    태블릿도 1180px 이상이면 목록이 패널이고, 그 아래로 좁아지면 팝오버다(ADR-105 §5, test_bookmark_popover.py)."""
     ctx = _ctx(browser, 1180, 820, touch=True)
-    ctx.add_init_script("try { localStorage.setItem('bible-bookmark-pinned', '1'); } catch(_) {}")
     page = ctx.new_page()
     _open_chapter(page)
     _open_list(page)
@@ -954,9 +1010,9 @@ def _slash_and_question_open_the_field(page):
     page.evaluate("() => document.activeElement?.blur()")
 
 
-@pytest.mark.parametrize("width, mode", [(1280, "dock"), (1024, "float")])
+@pytest.mark.parametrize("width, mode", [(1280, "dock"), (1024, "popover")])
 def test_slash_and_question_keys_work_with_the_bookmark_panel_open(browser, width, mode):
-    """⑩ 두 열이나 떠 있는 북마크 패널은 뒤를 막지 않는다. 열린 채 「/」와 「?」가 검색 창을 열고, 패널은 열린 채로 있다. 패널 안의 단추에
+    """⑩ 두 열의 북마크 패널이나 팝오버는 뒤를 막지 않는다. 열린 채 「/」와 「?」가 검색 창을 열고, 패널은 열린 채로 있다. 패널 안의 단추에
     포커스가 있어도 같다."""
     ctx = _ctx(browser, width, 800)
     page = ctx.new_page()

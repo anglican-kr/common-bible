@@ -661,14 +661,13 @@ _PANELS = """() => { const d = document.getElementById('bookmark-drawer'), t = d
            focus: a ? (a.id || a.className) : null }; }"""
 
 
-@pytest.mark.parametrize("width, height, pinned", [(1133, 744, False), (1180, 820, True)], ids=["popover", "pinned"])
-def test_글자_팝오버는_고정한_북마크_패널을_두고_그_위에_뜨고_북마크_팝오버는_바깥_누르기로_닫힌다(browser, width, height, pinned):
-    """글자 팝오버는 오른쪽 열에 서지 않아 열린 오른쪽 패널을 닫지 않고 그 위에 뜬다(ADR-101 §6). 고정한 북마크 패널은 그대로 열려 있다.
-    태블릿의 북마크 팝오버는 글자 단추를 누르는 것이 바깥 누르기라 닫힌다. 포커스는 글자 팝오버의 닫기로 간다. 닫히는 동안 글자 팝오버는
+@pytest.mark.parametrize("width, height, docked", [(1133, 744, False), (1180, 820, True)], ids=["popover", "dock"])
+def test_글자_팝오버는_두_열의_북마크_패널을_두고_그_위에_뜨고_북마크_팝오버는_바깥_누르기로_닫힌다(browser, width, height, docked):
+    """글자 팝오버는 오른쪽 열에 서지 않아 열린 오른쪽 패널을 닫지 않고 그 위에 뜬다(ADR-101 §6). 두 열(1180px 이상)의 북마크 패널은 그대로
+    열려 있다. 두 열이 아닌 태블릿의 북마크 팝오버는 글자 단추를 누르는 것이 바깥 누르기라 닫힌다. 포커스는 글자 팝오버의 닫기로 간다. 닫히는 동안 글자 팝오버는
     눌리지 않고, 닫히면 포커스는 글자 단추로 돌아온다."""
     ctx = browser.new_context(viewport={"width": width, "height": height}, has_touch=True, is_mobile=True)
-    ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-cite-coachmark-seen', '1');"
-                        + ("localStorage.setItem('bible-bookmark-pinned', '1');" if pinned else ""))
+    ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-cite-coachmark-seen', '1');")
     page = ctx.new_page()
     page.goto(f"{BASE}/gen/1")
     wait_app_ready(page)
@@ -679,11 +678,11 @@ def test_글자_팝오버는_고정한_북마크_패널을_두고_그_위에_뜨
     page.wait_for_selector("#bookmark-drawer:not([hidden])")
     page.wait_for_timeout(400)
     mode = page.evaluate("() => document.getElementById('bookmark-drawer').dataset.sideMode")
-    assert mode == ("dock" if pinned else "popover"), mode
+    assert mode == ("dock" if docked else "popover"), mode
     page.click("#page-title .title-type-btn")
     page.wait_for_function("() => document.activeElement && document.activeElement.id === 'type-sheet-close'")
     page.wait_for_timeout(450)
-    assert page.evaluate(_PANELS) == {"drawer": pinned, "type": True, "focus": "type-sheet-close"}
+    assert page.evaluate(_PANELS) == {"drawer": docked, "type": True, "focus": "type-sheet-close"}
     # Over the docked panel: the popover is what a press at its middle reaches
     on_top = page.evaluate("""() => { const r = document.getElementById('type-sheet').getBoundingClientRect();
       return document.getElementById('type-sheet').contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }""")
@@ -693,7 +692,7 @@ def test_글자_팝오버는_고정한_북마크_패널을_두고_그_위에_뜨
     assert closing == [True, "none"], closing
     page.wait_for_selector("#type-sheet", state="hidden")
     assert page.evaluate("() => document.activeElement.classList.contains('title-type-btn')")
-    assert page.evaluate(_PANELS)["drawer"] == pinned
+    assert page.evaluate(_PANELS)["drawer"] == docked
     ctx.close()
 
 

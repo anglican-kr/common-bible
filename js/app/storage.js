@@ -54,8 +54,6 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   const AUDIO_PLAYER_KEY = "bible-audio-player";
   const AUDIO_HEARD_KEY = "bible-audio-heard"; // heard ranges per chapter; not synced (설계 reading-progress §5)
   const BOOKMARK_KEY = "bible-bookmarks";
-  // 태블릿에서 북마크 목록을 핀으로 고정했는지(ADR-097 §7). "1"이면 고정. 기기의 화면에 맞춘 선택이라 동기화하지 않는다. 로컬 전용
-  const BOOKMARK_PINNED_KEY = "bible-bookmark-pinned";
   // 큰 화면의 패널마다 왼쪽에 둘지 오른쪽에 둘지(ADR-104 §6). {"bookmarks":"left"} 같은 객체. 기기의 화면에 맞춘 선택이라 동기화하지 않는다. 로컬 전용
   const PANEL_SIDES_KEY = "bible-panel-sides";
   const INSTALL_NUDGE_KEY = "bible-install-nudge";
@@ -382,21 +380,6 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   /** @param {import("../types.js").AudioPlayerPrefs} prefs */
   function saveAudioPlayerPrefs(prefs) {
     try { localStorage.setItem(AUDIO_PLAYER_KEY, JSON.stringify(prefs)); } catch { /* storage blocked: kept until reload */ }
-  }
-
-  // ── The tablet's bookmark list pin (ADR-097 §7) ──
-
-  /** @returns {boolean} whether the bookmark list is pinned as the right panel on this device */
-  function loadBookmarkPinned() {
-    try { return localStorage.getItem(BOOKMARK_PINNED_KEY) === "1"; } catch { return false; }
-  }
-
-  /** @param {boolean} on */
-  function saveBookmarkPinned(on) {
-    try {
-      if (on) localStorage.setItem(BOOKMARK_PINNED_KEY, "1");
-      else localStorage.removeItem(BOOKMARK_PINNED_KEY);
-    } catch { /* storage blocked: kept until reload */ }
   }
 
   // ── The large layout's panel sides (ADR-104 §6) ──
@@ -1083,7 +1066,6 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     loadAudioShow, saveAudioShow,
     loadAudioContinuous, saveAudioContinuous,
     loadAudioPlayerPrefs, saveAudioPlayerPrefs,
-    loadBookmarkPinned, saveBookmarkPinned,
     loadPanelSides, savePanelSide,
     loadFontSize, saveFontSize,
     loadSeasonBg, saveSeasonBg, saveLaunchPalette,

@@ -2373,7 +2373,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // `returnTo`: where focus goes back on closing — the profile button for the menu's 「설정」, the link itself for the
     // lectionary's link (ADR-092 §3).
     // It opens alone among the popovers that hang from the bars (#1131): the 글자 popover closes as any blocking open closes
-    // it (overlay.js `overOthers`); the chapter picker, the date picker and the tablet's bookmark popover are closed here.
+    // it (overlay.js `overOthers`); the chapter picker, the date picker and the bookmark popover are closed here.
     /** @param {boolean} [focusFirst] @param {HTMLElement | null} [returnTo] */
     function openSettings(focusFirst = false, returnTo = null) {
       if (settingsOverlay.isOpen) return;

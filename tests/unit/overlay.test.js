@@ -1098,6 +1098,40 @@ test("sidePanel: asSheet keeps the large layout's bottom sheet (the citations on
   assert.equal(panel.dataset.sideMode, undefined);
 });
 
+test("sidePanel: a right panel kept as the large layout's sheet closes the popover of another (#1147)", () => {
+  // The citations below two columns open as the sheet; a chip pressed from the keyboard gives the bookmark popover no
+  // press outside it, and the blocking sheet would leave it hanging beside it.
+  const env = makeEnv();
+  env.setViewport(1000, 800);
+  const { panel } = popoverPanel(env);
+  const list = env.createOverlay({ panel, sidePanel: { cover: false, popover: () => true } });
+  list.open();
+  assert.equal(list.sideMode, "popover");
+  const cite = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false, asSheet: () => true } });
+  cite.open();
+  assert.equal(cite.sideMode, null);
+  assert.equal(list.isOpen, false, "the popover closes");
+});
+
+test("sidePanel: a panel turning into the sheet under a dialog takes no focus from the dialog (#1147)", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  let narrow = false;
+  const cite = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false, asSheet: () => narrow } });
+  cite.open();
+  assert.equal(cite.sideMode, "dock");
+  const dialogPanel = new env.StubEl();
+  const dialog = env.createOverlay({ panel: dialogPanel });
+  dialog.open();
+  assert.equal(cite.isOpen, true, "a dialog leaves the panel open (ADR-097 §9)");
+  const field = new env.StubEl("input");
+  env.setActive(field);
+  narrow = true;
+  env.fireMedia();
+  assert.equal(cite.sideMode, null, "the sheet at once (ADR-097 §11)");
+  assert.equal(env.getActive(), field, "focus stays in the dialog");
+});
+
 test("staysOnNavigate: a route change keeps the panel open while it says so", () => {
   const env = makeEnv();
   env.setViewport(1280, 800);
@@ -1277,7 +1311,7 @@ test("sidePanel exit: a panel with its own closeTransition keeps it, and is iner
   assert.notEqual(sheet.inert, true);
 });
 
-// ── The tablet's bookmark popover: a right panel shown under its button (ADR-097 §7) ──
+// ── The bookmark popover: a right panel shown under its button below two columns (ADR-097 §7, ADR-105 §5) ──
 
 /** A panel whose classList and style record what overlay.js sets on it. */
 function popoverPanel(env) {
@@ -1400,7 +1434,7 @@ test("popover: a non-modal panel opened as a popover closes on a press outside, 
   env.document._dispatch("click", clickOn(outside, [outside]));
   assert.equal(ov.isOpen, true);
   ov.close();
-  // The tablet's bookmark popover and the picker: opening either closes the other.
+  // The bookmark popover and the picker: opening either closes the other.
   large = true;
   const { panel } = popoverPanel(env);
   const bm = env.createOverlay({ panel, sidePanel: { cover: false, popover: () => true } });
@@ -1459,25 +1493,25 @@ test("sidePanel popover: a low anchor lifts it to leave room, never over the top
   assert.equal(props["--popover-right"], undefined);
 });
 
-test("sidePanel popover: relayout makes the pinned list the panel and back; a resize switches without an entry", () => {
+test("sidePanel popover: an asked relayout turns the popover into the panel and back; a resize switches without an entry", () => {
   const env = makeEnv();
   env.setViewport(1180, 820);
   const { panel, cls } = popoverPanel(env);
-  let pinned = false;
-  const ov = env.createOverlay({ panel, sidePanel: { cover: false, popover: () => !pinned } });
+  let asPanel = false;
+  const ov = env.createOverlay({ panel, sidePanel: { cover: false, popover: () => !asPanel } });
   ov.open();
   env.flushRaf();
   assert.equal(ov.sideMode, "popover");
 
-  pinned = true;
-  ov.relayout({ animate: true });   // the pin
+  asPanel = true;
+  ov.relayout({ animate: true });   // asked by the reader
   assert.equal(ov.sideMode, "dock");
   assert.ok(env.classes.has("side-docked"));
   assert.ok(!cls.has("side-panel-instant"), "the panel comes in as on an open");
   assert.equal(env.document._listenerCount("pointerup"), 0, "the panel stays on a press beside it");
   assert.equal(env.document._listenerCount("pointerdown"), 0);
 
-  pinned = false;
+  asPanel = false;
   env.fireMedia();   // a resize that turns it back (the window under 1092px, here asked again)
   assert.equal(ov.sideMode, "popover");
   assert.ok(!env.classes.has("side-docked"));
