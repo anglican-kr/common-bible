@@ -1,7 +1,7 @@
 ---
 date: 2026-12-24
 branch: fix/settings-popover-close-1131
-pr:
+pr: 1149
 title: "fix: 설정 팝오버의 머리에 닫기 단추를 되살리기"
 ---
 
