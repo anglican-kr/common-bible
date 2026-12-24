@@ -44,7 +44,7 @@ import { preloadOffice, isOfficeLoaded, findOffice } from "./office-engine.js";
 
 const {
   _$, el, clearNode, HEADER_ICON_PATHS, SCROLL_ANCHORING, focusSpotOf, restoreFocusSpot, headerIcon,
-  isModifiedClick, isSmallLayout, LARGE_LAYOUT_QUERY, SHEET_INERT_SELECTORS, DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger,
+  isModifiedClick, isSmallLayout, LARGE_LAYOUT_QUERY, roomBesidePanels, SHEET_INERT_SELECTORS, DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger,
 } = window.appHelpers;
 // barBottom: 상단 바의 아래쪽(화면 위에서 잰 값). onBarResize: 상단 바의 크기가 바뀔 때마다 부른다.
 const { barBottom, onBarResize, scrollUnderBar } = window.appBars;
@@ -2214,8 +2214,10 @@ function saveTopMonth(list) {
 const PEEK_OPEN_MS = 300;
 /** 마우스가 칸을 벗어난 뒤 닫기까지, 창이 열린 동안 다른 칸으로 옮긴 뒤 바꾸기까지(ms). 칸 사이의 틈을 지나는 동안 창이 깜박이지 않게 한다. */
 const PEEK_CLOSE_MS = 150;
-/** 창과 화면 가장자리, 요일 머리 사이(px). */
+/** 창과 화면 가장자리, 요일 머리, 열린 옆 패널 사이(px). */
 const PEEK_GAP_PX = 8;
+/** 칸의 양옆 모두 창이 들어가지 않을 때 넓은 쪽에 맞춰 좁히는 가장 좁은 폭(rem). 이보다 좁으면 줄이 너무 잘게 꺾여 칸을 덮는다. */
+const PEEK_MIN_REM = 16;
 
 /**
  * 월간 표에 미리 보기를 단다. 창은 표의 루트 안에 하나를 두고 화면에 고정한 자리에 그린다(스크롤하면 칸을 따라 옮긴다).
@@ -2238,18 +2240,40 @@ function attachPeek(list, signal) {
   const place = () => {
     if (!shownFor || peek.hidden) return;
     const cell = shownFor.getBoundingClientRect();
-    const box = peek.getBoundingClientRect();
+    const rows = (root.querySelector(".cal-week-rows") ?? root).getBoundingClientRect();
     const vw = document.documentElement.clientWidth;
-    const top = barBottom() + weekHeadHeight(root);
-    // 칸에 붙인다. 어느 칸의 창인지 보이게 한다
-    let left = cell.right - 1;
-    if (left + box.width > vw - PEEK_GAP_PX) left = cell.left + 1 - box.width;
-    left = Math.max(PEEK_GAP_PX, left);
-    let y = Math.max(cell.top, top + PEEK_GAP_PX);
-    if (y + box.height > window.innerHeight - PEEK_GAP_PX) y = Math.max(top + PEEK_GAP_PX, window.innerHeight - PEEK_GAP_PX - box.height);
+    // 캘린더 영역(#1153): 주의 줄(`.cal-week-rows`)의 좌우 끝 안, 고정된 요일 머리의 아래부터 표의 아래 끝까지다. 창의 가장자리와 열린 옆
+    // 패널(helpers.js `roomBesidePanels`)에서는 8px 떨어진다. 창은 이 영역보다 넓거나 높아지지 않는다
+    const { left: lo, right: hi } = roomBesidePanels(cell.left + cell.width / 2,
+      Math.max(rows.left, PEEK_GAP_PX), Math.min(rows.right, vw - PEEK_GAP_PX), PEEK_GAP_PX);
+    const top = Math.max(rows.top, barBottom() + weekHeadHeight(root) + PEEK_GAP_PX);
+    const bottom = Math.min(rows.bottom, window.innerHeight - PEEK_GAP_PX);
+    peek.style.maxWidth = `${Math.max(0, Math.floor(hi - lo))}px`;
+    peek.style.maxHeight = `${Math.max(0, Math.floor(bottom - top))}px`;
+    // 칸에 붙인다. 어느 칸의 창인지 보이게 한다. 오른쪽에 자리가 없으면 왼쪽이다. 양쪽 모두 모자라면(좁은 영역, 큰 글자) 넓은 쪽의 폭으로 창을
+    // 좁힌다. 그 폭이 `PEEK_MIN_REM`보다 좁으면 좁히지 않고 영역의 왼쪽 끝에 두어 칸을 덮는다
+    const width = peek.getBoundingClientRect().width;
+    const roomRight = hi - (cell.right - 1);
+    const roomLeft = cell.left + 1 - lo;
+    const minWidth = PEEK_MIN_REM * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+    let left = lo;
+    if (width <= roomRight) left = cell.right - 1;
+    else if (width <= roomLeft) left = cell.left + 1 - width;
+    else if (Math.max(roomRight, roomLeft) >= minWidth) {
+      const right = roomRight >= roomLeft;
+      peek.style.maxWidth = `${Math.floor(right ? roomRight : roomLeft)}px`;
+      left = right ? cell.right - 1 : lo;
+    }
+    const box = peek.getBoundingClientRect();
+    left = Math.max(lo, Math.min(left, hi - box.width));
+    let y = Math.max(cell.top, top);
+    if (y + box.height > bottom) y = Math.max(top, bottom - box.height);
     peek.style.left = `${Math.round(left)}px`;
     peek.style.top = `${Math.round(y)}px`;
   };
+  // 옆 패널이 들어오거나 나가 표가 옮겨 가는 동안(overlay.js `layout:change`, 0.25-0.4초) 표에 transform이 있어, 화면에 고정해 그리는 창의
+  // 자리가 어긋난다. 그동안은 열지 않고, 열려 있던 창은 `layout:change`에 닫는다
+  const sliding = () => !!root.closest("main#app")?.getAnimations?.().some((a) => a.playState === "running");
   const hide = () => {
     clearTimeout(openTimer);
     clearTimeout(closeTimer);
@@ -2262,7 +2286,7 @@ function attachPeek(list, signal) {
   const show = (cell) => {
     clearTimeout(openTimer);
     clearTimeout(closeTimer);
-    if (shownFor === cell || cell === dismissed || !cell.isConnected) return;
+    if (shownFor === cell || cell === dismissed || !cell.isConnected || sliding()) return;
     const row = cell.dataset.date ? list.rowOf(cell.dataset.date) : null;
     if (!row) {
       hide();
@@ -2326,6 +2350,7 @@ function attachPeek(list, signal) {
   }, { capture: true, signal });
   window.addEventListener("scroll", () => { if (shownFor) requestAnimationFrame(place); }, { passive: true, signal });
   window.addEventListener("resize", hide, { passive: true, signal });
+  window.addEventListener("layout:change", hide, { signal });
   signal.addEventListener("abort", hide);
 }
 

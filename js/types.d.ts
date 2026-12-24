@@ -1743,6 +1743,10 @@ export interface AppHelpers {
   // Two columns (ADR-097 §4) — a large layout at least 1180px wide, where an open right panel stands beside the screen.
   TWO_COLUMN_QUERY: string;
   isTwoColumn: () => boolean;
+  // The span [left, right] across the window narrowed to what open side panels (dock, float, popover) leave around x, each
+  // kept gap away (ADR-104, #1143, #1153). The note tooltip and the month table's preview stay inside it.
+  roomBesidePanels: (x: number, left: number, right: number, gap: number,
+    panels?: ReadonlyArray<{ left: number, right: number, width: number }>) => { left: number, right: number };
   // 큰 화면의 떠 있는 오른쪽 패널을 스크립트로 만든다: 제목과 「닫기」의 머리, 그 아래 스크롤하는 몸통(ADR-097 §3). 설정과 프로필 편집이 쓴다.
   buildSidePanel: (o: { className: string, title: string, id: string, onClose: () => void }) =>
     { panel: HTMLElement, head: HTMLElement, body: HTMLElement, close: HTMLButtonElement };
