@@ -1321,6 +1321,8 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     // side, and leaves it open on the other where both fit (ADR-104 §2).
     if (!window.appHelpers.isLargeLayout() || !window.appHelpers.isTwoColumn()) window.closePropersSheet?.();
     _citeSheetOverlay.open(returnFocusEl);
+    document.getElementById("cite-sheet-move")?.setAttribute("aria-label", `${titleEl.textContent} 옮기기`);
+    _placeFloat(sheet, returnFocusEl);
     _revealChip(sheet, returnFocusEl);
     _updateSheetHeader();
 
@@ -1363,13 +1365,112 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
    * @param {HTMLElement | null} chip
    */
   function _revealChip(sheet, chip) {
-    if (!chip || !chip.isConnected || !_shownAsSheet(sheet)) return;
+    // The phone's sheet only (사용자 결정 2026-12-24): the large layout's floating panel opens over the text instead
+    if (!chip || !chip.isConnected || !_shownAsSheet(sheet) || window.appHelpers.isLargeLayout()) return;
     _syncSheetRoom(sheet);
     const sheetTop = sheet.offsetTop;
     const over = chip.getBoundingClientRect().bottom - (sheetTop - CHIP_GAP);
     if (over <= 0) return;
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     window.scrollBy({ top: over, behavior: reduce ? "instant" : "smooth" });
+  }
+
+  // ── The large layout's floating panel goes where it leaves the chip in view (ADR-105 §5, #1169) ──
+  // Below two columns the citations float at the bottom (css/style.css). A chip the panel would cover there opens it at the
+  // top, under the title row, instead (사용자 결정 2026-12-24): no room below the chapter and no scroll there. The handle at
+  // the head's start drags it up or down (it lands on the nearer half), a press sends it to the other side, and the arrow
+  // keys move it. The PM's defaults, awaiting the user (#1169): the place holds while it is open and the next open goes by
+  // the chip again; a chip pressed while open that the panel covers sends it across; where it covers the chip on both
+  // sides (a low window, a chip in the middle) it stands where it covers less.
+
+  /** Whether the citations stand as the large layout's floating panel now. @param {HTMLElement} sheet */
+  function _floating(sheet) {
+    return window.appHelpers.isLargeLayout() && _shownAsSheet(sheet);
+  }
+
+  /** Put the panel at the top or the bottom and return its top there. @param {HTMLElement} sheet @param {"top" | null} at */
+  function _floatTopAt(sheet, at) {
+    if (at) sheet.dataset.at = at;
+    else delete sheet.dataset.at;
+    return sheet.offsetTop;
+  }
+
+  /**
+   * Place the floating panel for the chip it was opened from: where it is now (the bottom on a fresh open) unless it covers
+   * the chip there, then across if that covers it less.
+   * @param {HTMLElement} sheet
+   * @param {HTMLElement | null} chip
+   */
+  function _placeFloat(sheet, chip) {
+    if (!_floating(sheet)) return;
+    _syncSheetRoom(sheet);   // the floating player bar's height: the panel stands clear of it
+    const now = sheet.dataset.at === "top" ? "top" : null;
+    if (!chip || !chip.isConnected) return;
+    const r = chip.getBoundingClientRect();
+    const h = sheet.offsetHeight;
+    /** How much of the chip (and the gap around it) the panel covers there. @param {"top" | null} at */
+    const covered = (at) => {
+      const top = _floatTopAt(sheet, at);
+      return Math.max(0, Math.min(r.bottom + CHIP_GAP, top + h) - Math.max(r.top - CHIP_GAP, top));
+    };
+    const here = covered(now);
+    const other = now ? null : "top";
+    _floatTopAt(sheet, here > 0 && covered(other) < here ? other : now);
+  }
+
+  /** Move the floating panel to the top or the bottom and say so. @param {HTMLElement} sheet @param {"top" | null} at */
+  function _moveFloat(sheet, at) {
+    const was = sheet.dataset.at === "top" ? "top" : null;
+    _floatTopAt(sheet, at);
+    if (was === at) return;
+    const name = document.getElementById("cite-sheet-title")?.textContent || "인용된 구절";
+    window.announce?.(`${name}을 ${at ? "위로" : "아래로"} 옮겼습니다.`);
+  }
+
+  /** The handle: drag, press and the arrow keys (as the floating player bar's, ADR-100 §5). @param {HTMLElement} sheet */
+  function _initFloatMove(sheet) {
+    const move = document.getElementById("cite-sheet-move");
+    if (!move) return;
+    let dragged = false;
+    move.addEventListener("pointerdown", (e) => {
+      if (!_floating(sheet) || e.button !== 0) return;
+      const startY = e.clientY;
+      let dragging = false;
+      move.setPointerCapture?.(e.pointerId);
+      /** @param {PointerEvent} ev */
+      const onMove = (ev) => {
+        const dy = ev.clientY - startY;
+        if (!dragging && Math.abs(dy) < 6) return;
+        dragging = true;
+        sheet.classList.add("cite-sheet-dragging");
+        sheet.style.translate = `0 ${dy}px`;
+      };
+      const onEnd = () => {
+        move.removeEventListener("pointermove", onMove);
+        move.removeEventListener("pointerup", onEnd);
+        move.removeEventListener("pointercancel", onEnd);
+        if (!dragging) return;
+        // The click this pointerup fires is not a press.
+        dragged = true;
+        setTimeout(() => { dragged = false; }, 0);
+        const box = sheet.getBoundingClientRect();
+        sheet.classList.remove("cite-sheet-dragging");
+        sheet.style.translate = "";
+        _moveFloat(sheet, box.top + box.height / 2 < window.innerHeight / 2 ? "top" : null);
+      };
+      move.addEventListener("pointermove", onMove);
+      move.addEventListener("pointerup", onEnd);
+      move.addEventListener("pointercancel", onEnd);
+    });
+    move.addEventListener("click", () => {
+      if (dragged || !_floating(sheet)) return;
+      _moveFloat(sheet, sheet.dataset.at === "top" ? null : "top");
+    });
+    move.addEventListener("keydown", (e) => {
+      if (!_floating(sheet) || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+      e.preventDefault();
+      _moveFloat(sheet, e.key === "ArrowUp" ? "top" : null);
+    });
   }
 
   // Lifecycle (hidden toggle, rootClass remove, focus-trap cleanup, focus
@@ -1416,6 +1517,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
             panel.classList.remove("cite-sheet-closing");
             panel.style.height = "";
             panel.style.width = "";
+            delete panel.dataset.at;   // the next open places the floating panel by its chip again (#1169)
           };
           panel.addEventListener("animationend", done, { once: true });
           _citeSheetCloseTimer = setTimeout(done, 500); // fallback, past the large layout's 0.4s slide
@@ -1436,6 +1538,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     backBtn?.addEventListener("click", backToList);
     _initSheetDrag();
     _initSheetResize();
+    if (sheet) _initFloatMove(sheet);
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {

@@ -483,6 +483,8 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   html.vv-shifted #audio-bar { translate: -50% var(--vv-bottom-shift); }
   html.vv-shifted #audio-sheet[data-place="float"]:not([data-at]) { translate: -50% var(--vv-bottom-shift); }
   html.vv-shifted #audio-sheet[data-place="float"][data-at="top"] { translate: -50% var(--vv-shift); }
+  html.vv-shifted #cite-sheet:not([data-side-mode]):not([data-at]) { translate: 0 var(--vv-bottom-shift); }
+  html.vv-shifted #cite-sheet:not([data-side-mode])[data-at="top"] { translate: 0 var(--vv-shift); }
   html.vv-shifted #audio-sheet[data-place="float"][data-at="free"],
   html.vv-shifted #audio-sheet[data-place="dock"] { translate: 0 var(--vv-shift); }
 }
@@ -2332,10 +2334,6 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 /* 큰 화면에서는 화면을 밀어 내는 패널이 없다. 달력과 장 고르기 패널은 팝오버라 밀지 않는다(calendar.js, views.js, ADR-099 §3) */
 /* main#app's margin-bottom: the room under the citations sheet (below, #1168) */
 main#app { transition: transform var(--duration-base) ease-in, margin-bottom var(--duration-base) ease-in; }
-/* The large layout's floating citations panel leaves over --duration-slow: the room shrinks with it */
-@media (min-width: 700px) and (min-height: 600px) {
-  main#app { transition: transform var(--duration-base) ease-in, margin-bottom var(--duration-slow) ease-in; }
-}
 .drop-backing { transition: transform var(--duration-base) ease-in; }
 #lect-tabs-slot { transition: transform var(--duration-base) ease-in, box-shadow var(--duration-fast) ease; }
 html.drop-push main#app,
@@ -5772,15 +5770,17 @@ a.search-page:active,
   padding: var(--space-8) var(--space-4) var(--space-4);
 }
 
-/* While the citations stand as the bottom sheet, the chapter has room below it as tall as the sheet (citations.js
+/* While the citations stand as the phone's bottom sheet, the chapter has room below it as tall as the sheet (citations.js
    `--cite-sheet-room`), so a chip pressed under the sheet, even on the last line, can come up above it (ADR-022 §6,
-   #1168). Not beside the text (a panel). It follows a drag at once; on a close it shrinks while the sheet slides down,
+   #1168). The phone only (사용자 결정 2026-12-24): the large layout's floating panel opens over the text instead (#1169). It follows a drag at once; on a close it shrinks while the sheet slides down,
    so near the chapter's end the text comes down with the sheet instead of jumping (the transition is main#app's, with
    the drop-down calendar's push above; reduced motion turns both off there). A margin, not padding: #app's bottom padding already makes room for the tab bar
    and the audio bar. */
-html.cite-sheet-open:has(#cite-sheet:not([data-side-mode])) main#app {
-  margin-bottom: var(--cite-sheet-room, 0px);
-  transition-property: transform;
+@media not all and (min-width: 700px) and (min-height: 600px) {
+  html.cite-sheet-open:has(#cite-sheet:not([data-side-mode])) main#app {
+    margin-bottom: var(--cite-sheet-room, 0px);
+    transition-property: transform;
+  }
 }
 
 /* ── 홈 (ADR-090 §5, ADR-088 §2) ──────────────────────────────────────────────
@@ -7006,9 +7006,22 @@ body.cites-shown .note-anchor--variant:focus-visible {
     background: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
     --bg: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
   }
-  html:has(#audio-sheet[data-place="float"]:not([hidden]):not([data-at])) #cite-sheet:not([data-side-mode]) {
+  html:has(#audio-sheet[data-place="float"]:not([hidden]):not([data-at])) #cite-sheet:not([data-side-mode]):not([data-at]) {
     --cite-float-lift: calc(var(--player-float-h, 0px) + var(--side-panel-gap));
   }
+  /* Over the chip it was opened from, or moved there (citations.js `_placeFloat`): under the title row, where the floating
+     player bar stands when put at the top, and under that bar when it is there (사용자 결정 2026-12-24, #1169). */
+  #cite-sheet:not([data-side-mode])[data-at="top"] {
+    top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap) + var(--cite-float-drop, 0px));
+    bottom: auto;
+    --player-enter: translateY(calc(-1 * var(--space-3)));
+  }
+  html:has(#audio-sheet[data-place="float"][data-at="top"]:not([hidden])) #cite-sheet:not([data-side-mode])[data-at="top"] {
+    --cite-float-drop: calc(var(--player-float-h, 0px) + var(--side-panel-gap));
+  }
+  /* The handle moves it up and down: shown only on the floating panel (the panel's own handle is overlay.js's) */
+  #cite-sheet:not([data-side-mode]) #cite-sheet-move { display: flex; cursor: grab; touch-action: none; }
+  #cite-sheet.cite-sheet-dragging #cite-sheet-move { cursor: grabbing; }
   #cite-sheet:not([data-side-mode]):not([hidden]):not(.cite-sheet-closing) {
     animation: player-float-in var(--duration-base) var(--ease-out) both;
   }
@@ -7016,6 +7029,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
     animation: player-out var(--duration-slow) ease-in both;
   }
 }
+#cite-sheet-move { display: none; }
+#cite-sheet-move svg { width: 1.25rem; height: 1.25rem; }
 /* Reduced motion: no motion here either (the phone's sheet has none there already) */
 @media (prefers-reduced-motion: reduce) {
   #cite-sheet:not([data-side-mode]):not([hidden]):not(.cite-sheet-closing),

@@ -77,6 +77,12 @@ def _citations_bottom(width, height):
     return height - 12 if _large(width, height) else height
 
 
+def _chip_near_top(page):
+    """Scroll the first chip to 150px from the top: a chip the bottom panel leaves in view."""
+    page.evaluate("() => { const c = document.querySelector('.cite-chip'); window.scrollBy({ top: c.getBoundingClientRect().top - 150, behavior: 'instant' }); }")
+    page.wait_for_timeout(200)
+
+
 def _mode(page, selector):
     return page.evaluate("(s) => document.querySelector(s)?.dataset.sideMode ?? null", selector)
 
@@ -372,8 +378,9 @@ def test_citations_open_as_sheet_below_two_columns_and_as_panel_otherwise(browse
     """⑦ 두 열이 아닌 창(1180px 아래)은 방향에 상관없이 아래의 시트, 두 열에서는 덮지 않는 패널."""
     ctx = _ctx(browser, width, height)
     page = ctx.new_page()
-    page.goto(f"{BASE}/matt/16")
+    page.goto(f"{BASE}/matt/21")   # its first chip can scroll to the top (#1169)
     page.wait_for_selector(".cite-chip", timeout=10_000)
+    _chip_near_top(page)   # the floating panel then stands at the bottom (#1169)
     page.click(".cite-chip")
     page.wait_for_selector(f"{CITE}:not([hidden])")
     page.wait_for_timeout(400)
@@ -421,6 +428,7 @@ def test_the_citations_sheet_is_lower_on_the_large_layout(browser, width, height
     page = ctx.new_page()
     page.goto(f"{BASE}/matt/21")
     page.wait_for_selector(".cite-chip", timeout=10_000)
+    _chip_near_top(page)   # the floating panel then stands at the bottom (#1169)
     page.click(".cite-chip")
     page.wait_for_selector(f"{CITE}:not([hidden])")
     page.wait_for_timeout(500)
@@ -446,8 +454,9 @@ def test_open_citations_turn_into_the_sheet_below_two_columns_and_back(browser):
     그대로이고 폭만 바뀐다(ADR-105 §5, 2026-12-24부터)."""
     ctx = _ctx(browser, 1280, 800)
     page = ctx.new_page()
-    page.goto(f"{BASE}/matt/16")
+    page.goto(f"{BASE}/matt/21")   # its first chip can scroll to the top (#1169)
     page.wait_for_selector(".cite-chip", timeout=10_000)
+    _chip_near_top(page)   # the floating panel then stands at the bottom (#1169)
     page.click(".cite-chip")
     page.wait_for_selector(f"{CITE}:not([hidden])")
     page.wait_for_timeout(400)

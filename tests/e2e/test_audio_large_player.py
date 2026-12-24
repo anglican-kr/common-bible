@@ -477,20 +477,36 @@ def test_두_열이_아닌_창의_인용_시트는_오른쪽에_붙인_플레이
 
 
 def test_두_열이_아닌_창의_인용된_구절은_아래의_바_위에_12px_떨어져_선다(browser):
-    """창 1000×800에서 떠 있는 플레이어 바가 아래에 있으면, 아래에 떠 있는 패널로 연 인용된 구절은 바 위에 12px 떨어져 선다. 누른
-    칩이 가리지 않게 두는 아래 여백도 바까지 센다(ADR-105 §5, ADR-022 §6, #1169). 바를 위로 옮기면 패널은 아래 간격 그대로다."""
-    ctx, page = _open(browser, viewport={"width": 1000, "height": 800}, path="matt/16")
-    page.evaluate("() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })")
+    """창 1000×800에서 떠 있는 플레이어 바가 아래에 있으면, 아래에 떠 있는 패널로 연 인용된 구절은 바 위에 12px 떨어져 선다. 위에
+    뜬 패널은 위에 둔 바 아래에 12px 떨어져 선다(ADR-105 §5, #1169, PM의 기본값). 큰 화면에는 본문 아래 여백이 없다."""
+    ctx, page = _open(browser, viewport={"width": 1000, "height": 800}, path="matt/21")
+    page.evaluate("() => { const c = document.querySelector('.cite-chip'); window.scrollBy({ top: c.getBoundingClientRect().top - 150, behavior: 'instant' }); }")
     page.wait_for_timeout(200)
     page.locator(".cite-chip").first.click()
     page.wait_for_selector("#cite-sheet:not([hidden])")
     page.wait_for_timeout(800)
     bar, panel = _box(page, SHEET), _box(page, "#cite-sheet")
     assert abs((bar["top"] - 12) - panel["bottom"]) <= 1, (bar, panel)
-    room = page.evaluate("() => parseFloat(getComputedStyle(document.getElementById('app')).marginBottom)")
-    assert abs(room - (800 - panel["top"])) <= 1, (room, panel)
-    chip = page.evaluate("() => document.querySelector('.cite-chip').getBoundingClientRect().bottom")
-    assert chip <= panel["top"] - 10, (chip, panel)
+    assert page.evaluate("() => parseFloat(getComputedStyle(document.getElementById('app')).marginBottom)") == 0
+    ctx.close()
+
+
+def test_위에_둔_바가_있으면_위에_뜬_인용된_구절은_그_아래에_12px_떨어져_선다(browser):
+    """태블릿(가로로 든 아이패드 mini)에서 손잡이를 눌러 바를 위에 두고 화면 아래쪽의 칩을 누르면, 패널은 위에 떠서 바 아래에 12px 떨어져
+    선다(ADR-105 §5, #1169, PM의 기본값)."""
+    ctx, page = _open(browser, viewport={"width": 1133, "height": 744}, touch=True, path="matt/21")
+    page.locator(MOVE).click()
+    expect(page.locator(SHEET)).to_have_attribute("data-at", "top")
+    page.wait_for_timeout(400)
+    # A chip low on the screen: the bottom panel would cover it, the top one under the bar leaves it in view
+    page.evaluate("() => { const c = document.querySelectorAll('.cite-chip')[3]; window.scrollBy({ top: c.getBoundingClientRect().top - 600, behavior: 'instant' }); }")
+    page.wait_for_timeout(200)
+    assert abs(page.evaluate("() => document.querySelectorAll('.cite-chip')[3].getBoundingClientRect().top") - 600) <= 2
+    page.locator(".cite-chip").nth(3).click()
+    page.wait_for_selector("#cite-sheet[data-at='top']:not([hidden])")
+    page.wait_for_timeout(500)
+    bar, panel = _box(page, SHEET), _box(page, "#cite-sheet")
+    assert abs((bar["bottom"] + 12) - panel["top"]) <= 1, (bar, panel)
     ctx.close()
 
 
