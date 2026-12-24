@@ -29,6 +29,7 @@ title: "feat: 전례독서를 그날 읽은 기록의 형식과 병합"
 - PR 전 리뷰(서브에이전트, 입력 경우마다 재현): 병합, 형식 검사, `weekLabel`의 글, 실제 2.4.x 병합(`origin/dev`의 `store-v2.js`) 뒤의 복구, 시간대 넷(뉴욕, 로드하우, 아피아, 서울)에서 800일의 `weekOf`를 확인했다. 지적은 위의 `weekOf` 두 건(Minor)뿐이었다.
 - `npm run typecheck`: 통과.
 - 옛 버전의 병합은 지금 소스에서 `offices`를 아는 필드와 병합에서 뺀 사본을 vm으로 읽어 만들었다. 그 사본이 두 사본 가운데 하나를 통째로 고르는 것(12-24가 빠짐)을 먼저 확인하고, 새 병합이 그 결과를 다른 새 버전 기기의 사본과 합쳐 날짜를 모두 되찾는 것을 확인했다.
+- PR 뒤 `/code-review high --fix --include-pre-existing`: 지적 0건(1회차).
 - 화면이 바뀌지 않아 e2e는 돌리지 않았다.
 - 앱 배포는 `js/`를 디렉터리로 담는다(설계 §11이 가리킨 `scripts/deploy-manifest.txt`는 이 저장소에 없다). `tests/unit/strip_deploy.test.js`가 배포하는 JS 목록에 새 파일이 드는 것을 확인했다.
 
