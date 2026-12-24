@@ -395,7 +395,7 @@ def test_book_list_has_no_title_row_and_its_list_button_is_in_the_top_bar(browse
     page.wait_for_selector(".book-list", timeout=20_000)   # 큰 화면에는 구분 탭이 없다(ADR-099 §5)
     page.wait_for_timeout(200)
     assert _box(page, "#page-title")["width"] <= 1
-    assert page.locator("#page-title").inner_text().strip().startswith("공동번역성서")
+    assert page.locator("#page-title").inner_text().strip().startswith("성서")
     btn = page.locator("#header-list-slot .title-bookmark-btn")
     assert btn.is_visible()
     assert _box(page, "#header-list-slot .title-bookmark-btn")["right"] <= _box(page, "#settings-anchor .profile-btn")["left"]
