@@ -739,25 +739,65 @@ def _space_plays(page):
 
 
 @pytest.mark.parametrize("viewport", [{"width": 1280, "height": 800}, {"width": 1024, "height": 768}])
-def test_큰_화면에서_글자_패널이_열린_채_단축키가_동작하고_패널은_열린_채로_있다(browser, viewport):
-    """글자 패널은 뒤를 막지 않는다(`modal: false`, ADR-101 §6). 열린 채 「/」는 위 막대의 검색 창으로, 「?」는 검색 방법으로 간다. 패널
-    안의 단추에 포커스가 있어도 「/」가 동작한다. 스페이스 키는 재생을 바꾼다. 그동안 패널은 열린 채로 있다(ADR-091 §8, #1065)."""
+def test_큰_화면에서_글자_팝오버가_열린_채_단축키가_동작하고_검색_창으로_가면_팝오버가_닫힌다(browser, viewport):
+    """글자 팝오버는 뒤를 막지 않는다(`modal: false`, ADR-101 §6). 열린 채 스페이스 키는 재생을 바꾸고 팝오버는 열린 채로 있다. 「/」와 「?」는
+    위 막대의 검색 창으로 가고(ADR-091 §8, #1065), 초점이 위 막대로 가면 팝오버는 닫힌다. 그 아래로 내려오는 검색 도우미를 가리지 않게 한다.
+    초점은 검색 창에 남는다. 팝오버 안의 단추에 초점이 있어도 같다."""
     ctx, page = _open_type_panel_with_audio(browser, viewport, False)
     assert page.locator("#type-sheet").get_attribute("data-side-mode") == "popover"
-    for key, row in (("/", ".search-book-row"), ("?", ".search-guide-head")):
-        page.evaluate("() => document.activeElement?.blur()")
-        page.locator("body").press(key)
-        assert page.evaluate("document.activeElement.id") == "search-input"
-        page.wait_for_selector(f"#search-panel:not([hidden]) {row}", timeout=5_000)
-        assert _type_open(page)
-    page.evaluate("() => document.activeElement?.blur()")
-    page.locator("#type-sheet-close").focus()
-    page.keyboard.press("/")
-    assert page.evaluate("document.activeElement.id") == "search-input"
-    assert _type_open(page)
     assert _space_plays(page)
     assert _type_open(page)
+    for key, row, from_panel in (("/", ".search-book-row", False), ("?", ".search-guide-head", True)):
+        if not _type_open(page):
+            page.keyboard.press("Escape")   # the search helper
+            page.locator("#page-title > .title-type-btn").click()
+            page.wait_for_function("() => document.activeElement?.id === 'type-sheet-close'")
+            page.wait_for_timeout(300)
+        if from_panel:
+            page.locator("#type-sheet-close").focus()
+        else:
+            page.evaluate("() => document.activeElement?.blur()")
+        page.keyboard.press(key)
+        assert page.evaluate("document.activeElement.id") == "search-input"
+        page.wait_for_selector(f"#search-panel:not([hidden]) {row}", timeout=5_000)
+        page.locator("#type-sheet").wait_for(state="hidden")
+        assert page.evaluate("document.activeElement.id") == "search-input"
     assert page.evaluate("() => location.pathname") == "/gen/12"
+    ctx.close()
+
+
+@pytest.mark.parametrize("panel", ["bookmark", "settings"])
+def test_오른쪽_패널_위의_글자_팝오버는_Esc가_먼저_닫고_다음_Esc가_패널을_닫는다(browser, panel):
+    """글자 팝오버는 열린 오른쪽 패널 위에 뜨므로 맨 위의 층이다(ADR-101 §6). Esc 한 번은 팝오버만 닫고 패널은 그대로 두며(초점은 글자 단추로
+    돌아간다), 다음 Esc가 패널을 닫는다. 북마크 패널은 초점이 패널 안에 있어도 한 번의 Esc가 두 층을 닫지 않는다. 북마크 패널은 초점이 패널
+    밖에 있으면 Esc로 닫히지 않으므로(ADR-097 §9) 둘째 Esc는 패널 안에서 누른다."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/gen/1")
+    wait_app_ready(page)
+    if panel == "bookmark":
+        page.click("#page-title .title-bookmark-btn")
+        sel = "#bookmark-drawer"
+    else:
+        page.click("#settings-anchor .profile-btn")
+        page.click("#profile-menu .profile-menu-item:has-text('설정')")
+        sel = ".settings-popover:not(.profile-edit-popover)"
+    page.wait_for_selector(f"{sel}[data-side-mode='dock']:not([hidden])")
+    page.wait_for_timeout(450)
+    page.click("#page-title > .title-type-btn")
+    page.wait_for_function("() => document.activeElement?.id === 'type-sheet-close'")
+    page.wait_for_timeout(300)
+    if panel == "bookmark":
+        page.locator("#bookmark-drawer-close").focus()
+    page.keyboard.press("Escape")
+    page.locator("#type-sheet").wait_for(state="hidden")
+    assert page.locator(sel).is_visible()
+    assert page.evaluate("() => document.activeElement.classList.contains('title-type-btn')")
+    if panel == "bookmark":
+        page.locator("#bookmark-drawer-close").focus()
+    page.keyboard.press("Escape")
+    page.locator(sel).wait_for(state="hidden")
     ctx.close()
 
 

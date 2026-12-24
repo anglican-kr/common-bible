@@ -1476,3 +1476,20 @@ test("sidePanel popover overOthers: opens over an open right panel and leaves it
   bookmark.open();
   assert.equal(type.isOpen, false, "a right panel opened over it closes it");
 });
+
+test("sidePanel popover overOthers: closes another popover, and a blocking overlay opened over it closes it (ADR-101 §6)", () => {
+  const env = makeEnv();
+  env.setViewport(1133, 744);
+  const type = env.createOverlay({ panel: popoverPanel(env).panel, sidePanel: { popover: () => true, overOthers: true } });
+  const list = env.createOverlay({ panel: popoverPanel(env).panel, sidePanel: { cover: false, popover: () => true } });
+  const picker = env.createOverlay({ panel: new env.StubEl(), modal: true });
+  const bookmark = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false } });
+  list.open();
+  type.open();
+  assert.equal(list.isOpen, false, "two popovers would hang from neighbouring buttons");
+  bookmark.open();
+  type.open();
+  picker.open();
+  assert.equal(type.isOpen, false, "the date picker over it closes it");
+  assert.equal(bookmark.isOpen, true, "a right panel stays under a dialog (ADR-097 §9)");
+});

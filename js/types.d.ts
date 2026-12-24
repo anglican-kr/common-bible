@@ -1821,7 +1821,8 @@ export type SidePanelMode = "dock" | "float" | "cover" | "popover";
 
 export interface OverlayController {
   open: (returnFocusEl?: HTMLElement | null) => void;
-  close: () => void;
+  // `fromOutside`: 바깥 누르기처럼 닫는다. 초점이 이미 다른 곳으로 갔으면 여는 단추로 돌려주지 않는다(ADR-097 §9).
+  close: (opts?: { fromOutside?: boolean }) => void;
   // 열린 오른쪽 패널의 방식을 지금의 조건으로 다시 정한다. `animate`는 사용자가 바꾼 때(북마크 목록의 핀, ADR-097 §7)라 화면과 패널이 움직인다.
   relayout: (opts?: { animate?: boolean }) => void;
   readonly isOpen: boolean;
@@ -2470,6 +2471,8 @@ declare global {
     closePropersSheet?: () => boolean;
     /** 글자 패널을 닫는다(type-panel.js, ADR-101 §6). 열려 있지 않으면 false다. app.js의 Esc 차례가 부른다. */
     closeTypePanel?: () => boolean;
+    /** 큰 화면의 글자 팝오버가 열려 있는지(type-panel.js, ADR-101 §6). Esc를 받는 다른 층이 팝오버에 먼저 양보한다. */
+    typePopoverOpen?: () => boolean;
     /** 판이 열린 채 다시 그린 상단 바의 새 단추를 판의 단추로 삼는다(calendar.js `adoptPickerTrigger`). 캘린더 모듈을 받기 전에는 없다. */
     adoptCalendarPickerTrigger?: (trigger: HTMLElement, view: "month" | "list" | "lectionary") => boolean;
     closeBookmarkDrawer?: () => void;

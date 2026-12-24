@@ -6981,7 +6981,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 
 /* ── 글자 패널의 몸(ADR-101 §6) ──
-   휴대폰에서는 내용만큼의 시트(드래그로 늘이고 줄인다), 큰 화면에서는 떠 있는 오른쪽 패널이다. 설정 「모양」 카드의 앞 네 줄을 같은 카드로
+   휴대폰에서는 내용만큼의 시트(드래그로 늘이고 줄인다), 큰 화면에서는 글자 단추 아래의 팝오버다(아래 `#type-sheet.side-panel[data-side-mode="popover"]`). 설정 「모양」 카드의 앞 네 줄을 같은 카드로
    둔다(#1080). 줄의 모양은 설정의 규칙(`.settings-card`, `.settings-row`)이 정한다. */
 /* 휴대폰에서는 화면의 위쪽 글이 보이게 높이를 70%까지로 두고 안을 스크롤한다 */
 #type-sheet { max-height: 70vh; font-family: var(--font-ui); }
@@ -10857,7 +10857,8 @@ body.bm-select-active .bm-reading-folder a {
 /* The 글자 popover (ADR-101 §6, issue #1110): on the large layout, at every width, the panel hangs under the 글자 button as the
    tablet's bookmark popover does (the same placement, the same tokens in and out). As wide as its four rows need: the names,
    the 11rem controls and the card's and body's padding (`--type-popover-w`), and as tall as they are. Over an open right panel
-   (19) and level with the top bar (20), after it in the page: it hangs under the bar, so it never covers the bar itself. */
+   (19) and level with the top bar (20), after it in the page: it hangs under the bar, so it never covers the bar itself, and
+   focus moving into the bar closes it (type-panel.js), so it never covers the search helper or the profile menu either. */
 #type-sheet.side-panel[data-side-mode="popover"] {
   --popover-at: var(--popover-top, calc(var(--top-bar-h, 0px) + var(--side-panel-gap)));
   top: var(--popover-at);

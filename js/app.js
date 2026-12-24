@@ -82,12 +82,15 @@ document.addEventListener("keydown", (e) => {
     // the screen (ADR-097 §9), so they close first. Neither can open over the editor's crop dialog or photo menu.
     if (window.closeProfileMenu?.()) return;
     if (document.querySelector(".chapter-popover:not([hidden])")) { window.closeChapterPopover?.(); return; }
+    // The 글자 panel (ADR-101 §6). On the large layout a popover hanging over any open right panel (the settings, the
+    // profile editor, the bookmark list, the citations, the propers), so it closes before them; those panels' own Escape
+    // handlers let this key pass while it is open (`typePopoverOpen`); one that listens after this one finds it closed
+    // already, so this one stops the key here. The profile menu and the chapter picker above close it.
+    if (window.closeTypePanel?.()) { e.stopImmediatePropagation(); return; }
     // The profile editor's layers (ADR-094 §4): the crop dialog, the photo menu, then the large layout's panel. Its
     // panel is a .settings-popover too, so it goes before the settings check below.
     if (window.closeProfileEdit?.()) return;
     if (document.querySelector(".settings-popover:not([hidden]):not(.side-panel-closing)")) { window.closeSettings?.(); return; }
-    // The 글자 panel (ADR-101 §6) opens from the title row, under the layers above.
-    if (window.closeTypePanel?.()) return;
     // The propers sheet (ADR-086 §9) sits under the layers above, so it closes only once they are gone. A note tooltip
     // opened from the rite behind it closes on this key in citations.js, so the sheet waits for the next Escape. Returning
     // here also keeps the same key from closing the ⓘ note under it.
