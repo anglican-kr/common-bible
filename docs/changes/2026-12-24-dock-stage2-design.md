@@ -67,6 +67,10 @@ title: "docs: 큰 화면의 패널을 한쪽에 둘까지 두는 설계(ADR-106)
 - 설계 §15.7 등록 표의 `rightOnly` 줄이 표 밖으로 떨어져 있었다. 표 안으로 옮겼다.
 - ADR-106 요약 7이 단추의 차례를 「위 칸에 서는 패널」로 적어 §7(기억으로 정한다)과 어긋났다. 「위 칸을 기억한 패널」로 고쳤다.
 
+### code-review 4회차(high)
+
+- important 없음. 리뷰 반복을 마쳤다.
+
 ## 갱신한 문서
 
 - `docs/decisions/106-dock-panels-two-per-side.md`: 새 ADR(제안됨, 구현 대기).
