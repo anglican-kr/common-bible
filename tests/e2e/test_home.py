@@ -1,7 +1,8 @@
 """E2E: 홈(ADR-090 §5, §6). 앱을 「/」로 열면 보이는 첫 화면이다.
 
 Covers:
-  - 인사말: 세례명이 없으면 「Via Media」, 있으면 「그레고리님에게 평화를」(문장 부호 없음, 사용자 결정 2026-12-23)
+  - 인사말: 세례명이 없으면 「Via Media」, 있으면 「주님께서 그레고리와 함께」(문장 부호 없음, 사용자 결정 2026-12-23, 12-24).
+    두 줄이 되면 낱말 가운데서 끊지 않고 길이를 고르게 나누며, 비둘기와 프로필 단추는 글의 가운데에 맞는다(#1175)
   - 기도의 단추: 시각표(ADR-090 §6, ADR-066 §2, ADR-074 §1)를 설정 「전례/예식문 보기」의 두 값으로, 단추의 글과 주소까지.
     홈을 보는 동안 시각이 바뀌면 단추가 바뀐다. 320×568(아이폰 SE)에서 스크롤하지 않고 단추 전체가 보인다
   - 히어로의 날짜(누르면 캘린더), 전례일의 이름과 전례색의 점(교회력 모듈을 받은 뒤 채운다), 오늘의 절기 색(`data-hero`)
@@ -88,13 +89,50 @@ def test_greeting_is_the_app_name_without_a_baptismal_name(browser):
 
 
 def test_greeting_names_the_baptismal_saint(browser):
-    """설정 「세례명」에서 고른 성인의 이름(sanctoral.json `name`)으로 부르고 문장 부호를 붙이지 않는다(ADR-090 §5)."""
+    """설정 「세례명」에서 고른 성인의 이름(sanctoral.json `name`)으로 부르고 문장 부호를 붙이지 않는다. 조사는 받침으로 고른다(ADR-090 §5)."""
     ctx = _context(browser, script="localStorage.setItem('bible-baptismal-saint', '24qpmc');")
     try:
         page = ctx.new_page()
         _open_home(page)
         page.wait_for_function("() => document.querySelector('.home-greeting-text').textContent !== ''")
-        assert page.locator(".home-greeting-text").inner_text() == "그레고리님에게 평화를"
+        assert page.locator(".home-greeting-text").inner_text() == "주님께서 그레고리와 함께"
+    finally:
+        ctx.close()
+
+
+# 줄마다의 글(글자를 줄의 윗변으로 묶는다), 글과 비둘기, 프로필 원의 세로 가운데
+_GREETING_LINES = """() => {
+  const t = document.querySelector('#app .home-greeting-text'), node = t.firstChild, lines = [];
+  for (let i = 0; i < node.length; i++) {
+    const r = document.createRange(); r.setStart(node, i); r.setEnd(node, i + 1);
+    const top = Math.round(r.getClientRects()[0].top);
+    let line = lines.find((l) => Math.abs(l.top - top) < 3);
+    if (!line) { line = { top, s: '' }; lines.push(line); }
+    line.s += node.data[i];
+  }
+  const row = t.closest('.home-greeting'), mid = (e) => { const b = e.getBoundingClientRect(); return b.top + b.height / 2; };
+  return { lines: lines.map((l) => l.s.trim()), dove: mid(row.querySelector('.home-dove')) - mid(t),
+           avatar: mid(row.querySelector('.profile-avatar')) - mid(t), overflow: t.scrollWidth > t.clientWidth };
+}"""
+
+
+@pytest.mark.parametrize("saint,font,lines", [
+    ("24qpmc", 20, ["주님께서", "그레고리와 함께"]),     # 고르게 나누지 않으면 「주님께서 그레고리와 / 함께」
+    ("k5qwku", 18, ["주님께서", "바르톨로메오와 함께"]),
+    ("k5qwku", 24, ["주님께서", "바르톨로메오와", "함께"]),  # 축일 표에서 가장 긴 이름, 가장 큰 글자: 세 줄
+], ids=["2줄", "가장-긴-이름", "3줄"])
+def test_long_greeting_wraps_between_words_in_even_lines(browser, saint, font, lines):
+    """폭 320px에서 인사말이 줄보다 길면 낱말 사이에서 줄을 바꾸고(「바르톨로/메오와」가 없다) 줄의 길이를 고르게 나눈다(`text-wrap: balance`).
+    말줄임은 없다. 비둘기와 프로필 원은 여러 줄의 글의 세로 가운데에 있다(#1175). 줄 수는 시험 글꼴(본고딕, fonts.conf)로 잰 값이다."""
+    seed = f"localStorage.setItem('bible-baptismal-saint', '{saint}'); localStorage.setItem('bible-font-size', '{font}');"
+    ctx = _context(browser, size={"width": 320, "height": 640}, script=seed)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        page.wait_for_function("() => document.querySelector('#app .home-greeting-text').textContent !== ''")
+        look = page.evaluate(_GREETING_LINES)
+        assert look["lines"] == lines and not look["overflow"], look
+        assert abs(look["dove"]) <= 1 and abs(look["avatar"]) <= 1, look
     finally:
         ctx.close()
 

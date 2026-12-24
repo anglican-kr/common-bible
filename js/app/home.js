@@ -51,16 +51,31 @@ function homeDateLabel(now) {
 }
 
 /**
- * 인사말(ADR-090 §5, ADR-094 §7). 세례명이 있으면 세례명, 없으면 앱 안의 이름(정하지 않았으면 계정의 이름)으로 「요한님에게 평화를」이고
- * 문장 부호는 붙이지 않는다(사용자 결정 2026-12-23). 둘 다 없으면 앱의 이름이다.
+ * 이름에 조사 「과」나 「와」를 붙인다(ADR-090 §5, 사용자 결정 2026-12-24). 끝 글자가 한글 음절이면 받침이 있을 때 「과」(ㄹ 받침도),
+ * 없을 때 「와」다. 한글 음절이 아니면(로마자, 숫자, 기호, 그림 문자) 한 칸 띄어 「님」을 붙이고 늘 「과」다(「Maria 님과」).
+ * 그 칸은 줄을 바꾸지 않는 공백(U+00A0)이라, 두 줄이 되어도 「님과」가 이름과 떨어져 다음 줄 첫머리에 오지 않는다.
+ * @param {string} name @returns {string}
+ */
+function withGwaWa(name) {
+  const who = name.trim();
+  // The last code point, not the last UTF-16 unit, so an emoji at the end is one character, not half a surrogate pair.
+  const last = [...who].pop()?.codePointAt(0) ?? 0;
+  if (last < 0xac00 || last > 0xd7a3) return `${who}\u00a0님과`;
+  // A precomposed syllable is 0xAC00 + (initial × 21 + medial) × 28 + final; final 0 is no final consonant.
+  return (last - 0xac00) % 28 === 0 ? `${who}와` : `${who}과`;
+}
+
+/**
+ * 인사말(ADR-090 §5, ADR-094 §7). 세례명이 있으면 세례명, 없으면 앱 안의 이름(정하지 않았으면 계정의 이름)으로 「주님께서 요한과 함께」이고
+ * 문장 부호는 붙이지 않는다(사용자 결정 2026-12-23, 12-24). 둘 다 없으면 앱의 이름이다.
  * @param {string} name  세례명으로 고른 성인의 이름. 없으면 빈 문자열
  * @param {string} appName
  * @param {string} [profileName]  앱 안의 이름(없으면 계정의 이름). 없으면 빈 문자열
  * @returns {string}
  */
 function greetingOf(name, appName, profileName = "") {
-  const who = name || profileName;
-  return who ? `${who}님에게 평화를` : appName;
+  const who = name.trim() || profileName.trim();
+  return who ? `주님께서 ${withGwaWa(who)} 함께` : appName;
 }
 
 /**
@@ -513,4 +528,4 @@ function watchPrayers(day) {
 /** The visibility listener of the home screen shown last, removed before the next is added. @type {() => void} */
 let _onShown = () => {};
 
-export { renderHome, greetingOf, prayerPath, placeCards, recentBookmarks, bookmarkSnippet };
+export { renderHome, greetingOf, withGwaWa, prayerPath, placeCards, recentBookmarks, bookmarkSnippet };
