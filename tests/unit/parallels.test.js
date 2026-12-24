@@ -468,3 +468,17 @@ test("initParallels: click on unrelated element triggers neither tooltip nor she
   assert.equal(ttCalls.length, 0);
   assert.equal(sheetCalls.length, 0);
 });
+
+test("initParallels: a ref link opens the sheet as the parallel passage, titled 「병행 본문」 (ADR-027, #1170)", () => {
+  const sheetCalls = [];
+  const { api, HTMLElement, fireBodyClick } = loadParallels({
+    openCiteSheet: (src, parallels, tradition, returnFocusEl, kind) => sheetCalls.push({ src, kind }),
+    closeNoteTooltip: () => {},
+  });
+  api.initParallels();
+  const body = api.buildTooltipBody({ src: [{ ref: "1역대 11:1-9" }], range: "5:1-10" });
+  const link = body[0];
+  Object.setPrototypeOf(link, HTMLElement.prototype);
+  fireBodyClick(link);
+  assert.deepEqual(sheetCalls, [{ src: "1역대 11:1-9", kind: "parallel" }]);
+});

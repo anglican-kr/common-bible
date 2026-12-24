@@ -2235,6 +2235,8 @@ export interface AppCitations {
     parallels: ReadonlyArray<CiteParallelRef> | null,
     tradition: string | null,
     returnFocusEl: HTMLElement | null,
+    // 연 곳: 인용 칩("cite", 기본)이면 제목 「인용된 구절」, 병행 본문 ※("parallel")이면 「병행 본문」(ADR-027, #1170)
+    kind?: "cite" | "parallel",
   ) => Promise<void>;
   closeCiteSheet: () => void;
   initCiteSheet: () => void;
