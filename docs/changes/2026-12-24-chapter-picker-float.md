@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/chapter-picker-float-1142
+pr: 1154
 title: "feat: 큰 화면의 장 고르기를 제목 아래의 팝오버로"
 ---
 
