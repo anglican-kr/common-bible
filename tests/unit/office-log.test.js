@@ -187,13 +187,13 @@ test("weekDays: 점은 감사성찬례, 아침기도, 저녁기도의 차례이�
   } };
   const days = plain(fns.weekDays(reading, "2026-12-24"));
   assert.deepEqual(days, [
-    { date: "2026-12-20", weekday: "일", today: false, dots: ["eucharist"], bonus: [] },
-    { date: "2026-12-21", weekday: "월", today: false, dots: ["morning", "evening"], bonus: ["compline"] },
-    { date: "2026-12-22", weekday: "화", today: false, dots: [], bonus: ["midday", "compline"] },
-    { date: "2026-12-23", weekday: "수", today: false, dots: [], bonus: [] },
-    { date: "2026-12-24", weekday: "목", today: true, dots: ["eucharist", "morning", "evening"], bonus: ["midday", "compline"] },
-    { date: "2026-12-25", weekday: "금", today: false, dots: [], bonus: [] },
-    { date: "2026-12-26", weekday: "토", today: false, dots: [], bonus: [] },
+    { date: "2026-12-20", weekday: "일", day: 20, today: false, dots: ["eucharist"], bonus: [] },
+    { date: "2026-12-21", weekday: "월", day: 21, today: false, dots: ["morning", "evening"], bonus: ["compline"] },
+    { date: "2026-12-22", weekday: "화", day: 22, today: false, dots: [], bonus: ["midday", "compline"] },
+    { date: "2026-12-23", weekday: "수", day: 23, today: false, dots: [], bonus: [] },
+    { date: "2026-12-24", weekday: "목", day: 24, today: true, dots: ["eucharist", "morning", "evening"], bonus: ["midday", "compline"] },
+    { date: "2026-12-25", weekday: "금", day: 25, today: false, dots: [], bonus: [] },
+    { date: "2026-12-26", weekday: "토", day: 26, today: false, dots: [], bonus: [] },
   ]);
 });
 
@@ -210,25 +210,41 @@ test("weekDays: 기록이 없으면 일곱 칸 모두 비어 있고 오늘만 �
 const label = (offices, today) => fns.weekLabel(fns.weekDays({ offices }, today));
 
 test("weekLabel: 기록이 없는 주", () => {
-  assert.equal(label({}, "2026-12-24"), "이번 주 기록 없음, 오늘은 목요일");
-  assert.equal(label({ "2026-12-19": "m" }, "2026-12-20"), "이번 주 기록 없음, 오늘은 일요일");
+  assert.equal(label({}, "2026-12-24"), "이번 주 기록 없음, 오늘은 12월 24일 목요일");
+  assert.equal(label({ "2026-12-19": "m" }, "2026-12-20"), "이번 주 기록 없음, 오늘은 12월 20일 일요일");
   assert.equal(fns.weekLabel([]), "이번 주 기록 없음");
 });
 
-test("weekLabel: 기도 하나, 둘, 셋과 덤 표시 — 설계 §9의 예", () => {
+test("weekLabel: 기도 하나, 둘, 셋과 덤 표시 — 설계 §9의 예. 달은 처음 말하는 날짜에만 붙인다", () => {
   assert.equal(
     label({ "2026-12-20": "e", "2026-12-21": "cmv", "2026-12-24": "demv" }, "2026-12-24"),
-    "이번 주 기록: 일요일 감사성찬례, 월요일 아침기도와 저녁기도, 덤으로 밤기도, 목요일(오늘) 감사성찬례, 아침기도와 저녁기도, 덤으로 낮기도",
+    "이번 주 기록: 12월 20일 일요일 감사성찬례, 21일 월요일 아침기도와 저녁기도, 덤으로 밤기도, "
+      + "24일 목요일(오늘) 감사성찬례, 아침기도와 저녁기도, 덤으로 낮기도",
   );
 });
 
 test("weekLabel: 덤 표시만 있는 날과 덤 표시 둘", () => {
-  assert.equal(label({ "2026-12-22": "cd" }, "2026-12-22"), "이번 주 기록: 화요일(오늘) 덤으로 낮기도와 밤기도");
+  assert.equal(label({ "2026-12-22": "cd" }, "2026-12-22"), "이번 주 기록: 12월 22일 화요일(오늘) 덤으로 낮기도와 밤기도");
 });
 
-test("weekLabel: 기록이 있지만 오늘은 없으면 끝에 오늘의 요일을 붙인다", () => {
-  assert.equal(label({ "2026-12-20": "e" }, "2026-12-25"), "이번 주 기록: 일요일 감사성찬례, 오늘은 금요일");
-  assert.equal(label({ "2026-12-26": "m" }, "2026-12-25"), "이번 주 기록: 토요일 아침기도, 오늘은 금요일");
+test("weekLabel: 기록이 있지만 오늘은 없으면 끝에 오늘의 날짜와 요일을 붙인다", () => {
+  assert.equal(label({ "2026-12-20": "e" }, "2026-12-25"), "이번 주 기록: 12월 20일 일요일 감사성찬례, 오늘은 25일 금요일");
+  assert.equal(label({ "2026-12-26": "m" }, "2026-12-25"), "이번 주 기록: 12월 26일 토요일 아침기도, 오늘은 25일 금요일");
+});
+
+test("weekLabel: 달이 바뀌는 주는 달이 바뀐 날짜에 다시 달을 붙인다", () => {
+  const offices = { "2026-12-27": "e", "2026-12-31": "m", "2027-01-01": "v" };
+  assert.equal(label(offices, "2026-12-31"),
+    "이번 주 기록: 12월 27일 일요일 감사성찬례, 31일 목요일(오늘) 아침기도, 1월 1일 금요일 저녁기도");
+  // 끝의 오늘도 같은 규칙이다: 앞에서 말한 날짜와 달이 다르면 달을 붙이고, 같으면 뺀다
+  assert.equal(label({ "2026-12-28": "e" }, "2027-01-01"), "이번 주 기록: 12월 28일 월요일 감사성찬례, 오늘은 1월 1일 금요일");
+  assert.equal(label({ "2027-01-02": "e" }, "2027-01-01"), "이번 주 기록: 1월 2일 토요일 감사성찬례, 오늘은 1일 금요일");
+  assert.equal(label({}, "2027-01-01"), "이번 주 기록 없음, 오늘은 1월 1일 금요일");
+});
+
+test("weekDays: 날짜 숫자는 그날의 일이고 달이 바뀌면 1부터 다시 센다", () => {
+  assert.deepEqual(fns.weekDays({}, "2026-12-31").map((d) => d.day), [27, 28, 29, 30, 31, 1, 2]);
+  assert.deepEqual(fns.weekDays({}, "2028-03-01").map((d) => d.day), [27, 28, 29, 1, 2, 3, 4]); // 윤년의 2월 29일
 });
 
 // ── monthOffices ──

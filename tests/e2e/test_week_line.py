@@ -1,15 +1,18 @@
 """E2E: 홈 히어로의 이번 주 줄(ADR-103 §5, 설계 office-days-week-line §9).
 
-일요일부터 토요일까지 요일 글자, 그날의 전례독서를 그날 읽은 날에만 글자 아래에 점(감사성찬례, 아침기도, 저녁기도의 차례), 그 아래 둘째 줄에
-낮기도와 밤기도의 별표(사용자 결정 2026-12-24, 안 B), 오늘은 요일 글자 위의 작은 비둘기다. 줄 전체가 하나의 이름으로 읽힌다.
+일요일부터 토요일까지 요일 글자와 그 아래 그날의 날짜 숫자(이슈 #1157), 그날의 전례독서를 그날 읽은 날에만 숫자 아래에 점(감사성찬례,
+아침기도, 저녁기도의 차례), 그 아래 둘째 줄에 낮기도와 밤기도의 별표(사용자 결정 2026-12-24, 안 B), 오늘은 요일 글자 위의 작은 비둘기다.
+줄 전체가 하나의 이름으로 읽히고, 이름에 날짜가 들어간다.
 휴대폰과 세로로 든 태블릿은 기도 단추 아래(가는 선 뒤), 넓은 히어로(PC)는 오른쪽 아래의 상자다. 기록은 동기화 문서에 직접 넣어 만든다.
 
 Covers:
-  - 점의 수와 차례, 별표의 수와 자리(점 줄 아래), 오늘의 비둘기(요일 글자 위), 접근성 이름
-  - 기록이 없는 주: 요일 글자와 비둘기만, 이름은 「이번 주 기록 없음, 오늘은 목요일」
+  - 점의 수와 차례, 별표의 수와 자리(점 줄 아래), 날짜 숫자(요일 글자 아래, 오늘은 굵게), 오늘의 비둘기(요일 글자 위), 접근성 이름
+  - 기록이 없는 주: 요일 글자, 날짜 숫자, 비둘기만, 이름은 「이번 주 기록 없음, 오늘은 12월 24일 목요일」
+  - 달이 바뀌는 주는 숫자만 1부터 다시 세고, 이름은 달이 바뀐 날짜에 달을 붙인다
+  - 자정을 넘기면 맨 위의 날짜 줄과 오늘의 숫자가 함께 바뀐다
   - 폭 320px와 글자 크기 24에서 일곱 칸이 한 줄에 들어간다
   - 데스크톱 1280px은 히어로 오른쪽 아래의 상자(폭 320px, 기도 단추와 아래 끝을 맞춤), 세로로 든 태블릿(820×1180)은 단추 아래
-  - 다크 테마와 다섯 절기에서 요일 글자의 대비가 4.5:1 이상이다
+  - 다크 테마와 다섯 절기에서 요일 글자와 날짜 숫자의 대비가 4.5:1 이상이다
   - 홈을 보는 동안 다른 탭이 기록을 저장하면 1분 틱 뒤에 점이 생긴다. 동기화로 받은 기록도 홈을 다시 그린다
 """
 
@@ -32,6 +35,8 @@ WEEK = """() => {
     role: line.getAttribute('role'), label: line.getAttribute('aria-label'), tabindex: line.getAttribute('tabindex'),
     days: [...line.querySelectorAll('.home-week-day')].map((d) => ({
       letter: d.querySelector('.home-week-letter').firstChild.textContent,
+      num: d.querySelector('.home-week-num').textContent,
+      numWeight: getComputedStyle(d.querySelector('.home-week-num')).fontWeight,
       hidden: d.getAttribute('aria-hidden'),
       today: d.classList.contains('home-week-day--today'),
       dove: !!d.querySelector('.home-week-dove'),
@@ -83,8 +88,11 @@ def test_점과_별표와_오늘의_비둘기(browser):
         # 줄 전체가 하나의 이름으로 읽히는 그림이고 칸은 읽히지 않는다. 통계 화면이 생기기 전이라 포커스를 받지 않는다
         assert w["role"] == "img" and w["tabindex"] is None
         assert all(d["hidden"] == "true" for d in w["days"])
-        assert w["label"] == ("이번 주 기록: 일요일 감사성찬례, 월요일 아침기도와 저녁기도, 덤으로 밤기도, 화요일 감사성찬례, "
-                              "수요일 감사성찬례, 아침기도와 저녁기도, 덤으로 낮기도와 밤기도, 목요일(오늘) 아침기도, 덤으로 낮기도")
+        assert [d["num"] for d in w["days"]] == ["20", "21", "22", "23", "24", "25", "26"]
+        assert [d["numWeight"] for d in w["days"]] == ["500", "500", "500", "500", "700", "500", "500"]
+        assert w["label"] == ("이번 주 기록: 12월 20일 일요일 감사성찬례, 21일 월요일 아침기도와 저녁기도, 덤으로 밤기도, "
+                              "22일 화요일 감사성찬례, 23일 수요일 감사성찬례, 아침기도와 저녁기도, 덤으로 낮기도와 밤기도, "
+                              "24일 목요일(오늘) 아침기도, 덤으로 낮기도")
         geo = page.evaluate("""() => {
           const day = document.querySelectorAll('.home-week-day')[3];
           const box = (s) => day.querySelector(s).getBoundingClientRect();
@@ -93,13 +101,19 @@ def test_점과_별표와_오늘의_비둘기(browser):
           const dove = today.querySelector('.home-week-dove').getBoundingClientRect();
           const dots = [...day.querySelectorAll('.home-week-dot')].map((d) => d.getBoundingClientRect());
           const cell = day.getBoundingClientRect();
-          return { letterBottom: box('.home-week-letter').bottom, dotsTop: box('.home-week-dots').top, dotsBottom: box('.home-week-dots').bottom,
+          const size = (s) => parseFloat(getComputedStyle(day.querySelector(s)).fontSize);
+          return { letterBottom: box('.home-week-letter').bottom, numTop: box('.home-week-num').top, numBottom: box('.home-week-num').bottom,
+            sizes: [size('.home-week-letter'), size('.home-week-num')],
+            dotsTop: box('.home-week-dots').top, dotsBottom: box('.home-week-dots').bottom,
             bonusTop: box('.home-week-bonus').top, dot: [dots[0].width, dots[0].height, dots[1].left - dots[0].right],
             dotsCenter: (dots[0].left + dots[2].right) / 2, cellCenter: (cell.left + cell.right) / 2,
             doveBottom: dove.bottom, doveTop: dove.top, letterTop: letter.top, doveSize: dove.width };
         }""")
         assert geo["dot"] == [6, 6, 3]
-        assert round(geo["dotsTop"] - geo["letterBottom"]) == 6
+        # 숫자(15px)는 요일 글자(11px) 바로 아래, 점은 숫자 아래 5px이다
+        assert geo["sizes"] == [11, 15]
+        assert round(geo["numTop"] - geo["letterBottom"]) == 0
+        assert round(geo["dotsTop"] - geo["numBottom"]) == 5
         assert round(geo["bonusTop"] - geo["dotsBottom"]) == 5
         assert abs(geo["dotsCenter"] - geo["cellCenter"]) < 1
         # 비둘기(처음 글자 크기에서 14px)는 요일 글자 상자의 위 끝에서 10px 위에 있다
@@ -112,7 +126,7 @@ def test_점과_별표와_오늘의_비둘기(browser):
         ctx.close()
 
 
-def test_기록이_없는_주는_요일_글자와_비둘기만(browser):
+def test_기록이_없는_주는_요일_글자와_숫자와_비둘기만(browser):
     ctx = _context(browser, script=_seed({"2026-12-19": "emv"}))
     try:
         page = ctx.new_page()
@@ -120,7 +134,8 @@ def test_기록이_없는_주는_요일_글자와_비둘기만(browser):
         w = page.evaluate(WEEK)
         assert all(not d["dots"] and not d["bonus"] for d in w["days"])
         assert [d["dove"] for d in w["days"]][4] is True
-        assert w["label"] == "이번 주 기록 없음, 오늘은 목요일"
+        assert [d["num"] for d in w["days"]] == ["20", "21", "22", "23", "24", "25", "26"]
+        assert w["label"] == "이번 주 기록 없음, 오늘은 12월 24일 목요일"
         # 점과 별표의 줄 높이는 비워 둔다: 기록이 있는 주와 줄의 높이가 같다
         empty = page.evaluate("() => document.querySelector('.home-week').getBoundingClientRect().height")
     finally:
@@ -148,7 +163,7 @@ def test_좁은_화면과_큰_글자에서도_일곱_칸이_한_줄에_들어간
           const days = [...document.querySelectorAll('.home-week-day')].map((d) => d.getBoundingClientRect());
           const marks = [...document.querySelectorAll('.home-week-day')].map((d) => {
             const r = d.getBoundingClientRect();
-            return [...d.querySelectorAll('.home-week-dot, .home-week-bonus-mark')].every((x) => {
+            return [...d.querySelectorAll('.home-week-dot, .home-week-bonus-mark, .home-week-num')].every((x) => {
               const b = x.getBoundingClientRect(); return b.left >= r.left - 0.5 && b.right <= r.right + 0.5; });
           });
           return { tops: new Set(days.map((d) => Math.round(d.top))).size, line: line.width, inner,
@@ -158,6 +173,43 @@ def test_좁은_화면과_큰_글자에서도_일곱_칸이_한_줄에_들어간
         assert m["line"] <= m["inner"] + 0.5, m
         assert m["scroll"] <= m["view"], m
         assert all(m["marks"]), m
+        # 두 자리 숫자의 글자 폭이 칸 안에 들어간다(숫자 상자는 칸 폭이라 글자 폭을 잰다)
+        fit = page.evaluate("""() => [...document.querySelectorAll('.home-week-day')].every((d) => {
+          const range = document.createRange(); range.selectNodeContents(d.querySelector('.home-week-num'));
+          const t = range.getBoundingClientRect(), r = d.getBoundingClientRect();
+          return t.left >= r.left + 2 && t.right <= r.right - 2; })""")
+        assert fit
+    finally:
+        ctx.close()
+
+
+def test_달이_바뀌는_주는_숫자를_1부터_다시_세고_이름에_달을_붙인다(browser):
+    ctx = _context(browser, script=_seed({"2026-12-27": "e", "2026-12-31": "m", "2027-01-01": "v"}))
+    try:
+        page = ctx.new_page()
+        _open(page, datetime.datetime(2026, 12, 31, 9, 0, tzinfo=KST))
+        w = page.evaluate(WEEK)
+        assert [d["num"] for d in w["days"]] == ["27", "28", "29", "30", "31", "1", "2"]
+        assert w["label"] == "이번 주 기록: 12월 27일 일요일 감사성찬례, 31일 목요일(오늘) 아침기도, 1월 1일 금요일 저녁기도"
+    finally:
+        ctx.close()
+
+
+def test_자정을_넘기면_날짜_줄과_오늘의_숫자가_함께_바뀐다(browser):
+    ctx = _context(browser, script=_seed({}))
+    try:
+        page = ctx.new_page()
+        page.clock.install(time=datetime.datetime(2026, 12, 24, 23, 59, 30, tzinfo=KST))
+        page.goto(f"{BASE_URL}/")
+        wait_app_ready(page)
+        page.wait_for_selector("#app > .home .home-week")
+        today = "() => document.querySelector('.home-week-day--today .home-week-num').textContent"
+        assert page.evaluate(today) == "24"
+        assert "24일" in page.locator(".home-date").inner_text()
+        page.clock.run_for(61_000)
+        page.wait_for_function(today + " === '25'")
+        assert "25일" in page.locator(".home-date").inner_text()
+        assert page.locator(".home-week").get_attribute("aria-label") == "이번 주 기록 없음, 오늘은 12월 25일 금요일"
     finally:
         ctx.close()
 
@@ -218,15 +270,15 @@ WEEK_CONTRAST = r"""
   const stops = ['--hero-1', '--hero-2', '--hero-3'].map((n) => {
     const d = document.createElement('div'); d.style.color = getComputedStyle(box).getPropertyValue(n); box.append(d);
     const c = rgb(getComputedStyle(d).color); d.remove(); return c; });
-  const fg = rgb(getComputedStyle(document.querySelector('.home-week-letter')).color);
-  return Math.round(Math.min(...stops.map((s) => contrast(fg, s))) * 100) / 100;
+  const fgs = ['.home-week-letter', '.home-week-num'].map((s) => rgb(getComputedStyle(document.querySelector(s)).color));
+  return Math.round(Math.min(...fgs.flatMap((fg) => stops.map((s) => contrast(fg, s)))) * 100) / 100;
 }"""
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
 @pytest.mark.parametrize("day", [datetime.date(2026, 12, 2), datetime.date(2026, 12, 28), datetime.date(2027, 3, 3),
                                  datetime.date(2027, 4, 14), datetime.date(2027, 7, 7)])
-def test_요일_글자는_히어로의_세_색_위에서_45대_1_이상이다(browser, theme, day):
+def test_요일_글자와_날짜_숫자는_히어로의_세_색_위에서_45대_1_이상이다(browser, theme, day):
     """휴대폰에서 줄은 히어로의 아래 끝(그라디언트의 끝 색 가까이)이다. 세 색 모두에서 잰다(설계 §9 「대비」)."""
     ctx = _context(browser, script=_seed({}) + ("localStorage.setItem('bible-theme', 'dark');" if theme == "dark" else ""))
     try:
