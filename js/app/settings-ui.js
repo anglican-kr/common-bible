@@ -784,7 +784,26 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   const SUNSET_LABEL = "해 질 때 저녁기도";
   const SUNSET_INFO = "켜면 이 기기의 위치로 그날 해 지는 시각을 계산해, 그때부터 저녁기도를 먼저 보여줍니다. 성 토요일에는 그때부터 부활밤을 먼저 보여줍니다. 위치는 이 기기에만 저장합니다.";
   const SUNSET_ASKING = "위치를 확인하는 중…";
-  const SUNSET_FAILED = "위치를 받지 못해 오후 5시부터 저녁기도를 엽니다";
+  // 받지 못한 까닭마다의 글(사용자 결정 2026-12-24, #1088). 거부는 기기의 설정에서 허용해야 다시 켤 수 있다
+  const SUNSET_DENIED = "위치가 허용되지 않아 오후 5시부터 엽니다. 기기의 설정에서 위치를 허용해 주세요.";
+  const SUNSET_UNAVAILABLE = "위치를 확인하지 못해 오후 5시부터 엽니다. 잠시 뒤 다시 켜 주세요.";
+  const SUNSET_UNSUPPORTED = "이 기기에서는 위치를 받을 수 없어 오후 5시부터 엽니다.";
+  // ⓘ 안내의 둘째 문단: 위치를 허용하는 방법. 메뉴 이름은 판마다 달라 확인할 수 있는 이름만 쓴다(ADR-074 §3)
+  /** @type {Record<"ios" | "android" | "desktop", string>} */
+  const SUNSET_ALLOW_HOW = {
+    ios: "켜지지 않고 위치를 묻는 창도 뜨지 않으면, 아이폰의 설정에서 위치 서비스가 켜져 있는지, Safari(또는 쓰는 브라우저)에 위치 접근이 허용되어 있는지 확인해 주세요.",
+    android: "켜지지 않고 위치를 묻는 창도 뜨지 않으면, 기기의 설정에서 위치가 켜져 있는지, 브라우저의 사이트 설정에서 이 사이트의 위치가 허용되어 있는지 확인해 주세요.",
+    desktop: "켜지지 않고 위치를 묻는 창도 뜨지 않으면, 브라우저의 사이트 설정에서 이 사이트의 위치를 허용하고 컴퓨터의 위치 서비스가 켜져 있는지 확인해 주세요.",
+  };
+  /**
+   * The caption for a failed request: the browser's error code tells a refusal from a position that could not be had
+   * (GeolocationPositionError: 1 denied, 2 unavailable, 3 timeout); no error means the device has no geolocation or zone.
+   * @param {GeolocationPositionError | undefined} err @returns {string}
+   */
+  const sunsetFailText = (err) => {
+    if (!err) return SUNSET_UNSUPPORTED;
+    return err.code === 1 ? SUNSET_DENIED : SUNSET_UNAVAILABLE;
+  };
   // Every 「해 질 때 저녁기도」 row built so far, so a location that arrives after the settings surface was rebuilt
   // (the user left and came back, a sync change redrew it) shows on the row now on screen too. Rows no longer on
   // screen are dropped when the rows are redrawn.
@@ -828,7 +847,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
     const caption = el("span", { className: "settings-toggle-caption sunset-caption", id: `${id}-cap` });
     textWrap.appendChild(caption);
-    const infoRow = makeInfoRow(infoBtn, SUNSET_INFO);
+    const infoRow = makeInfoRow(infoBtn, SUNSET_INFO, { extra: [el("div", { className: "settings-drive-info-desc sunset-allow-how" }, SUNSET_ALLOW_HOW[detectOS()])] });
 
     const zoneNow = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
     // The switch and the caption always come from what is stored, so they can never disagree with it.
@@ -851,13 +870,15 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         return;
       }
       caption.textContent = SUNSET_ASKING;
-      // 받지 못하면 스위치를 끈 채로 두고 결과를 먼저 알린다(ADR-074 §3, pitfalls §29). 스위치만 다시 꺼지면 왜 꺼졌는지 보이지 않아
-      // 줄 아래 글에도 다음에 바꿀 때까지 보인다
-      const fail = () => {
+      // 받지 못하면 스위치를 끈 채로 두고 받지 못한 까닭을 먼저 알린다(ADR-074 §3, pitfalls §29). 스위치만 다시 꺼지면 왜 꺼졌는지
+      // 보이지 않아 이름 옆의 글에도 다음에 바꿀 때까지 보인다
+      /** @param {GeolocationPositionError} [err] */
+      const fail = (err) => {
         if (turn !== _sunsetAsking) return;
+        const text = sunsetFailText(err);
         show();
-        caption.textContent = SUNSET_FAILED;
-        announce(SUNSET_FAILED);
+        caption.textContent = text;
+        announce(text);
       };
       const zone = zoneNow();
       if (!navigator.geolocation || !zone) { fail(); return; }

@@ -2,7 +2,8 @@
   ① 시각표: 자정부터 5시 전의 밤기도(「예식문 전체」), 해 질 때부터의 저녁기도, 위치가 없거나 시간대가 다를 때의 17시
   ② 저녁 전례와 성탄 감사성찬례: 해 질 때부터 부활밤을, 12월 25일 0시부터 5시 전까지 성탄 밤을, 7시부터 10시 전까지 성탄 새벽을 감사성찬례
      탭에서 먼저 연다(ADR-074 §5, ADR-083 §2)
-  ③ 설정 줄 「해 질 때 저녁기도」: 켜고 끌 때 위치를 받고 지우는 일, 줄 아래 글, 알림, 위치를 기기 밖으로 보내지 않는지
+  ③ 설정 줄 「해 질 때 저녁기도」: 켜고 끌 때 위치를 받고 지우는 일, 이름 옆의 글, 알림, 받지 못한 까닭마다의 글과 ⓘ 안내의 허용 방법,
+     위치를 기기 밖으로 보내지 않는지
 브라우저의 시간대는 서울로 두고 시계를 서울 시각으로 고정한다. 위치는 설정을 켠 기기처럼 저장소에 넣는다.
 실데이터(data/ 서브모듈)가 필요해 로컬에서만 돈다(CLAUDE.md 「테스트」).
 """
@@ -303,9 +304,11 @@ CAPTION = ".settings-view .sunset-caption"
 SEOUL_CITY_HALL = {"latitude": 37.5665, "longitude": 126.978}
 
 
-def _place_context(browser, allow=True, viewport=MOBILE_VIEWPORT):
-    """서울 시간대의 휴대폰 맥락. `allow`면 위치 권한을 허용하고 서울시청에 둔다. 아니면 권한 창에 답하지 않는다(거절)."""
-    ctx = browser.new_context(viewport=viewport, user_agent=IPHONE_UA, timezone_id="Asia/Seoul")
+def _place_context(browser, allow=True, viewport=MOBILE_VIEWPORT, **options):
+    """서울 시간대의 휴대폰 맥락. `allow`면 위치 권한을 허용하고 서울시청에 둔다. 아니면 권한 창에 답하지 않는다(거절).
+    `options`는 `new_context`에 넘긴다(다른 기기의 UA와 터치)."""
+    options.setdefault("user_agent", IPHONE_UA)
+    ctx = browser.new_context(viewport=viewport, timezone_id="Asia/Seoul", **options)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     if allow:
         ctx.grant_permissions(["geolocation"], origin=BASE)
@@ -407,18 +410,140 @@ def test_켜면_그날_해_지는_시각을_보인다(browser):
         ctx.close()
 
 
-def test_허용하지_않으면_꺼진_채로_알린다(browser):
-    """권한 창에서 허용하지 않으면 스위치를 끈 채로 두고 결과를 먼저 알린다(ADR-074 §3, pitfalls §29)."""
+# 받지 못한 까닭마다 이름 옆에 보이고 알리는 글(ADR-074 §3, 사용자 결정 2026-12-24, #1088)
+DENIED = "위치가 허용되지 않아 오후 5시부터 엽니다. 기기의 설정에서 위치를 허용해 주세요."
+UNAVAILABLE = "위치를 확인하지 못해 오후 5시부터 엽니다. 잠시 뒤 다시 켜 주세요."
+UNSUPPORTED = "이 기기에서는 위치를 받을 수 없어 오후 5시부터 엽니다."
+
+
+def _fail_with(code):
+    """위치를 받는 함수가 브라우저의 오류(`GeolocationPositionError`의 번호)로 끝나게 바꿔 끼운다."""
+    return f"""navigator.geolocation.getCurrentPosition = (ok, fail) => {{
+      setTimeout(() => fail({{ code: {code}, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3, message: '' }}), 100);
+    }};"""
+
+
+def _assert_failed(page, text):
+    """스위치를 끈 채로 두고, 까닭을 먼저 알리고, 다음에 바꿀 때까지 이름 옆에 보인다(ADR-074 §3, pitfalls §29)."""
+    _said(page, text)
+    assert page.locator(SWITCH).is_checked() is False
+    # 스위치만 다시 꺼지면 왜 꺼졌는지 보이지 않는다. 눈으로도 결과를 읽게 이름 옆의 글에 보인다
+    assert _caption(page) == text
+    assert _stored(page) is None
+
+
+def test_허용하지_않으면_꺼진_채로_기기의_설정을_알린다(browser):
+    """권한 창에서 허용하지 않거나 기기가 묻지 않고 거부하면, 기기의 설정에서 위치를 허용해야 한다고 알린다(#1088)."""
     ctx = _place_context(browser, allow=False)
     try:
         page = ctx.new_page()
         _open_settings(page)
         _toggle(page)
-        _said(page, "위치를 받지 못해 오후 5시부터 저녁기도를 엽니다")
-        assert page.locator(SWITCH).is_checked() is False
-        # 스위치만 다시 꺼지면 왜 꺼졌는지 보이지 않는다. 눈으로도 결과를 읽게 줄 아래 글에 보인다
-        assert _caption(page) == "위치를 받지 못해 오후 5시부터 저녁기도를 엽니다"
-        assert _stored(page) is None
+        _assert_failed(page, DENIED)
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("code", [2, 3], ids=["unavailable", "timeout"])
+def test_위치를_확인하지_못하면_다시_켜_달라고_알린다(browser, code):
+    """위치를 알 수 없거나(`POSITION_UNAVAILABLE`) 15초 안에 받지 못하면(`TIMEOUT`) 잠시 뒤 다시 켜 달라고 알린다(#1088)."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        page.add_init_script(_fail_with(code))
+        _open_settings(page)
+        _toggle(page)
+        _assert_failed(page, UNAVAILABLE)
+    finally:
+        ctx.close()
+
+
+def test_위치_기능이_없는_기기는_받을_수_없다고_알린다(browser):
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        page.add_init_script("Object.defineProperty(Navigator.prototype, 'geolocation', { get: () => undefined, configurable: true });")
+        _open_settings(page)
+        _toggle(page)
+        _assert_failed(page, UNSUPPORTED)
+    finally:
+        ctx.close()
+
+
+def test_받지_못한_뒤에_다시_켜면_위치를_받는다(browser):
+    """시간 초과로 꺼진 뒤 다시 켜서 위치를 받으면 켜진다. 허용한 뒤에는 끄고 다시 켜도 된다(2026-12-24 보고, #1088)."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        page.add_init_script("""
+          const real = navigator.geolocation.getCurrentPosition.bind(navigator.geolocation);
+          window.__geoCalls = 0;
+          navigator.geolocation.getCurrentPosition = (ok, fail, opts) => {
+            if (++window.__geoCalls === 1) setTimeout(() => fail({ code: 3, message: '' }), 100);
+            else real(ok, fail, opts);
+          };""")
+        _open_settings(page)
+        _toggle(page)
+        _assert_failed(page, UNAVAILABLE)
+        for _ in range(2):
+            _toggle(page)
+            page.wait_for_function(f"() => document.querySelector(\"{CAPTION}\").textContent === '오후 5시 14분부터'", timeout=20_000)
+            assert page.locator(SWITCH).is_checked() is True
+            assert json.loads(_stored(page)) == {"lat": 37.6, "lon": 127, "zone": "Asia/Seoul"}
+            _toggle(page)
+            assert page.locator(SWITCH).is_checked() is False
+            assert _stored(page) is None
+            assert _caption(page) == "오후 5시부터"
+    finally:
+        ctx.close()
+
+
+ANDROID_UA = ("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) "
+              "Chrome/131.0.0.0 Mobile Safari/537.36")
+
+
+@pytest.mark.parametrize(("options", "how"), [
+    pytest.param({"has_touch": True, "is_mobile": True}, "아이폰의 설정에서 위치 서비스가 켜져 있는지, Safari(또는 쓰는 브라우저)에", id="ios"),
+    pytest.param({"user_agent": ANDROID_UA, "has_touch": True, "is_mobile": True}, "기기의 설정에서 위치가 켜져 있는지, 브라우저의 사이트 설정에서", id="android"),
+    pytest.param({"user_agent": ANDROID_UA.replace("Linux; Android 14; Pixel 8", "Windows NT 10.0; Win64; x64").replace(" Mobile", "")},
+                 "브라우저의 사이트 설정에서 이 사이트의 위치를 허용하고 컴퓨터의 위치 서비스가", id="desktop"),
+])
+def test_안내에_위치를_허용하는_방법이_운영체제에_맞게_있다(browser, options, how):
+    """ⓘ 안내의 둘째 문단은 앱이 판별한 운영체제에 맞는 허용 방법이다. 메뉴 이름은 확인할 수 있는 것만 쓴다(ADR-074 §3, #1088)."""
+    ctx = _place_context(browser, allow=False, **options)
+    try:
+        page = ctx.new_page()
+        _open_settings(page)
+        page.get_by_role("button", name="해 질 때 저녁기도 안내").click()
+        paragraphs = page.locator(".settings-view .sunset-row + .settings-drive-info-row .settings-drive-info-desc").all_inner_texts()
+        assert len(paragraphs) == 2, paragraphs
+        assert paragraphs[0].startswith("켜면 이 기기의 위치로"), paragraphs
+        assert paragraphs[1].startswith("켜지지 않고 위치를 묻는 창도 뜨지 않으면, "), paragraphs
+        assert how in paragraphs[1], paragraphs
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("font", [16, 24])
+def test_까닭의_글은_가장_좁은_폭과_큰_글자에서도_넘치지_않는다(browser, font):
+    """가장 긴 글(거부)이 폭 320px에서도 줄과 화면을 넘지 않고, 스위치는 이름 줄에 있다. ⓘ 안내도 넘치지 않는다(#1088)."""
+    ctx = _place_context(browser, allow=False, viewport={"width": 320, "height": 700})
+    try:
+        page = ctx.new_page()
+        page.add_init_script(f"try {{ localStorage.setItem('bible-font-size', '{font}') }} catch (e) {{}}")
+        _open_settings(page)
+        _toggle(page)
+        _assert_failed(page, DENIED)
+        page.get_by_role("button", name="해 질 때 저녁기도 안내").click()
+        facts = page.evaluate("""() => { const row = document.querySelector('.settings-view .sunset-row');
+            const card = row.closest('.settings-card').getBoundingClientRect();
+            const label = row.querySelector('label').getBoundingClientRect(), sw = row.querySelector('.switch').getBoundingClientRect();
+            const parts = [row, ...row.querySelectorAll('*'), ...row.nextElementSibling.querySelectorAll('*')].map((e) => e.getBoundingClientRect());
+            return { inside: parts.every((r) => r.left >= card.left - 0.5 && r.right <= card.right + 0.5),
+                     page: document.documentElement.scrollWidth <= innerWidth,
+                     mid: (sw.top + sw.bottom) / 2 - (label.top + label.bottom) / 2 }; }""")
+        assert facts["inside"] and facts["page"], facts
+        assert abs(facts["mid"]) <= 2, facts
     finally:
         ctx.close()
 
