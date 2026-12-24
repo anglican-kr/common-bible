@@ -1397,6 +1397,19 @@ function deleteClearsAll(e, input) {
   const end = input.value.length;
   return end > 0 && input.selectionStart === end && input.selectionEnd === end;
 }
+
+/**
+ * 「바로 가기」에 남은 `room`줄에 송가 줄을 넣는 방법(ADR-091 §5, #1130). 맞는 송가가 다 들어가면 모두 두고, 넘치면 마지막 한 줄을
+ * 송가 목록으로 가는 「모두 보기」 줄에 내준다. 남은 줄이 없으면 아무것도 두지 않는다.
+ * @param {number[]} chapters  goCanticles, in the order shown
+ * @param {number} room
+ * @returns {{ shown: number[], more: boolean }}
+ */
+function goCanticleFit(chapters, room) {
+  if (chapters.length <= room) return { shown: chapters, more: false };
+  if (room < 1) return { shown: [], more: false };
+  return { shown: chapters.slice(0, room - 1), more: true };
+}
 // ── END SEARCH_GO ──
 
 /**
@@ -2628,7 +2641,7 @@ function shownPickControl() {
 /**
  * A line of 「바로 가기」 (ADR-091 §5). `end` is what the line's right end says (the day's name, 「성서」, 「읽던 곳 3장」, a
  * date). `date` and `item` let the lines fill their ends once the liturgical engine loads (`fillGoLines`).
- * @typedef {{ kind: "date" | "ref" | "book" | "lect", label: string, href: string, end: string, date?: string, item?: any }} GoLine
+ * @typedef {{ kind: "date" | "ref" | "book" | "list" | "lect", label: string, href: string, end: string, date?: string, item?: any }} GoLine
  */
 
 /** This device's today, 「YYYY-MM-DD」. @returns {string} */
@@ -2721,11 +2734,14 @@ async function goLinesFor(query) {
     const all = await window.loadBooks().catch(() => /** @type {BooksData} */ ([]));
     const cant = all.find((b) => b.id === "cant");
     if (cant) {
-      for (const chapter of goCanticles(query, cant.titles, cant.titles_la)) {
-        const label = cant.titles?.[String(chapter)];
-        if (!label || chapter > cant.chapter_count) continue;
-        canticles.push({ kind: "book", label, href: `/cant/${chapter}`, end: "성시" });
+      const found = goCanticles(query, cant.titles, cant.titles_la)
+        .filter((chapter) => !!cant.titles?.[String(chapter)] && !(chapter > cant.chapter_count));
+      // 넘치는 송가는 송가 목록의 「모두 보기」 줄로 보인다(#1130). 남은 줄은 앞의 날짜, 구절, 책 줄을 뺀 수다
+      const { shown, more } = goCanticleFit(found, GO_LIMIT - dates.length - refs.length - books.length);
+      for (const chapter of shown) {
+        canticles.push({ kind: "book", label: /** @type {string} */ (cant.titles?.[String(chapter)]), href: `/cant/${chapter}`, end: "성시" });
       }
+      if (more) canticles.push({ kind: "list", label: "송가 모두 보기", href: "/cant", end: `${found.length}개` });
     }
   }
   const items = sug && sug.lectionary && Array.isArray(sug.lectionary.items) ? sug.lectionary.items : [];
@@ -2768,8 +2784,9 @@ async function fillGoLines(lines, isStale) {
   return !isStale();
 }
 
-/** The glyph a 「바로 가기」 line leads with: a calendar for days, a book for the rest. @param {GoLine} line */
+/** The glyph a 「바로 가기」 line leads with: a calendar for days, a list for 「모두 보기」, a book for the rest. @param {GoLine} line */
 function goIcon(line) {
+  if (line.kind === "list") return svgIcon("search-go-icon", ["M9 6h11", "M9 12h11", "M9 18h11", "M4 6h1", "M4 12h1", "M4 18h1"]);
   return line.kind === "date" || line.kind === "lect"
     ? svgIcon("search-go-icon", ["M4 9h16", "M8 3v4", "M16 3v4", "M5 5h14v15H5z"])
     : svgIcon("search-go-icon", ["M6 4h11v16H6z", "M9 4v16"]);

@@ -269,6 +269,7 @@ function loadPureHelpers() {
     buildSearchPagination: ctx.buildSearchPagination,
     pageWindow: ctx.pageWindow,
     goCanticles: ctx.goCanticles,
+    goCanticleFit: ctx.goCanticleFit,
     deleteClearsAll: ctx.deleteClearsAll,
     goDates: ctx.goDates,
     buildSearchUrl: ctx.buildSearchUrl,
@@ -2578,4 +2579,18 @@ test("deleteClearsAll: 커서가 글 끝에 있고 고른 글이 없을 때 Dele
   for (const mod of ["shiftKey", "ctrlKey", "altKey", "metaKey"]) {
     assert.equal(h.deleteClearsAll({ key: "Delete", [mod]: true }, at("이사야", 3)), false, mod);
   }
+});
+
+// ── goCanticleFit (ADR-091 §5, #1130) ────────────────────────────────────────
+
+test("goCanticleFit: 다 들어가면 모두, 넘치면 마지막 한 줄을 「모두 보기」에 내준다", () => {
+  const h = loadPureHelpers();
+  const f = (chapters, room) => JSON.parse(JSON.stringify(h.goCanticleFit(chapters, room)));
+  assert.deepStrictEqual(f([4, 5, 6], 4), { shown: [4, 5, 6], more: false });
+  assert.deepStrictEqual(f([4, 5, 6], 3), { shown: [4, 5, 6], more: false }, "꼭 맞으면 모두 보기는 없다");
+  const all = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+  assert.deepStrictEqual(f(all, 4), { shown: [1, 2, 3], more: true });
+  assert.deepStrictEqual(f(all, 1), { shown: [], more: true }, "한 줄만 남으면 모두 보기 하나");
+  assert.deepStrictEqual(f(all, 0), { shown: [], more: false }, "남은 줄이 없으면 아무것도 없다");
+  assert.deepStrictEqual(f([], 5), { shown: [], more: false });
 });
