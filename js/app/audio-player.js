@@ -324,7 +324,13 @@ function focusMain() {
 
 /** @param {string} bookId @param {number} chapter */
 function showAudioPlayer(bookId, chapter) {
-  if (!loadAudioShow() || !bookHasAudio(bookId, getBooksCache())) { hideAudioBar(); return; }
+  if (!loadAudioShow() || !bookHasAudio(bookId, getBooksCache())) {
+    // 전례시편과 송가로 옮겨도 바에 있던 키보드 포커스가 페이지 처음으로 가지 않게 한다(아래 목록에 없는 장과 같다).
+    const hadFocus = playerHasFocus();
+    hideAudioBar();
+    if (hadFocus) focusMain();
+    return;
+  }
   // 재생 모듈이 오디오 목록을 이미 읽었으면(처음 재생할 때 읽는다) 목록에 없는 장(토비트, 느헤미야 6장)은 바를 그리지 않는다.
   // 그려 두고 mp3 오류를 기다리면 바와 헤드폰 단추가 잠깐 보였다가 사라진다(구현하며 정함 2026-12-24, ADR-016 D4). 읽기 전이면
   // 지금처럼 그리고 오류가 숨긴다. 장을 열 때 목록을 읽기 시작하지 않는 것은, 장이 끝날 때 목록을 기다리는 경우(known-issues §116)의

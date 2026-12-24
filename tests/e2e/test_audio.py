@@ -238,6 +238,19 @@ def test_녹음이_없는_장은_오디오_목록을_읽었으면_바를_그리�
     ctx.close()
 
 
+def test_전례시편으로_옮기면_바에_있던_포커스는_본문으로_간다(browser):
+    """전례시편에는 바가 없다(ADR-016 D4). 바의 재생 단추에 포커스를 둔 채 옮겨도 포커스가 페이지 처음으로 가지 않는다(WCAG 2.4.3)."""
+    ctx, page = _open_chapter(browser, "gen/1")
+    page.locator("#audio-bar .audio-play-btn").focus()
+    page.evaluate("() => navigate('/lps/23')")
+    page.wait_for_function("() => location.pathname === '/lps/23'")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.wait_for_function("() => document.getElementById('audio-bar').hidden")
+    assert page.evaluate("() => document.activeElement.matches('main#app')"), \
+        page.evaluate("() => document.activeElement.outerHTML.slice(0, 120)")
+    ctx.close()
+
+
 def test_error_state_then_chapter_change_no_errors(browser):
     """After unavailable state, navigating to another chapter shows a fresh player."""
     init = (
