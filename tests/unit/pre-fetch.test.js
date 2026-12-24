@@ -292,7 +292,7 @@ test("따옴표의 폭: 캔버스가 없거나 잰 값이 이상하면 적지 �
 
 test("개인정보 처리방침의 글꼴 목록이 받는 글꼴과 같다 — KoPub을 빼면(`KOPUB_ON`) 처리방침도 고친다", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "..", "privacy.html"), "utf8");
-  const section = html.slice(html.indexOf("1-6. 글꼴"), html.indexOf("<h2>2. 수집 목적</h2>"));
+  const section = html.slice(html.indexOf("1-7. 글꼴"), html.indexOf("<h2>2. 수집 목적</h2>"));
   const listed = [...section.matchAll(/<li>([^<]+)<\/li>/g)].flatMap((m) => m[1].split(": ")[1].split(", ").map((n) => n.replace(/\(.*\)$/, "")));
   const { window: w } = run({});
   const fetched = JSON.parse(JSON.stringify(w.fontCatalog.list)).filter((f) => f.kind !== "system").map((f) => f.name);
