@@ -184,12 +184,53 @@ def test_dove_is_judged_again_when_the_font_size_changes(browser):
 ], ids=lambda v: v if isinstance(v, int) else None)
 def test_prayer_buttons_follow_the_hour_with_the_rite(browser, hour, minute, want):
     """예식문 전체: 0시부터 5시 전 밤기도, 5시부터 10시 전 감사성찬례와 아침기도, 10시부터 해 질 때(설정을 끄면 17시)까지 감사성찬례(11시부터
-    14시 전은 낮기도도), 21시 전까지 저녁기도, 그 뒤 밤기도(ADR-090 §6)."""
+    14시 전은 낮기도도), 21시 전까지 저녁기도, 그 뒤 밤기도(ADR-090 §6). 5시 전의 밤기도는 전날의 밤기도라 주소에 전날을 적는다(이슈 #1187)."""
     ctx = _context(browser, script=_office_body("rite"))
     try:
         page = ctx.new_page()
         _open_home(page, _at(hour, minute))
-        assert page.evaluate(PRAYERS) == [RITE[t] for t in want]
+        before = (DAY - datetime.timedelta(days=1)).isoformat()
+        expect = [["compline", "밤기도", f"/lectionary/{before}?office=compline"] if t == "compline" and hour < 5 else RITE[t] for t in want]
+        assert page.evaluate(PRAYERS) == expect
+    finally:
+        ctx.close()
+
+
+def test_5시_전의_밤기도_단추는_전날의_밤기도를_열고_히어로는_오늘이다(browser):
+    """1시 6분의 밤기도 단추는 전날의 밤기도를 연다. 머리는 전날의 날짜이고 「오늘」은 숨는다. 홈 히어로의 날짜는 기기 날짜 그대로다(ADR-090 §6,
+    ADR-074 §1, ADR-084 §1, 사용자 결정 2026-12-25, 이슈 #1187)."""
+    ctx = _context(browser, script=_office_body("rite"))
+    try:
+        page = ctx.new_page()
+        _open_home(page, _at(1, 6))
+        before = DAY - datetime.timedelta(days=1)
+        assert page.locator(".home-date").inner_text().startswith(f"{DAY.month}월 {DAY.day}일")
+        page.locator(".home-prayer[data-prayer='compline']").click()
+        page.wait_for_url(f"**/lectionary/{before.isoformat()}?office=compline", timeout=20_000)
+        page.wait_for_selector("#page-title .lect-date-label", timeout=20_000)
+        assert page.locator("#page-title .lect-date-label").get_attribute("datetime") == before.isoformat()
+        # 「오늘」이 여는 날(전날의 밤기도)을 보고 있어 숨는다
+        assert page.locator("#page-title span.lect-today").count() == 1
+        assert page.locator("#page-title a.lect-today").count() == 0
+    finally:
+        ctx.close()
+
+
+def test_자정을_넘긴_직후_고치기_전의_밤기도_단추도_전날을_연다(browser):
+    """단추는 1분마다 고친다. 23시 59분 59초에 그린 날짜 없는 밤기도 단추를 자정 뒤에 눌러도 누른 때의 시각으로 전날의 밤기도를 연다(이슈 #1187)."""
+    ctx = _context(browser, script=_office_body("rite"))
+    try:
+        page = ctx.new_page()
+        before = DAY - datetime.timedelta(days=1)
+        page.clock.install(time=datetime.datetime.combine(before, datetime.time(23, 59, 58), tzinfo=KST))
+        page.clock.pause_at(datetime.datetime.combine(before, datetime.time(23, 59, 59), tzinfo=KST))
+        page.goto(f"{BASE_URL}/")
+        wait_app_ready(page)
+        page.wait_for_selector("#app > .home .home-prayer[data-prayer='compline']")
+        assert page.locator(".home-prayer").get_attribute("href") == "/lectionary?office=compline"
+        page.clock.pause_at(datetime.datetime.combine(DAY, datetime.time(0, 0, 10), tzinfo=KST))
+        page.locator(".home-prayer[data-prayer='compline']").click()
+        page.wait_for_url(f"**/lectionary/{before.isoformat()}?office=compline", timeout=20_000)
     finally:
         ctx.close()
 

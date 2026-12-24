@@ -72,6 +72,7 @@ import { eveningStartOf, officeTabAt } from "./sunset.js";
 import { buildTypeButton } from "./type-panel.js";
 import { settleBodyFont } from "./fonts.js";
 import { noteLectionaryDrawn } from "./reading-progress.js";
+import { officeDayOf } from "./office-log.js";
 
 const {
   _$, el, clearNode, emptyState, isModifiedClick, headerIcon, HEADER_ICON_PATHS, isFormerNorthChurch,
@@ -2119,15 +2120,28 @@ function buildTodayIcon(href) {
 }
 
 /**
+ * 「오늘」(`/lectionary?office=auto`)이 지금 여는 날(ADR-084 §1). 기기의 날짜이고, 「예식문 전체」에서 0시부터 5시 전에는 밤기도를 고르므로
+ * 전날이다(ADR-074 §1, 이슈 #1187). 12월 25일의 그 시간은 성탄 밤(그날의 감사성찬례)이 밤기도보다 앞서 기기의 날짜다(ADR-083 §2).
+ * @param {Date} now @returns {string}
+ */
+function todaySlotDay(now) {
+  const today = todayKey(now);
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  if (settingForm() === "readings" || TIMED_EUCHARISTS.some((t) => today.slice(5) === t.monthDay && minutes >= t.from && minutes < t.to)) return today;
+  return officeDayOf("compline", today, minutes);
+}
+
+/**
  * 날짜 이동 줄의 「오늘」 자리(ADR-084 §1). 전례독서가 그린 날(`shownDate`)이 기기의 오늘이면 그리지 않는 빈 요소라(CSS `span.lect-today`) 그
  * 왼쪽의 글자 단추가 오른쪽으로 붙는다. 날짜의 표기는 이 자리에 「오늘」이 있다고 치고 고른다(휴대폰은 CSS의 글자 칸 여백, 큰 화면은 views.js `hiddenTodayWidth`). 캘린더는 그린 날을
  * 주지 않아 늘 단추다. 빈 요소는 스크린 리더에 숨기고 포커스 열쇠가 없어, 다른 날이나 캘린더에서 누른 「오늘」의 포커스는 날짜 고르기 단추가
  * 넘겨받는다(`data-focus-fallback`, 라우터의 `restoreFocusSpot`). 그린 날과 가는 곳을 적어 두어 날이 바뀌면 바꿔 그린다(아래 `visibilitychange`).
+ * 오늘은 「오늘」이 여는 날이다(`todaySlotDay`, ADR-084 §1). 새벽 1시에 전날의 밤기도를 보면 숨는다.
  * @param {string} href @param {string | null} shownDate  "YYYY-MM-DD"
  * @returns {HTMLElement}
  */
 function buildTodaySlot(href, shownDate) {
-  if (shownDate && shownDate === todayKey(new Date())) {
+  if (shownDate && shownDate === todaySlotDay(new Date())) {
     return el("span", { className: "lect-today", "aria-hidden": "true", "data-date": shownDate, "data-href": href });
   }
   const today = buildTodayIcon(href);
@@ -2256,7 +2270,7 @@ document.addEventListener("visibilitychange", () => {
     if (!(slot instanceof HTMLElement)) continue;
     const date = slot.dataset.date ?? null;
     const link = slot instanceof HTMLAnchorElement;
-    if (date && link === (date === todayKey(now))) {
+    if (date && link === (date === todaySlotDay(now))) {
       const focused = slot === document.activeElement;
       slot.replaceWith(buildTodaySlot(slot.dataset.href ?? slot.getAttribute("href") ?? LECTIONARY_TODAY_BY_TIME, date));
       const picker = focused ? $title.querySelector(".cal-picker-trigger") : null;
@@ -4421,24 +4435,28 @@ async function renderFixedRite(id, resolved, date, base, parsed, riteReady, isSt
  */
 function noteSlotReading(date, resolved, tab, obs, eucharist = null) {
   const now = new Date();
-  if (date !== todayKey(now)) return;
   const minutes = now.getHours() * 60 + now.getMinutes();
+  // 그날은 지금 시간대가 여는 날이다. 5시 전의 밤기도는 전날이다(ADR-074 §1, 이슈 #1187)
+  if (date !== officeDayOf(tab, todayKey(now), minutes)) return;
   const form = settingForm();
   const rite = form !== "readings";
   const eveningStart = eveningStartOf(loadSunsetPlace(), now, Intl.DateTimeFormat().resolvedOptions().timeZone).minutes;
-  const timed = timedLiturgyId(resolved.candidates, minutes, eveningStart);
+  // 시각으로 여는 전례는 기기 날짜의 교회력으로 본다. 전날의 밤기도(위에서 date가 전날)를 그린 때에는 그 전례가 없다. 12월 26일 새벽에 그린
+  // 12월 25일의 밤기도를 25일의 성탄 밤으로 보아 기억하지 않던 것을 막는다
+  const timed = date === todayKey(now) ? timedLiturgyId(resolved.candidates, minutes, eveningStart) : null;
   const slotTab = timed ? "eucharist" : officeTabAt(minutes, rite, eveningStart) ?? "eucharist";
   if (tab !== slotTab || (timed && obs !== timed)) return;
   slotReading = { date, start: slotStartAt(minutes, rite, eveningStart, date.slice(5)), tab, obs: timed, form, eucharist, path: location.pathname + location.search };
 }
 
 /**
- * 그리기를 마친 탭의 날짜와 탭, 그때 기기의 날짜를 읽기 기록의 추적기에 남긴다(ADR-078 §5, ADR-103 설계 §5 「재는 방문」). 라우터가 그린 뒤
+ * 그리기를 마친 탭의 날짜와 탭, 그때 그 탭의 기도의 날(기기의 날짜, 5시 전의 밤기도는 전날, `officeDayOf`)을 읽기 기록의 추적기에 남긴다(ADR-078 §5, ADR-103 설계 §5 「재는 방문」). 라우터가 그린 뒤
  * 추적기를 시작하고, 전례독서 탭의 건은 이 날짜를 여덟째 값으로 적는다. 그리기를 시작할 때 비우므로 실패 화면에는 남지 않는다.
  * @param {string} date  그린 날 @param {LectionaryTabKey} tab
  */
 function noteDrawnTab(date, tab) {
-  noteLectionaryDrawn({ date, tab, openedDay: todayKey(new Date()) });
+  const now = new Date();
+  noteLectionaryDrawn({ date, tab, openedDay: officeDayOf(tab, todayKey(now), now.getHours() * 60 + now.getMinutes()) });
 }
 
 /**
@@ -4456,7 +4474,7 @@ async function renderLectionaryView(parsed) {
   openingFrom = null;
   noteLectionaryDrawn(null);
   if (parsed.slug != null) return openNextReading(parsed.slug, isStale, parsed.from ?? null);
-  const date = parsed.date || todayKey(new Date());
+  let date = parsed.date || todayKey(new Date());
   if (!parseDate(date)) return pickAnotherDate("잘못된 날짜입니다");
   // 교회력을 계산하는 연도(엔진 — 1583-9999) 밖이면 자료를 받기 전에 알린다. 엔진의 `resolveDate`도 범위 밖에 null을
   // 낸다(그전엔 0100년대에서 날짜 이동이 같은 날을 돌려줘 탭이 멈췄다 — 자체 리뷰 2026-10-13).
@@ -4489,6 +4507,12 @@ async function renderLectionaryView(parsed) {
     if (isStale()) return PAGE_TITLE;
     if (timedObs) office = null;
   }
+  // 날짜 없는 밤기도의 주소는 5시 전이면 전날의 밤기도다(ADR-074 §1, 사용자 결정 2026-12-25, 이슈 #1187). 시각으로 고른 밤기도도, 21시부터
+  // 홈의 단추나 오늘의 탭 줄이 만든 `?office=compline`을 자정 뒤에 다시 그린 것(다른 탭에 다녀옴, 새로 고침)도 같다. 아래 `base`가 주소에 그
+  // 날짜를 적는다. 날짜를 적은 주소(캘린더 목록의 줄)는 그 날짜를 연다. 성탄 밤은 위에서 감사성찬례 탭이 되어 여기에 오지 않는다
+  const nightBefore = !parsed.date && office === "compline" ? officeDayOf("compline", date, minutes) : date;
+  const shiftedNight = nightBefore !== date;
+  date = nightBefore;
   // 캘린더나 시작 화면에서 열면 탭 줄이 아직 없다. 그 줄의 밑줄은 앞 시간대의 탭에서 온다(ADR-066 §4). 탭 줄이 있으면 누른 탭처럼 앞 탭에서 온다
   if (parsed.byTime && !$tabs.querySelector(".lect-tab")) {
     const tab = office ?? "eucharist";
@@ -4543,9 +4567,9 @@ async function renderLectionaryView(parsed) {
   const resolved = resolveDate(date);
   if (!resolved) return pickAnotherDate("이 날짜는 교회력에 없습니다");
   // 오늘의 주소에는 날짜가 없다. 탭도 그 주소에 붙여, 다음 날 다시 열면 그날의 같은 탭이다
-  // 시각으로 고른 전례(저녁 전례, 자정 전례)는 날짜를 넣은 주소에 적는다. 날짜 없는 주소는 늘 기기의 오늘로 읽혀, 자정을 넘겨 새로 고치면
+  // 시각으로 고른 전례(저녁 전례, 자정 전례)와 전날의 밤기도는 날짜를 넣은 주소에 적는다. 날짜 없는 주소는 늘 기기의 오늘로 읽혀, 자정을 넘겨 새로 고치면
   // 다음 날이 되어 그 저녁 전례를 찾지 못한다(코드 리뷰 2026-12-11)
-  const base = parsed.date || timedObs ? `/lectionary/${date}` : "/lectionary";
+  const base = parsed.date || timedObs || shiftedNight ? `/lectionary/${date}` : "/lectionary";
   if (office === "midday" || office === "compline") {
     return renderFixedRite(office, resolved, date, base, parsed, /** @type {Promise<boolean>} */ (riteReady), isStale);
   }

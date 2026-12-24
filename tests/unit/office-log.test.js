@@ -30,7 +30,7 @@ function load(DateImpl = Date) {
   vm.runInContext(
     `${BLOCK}
      this.fns = { OFFICE_MARK, ALL_OFFICES, DOT_OFFICES, BONUS_OFFICES, normalizeMarks, addOffice, officesOn, weekOf, weekDays,
-       weekLabel, weekMarksKey, monthOffices, sameDay, officeTargetNames, rememberTargets, pruneTargets };`,
+       weekLabel, weekMarksKey, monthOffices, sameDay, officeDayOf, officeTargetNames, rememberTargets, pruneTargets };`,
     ctx,
     { filename: "office-log.js" },
   );
@@ -289,6 +289,34 @@ test("sameDay: 화면의 날짜가 연 때의 기기 날짜와 같을 때만 참
   assert.equal(fns.sameDay("bad", "bad"), false);
   assert.equal(fns.sameDay("", ""), false);
   assert.equal(fns.sameDay(undefined, undefined), false);
+});
+
+// ── officeDayOf ──
+
+test("officeDayOf: 밤기도만 5시 전이면 전날이고, 다른 기도는 기기의 날짜 — 이슈 #1187", () => {
+  const cases = [
+    ["0시 정각의 밤기도", "compline", "2026-12-25", 0, "2026-12-24"],
+    ["1시 6분의 밤기도", "compline", "2026-12-25", 66, "2026-12-24"],
+    ["4시 59분의 밤기도", "compline", "2026-12-25", 4 * 60 + 59, "2026-12-24"],
+    ["5시 정각의 밤기도", "compline", "2026-12-25", 5 * 60, "2026-12-25"],
+    ["21시의 밤기도", "compline", "2026-12-25", 21 * 60, "2026-12-25"],
+    ["23시 59분의 밤기도", "compline", "2026-12-25", 23 * 60 + 59, "2026-12-25"],
+    ["0시 30분의 아침기도", "morning", "2026-12-25", 30, "2026-12-25"],
+    ["0시 30분의 감사성찬례(성탄 밤)", "eucharist", "2026-12-25", 30, "2026-12-25"],
+    ["1시의 저녁기도", "evening", "2026-12-25", 60, "2026-12-25"],
+    ["1시의 낮기도", "midday", "2026-12-25", 60, "2026-12-25"],
+    ["달이 바뀜", "compline", "2027-01-01", 60, "2026-12-31"],
+    ["해가 바뀜", "compline", "2027-01-01", 0, "2026-12-31"],
+    ["3월 1일(평년)", "compline", "2027-03-01", 60, "2027-02-28"],
+    ["3월 1일(윤년)", "compline", "2028-03-01", 60, "2028-02-29"],
+    ["일요일 새벽은 토요일", "compline", "2026-12-27", 60, "2026-12-26"],
+  ];
+  for (const [name, tab, today, minutes, want] of cases) assert.equal(fns.officeDayOf(tab, today, minutes), want, name);
+  // 형식에 맞지 않는 날짜와 0000-01-01은 하루 당기지 못해 그대로다
+  assert.equal(fns.officeDayOf("compline", "bad", 60), "bad");
+  assert.equal(fns.officeDayOf("compline", "0000-01-01", 60), "0000-01-01");
+  assert.equal(fns.officeDayOf("compline", "2026-12-25", -1), "2026-12-25");
+  assert.equal(fns.officeDayOf("compline", "2026-12-25", Number.NaN), "2026-12-25");
 });
 
 // ── 상수 ──

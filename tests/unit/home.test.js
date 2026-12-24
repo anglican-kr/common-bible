@@ -15,6 +15,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOME = fs.readFileSync(path.resolve(__dirname, "../../js/app/home.js"), "utf8");
 const PROGRESS = fs.readFileSync(path.resolve(__dirname, "../../js/app/reading-progress.js"), "utf8");
 const BOOKMARK_CORE = fs.readFileSync(path.resolve(__dirname, "../../js/app/bookmark-core.js"), "utf8");
+const OFFICE_LOG = fs.readFileSync(path.resolve(__dirname, "../../js/app/office-log.js"), "utf8");
 
 function extractBlock(name, source) {
   const begin = `// ── BEGIN ${name} ──`;
@@ -34,8 +35,10 @@ function walkSource() {
 
 const ctx = { Object, Array, Number, String, Math, Infinity, JSON, Map, Date, console };
 vm.createContext(ctx);
-vm.runInContext(`${extractBlock("READING_CALC", PROGRESS)}\n${walkSource()}\n${extractBlock("HOME_MODEL", HOME)}
-  this.fns = { homeDateLabel, greetingOf, josaOf, saintNameOf, prayerLabel, prayerPath, lastReadTimes, placeCards, recentBookmarks,
+// prayerHref reads officeDayOf (office-log.js) and toKey (season.js); toKey is the same "YYYY-MM-DD" key builder.
+const TO_KEY = 'function toKey(y, m, d) { return String(y).padStart(4, "0") + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0"); }';
+vm.runInContext(`${extractBlock("READING_CALC", PROGRESS)}\n${walkSource()}\n${extractBlock("OFFICE_LOG", OFFICE_LOG)}\n${TO_KEY}\n${extractBlock("HOME_MODEL", HOME)}
+  this.fns = { homeDateLabel, greetingOf, josaOf, saintNameOf, prayerLabel, prayerPath, prayerHref, lastReadTimes, placeCards, recentBookmarks,
     bookmarkSnippet, _walkBookmarks };`, ctx, { filename: "home.js" });
 const F = ctx.fns;
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -148,6 +151,27 @@ test("prayerPath: 오늘의 그 탭 주소이고 형식은 설정을 따른다 �
   assert.equal(F.prayerPath("midday", "readings"), "/lectionary?office=midday");
   assert.equal(F.prayerPath("compline", "weekly"), "/lectionary?office=compline");
 });
+
+test("prayerPath: 날짜를 주면 그날의 주소다", () => {
+  assert.equal(F.prayerPath("compline", "rite", "2026-12-24"), "/lectionary/2026-12-24?office=compline");
+  assert.equal(F.prayerPath("eucharist", "rite", "2026-12-24"), "/lectionary/2026-12-24?rite=1");
+  assert.equal(F.prayerPath("evening", "weekly", "2026-12-24"), "/lectionary/2026-12-24?office=evening&rite=1&canticles=1");
+  assert.equal(F.prayerPath("eucharist", "readings", null), "/lectionary");
+});
+
+test("prayerHref: 0시부터 5시 전의 밤기도는 전날의 날짜를 적고, 그 밖은 날짜 없는 오늘의 주소 — 이슈 #1187", () => {
+  const at = (y, mo, d, h, mi) => new Date(y, mo - 1, d, h, mi);
+  assert.equal(F.prayerHref("compline", "rite", at(2026, 12, 25, 1, 6)), "/lectionary/2026-12-24?office=compline");
+  assert.equal(F.prayerHref("compline", "rite", at(2026, 12, 25, 0, 0)), "/lectionary/2026-12-24?office=compline");
+  assert.equal(F.prayerHref("compline", "rite", at(2026, 12, 25, 4, 59)), "/lectionary/2026-12-24?office=compline");
+  assert.equal(F.prayerHref("compline", "rite", at(2026, 12, 25, 5, 0)), "/lectionary?office=compline");
+  assert.equal(F.prayerHref("compline", "rite", at(2026, 12, 25, 21, 0)), "/lectionary?office=compline");
+  assert.equal(F.prayerHref("compline", "rite", at(2027, 1, 1, 0, 30)), "/lectionary/2026-12-31?office=compline");
+  // 자정이 지난 다른 기도는 새 날이다
+  assert.equal(F.prayerHref("morning", "rite", at(2026, 12, 25, 0, 30)), "/lectionary?office=morning&rite=1");
+  assert.equal(F.prayerHref("eucharist", "readings", at(2026, 12, 25, 0, 30)), "/lectionary");
+});
+
 
 test("placeCards: 마지막에 읽은 책이 먼저, 그다음 읽은 때가 늦은 책, 때가 없는 책은 성서의 차례(ADR-090 §5)", () => {
   const reading = {
