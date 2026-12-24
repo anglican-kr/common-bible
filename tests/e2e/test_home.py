@@ -1,7 +1,7 @@
 """E2E: 홈(ADR-090 §5, §6). 앱을 「/」로 열면 보이는 첫 화면이다.
 
 Covers:
-  - 인사말: 세례명이 없으면 「Via Media」, 있으면 「주님께서 그레고리님과 함께」(문장 부호 없음, 사용자 결정 2026-12-23, 12-24).
+  - 인사말: 세례명이 없으면 「Via Media」, 있으면 「주님께서 그레고리와 함께」(「님」과 문장 부호 없음, 조사는 끝소리로, 사용자 결정 2026-12-23, 12-25).
     두 줄이 되면 낱말 가운데서 끊지 않고 길이를 고르게 나눈다. 비둘기가 있을 때 한 줄에 들어가지 않으면 비둘기를 숨기고,
     글자 크기가 바뀌면 다시 판정한다. 프로필 단추는 글의 가운데에 맞는다(#1175)
   - 기도의 단추: 시각표(ADR-090 §6, ADR-066 §2, ADR-074 §1)를 설정 「전례/예식문 보기」의 두 값으로, 단추의 글과 주소까지.
@@ -90,13 +90,13 @@ def test_greeting_is_the_app_name_without_a_baptismal_name(browser):
 
 
 def test_greeting_names_the_baptismal_saint(browser):
-    """설정 「세례명」에서 고른 성인의 이름(sanctoral.json `name`)으로 부르고 「님과」를 붙이며 문장 부호를 붙이지 않는다(ADR-090 §5)."""
+    """설정 「세례명」에서 고른 성인의 이름(sanctoral.json `name`)으로 부르고 「님」과 문장 부호를 붙이지 않는다. 조사는 받침으로 고른다(ADR-090 §5)."""
     ctx = _context(browser, script="localStorage.setItem('bible-baptismal-saint', '24qpmc');")
     try:
         page = ctx.new_page()
         _open_home(page)
         page.wait_for_function("() => document.querySelector('.home-greeting-text').textContent !== ''")
-        assert page.locator(".home-greeting-text").inner_text() == "주님께서 그레고리님과 함께"
+        assert page.locator(".home-greeting-text").inner_text() == "주님께서 그레고리와 함께"
     finally:
         ctx.close()
 
@@ -129,14 +129,14 @@ def _settle_greeting(page):
 
 
 @pytest.mark.parametrize("saint,width,font,lines,dove", [
-    ("eck9zb", 390, 18, ["주님께서 바실님과 함께"], True),
-    ("k5qwku", 390, 18, ["주님께서 바르톨로메오님과 함께"], False),     # 비둘기가 있으면 두 줄이라 숨겼고, 숨긴 뒤에는 한 줄이다
-    ("24qpmc", 320, 20, ["주님께서", "그레고리님과 함께"], False),      # 고르게 나누지 않으면 「주님께서 그레고리님과 / 함께」
-    ("k5qwku", 320, 24, ["주님께서", "바르톨로메오님과", "함께"], False),  # 축일 표에서 가장 긴 이름, 가장 큰 글자: 세 줄
+    ("eck9zb", 390, 18, ["주님께서 바실과 함께"], True),
+    ("k5qwku", 390, 20, ["주님께서 바르톨로메오와 함께"], False),     # 비둘기가 있으면 두 줄이라 숨겼고, 숨긴 뒤에는 한 줄이다
+    ("24qpmc", 320, 20, ["주님께서", "그레고리와 함께"], False),      # 고르게 나누지 않으면 「주님께서 그레고리와 / 함께」
+    ("k5qwku", 320, 24, ["주님께서", "바르톨로메오와", "함께"], False),  # 축일 표에서 가장 긴 이름, 가장 큰 글자: 세 줄
 ], ids=["한-줄", "숨겨-한-줄", "두-줄", "세-줄"])
 def test_long_greeting_hides_the_dove_and_wraps_in_even_lines(browser, saint, width, font, lines, dove):
     """비둘기가 있을 때 인사말이 한 줄에 들어가지 않으면 비둘기를 숨긴다. 숨긴 뒤 한 줄에 들어가도 숨긴 채 둔다. 두 줄 이상이면 낱말 사이에서
-    줄을 바꾸고(「바르톨로/메오님과」가 없다) 줄의 길이를 고르게 나눈다(`text-wrap: balance`). 말줄임은 없다. 프로필 원은 글의 세로 가운데에
+    줄을 바꾸고(「바르톨로/메오와」가 없다) 줄의 길이를 고르게 나눈다(`text-wrap: balance`). 말줄임은 없다. 프로필 원은 글의 세로 가운데에
     있다(ADR-090 §5, #1175). 줄 수는 시험 글꼴(본고딕, fonts.conf)로 잰 값이다."""
     ctx = _greeting_context(browser, saint, width, font)
     try:
@@ -152,12 +152,12 @@ def test_long_greeting_hides_the_dove_and_wraps_in_even_lines(browser, saint, wi
 def test_dove_is_judged_again_when_the_font_size_changes(browser):
     """글자 크기를 바꾸면(설정이 문서의 글자 크기를 바꾼다, settings-ui.js) 비둘기를 다시 판정한다. 비둘기가 있을 때의 줄 수로만 정하므로,
     숨긴 뒤 한 줄이 되어도 다시 보이지 않고, 작은 글자로 돌아가면 다시 보인다(ADR-090 §5)."""
-    ctx = _greeting_context(browser, "k5qwku", 390, 16)
+    ctx = _greeting_context(browser, "k5qwku", 390, 18)
     try:
         page = ctx.new_page()
         _open_home(page)
-        assert _settle_greeting(page)["dove"], "글자 16px에서는 비둘기가 있어도 한 줄이다"
-        for size, dove in (("18px", False), ("16px", True), ("18px", False)):
+        assert _settle_greeting(page)["dove"], "글자 18px에서는 비둘기가 있어도 한 줄이다"
+        for size, dove in (("20px", False), ("18px", True), ("20px", False)):
             page.evaluate(f"() => {{ document.documentElement.style.fontSize = '{size}'; }}")
             look = _settle_greeting(page)
             assert look["dove"] == dove and len(look["lines"]) == 1, (size, look)

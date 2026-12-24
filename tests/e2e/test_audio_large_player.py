@@ -490,6 +490,81 @@ def test_두_열이_아닌_창의_인용_시트는_오른쪽에_붙인_플레이
     ctx.close()
 
 
+def test_두_열이_아닌_창의_인용된_구절은_아래의_바_위에_12px_떨어져_선다(browser):
+    """창 1000×800에서 떠 있는 플레이어 바가 아래에 있으면, 아래에 떠 있는 패널로 연 인용된 구절은 바 위에 12px 떨어져 선다. 위에
+    뜬 패널은 위에 둔 바 아래에 12px 떨어져 선다(ADR-105 §5, #1169, PM의 기본값). 큰 화면에는 본문 아래 여백이 없다."""
+    ctx, page = _open(browser, viewport={"width": 1000, "height": 800}, path="matt/21")
+    page.evaluate("() => { const c = document.querySelector('.cite-chip'); window.scrollBy({ top: c.getBoundingClientRect().top - 150, behavior: 'instant' }); }")
+    page.wait_for_timeout(200)
+    page.locator(".cite-chip").first.click()
+    page.wait_for_selector("#cite-sheet:not([hidden])")
+    page.wait_for_timeout(800)
+    bar, panel = _box(page, SHEET), _box(page, "#cite-sheet")
+    assert abs((bar["top"] - 12) - panel["bottom"]) <= 1, (bar, panel)
+    assert page.evaluate("() => parseFloat(getComputedStyle(document.getElementById('app')).marginBottom)") == 0
+    ctx.close()
+
+
+def test_위에_둔_바가_있으면_위에_뜬_인용된_구절은_그_아래에_12px_떨어져_선다(browser):
+    """태블릿(가로로 든 아이패드 mini)에서 손잡이를 눌러 바를 위에 두고 화면 아래쪽의 칩을 누르면, 패널은 위에 떠서 바 아래에 12px 떨어져
+    선다(ADR-105 §5, #1169, PM의 기본값)."""
+    ctx, page = _open(browser, viewport={"width": 1133, "height": 744}, touch=True, path="matt/21")
+    page.locator(MOVE).click()
+    expect(page.locator(SHEET)).to_have_attribute("data-at", "top")
+    page.wait_for_timeout(400)
+    # A chip low on the screen: the bottom panel would cover it, the top one under the bar leaves it in view
+    page.evaluate("() => { const c = document.querySelectorAll('.cite-chip')[3]; window.scrollBy({ top: c.getBoundingClientRect().top - 600, behavior: 'instant' }); }")
+    page.wait_for_timeout(200)
+    assert abs(page.evaluate("() => document.querySelectorAll('.cite-chip')[3].getBoundingClientRect().top") - 600) <= 2
+    page.locator(".cite-chip").nth(3).click()
+    page.wait_for_selector("#cite-sheet[data-at='top']:not([hidden])")
+    page.wait_for_timeout(500)
+    bar, panel = _box(page, SHEET), _box(page, "#cite-sheet")
+    assert abs((bar["bottom"] + 12) - panel["top"]) <= 1, (bar, panel)
+    ctx.close()
+
+
+def test_두_열이_아닌_창에서_붙인_플레이어가_있으면_위에_뜬_인용된_구절은_그_아래에_선다(browser):
+    """창 1000×800의 PC에서 플레이어를 오른쪽에 붙이고 인용된 구절을 위로 옮기면, 패널은 붙인 플레이어 아래에서 시작해 그 조작 단추를
+    덮지 않고, 창 안에 들도록 그만큼 낮아진다(#1169, 북마크 팝오버와 같다)."""
+    ctx, page = _open(browser, viewport={"width": 1000, "height": 800}, path="matt/21")
+    _dock(page)
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    page.wait_for_timeout(400)
+    page.evaluate("() => { const c = document.querySelector('.cite-chip'); window.scrollBy({ top: c.getBoundingClientRect().top - 150, behavior: 'instant' }); }")
+    page.wait_for_timeout(200)
+    page.locator(".cite-chip").first.click()
+    page.wait_for_selector("#cite-sheet:not([hidden])")
+    page.wait_for_timeout(500)
+    page.click("#cite-sheet-move")   # to the top
+    page.wait_for_selector("#cite-sheet[data-at='top']")
+    page.wait_for_timeout(300)
+    player, panel = _box(page, SHEET), _box(page, "#cite-sheet")
+    assert panel["top"] >= player["bottom"] + 11, (player, panel)
+    assert panel["bottom"] <= 800 - 11, panel   # shorter, inside the window
+    ctx.close()
+
+
+def test_낮은_창에서_붙인_플레이어가_있어도_인용된_구절은_읽을_수_있는_높이로_창_안에_선다(browser):
+    """창 1000×600의 PC에서 플레이어를 붙이고 화면 아래쪽의 칩을 누르거나 손잡이로 옮겨도, 패널은 창 안에 머리와 몇 줄이 드는
+    높이(120px 이상)로 선다. 붙인 플레이어 아래에 그만큼의 자리가 없으면 위로 가지 않는다(#1169)."""
+    ctx, page = _open(browser, viewport={"width": 1000, "height": 600}, path="matt/21")
+    _dock(page)
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    page.wait_for_timeout(400)
+    page.evaluate("() => { const c = document.querySelectorAll('.cite-chip')[3]; window.scrollBy({ top: c.getBoundingClientRect().top - 480, behavior: 'instant' }); }")
+    page.wait_for_timeout(200)
+    page.locator(".cite-chip").nth(3).click()
+    page.wait_for_selector("#cite-sheet:not([hidden])")
+    page.wait_for_timeout(500)
+    for _ in range(2):
+        panel = _box(page, "#cite-sheet")
+        assert panel["bottom"] - panel["top"] >= 120 and panel["bottom"] <= 600 - 11, panel
+        page.click("#cite-sheet-move")
+        page.wait_for_timeout(300)
+    ctx.close()
+
+
 def test_타이머_고르기의_바탕은_플레이어의_바탕이다(browser):
     ctx, page = _open(browser)
     page.locator("#audio-sheet .audio-sheet-timer").click()
@@ -1078,4 +1153,23 @@ def test_붙인_플레이어의_머리_끝은_닫기_글자이고_떠_있는_바
     assert page.locator("#audio-sheet-close .audio-sheet-close-icon").is_hidden()
     close.click()
     expect(page.locator(SHEET)).to_be_hidden()
+    ctx.close()
+
+
+def test_위에_선_인용된_구절은_플레이어가_붙어_너무_낮아지면_아래로_옮긴다(browser):
+    """창 1000×600에서 플레이어를 숨긴 채 인용된 구절을 위에 둔 뒤 플레이어를 붙여 위의 자리가 120px보다 낮아지면, 패널은 아래로
+    옮겨 읽을 수 있는 높이를 지킨다(#1169)."""
+    ctx, page = _open(browser, viewport={"width": 1000, "height": 600}, path="matt/21")
+    _dock(page)
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    page.wait_for_timeout(400)
+    page.locator(".cite-chip").first.click()
+    page.wait_for_selector("#cite-sheet:not([hidden])")
+    page.wait_for_timeout(500)
+    # Grow the docked player's content as a taller player would, with the panel at the top
+    page.evaluate("() => { const s = document.getElementById('cite-sheet'); s.dataset.at = 'top'; document.documentElement.style.setProperty('--player-dock-h', '520px'); }")
+    page.wait_for_timeout(500)
+    panel = _box(page, "#cite-sheet")
+    assert page.get_attribute("#cite-sheet", "data-at") is None, panel
+    assert panel["bottom"] - panel["top"] >= 120, panel
     ctx.close()

@@ -50,9 +50,37 @@ function homeDateLabel(now) {
   return `${now.getMonth() + 1}월 ${now.getDate()}일 ${HOME_WEEKDAY[now.getDay()]}`;
 }
 
+// 숫자를 한국어로 읽은 끝소리의 조사: 0 영, 1 일, 2 이, 3 삼, 4 사, 5 오, 6 육, 7 칠, 8 팔, 9 구
+const DIGIT_JOSA = "과과와과와와과과과와";
+
 /**
- * 인사말(ADR-090 §5, ADR-094 §7). 세례명이 있으면 세례명, 없으면 앱 안의 이름(정하지 않았으면 계정의 이름)으로 「주님께서 요한님과 함께」다.
- * 조사를 고르지 않고 모든 이름에 「님과」를 붙이며, 문장 부호는 붙이지 않는다(사용자 결정 2026-12-23, 12-24). 둘 다 없으면 앱의 이름이다.
+ * 이름 뒤의 조사 「과」나 「와」(ADR-090 §5, 사용자 결정 2026-12-25). 끝 글자가 한글 음절이면 받침으로, 로마자면 끝소리를 짐작해서(l, m, n,
+ * ng와 소리 나지 않는 e 앞의 l, m, n은 「과」, 그 밖은 「와」), 숫자면 한국어로 읽은 소리로 고른다. 끝의 문장 부호, 기호, 그림 문자는 건너뛴다.
+ * 다른 문자 체계의 글자이거나 남는 글자가 없으면 「와」다(PM이 정한 처음 값).
+ * @param {string} name @returns {"과" | "와"}
+ */
+function josaOf(name) {
+  // NFKC turns full-width letters and digits (Ｊｏｈｎ, ２) into the plain ones.
+  const chars = [...name.normalize("NFKC")];
+  let end = chars.length;
+  while (end > 0 && !/[\p{L}\p{N}]/u.test(chars[end - 1])) end -= 1;
+  if (end === 0) return "와";
+  const last = chars[end - 1];
+  const code = last.codePointAt(0) ?? 0;
+  // A precomposed syllable is 0xAC00 + (initial × 21 + medial) × 28 + final; final 0 is no final consonant.
+  if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 === 0 ? "와" : "과";
+  if (/[0-9]/.test(last)) return /** @type {"과" | "와"} */ (DIGIT_JOSA[Number(last)]);
+  if (!/\p{Script=Latin}/u.test(last)) return "와";
+  // The trailing run of Latin letters, without diacritics (José → jose), in lower case.
+  let start = end;
+  while (start > 0 && /\p{Script=Latin}/u.test(chars[start - 1])) start -= 1;
+  const word = chars.slice(start, end).join("").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  return /(?:[lmn]|ng|[lmn]e)$/.test(word) ? "과" : "와";
+}
+
+/**
+ * 인사말(ADR-090 §5, ADR-094 §7). 세례명이 있으면 세례명, 없으면 앱 안의 이름(정하지 않았으면 계정의 이름)으로 「주님께서 요한과 함께」다.
+ * 이름 뒤에 「님」을 붙이지 않고 조사는 이름의 끝소리로 고르며, 문장 부호는 붙이지 않는다(사용자 결정 2026-12-23, 12-25). 둘 다 없으면 앱의 이름이다.
  * @param {string} name  세례명으로 고른 성인의 이름. 없으면 빈 문자열
  * @param {string} appName
  * @param {string} [profileName]  앱 안의 이름(없으면 계정의 이름). 없으면 빈 문자열
@@ -60,7 +88,7 @@ function homeDateLabel(now) {
  */
 function greetingOf(name, appName, profileName = "") {
   const who = name.trim() || profileName.trim();
-  return who ? `주님께서 ${who}님과 함께` : appName;
+  return who ? `주님께서 ${who}${josaOf(who)} 함께` : appName;
 }
 
 /**
@@ -576,4 +604,4 @@ function watchPrayers(day) {
 /** The visibility listener of the home screen shown last, removed before the next is added. @type {() => void} */
 let _onShown = () => {};
 
-export { renderHome, greetingOf, prayerPath, placeCards, recentBookmarks, bookmarkSnippet };
+export { renderHome, greetingOf, josaOf, prayerPath, placeCards, recentBookmarks, bookmarkSnippet };
