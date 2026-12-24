@@ -2780,30 +2780,30 @@ def test_go_lines_for_a_canticle_name_come_after_the_book(mobile_context):
     page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
 
 
-def test_go_lines_for_many_canticles_end_with_the_list(desktop_context):
-    """「송가」는 송가 열셋에 맞아 다섯 줄에 다 들어가지 않는다. 큰 화면의 팝오버는 책 줄과 송가 셋 다음에 「송가 모두 보기」 줄을 두고,
-    화살표로 골라 Enter를 누르면 송가 목록을 연다(ADR-091 §5, #1130)."""
+def test_go_line_for_the_canticle_book_opens_the_list(desktop_context):
+    """「송가」의 첫 줄은 「성무일과 송가 목록」이고 끝에 「13개」, 그 아래 송가 넷이다. 화살표로 그 줄을 골라 Enter를 누르면 송가 목록을
+    연다. 따로 「모두 보기」 줄은 없다(ADR-091 §5, #1130 사용자 결정)."""
     page = desktop_context.new_page()
     page.goto(f"{BASE_URL}/")
     wait_app_ready(page)
     page.locator("#search-input").click()
     page.keyboard.type("송가")
     page.wait_for_selector('#search-panel a.search-go-row[href="/cant"]', timeout=20_000)
+    page.wait_for_function("() => document.querySelectorAll('#search-panel a.search-go-row').length === 5", timeout=20_000)
     lines = _go_lines(page, "#search-panel")
-    assert len(lines) == 5, lines
-    assert lines[0]["label"] == "성무일과 송가", lines
-    assert all(l["href"].startswith("/cant/") and l["end"] == "성시" for l in lines[1:4]), lines
-    assert lines[4] == {"label": "송가 모두 보기", "end": "13개", "href": "/cant"}, lines
-    for _ in range(6):
-        page.keyboard.press("ArrowDown")
+    assert lines[0] == {"label": "성무일과 송가 목록", "end": "13개", "href": "/cant"}, lines
+    assert all(l["href"].startswith("/cant/") and l["end"] == "성시" for l in lines[1:]), lines
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
     assert page.evaluate("document.activeElement.getAttribute('href')") == "/cant"
     page.keyboard.press("Enter")
     page.wait_for_url("**/cant", timeout=10_000)
     page.wait_for_selector(".chapter-names", timeout=20_000)
 
 
-def test_go_line_for_all_canticles_on_the_phone_and_not_for_a_few(mobile_context):
-    """휴대폰의 검색 화면도 「송가」에 「송가 모두 보기」 줄을 두고, 누르면 송가 목록이다. 「이사야」처럼 다 들어가면 두지 않는다."""
+def test_go_line_for_the_canticle_list_on_the_phone(mobile_context):
+    """휴대폰의 검색 화면도 「성무일과 송가」의 줄이 송가 목록이다. 「이사야」처럼 송가 셋에만 맞으면 그 줄이 없다. 띄어 친 「송 가」는
+    책 줄 없이 송가 넷과 마지막의 송가 목록 줄이다."""
     page = mobile_context.new_page()
     _type_in_page(page, "이사야")
     page.wait_for_function("() => document.querySelectorAll('#search-inpage-panel a.search-go-row').length === 4", timeout=20_000)
@@ -2811,9 +2811,17 @@ def test_go_line_for_all_canticles_on_the_phone_and_not_for_a_few(mobile_context
     field = page.locator("#search-inpage-input")
     field.fill("")
     field.click()
-    page.keyboard.type("송가")
+    page.keyboard.type("송 가")
+    page.wait_for_function("() => document.querySelectorAll('#search-inpage-panel a.search-go-row').length === 5", timeout=20_000)
+    lines = _go_lines(page, "#search-inpage-panel")
+    assert all(l["href"].startswith("/cant/") for l in lines[:4]), lines
+    assert lines[4]["href"] == "/cant", lines
+    field.fill("")
+    field.click()
+    page.keyboard.type("성무일과 송가")
     row = page.locator('#search-inpage-panel a.search-go-row[href="/cant"]')
     row.wait_for(timeout=20_000)
+    assert row.locator(".search-go-label").inner_text() == "성무일과 송가 목록"
     row.click()
     page.wait_for_url("**/cant", timeout=10_000)
     page.wait_for_selector(".chapter-names", timeout=20_000)
