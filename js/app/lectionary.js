@@ -3730,7 +3730,7 @@ function buildRiteRubric(text, propers) {
 // ── 「절기에 맞는 다른 …」 시트(ADR-086 §9) ─────────────
 // 모양과 동작은 인용 시트(citations.js, ADR-022)와 같다: 작은 화면은 아래 시트(끌어서 높이), 큰 화면은 오른쪽 패널(왼쪽 끝을 끌어 폭). 닫는 움직임이
 // 끝난 뒤에 숨긴다. 본문은 열 때마다 새로 그려, 다시 열면 처음 상태(그날의 특정문들만 펼침)다.
-// 시트는 한 번에 하나다. 이 시트를 열면 인용 시트를 닫고, 인용 시트를 열면 이 시트를 닫는다(`closePropersSheet`). 둘 다 z-index가 같아 나중에
+// 시트는 한 번에 하나다(두 열의 창에서는 한쪽에 하나, ADR-104 §2). 이 시트를 열면 인용 시트를 닫고, 인용 시트를 열면 이 시트를 닫는다(`closePropersSheet`). 둘 다 z-index가 같아 나중에
 // 연 인용 시트가 이 시트 밑에 열렸다(PR #981 리뷰). Esc는 이 시트의 틀이 받지 않고 app.js의 Esc 차례가 `window.closePropersSheet`로 닫는다.
 // 위에 열린 층(설정 팝오버, 날짜 고르기 판, 업데이트 창)을 닫은 같은 Esc가 이 시트까지 닫지 않게 한다
 
@@ -3751,7 +3751,8 @@ function propersSheetOverlay() {
     panel: sheet,
     closeOnEsc: false,
     // 큰 화면에서는 떠 있는 오른쪽 패널이고 뒤를 덮지 않는다. 고른 특정문을 예식문과 나란히 본다(ADR-097 §5)
-    sidePanel: { cover: false },
+    // 큰 화면에서는 왼쪽에도 둘 수 있다(ADR-104 §1). 손잡이는 머리의 맨 앞이다
+    sidePanel: { cover: false, dock: { id: "propers", name: "절기에 맞는 다른 글", head: () => document.getElementById("propers-sheet-header") } },
     initialFocus: () => document.getElementById("propers-sheet-close"),
     onOpen: () => {
       if (propersCloseTimer) { clearTimeout(propersCloseTimer); propersCloseTimer = null; }
@@ -3855,8 +3856,9 @@ function openPropersSheet(doc, days, part, opener) {
   body.appendChild(article);
   sheet.style.height = "";
   sheet.style.width = "";
-  // 시트는 한 번에 하나: 인용 시트를 그 닫는 길로 먼저 닫는다(포커스 되돌림과 상태 정리가 돈다)
-  window.appCitations?.closeCiteSheet();
+  // 시트는 한 번에 하나: 인용 시트를 그 닫는 길로 먼저 닫는다(포커스 되돌림과 상태 정리가 돈다). 두 열의 창에서는 둘 다 붙인 패널이라,
+  // 같은 쪽이거나 양쪽이 들어가지 않을 때만 오버레이가 닫는다(ADR-104 §2)
+  if (!window.appHelpers.isLargeLayout() || !window.appHelpers.isTwoColumn()) window.appCitations?.closeCiteSheet();
   overlay.open(opener);
   // 시트는 읽던 자리를 기억하지 않고 늘 맨 위(이 날의 특정문)부터 보인다(사용자 요청 2026-12-16). 숨긴 동안(display: none)에는 scrollTop을
   // 바꿀 수 없고 다시 보이면 앞의 자리가 남아 있으므로, 연 뒤에 맞추고 다음 프레임에 한 번 더 맞춘다

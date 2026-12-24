@@ -90,13 +90,16 @@ document.addEventListener("keydown", (e) => {
     // The profile editor's layers (ADR-094 §4): the crop dialog, the photo menu, then the large layout's panel. Its
     // panel is a .settings-popover too, so it goes before the settings check below.
     if (window.closeProfileEdit?.()) return;
-    if (document.querySelector(".settings-popover:not([hidden]):not(.side-panel-closing)")) { window.closeSettings?.(); return; }
+    // With a panel on each side open, one Escape closes one: the one focus is in, else the one opened last (ADR-104 §10).
+    const settingsOpen = document.querySelector(".settings-popover:not([hidden]):not(.side-panel-closing)");
+    if (settingsOpen instanceof HTMLElement && window.appOverlay.escClaims(settingsOpen)) { window.closeSettings?.(); return; }
     // The propers sheet (ADR-086 §9) sits under the layers above, so it closes only once they are gone. A note tooltip
     // opened from the rite behind it closes on this key in citations.js, so the sheet waits for the next Escape. Returning
     // here also keeps the same key from closing the ⓘ note under it.
     const propersOpen = document.querySelector("#propers-sheet:not([hidden]):not(.propers-sheet-closing)");
     if (propersOpen && document.querySelector("#note-tooltip:not([hidden])")) return;
-    if (window.closePropersSheet?.()) return;
+    if (propersOpen instanceof HTMLElement && !window.appOverlay.escClaims(propersOpen)) { /* the other panel's to close */ }
+    else if (window.closePropersSheet?.()) return;
     // Fallback: reset any stray aria-expanded trigger (e.g. bookmark overflow).
     // Fold buttons that keep their own state (the rite parts and the reading list, ADR-086 §6, and the titles in the
     // propers sheet, §9) are not popups: Escape must not flip them, or every rite part shows a folded chevron and focus
