@@ -26,6 +26,7 @@ import math
 import re
 
 import pytest
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from .conftest import (
     open_settings_view,
@@ -327,6 +328,114 @@ def test_peek_lets_the_mouse_reach_the_cells_it_covers(desktop_context, width):
     assert peek["left"] < nxt["x"] < peek["right"] and peek["top"] < nxt["y"] < peek["bottom"], (peek, nxt)   # 창이 4일 칸의 가운데를 덮는다
     page.mouse.click(nxt["x"], nxt["y"])
     page.wait_for_url("**/lectionary/2027-03-04*")
+
+
+# 캘린더 영역(#1153): 주의 줄의 좌우 끝 안, 고정된 요일 머리의 아래 8px부터 표의 아래 끝과 창 아래 8px 앞까지. 열린 옆 패널의 끝에서는 8px 떨어진다
+PEEK_AREA = """() => { const rows = document.querySelector('.cal-week-rows').getBoundingClientRect();
+    const head = document.querySelector('.cal-weekdays').getBoundingClientRect();
+    const panels = [...document.querySelectorAll("[data-side-mode='dock']:not([hidden])")].map((p) => p.getBoundingClientRect().left);
+    return { left: Math.max(rows.left, 8), right: Math.min(rows.right, innerWidth - 8, ...panels.map((l) => l - 8)),
+             top: head.bottom + 8, bottom: Math.min(rows.bottom, innerHeight - 8) }; }"""
+
+# 요일 머리 아래에 다 보이는 첫 주와 창 안에 다 보이는 마지막 주의 일요일, 금요일, 토요일. 다 보이는 주가 없으면(큰 글자의 낮은 창) 가운데가 보이는 주
+EDGE_CELLS = """() => { const head = document.querySelector('.cal-weekdays').getBoundingClientRect().bottom;
+    const all = [...document.querySelectorAll('li.cal-week-row')].map((r) => [r, r.getBoundingClientRect()]);
+    let rows = all.filter(([, b]) => b.top >= head - 1 && b.bottom <= innerHeight).map(([r]) => r);
+    if (!rows.length) rows = all.filter(([, b]) => (b.top + b.bottom) / 2 > head && (b.top + b.bottom) / 2 < innerHeight).map(([r]) => r);
+    const pick = (r) => { const cells = r.querySelectorAll('a.cal-cell'); return [cells[0], cells[5], cells[6]].map((a) => a.dataset.date); };
+    return [...pick(rows[0]), ...pick(rows[rows.length - 1])]; }"""
+
+PROFILE_BTN = "#settings-anchor .profile-btn"
+EDIT_PANEL = "#profile-edit-panel"
+
+
+def _open_profile_panel(page):
+    """상단 바의 프로필 메뉴에서 「편집」을 눌러 프로필 편집 패널을 연다. 큰 화면에서는 오른쪽에 붙는다(ADR-097 §3). 표가 왼쪽으로 옮겨 가는 움직임이 끝날 때까지 기다린다."""
+    page.locator(PROFILE_BTN).click()
+    page.locator("#profile-menu a[href='/profile']").click()   # 연결하지 않은 사람의 「프로필 편집」
+    page.wait_for_selector(f"{EDIT_PANEL}:not([hidden])")
+    page.wait_for_function("""() => [document.querySelector('main#app'), document.getElementById('profile-edit-panel')]
+        .every((e) => e.getAnimations().every((a) => a.playState !== 'running'))""")
+    assert page.evaluate("() => document.getElementById('profile-edit-panel').dataset.sideMode") == "dock"
+
+
+# 마우스 아래의 칸과 미리 보기가 가리키는 칸(실패했을 때의 기록)
+UNDER_MOUSE = """([x, y]) => ({ under: document.elementFromPoint(x, y)?.closest('a.cal-cell')?.dataset.date ?? null,
+    shown: document.querySelector('a.cal-cell[aria-describedby="cal-peek"]')?.dataset.date ?? null, y: scrollY })"""
+
+
+def _peek_inside_area(page, date):
+    """`date` 칸에 마우스를 올려 미리 보기를 열고, 창의 네 변이 캘린더 영역 안이고 창이 그 칸을 가리지 않는지 본다. 옆 패널이 들어온 뒤 표가 자리를
+    고치는 동안 잰 칸의 자리는 낡을 수 있어(CI의 느린 기계에서 1180px), 그 날짜의 창이 열리지 않으면 칸을 다시 재어 다시 올린다."""
+    tries = []
+    for _ in range(4):
+        head = page.locator(".cal-weekdays").bounding_box()
+        page.mouse.move(head["x"] + 10, head["y"] + head["height"] / 2)
+        page.wait_for_function("() => document.getElementById('cal-peek').hidden")
+        cell = _cell_box(page, date)
+        page.mouse.move(cell["x"], cell["y"])
+        try:
+            page.wait_for_function("d => document.querySelector('a.cal-cell[aria-describedby=\"cal-peek\"]')?.dataset.date === d",
+                                   arg=date, timeout=3000)
+            break
+        except PlaywrightTimeoutError:
+            tries.append(page.evaluate(UNDER_MOUSE, [cell["x"], cell["y"]]))
+    else:
+        raise AssertionError(f"{date}의 미리 보기가 열리지 않았다: {tries}")
+    cell = _cell_box(page, date)
+    peek, area = page.evaluate(PEEK_STATE), page.evaluate(PEEK_AREA)
+    inside = (peek["left"] >= area["left"] - 0.5 and peek["right"] <= area["right"] + 0.5
+              and peek["top"] >= area["top"] - 0.5 and peek["bottom"] <= area["bottom"] + 0.5)
+    assert inside, (date, peek, area)
+    assert peek["right"] <= cell["left"] + 1.5 or peek["left"] >= cell["right"] - 1.5, (date, peek, cell)   # 칸 옆이다
+    return peek
+
+
+@pytest.mark.parametrize("width", [1920, 1440, 1180])
+def test_peek_stays_inside_the_calendar_area_and_out_of_the_right_panel(desktop_context, width):
+    """미리 보기 창은 캘린더 영역(주의 줄의 좌우 끝, 요일 머리 아래부터 표의 아래 끝) 안에 선다(#1153). 오른쪽에 프로필 편집 패널이 붙어 표가
+    왼쪽으로 옮겨 가도 그 영역을 따르고 패널의 끝 8px 앞에서 끝난다. 첫 주와 마지막 주의 일요일, 금요일, 토요일 칸에서 창은 칸 옆이다. 고치기 전에는
+    창의 가장자리만 보아, 1920px의 금요일 창이 표 밖으로 나가고 패널을 연 금요일과 토요일 창이 패널 밑으로 들어갔다. 패널이 닫혀 표가 옮겨 가면
+    창이 닫힌다(옮겨 가는 동안은 자리가 어긋난다)."""
+    page = desktop_context.new_page()
+    page.set_viewport_size({"width": width, "height": 900})
+    _open(page, "calendar/2027-03")
+    page.wait_for_timeout(300)
+    for date in page.evaluate(EDGE_CELLS):
+        _peek_inside_area(page, date)
+    _open_profile_panel(page)
+    for date in page.evaluate(EDGE_CELLS):
+        _peek_inside_area(page, date)
+    # 창이 열린 채 패널을 닫으면 표가 옮겨 가므로 그 자리에서 창이 닫힌다. 옮겨 가는 동안은 키보드로 칸에 초점을 옮겨도 열지 않는다(그동안 표에
+    # `transform`이 있어 자리가 어긋난다). 다 옮겨 간 뒤에는 넓어진 영역 안에 다시 연다
+    assert page.evaluate(PEEK_STATE)["shown"]
+    friday = page.evaluate(EDGE_CELLS)[1]
+    page.keyboard.press("Shift")   # 마지막 입력을 키보드로 해 둔다(`:focus-visible`)
+    during = page.evaluate("""(d) => { document.querySelector('#profile-edit-panel .sheet-close').click();
+        const closed = document.getElementById('cal-peek').hidden;
+        const cell = document.querySelector(`.cal-grid a.cal-cell[data-date="${d}"]`);
+        cell.focus();
+        return { closed, sliding: document.querySelector('main#app').getAnimations().some((a) => a.playState === 'running'),
+                 visible: cell.matches(':focus-visible'), hidden: document.getElementById('cal-peek').hidden }; }""", friday)
+    assert during == {"closed": True, "sliding": True, "visible": True, "hidden": True}, during
+    page.wait_for_selector(EDIT_PANEL, state="hidden")
+    page.wait_for_function("() => document.querySelector('main#app').getAnimations().every((a) => a.playState !== 'running')")
+    page.evaluate("() => document.activeElement?.blur()")
+    _peek_inside_area(page, friday)
+
+
+def test_peek_is_never_larger_than_the_calendar_area_with_the_largest_font(desktop_context):
+    """가장 큰 글자(24px)의 낮은 창에서 오른쪽 패널을 열어 영역이 좁고 낮아도 미리 보기 창은 그 영역보다 넓거나 높지 않다(#1153)."""
+    page = desktop_context.new_page()
+    page.set_viewport_size({"width": 1180, "height": 600})   # 큰 화면의 가장 낮은 창(helpers.js `LARGE_LAYOUT_QUERY`)
+    _open(page, "calendar/2027-03")
+    page.evaluate("() => { document.documentElement.style.fontSize = '24px'; }")
+    page.wait_for_timeout(300)
+    _open_profile_panel(page)
+    for date in page.evaluate(EDGE_CELLS)[3:]:
+        peek = _peek_inside_area(page, date)
+        area = page.evaluate(PEEK_AREA)
+        assert peek["bottom"] - peek["top"] <= area["bottom"] - area["top"] + 0.5, (peek, area)
 
 
 def _top_week(page):

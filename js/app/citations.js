@@ -69,7 +69,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
       .join(";");
   }
 
-  const { el, clearNode, hangingQuoteClass, wrapQuoteRuns, verseRuns, fillMissingQuotes, headerIcon, HEADER_ICON_PATHS, isSmallLayout } = window.appHelpers;
+  const { el, clearNode, hangingQuoteClass, wrapQuoteRuns, verseRuns, fillMissingQuotes, headerIcon, HEADER_ICON_PATHS, isSmallLayout, roomBesidePanels } = window.appHelpers;
   const { barBottom, onBarResize } = window.appBars;
   const { createOverlay, attachSheetDrag, attachSheetResize } = window.appOverlay;
 
@@ -474,18 +474,9 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     const GAP = 8;
     const aRect  = anchorEl.getBoundingClientRect();
     const col = anchorEl.closest("main#app")?.getBoundingClientRect();
-    let colLeft  = Math.max(0, col ? col.left : 0) + GAP;
-    let colRight = Math.min(vw, col ? col.right : vw) - GAP;
-    // An open side panel that leaves the screen usable bounds it too: under two columns (700-1179px) a floating panel or the
-    // tablet's popover stands over the screen, whose box is then the window's width (ADR-097 §5). A covering one blocks
-    // the screen, so no anchor there can be pressed.
-    const mid = aRect.left + aRect.width / 2;
-    for (const side of document.querySelectorAll(":is([data-side-mode='dock'], [data-side-mode='float'], [data-side-mode='popover']):not([hidden])")) {
-      const r = side.getBoundingClientRect();
-      if (!r.width) continue;
-      if (r.left >= mid) colRight = Math.min(colRight, r.left - GAP);
-      else if (r.right <= mid) colLeft = Math.max(colLeft, r.right + GAP);
-    }
+    // An open side panel that leaves the screen usable bounds it too (helpers.js `roomBesidePanels`).
+    const { left: colLeft, right: colRight } = roomBesidePanels(aRect.left + aRect.width / 2,
+      Math.max(0, col ? col.left : 0) + GAP, Math.min(vw, col ? col.right : vw) - GAP, GAP);
     tt.style.position = "fixed";
     tt.style.left = "0px";
     tt.style.top  = "0px";
