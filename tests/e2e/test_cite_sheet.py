@@ -215,9 +215,17 @@ def test_the_sheet_from_a_parallel_mark_is_titled_parallel_passage(browser, widt
         assert st["labelledBy"] == "병행 본문", st
         if width >= 1180:
             assert st["handle"] == "병행 본문 패널 자리", st
+            # The handle's menu reads the dock registration's name when it opens
+            page.click("#cite-sheet .dock-handle")
+            page.wait_for_selector(".dock-menu:not([hidden])")
+            assert page.get_attribute(".dock-menu", "aria-label") == "병행 본문 패널 자리"
+            page.keyboard.press("Escape")
+            page.wait_for_selector(".dock-menu", state="hidden")
         # 다시 인용 칩에서 열면 「인용된 구절」로 돌아온다
         page.locator(".cite-chip").first.focus()   # the sheet may cover the chip on a narrow window
         page.keyboard.press("Enter")
         page.wait_for_function("() => document.getElementById('cite-sheet-title').textContent === '인용된 구절'")
+        if width >= 1180:
+            assert _title_state(page)["handle"] == "인용된 구절 패널 자리"
     finally:
         ctx.close()
