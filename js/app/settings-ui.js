@@ -393,11 +393,14 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const id = `settings-key-shortcuts-${++_toggleIdSeq}`;
     const row = el("div", { className: "settings-row key-shortcuts-row" });
     const labelWrap = el("span", { className: "settings-label" });
-    labelWrap.appendChild(el("label", { for: id }, KEY_SHORTCUTS_LABEL));
     // 다른 줄의 ⓘ는 「… 안내」이지만 이것은 목록을 연다. 이름이 그 내용을 말한다
     const infoBtn = makeInfoButton("단축키 목록");
     infoBtn.dataset.setting = "key-shortcuts-info";
-    labelWrap.appendChild(infoBtn);
+    // The last word and the ⓘ wrap together (`.settings-label-tail`): at 320px the name fills its line, and the ⓘ alone
+    // on a second line looked stray. Two <label>s for the one switch; its name is the `aria-label`.
+    const cut = KEY_SHORTCUTS_LABEL.lastIndexOf(" ") + 1;
+    labelWrap.appendChild(el("label", { for: id }, KEY_SHORTCUTS_LABEL.slice(0, cut)));
+    labelWrap.appendChild(el("span", { className: "settings-label-tail" }, el("label", { for: id }, KEY_SHORTCUTS_LABEL.slice(cut)), infoBtn));
     row.appendChild(labelWrap);
 
     const sw = el("span", { className: "switch" });

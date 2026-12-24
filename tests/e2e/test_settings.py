@@ -488,7 +488,11 @@ HIT_AREA_FACTS = """([root, only]) => {
     const hit = area(btn);
     const b = box(btn);
     const label = btn.closest('.settings-label');
-    const text = label ? box(label.firstElementChild === btn ? (() => { const r = document.createRange(); r.selectNode(label.firstChild); return r; })() : label.firstElementChild) : null;
+    // 이름의 글: 라벨의 처음부터 ⓘ 앞까지. 두 줄로 감긴 이름(「‘/’와 ‘?’로 검색, 스페이스 재생」, #1122)은 줄마다의 상자로 덮는지 본다.
+    // 두 줄을 감싼 상자 하나로 재면 아랫줄 끝의 ⓘ가 윗줄의 빈 자리를 덮는 것으로 셌다
+    const range = label ? (() => { const r = document.createRange(); r.setStartBefore(label.firstChild); r.setEndBefore(btn); return r; })() : null;
+    const text = range ? box(range) : null;
+    const lines = range ? [...range.getClientRects()].filter((r) => r.width && r.height).map((r) => ({ l: r.left, t: r.top, r: r.right, b: r.bottom })) : [];
     const control = label ? label.closest('.settings-row').querySelector('select, .settings-action-btn, .switch') : null;
     return {
       name: btn.getAttribute('aria-label'),
@@ -498,7 +502,7 @@ HIT_AREA_FACTS = """([root, only]) => {
       hit,
       iconOnLabelLine: text ? (b.t + b.b) / 2 > text.t && (b.t + b.b) / 2 < text.b : null,
       controlOnLabelLine: control ? box(control).t < b.b && box(control).b > b.t : null,
-      overText: text ? overlap(hit, text) : null,
+      overText: lines.length ? Math.max(...lines.map((l) => overlap(hit, l))) : null,
       // 다른 컨트롤의 상자와, 다른 ⓘ 단추의 누르는 영역
       covered: [
         ...controls.filter((el) => el !== btn && overlap(hit, box(el)) > 0.05),
@@ -978,7 +982,7 @@ def test_long_switch_names_wrap_between_words_beside_a_centred_switch(browser):
                   const lh = parseFloat(getComputedStyle(label).lineHeight);
                   const words = name.split(' ');
                   // 줄마다 첫 글자의 자리: 낱말 가운데서 감기면 낱말의 첫 글자가 아닌 글자가 줄의 맨 앞이다
-                  // 「‘/’와 ‘?’로 검색, 스페이스 재생」은 이름(<label>) 뒤에 ⓘ 단추가 있다(#1122): 이름의 글을 잰다
+                  // 「‘/’와 ‘?’로 검색, 스페이스 재생」은 이름이 두 <label>로 나뉘고 마지막 낱말과 ⓘ가 함께 감긴다(#1122): 앞 <label>의 글에서 낱말 가운데 감김을 본다
                   const text = (label.querySelector('label') ?? label).firstChild, range = document.createRange();
                   const starts = [];
                   let top = null;

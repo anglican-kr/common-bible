@@ -3381,6 +3381,11 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   grid-column: 1 / -1;
   line-height: var(--leading-normal);
 }
+/* 「‘/’와 ‘?’로 검색, 스페이스 재생」(#1122): 마지막 낱말과 ⓘ가 함께 줄을 바꾼다. 이름이 두 줄이면 ⓘ가 아랫줄에 있고, ⓘ는 그 줄의
+   가운데보다 1px 남짓 아래라(`vertical-align: middle`) 줄의 여백(8px)만으로는 ⓘ의 누르는 영역이 줄 아래로 나간다. 아래 여백을 1px 더한다.
+   한 줄이면 줄의 최소 높이(52px)가 정하므로 높이는 그대로다 */
+.settings-label-tail { white-space: nowrap; }
+.key-shortcuts-row { padding-bottom: calc(var(--space-2) + 1px); }
 /* 「‘/’와 ‘?’로 검색, 스페이스 재생」의 ⓘ 목록(#1122): 스위치로 끄는 키와 늘 동작하는 키의 두 목록. 키는 검색 창의 키 표시와 같은 모양이다 */
 .key-list-head {
   margin: var(--space-3) 0 var(--space-1);
