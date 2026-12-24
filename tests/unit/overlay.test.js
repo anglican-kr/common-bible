@@ -1666,6 +1666,8 @@ test("arrangeDock: opening on a window of one column (design §15.4 rows 15-22-3
     "L=[플/인] closes 북", "22");
   assert.equal(arrange(env, 1, [D("북", "left", 1, "left", "top"), D("인", "right", 2, "left", "bottom"), D("플", "right", 3, null, null, PLAYER)], { type: "open", id: "플" }),
     "R=[플/인] closes 북", "22-2: the column goes to the player's side");
+  assert.equal(arrange(env, 1, [D("플", "left", 1, "right", "top", PLAYER), D("책", "right", 2, "right", "bottom", BOOK), D("북", "left", 3)], { type: "open", id: "북" }),
+    "L=[플/북] closes 책", "the book choice closed lets the player go back left, with the list");
   assert.equal(arrange(env, 0, [D("플", "right", 1, "right", "full", PLAYER), D("인", "right", 2)], { type: "open", id: "인" }), "R=[플/인]", "22-3: under two columns");
   assert.equal(arrange(env, 0, [D("북", "left", 1, "right", "full"), D("인", "right", 2)], { type: "open", id: "인" }), "R=[인] closes 북", "one panel under two columns");
 });

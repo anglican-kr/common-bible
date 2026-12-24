@@ -390,18 +390,16 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
         const [top, bottom] = pairCells(opening, y, gather);
         put(top, gather, "top"); put(bottom, gather, "bottom");
       } else {
-        gather = forced() ?? /** @type {DockSide} */ (before[0].side ?? memSideOf(before[0]));
+        const was = /** @type {DockSide} */ (before[0].side ?? memSideOf(before[0]));
         const out = displaced(opening, before);
         const cell = /** @type {DockCell} */ (out.cell === "top" || out.cell === "bottom" ? out.cell : "top");
         shut(out);
+        // Decided after the close: the book choice closed lets the docked player go back to its side (ADR-104 §8). The side
+        // was the closed one's and neither left remembers it: the first opened of the two decides it again.
+        gather = forced() ?? (items.some((it) => memSideOf(it) === was) ? was : memSideOf(firstOf(items)));
         const [rest] = items.filter((it) => it !== opening);
         put(opening, gather, cell);
         if (rest) put(rest, gather, otherPos(/** @type {DockPos} */ (cell)));
-        // The side was the closed one's and neither left remembers it: the first opened of the two decides it again.
-        if (!forced() && !items.some((it) => memSideOf(it) === gather)) {
-          gather = memSideOf(firstOf(items));
-          for (const it of items) it.side = gather;
-        }
       }
     } else if (event.type === "move" && target && event.to) {
       const { side, pos } = parsePlace(event.to);
@@ -1400,6 +1398,24 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       // hook then decides whether it stays as the sheet, closes or becomes a screen.
       // A panel placed left changes its side alone when the window comes to hold both sides or no longer does, or the player
       // docks or leaves (ADR-104 §8), or the reader picks the other side (`animate`, its menu, §4).
+      // Coming into a column (the tablet's popover pinned, the small layout grown large) it is arranged as an open is; going
+      // out of one (unpinned, the window shrunk to the small layout) the others are arranged as for a close (ADR-106 §4).
+      if (takesColumn(next) && !_cell) {
+        const was = _sideMode;
+        _sideMode = next;
+        const r = arrangeNow({ type: "open", id: key });
+        const mine = r.items.find((it) => it.id === key);
+        _cell = mine?.cell ?? "full";
+        _assignedSide = mine?.side ?? "right";
+        applyArrange(r, { animate, opening: key });
+        _sideMode = was;
+      } else if (!takesColumn(next) && _cell) {
+        _cell = null;
+        const was = _sideMode;
+        _sideMode = next;
+        applyArrange(arrangeNow({ type: "close", id: key }), { animate });
+        _sideMode = was;
+      }
       const nextSide = takesColumn(next) && _cell && _assignedSide ? _assignedSide : dock && next === "popover" ? sideOf(dock.id) : "right";
       if (next === _sideMode && nextSide === _side) { markCell(); placePopover(); syncHandle(); return; }
       const sideOnly = next === _sideMode;
