@@ -318,3 +318,39 @@ def test_전날_미리_끝까지_읽은_화면은_그날_다시_열어도_처음
     _settle(page)
     _read_at(page, 22)
     assert _offices(page) == {"2026-12-24": "m"}
+
+
+def test_전날_열어_둔_화면을_다음_날_돌아와_마저_읽어도_전날로_적지_않는다(desktop_context):
+    page = desktop_context.new_page()
+    _open(page, "/lectionary/2026-12-24?office=evening", "2026-12-24T21:00:00")
+    page.evaluate(HIDE)
+    page.clock.set_system_time(datetime.datetime.fromisoformat("2026-12-25T08:00:00"))
+    page.evaluate(SHOW)
+    assert page.evaluate("() => window.readingProgress.lectionaryVisit().openedDay") == "2026-12-25"
+    _read_at(page, 22)
+    assert _offices(page) == {}
+
+
+def test_자정_둘레에_화면이_잠깐_꺼져도_그날의_밤기도로_이어_간다(desktop_context):
+    page = desktop_context.new_page()
+    _open(page, "/lectionary/2026-12-24?office=compline", "2026-12-24T23:58:00")
+    page.evaluate(HIDE)
+    page.clock.run_for(5 * 60_000)   # 가려진 채 자정을 넘긴다(5분)
+    page.evaluate(SHOW)
+    assert page.evaluate("() => new Date().getDate()") == 25
+    assert page.evaluate("() => window.readingProgress.lectionaryVisit().openedDay") == "2026-12-24"
+    _read_at(page, 22)
+    assert _offices(page) == {"2026-12-24": "c"}
+
+
+def test_전날_연_내일의_화면을_자정_뒤에_곧바로_다시_열면_그날_연_화면이다(desktop_context):
+    page = desktop_context.new_page()
+    _open(page, "/lectionary/2026-12-25?office=morning", "2026-12-24T23:59:58")
+    page.evaluate("() => navigate('/')")
+    page.wait_for_function("() => location.pathname === '/'")
+    page.clock.run_for(3_000)   # 자정을 넘긴다. 5초 안에 같은 화면으로 돌아온다
+    page.evaluate("() => navigate('/lectionary/2026-12-25?office=morning')")
+    _wait_tracked(page)
+    assert page.evaluate("() => window.readingProgress.lectionaryVisit().openedDay") == "2026-12-25"
+    _read_at(page, 22)
+    assert _offices(page) == {"2026-12-25": "m"}
