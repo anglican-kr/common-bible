@@ -6209,6 +6209,10 @@ html.home-view #app-header { background: var(--home-top); }
   display: block;
   margin-top: 1.5em;
 }
+/* 장을 넘는 발췌가 건너뛴 자리(「지혜 18:14-16, 19:1-6」): 다음 장의 글 위에 단락이나 연 사이와 같은 간격을 둔다(ADR-038 §3 「독서 렌더」,
+   lectionary.js `breakAtExcerptGaps`). em은 위의 두 간격처럼 본문 글자 크기다. */
+.chapter-text.lect-gap-before { margin-top: 0.9em; }
+.chapter-text.lect-gap-before--stanza { margin-top: 1.5em; }
 
 .pilcrow {
   font-family: var(--font-ui);
