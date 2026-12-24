@@ -299,8 +299,67 @@ function closeProfileMenu() {
   _overlay?.close();
 }
 
+// ── The popovers in the menu's place (ADR-092 §3, ADR-105 §5) ──
+// The large layout's settings and profile editor turn into a popover where the menu stood: under the profile button, its
+// right edge on the button's, a dialog that a press outside closes. Both use these two.
+
 /**
- * The large layout's settings popover's ‹ (ADR-092 §3, #1131): the menu opens again under `trigger`, focus on the item at
+ * Hang `panel` under the top bar's profile button as the menu does (`positionMenu`): `--profile-pop-top` and
+ * `--profile-pop-right` for its CSS (css/style.css `:is(#settings-panel, #profile-edit-panel)`).
+ * @param {HTMLElement} panel @param {HTMLElement} btn
+ */
+function hangUnderProfileButton(panel, btn) {
+  const rect = btn.getBoundingClientRect();
+  // The button sits in the top bar, which is moved down while iOS has slid the visible page (known-issues §88). Leave that
+  // out here: CSS moves the popover by the same `--vv-shift`, so it keeps following the bar as the shift changes.
+  panel.style.setProperty("--profile-pop-top", `${Math.round(rect.bottom - window.appBars.barShift() + 6)}px`);
+  panel.style.setProperty("--profile-pop-right", `${Math.max(12, Math.round(window.innerWidth - rect.right))}px`);
+}
+
+/** Whether a dialog other than `panel` is shown over it (anything modal: the 「해 질 때 저녁기도」 notice, the crop dialog). */
+function dialogOver(/** @type {HTMLElement} */ panel) {
+  return [...document.querySelectorAll("[aria-modal='true']")].some((d) =>
+    d !== panel && d instanceof HTMLElement && !d.hidden && d.getClientRects().length > 0);
+}
+
+/**
+ * A press outside `panel` closes it: a pointer pressed and let go outside it, read in the capture phase as the 글자
+ * popover's (overlay.js `attachOutside`), since iOS sends no click for a tap on the page's plain text. A press that began
+ * inside it, on a dialog shown over it, or on an element matching `ignore` (a menu it opened) is not one. The profile
+ * button's press is: it closes the popover and opens the menu.
+ * @param {HTMLElement} panel
+ * @param {() => void} close  closes it as a press outside does (focus the press moved elsewhere stays there)
+ * @param {string} [ignore]
+ * @returns {{ attach: () => void, detach: () => void }}
+ */
+function outsidePressCloser(panel, close, ignore) {
+  let downIgnored = false;
+  /** @param {Event} e */
+  const skip = (e) => e.composedPath().includes(panel) || dialogOver(panel)
+    || (!!ignore && e.target instanceof Element && !!e.target.closest(ignore));
+  /** @param {Event} e */
+  const onDown = (e) => { downIgnored = skip(e); };
+  /** @param {Event} e */
+  const onUp = (e) => {
+    const began = downIgnored;
+    downIgnored = false;
+    if (!began && !skip(e)) close();
+  };
+  return {
+    attach() {
+      document.addEventListener("pointerdown", onDown, true);
+      document.addEventListener("pointerup", onUp, true);
+    },
+    detach() {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("pointerup", onUp, true);
+      downIgnored = false;
+    },
+  };
+}
+
+/**
+ * The ‹ of a popover in the menu's place (the settings, the profile editor): the menu opens again under `trigger`, focus on the item at
  * `itemHref`, so a screen reader hears the menu's name and then the item the popover was opened from.
  * @param {HTMLButtonElement} trigger  the top bar's profile button
  * @param {string} itemHref
@@ -489,4 +548,7 @@ window.closeProfileMenu = () => { if (!isOpen()) return false; closeProfileMenu(
 // lectionary.js opens the settings screen from its ⓘ link with this, without importing the menu.
 window.enterScreen = enterScreen;
 
-export { makeProfileButton, initProfileMenu, refreshProfile, closeProfileMenu, reopenProfileMenu, enterScreen, makeBackButton, profileInitial, aboutLines };
+export {
+  makeProfileButton, initProfileMenu, refreshProfile, closeProfileMenu, reopenProfileMenu, hangUnderProfileButton, dialogOver, outsidePressCloser,
+  enterScreen, makeBackButton, profileInitial, aboutLines,
+};

@@ -88,9 +88,9 @@ document.addEventListener("keydown", (e) => {
     // handlers let this key pass while it is open (`typePopoverOpen`); one that listens after this one finds it closed
     // already, so this one stops the key here. The profile menu and the chapter picker above close it.
     if (window.closeTypePanel?.()) { e.stopImmediatePropagation(); return; }
-    // The profile editor's layers (ADR-094 §4): the crop dialog, the photo menu, then the large layout's panel. Its
-    // panel is a .settings-popover too, so it goes before the settings check below.
-    if (window.closeProfileEdit?.()) return;
+    // The profile editor's layers (ADR-094 §4): the crop dialog, the photo menu, then the large layout's popover (ADR-105
+    // §5), which hangs over any open right panel as the settings popover does: the key stops here.
+    if (window.closeProfileEdit?.()) { e.stopImmediatePropagation(); return; }
     // The large layout's settings popover (ADR-092 §3, #1131) hangs over any open right panel as the 글자 popover does: it
     // closes whole (not one step back to the menu), and the key stops here as above. A dialog opened over it (the
     // 「해 질 때 저녁기도」 notice) takes this key itself (bookmark.js `closeTopmostModal`), and nothing under the popover does.
