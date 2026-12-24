@@ -216,10 +216,10 @@ def test_large_screen_player_sheet_is_a_floating_panel(browser, scheme):
         ctx.close()
 
 
-def test_popovers_menus_and_dialogs_stay_on_paper(browser):
-    """프로필 메뉴와 대화상자의 바탕은 절기와 상관없는 종이 색이다. 장 고르기 패널은 휴대폰에서 제목 표시줄과 이어지는 면이라 절기의 바탕이고,
-    큰 화면에서는 제목 단추 아래의 팝오버라 종이 색이다(ADR-099 §3, 이슈 #1142). 큰 화면의 떠 있는 오른쪽 패널은 시트와 같은 절기의 바탕이다
-    (ADR-088 §1, ADR-097 §3)."""
+def test_phone_menus_and_dialogs_stay_on_paper_and_large_popovers_take_the_panel_surface(browser):
+    """휴대폰의 프로필 메뉴와 대화상자의 바탕은 절기와 상관없는 종이 색이다. 장 고르기 패널은 휴대폰에서 제목 표시줄과 이어지는 면이라 절기의
+    바탕이다. 큰 화면의 팝오버(장 고르기, 프로필 메뉴, 설정)는 떠 있는 오른쪽 패널과 같은 면이라 라이트에서 절기의 바탕이다(ADR-088 §1,
+    이슈 #1159. 그전에는 종이 색). 오른쪽 패널은 시트와 같은 절기의 바탕이다(ADR-097 §3)."""
     ctx = _context(browser, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True)
     page = ctx.new_page()
     advent = SEASONS[0][2]
@@ -230,7 +230,7 @@ def test_popovers_menus_and_dialogs_stay_on_paper(browser):
         assert page.evaluate(_SURFACE, "#profile-menu") == [PAPER["light"], PAPER["light"]]
         # 확인 창은 카드의 바탕이고(ADR-095), 안의 칸이 쓰는 --bg는 종이 색이다
         assert page.evaluate(_SURFACE, "#bm-confirm-modal") == ["#ffffff", PAPER["light"]]
-        for size, popover, panel in ((MOBILE_VIEWPORT, advent, None), ({"width": 1280, "height": 800}, PAPER["light"], advent)):
+        for size, popover, panel in ((MOBILE_VIEWPORT, advent, None), ({"width": 1280, "height": 800}, advent, advent)):
             page.set_viewport_size(size)
             _open(page, "2026-12-22")
             page.locator("#page-title .title-picker-btn").click()
@@ -242,6 +242,103 @@ def test_popovers_menus_and_dialogs_stay_on_paper(browser):
                 page.evaluate("() => window.openBookmarkDrawer(null, null)")
                 page.locator("#bookmark-drawer[data-side-mode]").wait_for()
                 assert page.evaluate(_SURFACE, "#bookmark-drawer") == [panel, panel]
+        # 큰 화면의 프로필 메뉴와 설정 팝오버도 패널과 같은 면이다
+        page.locator("#settings-anchor .profile-btn").click()
+        page.locator("#profile-menu").wait_for(state="visible")
+        assert page.evaluate(_SURFACE, "#profile-menu")[0] == advent
+        page.evaluate("() => window.openSettings(true)")
+        page.locator("#settings-panel").wait_for(state="visible")
+        assert page.evaluate(_SURFACE, "#settings-panel")[0] == advent
+        page.keyboard.press("Escape")
+        page.locator("#settings-anchor .profile-btn").click()
+        page.locator("#profile-menu .profile-menu-item:has-text('프로필 편집')").click()
+        page.locator("#profile-edit-panel").wait_for(state="visible")
+        assert page.evaluate(_SURFACE, "#profile-edit-panel")[0] == advent
+        page.keyboard.press("Escape")
+        _open(page, "2026-12-22", "/lectionary")
+        page.locator("#page-title .cal-title-btn, #page-title .cal-picker-trigger").first.click()
+        page.locator(".cal-picker").wait_for(state="visible")
+        assert page.evaluate(_SURFACE, ".cal-picker")[0] == advent
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("season_bg", [True, False])
+def test_large_popovers_in_dark_are_the_floating_layer(browser, season_bg):
+    """다크의 큰 화면 팝오버(장 고르기, 날짜 고르기, 프로필 메뉴, 설정)는 오른쪽 패널처럼 바탕에 흰색 10%를 섞은 떠 있는 층이다(ADR-088 §1, §4,
+    이슈 #1159). 그전의 종이 색(#232229)은 절기의 바탕보다 어두웠다. 절기 바탕색을 끄면 종이 색에 흰색 10%다(패널과 같다)."""
+    ctx = _context(browser, "dark", viewport={"width": 1280, "height": 800})
+    if not season_bg:
+        ctx.add_init_script("localStorage.setItem('bible-season-bg', 'false');")
+    page = ctx.new_page()
+    layer = """(sel) => { const probe = document.createElement('div');
+      probe.style.background = 'color-mix(in srgb, #ffffff 10%, ' + getComputedStyle(document.documentElement).getPropertyValue('--bg') + ')';
+      document.body.append(probe); const want = getComputedStyle(probe).backgroundColor; probe.remove();
+      return [getComputedStyle(document.querySelector(sel)).backgroundColor, want]; }"""
+    try:
+        _open(page, "2026-12-22", "/gen/12")
+        page.locator("#page-title .title-picker-btn").click()
+        page.locator(".chapter-popover").wait_for(state="visible")
+        got, want = page.evaluate(layer, ".chapter-popover")
+        assert got == want, (got, want)
+        page.keyboard.press("Escape")
+        page.locator("#settings-anchor .profile-btn").click()
+        page.locator("#profile-menu").wait_for(state="visible")
+        assert page.evaluate(layer, "#profile-menu")[0] == want
+        page.evaluate("() => window.openSettings(true)")
+        page.locator("#settings-panel").wait_for(state="visible")
+        assert page.evaluate(layer, "#settings-panel")[0] == want
+        page.keyboard.press("Escape")
+        page.locator("#settings-anchor .profile-btn").click()
+        page.locator("#profile-menu .profile-menu-item:has-text('프로필 편집')").click()
+        page.locator("#profile-edit-panel").wait_for(state="visible")
+        assert page.evaluate(layer, "#profile-edit-panel")[0] == want
+        page.keyboard.press("Escape")
+        _open(page, "2026-12-22", "/lectionary")
+        page.locator("#page-title .cal-title-btn, #page-title .cal-picker-trigger").first.click()
+        page.locator(".cal-picker").wait_for(state="visible")
+        assert page.evaluate(layer, ".cal-picker")[0] == want
+    finally:
+        ctx.close()
+
+
+def test_large_popovers_without_the_season_background_are_paper_in_light(browser):
+    """설정 「절기에 맞춰 바탕색 적용」을 끄면 큰 화면의 팝오버도 패널처럼 종이 색이다(라이트, ADR-088 §1, 이슈 #1159)."""
+    ctx = _context(browser, viewport={"width": 1280, "height": 800})
+    ctx.add_init_script("localStorage.setItem('bible-season-bg', 'false');")
+    page = ctx.new_page()
+    try:
+        _open(page, "2026-12-22", "/gen/12")
+        page.locator("#page-title .title-picker-btn").click()
+        page.locator(".chapter-popover").wait_for(state="visible")
+        assert page.evaluate(_SURFACE, ".chapter-popover")[0] == PAPER["light"]
+        page.keyboard.press("Escape")
+        page.locator("#settings-anchor .profile-btn").click()
+        page.locator("#profile-menu").wait_for(state="visible")
+        assert page.evaluate(_SURFACE, "#profile-menu")[0] == PAPER["light"]
+    finally:
+        ctx.close()
+
+
+def test_dark_large_popover_dividers_stay_visible(browser):
+    """다크의 큰 화면 팝오버 안의 구분선(--border)은 면에 본문 색 18%를 섞어 1.5:1 둘레다. #403f48은 밝아진 면과 1.03:1이라 보이지 않았다(이슈 #1159)."""
+    ctx = _context(browser, "dark", viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    contrast = """(sel) => { const rgb = (css) => { const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d');
+        x.fillStyle = css; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+      const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const e = document.querySelector(sel), s = getComputedStyle(e);
+      const a = lum(rgb(s.backgroundColor)), b = lum(rgb(s.getPropertyValue('--border').trim()));
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }"""
+    try:
+        _open(page, "2026-12-22", "/gen/12")
+        page.locator("#settings-anchor .profile-btn").click()
+        page.locator("#profile-menu").wait_for(state="visible")
+        assert page.evaluate(contrast, "#profile-menu") >= 1.45
+        page.keyboard.press("Escape")
+        page.locator("#page-title .title-picker-btn").click()
+        page.locator(".chapter-popover").wait_for(state="visible")
+        assert page.evaluate(contrast, ".chapter-popover") >= 1.45
     finally:
         ctx.close()
 
