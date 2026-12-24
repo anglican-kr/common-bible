@@ -395,7 +395,7 @@ def test_book_list_has_no_title_row_and_its_list_button_is_in_the_top_bar(browse
     page.wait_for_selector(".book-list", timeout=20_000)   # 큰 화면에는 구분 탭이 없다(ADR-099 §5)
     page.wait_for_timeout(200)
     assert _box(page, "#page-title")["width"] <= 1
-    assert page.locator("#page-title").inner_text().strip().startswith("공동번역성서")
+    assert page.locator("#page-title").inner_text().strip().startswith("성서 & 성시")
     btn = page.locator("#header-list-slot .title-bookmark-btn")
     assert btn.is_visible()
     assert _box(page, "#header-list-slot .title-bookmark-btn")["right"] <= _box(page, "#settings-anchor .profile-btn")["left"]
@@ -825,7 +825,8 @@ def test_two_columns_leave_a_wide_screen_and_centre_the_column_with_the_panel(br
     """§4: 읽기 칸(44rem, 792px)의 오른쪽 여백이 패널, 창 가장자리와의 12px, 화면과의 40px을 담으면(1697px부터) 화면은 그 자리에 있고 패널은
     창의 가장자리에 뜬다. 담지 못하면 화면, 40px, 패널의 묶음이 창의 가운데에 서서(1257px부터) 화면의 왼쪽 여백과 패널의 오른쪽 여백이 같다.
     묶음도 들어가지 않으면(1180px) 화면은 패널 옆의 남은 폭으로 좁아지고, 읽는 줄의 절은 그 자리에 있다(사용자 결정 2026-12-23, 이슈 #1052).
-    리본은 패널에 닿지 않는다. 같은 폭의 성서 목록으로 옮겨도(PC에서 패널이 열려 있다) 화면은 같은 자리다."""
+    리본은 패널에 닿지 않는다. 성서 목록으로 옮기면(PC에서 패널이 열려 있다) 목록은 제 폭(57.75rem, ADR-099 §5)으로 같은 규칙의 자리에 서고
+    패널과 겹치지 않는다."""
     ctx = _ctx(browser, width, 820)
     page = ctx.new_page()
     _open_chapter(page, "mark/3")
@@ -858,7 +859,9 @@ def test_two_columns_leave_a_wide_screen_and_centre_the_column_with_the_panel(br
     page.wait_for_timeout(300)
     assert page.locator(DRAWER).is_visible()
     listed = page.evaluate(_PLACES)
-    assert abs(listed["left"] - c["left"]) <= 1 and abs(listed["panelRight"] - c["panelRight"]) <= 1, (c, listed)
+    # 1072px의 목록, 40px, 400px의 패널이 들어가는 1720px은 묶음, 더 좁으면 패널 옆의 남은 폭이다
+    assert listed["mode"] == ("bundle" if width >= 1720 else "beside"), listed
+    assert listed["gap"] >= 16 - 0.5 and listed["left"] + listed["width"] <= listed["panelLeft"], listed
     ctx.close()
 
 
