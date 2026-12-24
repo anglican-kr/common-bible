@@ -235,7 +235,8 @@ window.appParallels = (/** @returns {AppParallels} */ () => {
     if (!cites) return;
     const returnFocus = _activeAnchor || refLink;
     if (typeof cites.openCiteSheet === "function") {
-      void cites.openCiteSheet(ref, null, tradition, returnFocus);
+      // 병행 본문은 인용이 아니라 시트의 제목도 「병행 본문」이다(사용자 결정 2026-12-24, ADR-027, #1170)
+      void cites.openCiteSheet(ref, null, tradition, returnFocus, "parallel");
     }
     if (typeof cites.closeNoteTooltip === "function") {
       cites.closeNoteTooltip();

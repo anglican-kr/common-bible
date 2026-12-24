@@ -4,6 +4,8 @@ ADR-022 인용 시트의 생명주기가 ADR-032 공용 오버레이 컨트롤�
 칩 클릭 → 시트 열림, 닫기 버튼/Escape → 닫힘 + 포커스 복귀가 유지되는지 검증한다.
 마태 16장에 실제 cite 칩(시편 62:12 · 잠언 24:12)이 있어 그 장으로 진입한다.
 """
+import pytest
+
 from .conftest import CLEAR_APP_STORAGE, assert_sheet_close_button
 
 BASE = "http://localhost:8080"
@@ -171,3 +173,51 @@ def test_back_to_the_list_restores_its_place_and_focus(browser):
             page.wait_for_selector("#cite-sheet", state="hidden", timeout=8_000)
         finally:
             ctx.close()
+
+
+# ── 병행 본문 ※에서 연 시트의 제목(ADR-027, #1170) ──
+
+
+def _title_state(page):
+    return page.evaluate("""() => { const s = document.getElementById('cite-sheet'); const t = document.getElementById('cite-sheet-title');
+        const h = s.querySelector('.dock-handle');
+        return { title: t.textContent, labelledBy: document.getElementById(s.getAttribute('aria-labelledby'))?.textContent,
+                 handle: h ? h.getAttribute('aria-label') : null }; }""")
+
+
+@pytest.mark.parametrize("width, height", [(390, 844), (1000, 800), (1920, 1000)], ids=["phone", "narrow", "two-columns"])
+def test_the_sheet_from_a_parallel_mark_is_titled_parallel_passage(browser, width, height):
+    """인용 칩에서 열면 「인용된 구절」, 병행 본문 ※의 작은 창에서 참조를 누르면 「병행 본문」이다. 연 채로 오가면 제목도 바뀐다.
+    두 열의 패널에서는 손잡이의 읽는 이름도 따라간다(누가복음 10장에 둘 다 있다)."""
+    ctx = browser.new_context(viewport={"width": width, "height": height})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_COACHMARK_SEEN)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/luke/10")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_selector(".parallel-anchor", state="attached", timeout=10_000)
+        page.locator(".cite-chip").first.click()
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(500)
+        st = _title_state(page)
+        assert st["title"] == st["labelledBy"] == "인용된 구절", st
+        if width >= 1180:
+            assert st["handle"] == "인용된 구절 패널 자리", st
+        # The ※ draws its mark in a box of no height: opened from the keyboard, as test_note_tooltip.py does
+        page.locator(".parallel-anchor").first.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#note-tooltip .parallel-tooltip-ref")
+        page.keyboard.press("Tab")   # into the tooltip's ref (known-issues §74), then open it
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => document.getElementById('cite-sheet-title').textContent === '병행 본문'")
+        st = _title_state(page)
+        assert st["labelledBy"] == "병행 본문", st
+        if width >= 1180:
+            assert st["handle"] == "병행 본문 패널 자리", st
+        # 다시 인용 칩에서 열면 「인용된 구절」로 돌아온다
+        page.locator(".cite-chip").first.focus()   # the sheet may cover the chip on a narrow window
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => document.getElementById('cite-sheet-title').textContent === '인용된 구절'")
+    finally:
+        ctx.close()
