@@ -438,10 +438,15 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         _keyListOpenNext = 0;
         infoBtn.focus({ preventScroll: true });
         // The row goes to the top of what scrolls: the large layout's panel body (scrollIntoView would also shift the
-        // panel itself, which clips), or the page under the small layout's title bar (`--top-bar-h`, bars.js).
-        const panelBody = row.closest(".side-panel-body");
+        // panel itself, which clips), or the page under the small layout's title bar (`--top-bar-h`, bars.js). The large
+        // layout's popover may still be growing in (a scale animation): screen distances are divided by its scale.
+        const panelBody = /** @type {HTMLElement | null} */ (row.closest(".side-panel-body"));
         const top = row.getBoundingClientRect().top;
-        if (panelBody) panelBody.scrollTop += top - panelBody.getBoundingClientRect().top;
+        if (panelBody) {
+          const shown = panelBody.getBoundingClientRect();
+          const scale = panelBody.offsetHeight && shown.height ? shown.height / panelBody.offsetHeight : 1;
+          panelBody.scrollTop += (top - shown.top) / scale;
+        }
         else window.scrollTo({ top: window.scrollY + top - (parseFloat(document.documentElement.style.getPropertyValue("--top-bar-h")) || 0), behavior: "instant" });
       }));
     }
