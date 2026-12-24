@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/office-log-1091
+pr: 1133
 title: "feat: 전례독서를 그날 읽은 기록의 형식과 병합"
 ---
 
