@@ -29,6 +29,8 @@ import {
   renderLoading, renderBibleFailure, divisionOrder, DIVISION_LABELS, listTabLabel, renderLiturgicalLoadFailure,
 } from "./views.js";
 import { renderHome } from "./home.js";
+import { weekMarksKey } from "./office-log.js";
+import { toKey } from "./season.js";
 import { prefetchBodySlices } from "./fonts.js";
 // The calendar tab and the lectionary view (ADR-038 §1-§3) are not imported
 // here: route() loads them with import() the first time one of their routes
@@ -672,8 +674,13 @@ async function openLazyView(view, load, parsed, isStale) {
 // on is kept (placeRecord): 읽은 시각과 걸린 시간만 바뀐 기록으로는 성서 목록을 다시 그리지 않는다(ADR-069 §2).
 const drawnSettings = () => ({
   altShow: loadLectionaryAltShow(), parish: loadParish(), saint: loadBaptismalSaint(), bookOrder: loadBookOrder(), officeBody: loadOfficeBody(),
-  officeCanticles: loadOfficeCanticles(), reading: placeRecord(window.syncStoreV2?.loadReading() ?? {}),
+  officeCanticles: loadOfficeCanticles(), reading: placeRecord(window.syncStoreV2?.loadReading() ?? {}), week: drawnWeek(),
 });
+/** 홈의 이번 주 줄이 보이는 것(ADR-103 §5). 동기화로 받은 기록이 이번 주의 점을 바꾸면 홈을 다시 그린다. */
+function drawnWeek() {
+  const now = new Date();
+  return weekMarksKey(window.syncStoreV2?.loadReading() ?? {}, toKey(now.getFullYear(), now.getMonth() + 1, now.getDate()));
+}
 let _drawnWith = drawnSettings();
 
 /**
@@ -699,9 +706,9 @@ function redrawIfSyncedSettingsChanged() {
         || (loadOfficeBody() === "rite" && loadOfficeCanticles() !== _drawnWith.officeCanticles)))
     // 검색 결과는 소속교회의 축성일과 교구 설립일을 찾는다(ADR-044 §3)
     // 전례일 줄의 날짜 링크는 설정 「전례/예식문 보기」의 형식을 싣는다(ADR-086 §1)
-    // 홈은 세례명(인사말), 설정 「전례/예식문 보기」(기도 단추), 읽기 기록(읽던 위치)을 쓴다(ADR-090 §5, §6)
+    // 홈은 세례명(인사말), 설정 「전례/예식문 보기」(기도 단추), 읽기 기록(읽던 위치와 이번 주 줄)을 쓴다(ADR-090 §5, §6, ADR-103 §5)
     : here.view === "home" ? loadBaptismalSaint() !== _drawnWith.saint || loadOfficeBody() !== _drawnWith.officeBody
-      || loadOfficeCanticles() !== _drawnWith.officeCanticles
+      || loadOfficeCanticles() !== _drawnWith.officeCanticles || drawnWeek() !== _drawnWith.week
       || !(window.syncStoreV2?.sameReading({ reading: placeRecord(window.syncStoreV2.loadReading()) }, _drawnWith) ?? true)
     : (here.view === "search" && here.query !== "" && (parishChanged || loadOfficeBody() !== _drawnWith.officeBody))
       || ($app.querySelector(".book-list") !== null && (loadBookOrder() !== _drawnWith.bookOrder

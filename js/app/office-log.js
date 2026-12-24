@@ -168,6 +168,14 @@ function weekLabel(days) {
 }
 
 /**
+ * 이번 주 줄이 보이는 것의 키: 일곱 날의 날짜, 점, 덤 표시. 홈이 그린 뒤 기록이 바뀌었는지(다른 탭, 동기화) 비교하는 데 쓴다(설계 §9 「그 밖의 상태」).
+ * @param {ReadingRecord | undefined | null} reading @param {string} today "YYYY-MM-DD" @returns {string}
+ */
+function weekMarksKey(reading, today) {
+  return JSON.stringify(weekDays(reading, today).map((d) => [d.date, d.dots, d.bonus]));
+}
+
+/**
  * 그 달의 날짜마다 읽은 기도(다섯 기도 모두, ALL_OFFICES의 차례). 통계의 「기도와 독서」 달력이 쓴다. 기록이 없는 날은 넣지 않는다.
  * 날짜의 차례로 넣는다. 달이 형식에 맞지 않으면 빈 Map.
  * @param {ReadingRecord | undefined | null} reading @param {number} year @param {number} month 1-12
@@ -315,6 +323,6 @@ function judgeOffice(visit) {
 
 export {
   OFFICE_MARK, ALL_OFFICES, DOT_OFFICES, BONUS_OFFICES, normalizeMarks,
-  addOffice, officesOn, weekOf, weekDays, weekLabel, monthOffices, sameDay, officeTargetNames, rememberTargets, pruneTargets,
+  addOffice, officesOn, weekOf, weekDays, weekLabel, weekMarksKey, monthOffices, sameDay, officeTargetNames, rememberTargets, pruneTargets,
   judgeOffice,
 };

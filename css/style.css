@@ -5823,6 +5823,67 @@ html.home-view #app-header { background: var(--home-top); }
 }
 [data-theme="dark"] .home-prayer:focus-visible { outline: 2px solid var(--hero-text); outline-offset: 2px; }
 
+/* 이번 주 줄(ADR-103 §5, 설계 docs/design/office-days-week-line.md §9). 일곱 칸이 폭을 똑같이 나누고, 요일 글자 아래에 그날 읽은 기도의 점
+   (지름 6px, 사이 3px, 감사성찬례, 아침기도, 저녁기도의 차례), 그 아래 5px에 낮기도와 밤기도의 별표(8px)를 칸의 가운데에 모은다. 점과 별표가
+   없는 날도 두 줄의 높이는 비워 둔다. 오늘은 요일 글자 위 10px에 비둘기(14px)다. 글자, 비둘기, 별표는 처음 글자 크기 18px에서 그림의
+   크기이고 글자 크기를 따른다(--wk: 18px에서 1px). 색은 모두 히어로의 글자 색이고 흐리게 하지 않는다. 다크 테마에서 흐린 글자는 부활의
+   끝 색 위에서 4.5:1에 못 미쳐(설계 §9 「대비」) 오늘은 굵기로만 구별한다. */
+.home-week-rule {
+  height: 1px;
+  background: color-mix(in srgb, var(--hero-text) 14%, transparent);
+}
+.home-week {
+  --wk: calc(1rem / 18);
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  padding-top: calc(10 * var(--wk));
+  color: var(--hero-text);
+}
+.home-week-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.home-week-letter {
+  position: relative;
+  height: calc(26 * var(--wk));
+  font-size: calc(12 * var(--wk));
+  font-weight: 500;
+  line-height: calc(26 * var(--wk));
+}
+.home-week-day--today .home-week-letter { font-weight: 700; }
+.home-week-dove {
+  position: absolute;
+  left: 50%;
+  top: calc(-10 * var(--wk));
+  width: calc(14 * var(--wk));
+  height: calc(14 * var(--wk));
+  transform: translateX(-50%);
+  fill: currentColor;
+}
+.home-week-dots {
+  display: flex;
+  gap: 3px;
+  height: 6px;
+  margin-top: 6px;
+}
+.home-week-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.home-week-bonus {
+  display: flex;
+  gap: 3px;
+  height: calc(8 * var(--wk));
+  margin-top: 5px;
+}
+.home-week-bonus-mark {
+  width: calc(8 * var(--wk));
+  height: calc(8 * var(--wk));
+}
+
 /* 읽던 위치와 최근 북마크 */
 .home-below {
   display: flex;
@@ -5961,6 +6022,9 @@ html.home-view #app-header { background: var(--home-top); }
     border-radius: 0;
   }
   .home-prayers { grid-auto-columns: minmax(10rem, 14rem); justify-content: start; }
+  /* 히어로가 넓으면(안쪽 46rem부터, 처음 글자 크기에서 828px, PC) 아래 줄을 둘로 나눠 왼쪽에 전례일 이름과 기도 단추, 오른쪽에 폭 320px의 이번 주 상자를 아래 끝을
+     맞춰 둔다. 세로로 든 태블릿(820px 창, 안쪽 724px)은 휴대폰처럼 단추 아래다. 넓고 좁음은 기기가 아니라 히어로의 폭으로 정한다(설계 §9 「자리」) */
+  .home-top { container: home-top / inline-size; }
   .home-below {
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
@@ -11553,5 +11617,35 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
       transition-duration: var(--popover-in-duration);
       transition-timing-function: var(--popover-in-ease);
     }
+  }
+}
+
+/* 넓은 히어로의 이번 주 상자(설계 office-days-week-line §9 「자리」). 큰 화면의 .home-top이 컨테이너다. 상자의 폭과 기준 폭은 글자 크기를
+   따른다(ADR-055 §1): 처음 글자 크기 18px에서 상자 320px, 기준 828px이다. 글자 크기 16에서 기준 736px(세로 태블릿의 724px은 단추 아래),
+   24에서 1104px(1024px 창의 928px은 단추 아래, 상자 427px이 단추 둘과 함께 들어가지 않는다) */
+@container home-top (min-width: 46rem) {
+  .home-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) calc(320rem / 18);
+    grid-template-areas: "date date" "day week" "prayers week";
+    grid-template-rows: auto auto 1fr;
+    column-gap: var(--space-6);
+    align-items: end;
+  }
+  .home-date { grid-area: date; }
+  .home-day { grid-area: day; }
+  .home-prayers { grid-area: prayers; }
+  .home-week-rule { display: none; }
+  .home-week {
+    grid-area: week;
+    align-self: end;
+    padding: 22px 10px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.72);
+  }
+  [data-theme="dark"] .home-week {
+    border-color: rgba(255, 255, 255, 0.14);
+    background: rgba(0, 0, 0, 0.28);
   }
 }
