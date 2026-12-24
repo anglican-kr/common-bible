@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/week-line-dates-1157
+pr: 1160
 title: "feat: 이번 주 줄의 요일 글자 아래에 날짜 숫자"
 ---
 
