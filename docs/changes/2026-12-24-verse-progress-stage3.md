@@ -2,6 +2,7 @@
 date: 2026-12-24
 branch: feat/verse-progress-stage3-1111
 title: "feat: 전례독서 화면과 전례시편 화면에서도 읽은 절을 센다(ADR-078 3단계)"
+pr: 1125
 ---
 
 ## 요약
