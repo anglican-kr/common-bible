@@ -6,7 +6,7 @@ title: "feat: 전례독서 화면과 전례시편 화면에서도 읽은 절을 
 
 ## 요약
 
-ADR-078의 3단계(이슈 #1111, 설계 `docs/design/verse-reading-progress.md` §8, §9)를 구현했다. 구현 계획은 `docs/design/verse-reading-progress-stage3-plan.md`다. 데이터 저장소의 대조표 PR이 먼저이고, 이 PR의 데이터 포인터는 그 PR이 머지된 뒤의 커밋으로 올린다.
+ADR-078의 3단계(이슈 #1111, 설계 `docs/design/verse-reading-progress.md` §8, §9)를 구현했다. 구현 계획은 `docs/design/verse-reading-progress-stage3-plan.md`다. 데이터 저장소의 대조표는 common-bible-data#122로 먼저 머지했고, 이 PR이 데이터 포인터를 그 머지 커밋(649c9f05)으로 올린다.
 
 - 전례독서의 다섯 탭(감사성찬례, 아침기도, 낮기도, 저녁기도, 밤기도)의 독서 칸에서 읽은 성서 본문을 2단계의 규칙으로 재고, 그린 장 파일의 단위로 센다. 송가, 기도문, 응송, 영광송은 세지 않는다(`reading-progress.js startLectionaryTracker`).
 - 시간은 독서 칸의 줄과 함께 예식문의 줄, 지시문, 본기도에 문서의 차례로 나눠 준다(ADR-103 §2). 예식문을 켠 사람도 끈 사람도 같은 독서를 같은 규칙으로 센다.
