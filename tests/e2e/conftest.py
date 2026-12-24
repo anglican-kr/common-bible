@@ -433,7 +433,7 @@ def open_settings(page):
     popover = page.locator(".settings-popover:not(.profile-edit-popover)")
     popover.wait_for(state="visible")
     # The popover grows in from 94% (ADR-092 §3, #1131): measure it once that is over
-    page.wait_for_function("() => document.getElementById('settings-panel').getAnimations().length === 0")
+    page.wait_for_function("() => document.getElementById('settings-panel').getAnimations().every((a) => a.playState === 'finished')")
     return popover
 
 
