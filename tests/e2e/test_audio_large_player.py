@@ -862,3 +862,73 @@ def test_왼쪽에_붙인_플레이어를_숨기면_왼쪽으로_미끄러져_�
     assert page.locator(_DRAWER).is_visible()
     ctx.close()
 
+
+
+def _open_book_choice(page):
+    """The search's book choice (`#book-filter-sheet`), a panel that stands on the right only (ADR-104 §1)."""
+    page.keyboard.press("/")
+    row = page.locator(".search-book-row:visible").first
+    row.wait_for(timeout=5000)
+    row.click()
+    page.wait_for_selector("#book-filter-sheet:not([hidden])")
+    page.wait_for_timeout(500)
+
+
+def test_책_선택이_열린_동안_왼쪽_플레이어는_오른쪽에_서고_닫히면_북마크와_함께_왼쪽이다(browser):
+    """ADR-100 §6, ADR-104 §8: 1440px에서 오른쪽에만 서는 책 선택이 열리면 왼쪽에 붙인 플레이어가 오른쪽에 서고 목록 단추도 오른쪽이다.
+    북마크를 열어 책 선택이 닫히면 플레이어와 북마크가 함께 왼쪽에 선다(양쪽 열이 읽기 칸을 덮지 않는다)."""
+    ctx, page = _open(browser, viewport={"width": 1440, "height": 900}, sides={"player": "left"})
+    _dock(page, "left")
+    page.wait_for_timeout(450)
+    _open_book_choice(page)
+    expect(page.locator(SHEET)).to_have_attribute("data-side", "right")
+    assert page.evaluate("() => document.documentElement.dataset.dockLeft || ''") == "", "the list button follows the player right"
+    assert _box(page, _LIST_BTN)["left"] > 1300
+    page.click(_LIST_BTN)
+    page.wait_for_selector(f"{_DRAWER}:not([hidden])")
+    page.wait_for_timeout(600)
+    expect(page.locator("#book-filter-sheet")).to_be_hidden()
+    expect(page.locator(SHEET)).to_have_attribute("data-side", "left")
+    player, drawer, app = _box(page, SHEET), _box(page, _DRAWER), _box(page, "#app")
+    assert abs(drawer["left"] - player["left"]) < 1 and drawer["top"] > player["bottom"], (player, drawer)
+    assert app["left"] >= player["right"] + 15 and app["right"] <= 1440, ("one column, beside the reading column", app, player)
+    assert page.evaluate("() => document.documentElement.dataset.dockLeft || ''") != ""
+    ctx.close()
+
+
+def test_사라지는_중에_다시_보인_붙인_플레이어는_패널과_줄을_맞춘다(browser):
+    """숨기는 동안 서 있던 자리를 붙잡은 값(`_pinLeavingPlace`)은 다시 보이면 지운다. 남으면 창이 넓어졌을 때 아래의 패널과 어긋난다."""
+    ctx, page = _open(browser, viewport={"width": 1440, "height": 900})
+    _dock(page)
+    page.wait_for_timeout(450)
+    page.locator(HEADPHONE).click()
+    page.wait_for_timeout(80)
+    page.locator(HEADPHONE).click()
+    page.wait_for_timeout(600)
+    assert page.evaluate("() => { const s = document.getElementById('audio-sheet').style; return [s.left, s.right, s.getPropertyValue('--side-panel-off')]; }") == ["", "", ""]
+    page.set_viewport_size({"width": 1920, "height": 900})
+    page.wait_for_timeout(500)
+    _open_list(page)
+    player, drawer = _box(page, SHEET), _box(page, _DRAWER)
+    assert abs(player["right"] - drawer["right"]) < 1, (player, drawer)
+    ctx.close()
+
+
+def test_창의_폭이_바뀌면_북마크가_플레이어_쪽과_기억한_쪽을_오간다(browser):
+    """1920px에서 플레이어 왼쪽, 북마크 오른쪽으로 연 채 1440px으로 좁히면 북마크가 플레이어 아래 왼쪽으로 오고(손잡이는 숨는다), 다시
+    넓히면 오른쪽 열로 돌아간다(ADR-104 §8)."""
+    ctx, page = _open(browser, viewport={"width": 1920, "height": 900}, sides={"player": "left", "bookmarks": "right"})
+    _dock(page, "left")
+    page.wait_for_timeout(450)
+    _open_list(page)
+    assert _box(page, _DRAWER)["right"] > 1700
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.wait_for_timeout(600)
+    player, drawer = _box(page, SHEET), _box(page, _DRAWER)
+    assert abs(drawer["left"] - player["left"]) < 1 and drawer["top"] > player["bottom"], (player, drawer)
+    assert page.locator("#bookmark-drawer .dock-handle").is_hidden()
+    page.set_viewport_size({"width": 1920, "height": 900})
+    page.wait_for_timeout(600)
+    assert abs(1920 - _box(page, _DRAWER)["right"] - 147.5) < 1
+    assert page.locator("#bookmark-drawer .dock-handle").is_visible()
+    ctx.close()

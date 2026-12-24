@@ -470,6 +470,8 @@ function _paintSide() {
   const docked = !!_overlay?.isOpen && _placeNow() === "dock";
   if (!docked) {
     document.documentElement.classList.remove("player-docked-left");
+    // A closing docked player keeps its side to slide out of it; a floating one has none.
+    if (_placeNow() !== "dock") delete sheet.dataset.side;
     return;
   }
   const left = window.appOverlay.playerSide() === "left";
@@ -849,6 +851,11 @@ function _ensureOverlay() {
       if (_closeDone) { sheet.removeEventListener("animationend", _closeDone); _closeDone = null; }
       sheet.classList.remove("audio-sheet-closing", "audio-sheet-still");
       sheet.inert = false;
+      // Opened again while it slid out docked: the place it was held at goes (`_pinLeavingPlace`; the close's end that clears
+      // it no longer runs).
+      sheet.style.left = "";
+      sheet.style.right = "";
+      sheet.style.removeProperty("--side-panel-off");
     },
     onClose: () => {
       window.appOverlay.closeSideMenu(sheet);

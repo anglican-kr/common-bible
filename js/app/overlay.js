@@ -835,6 +835,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
           // replaces leaves focus where it is too: this one takes it next frame.
           if (shut) entry.controller.close(entry.overOthers || (column && takesColumn(other)) ? { fromOutside: true } : undefined);
         }
+        // Closing the search's book choice may let the PC's docked player go back left on a window too narrow for both; a
+        // panel opened then stands on the player's side (ADR-104 §8).
+        if (dock) _side = sideNow();
       }
       // One layer at a time: a blocking overlay closes any open non-blocking one first. The small layout's drop-down
       // calendar sits above every sheet and scrim, so a sheet opened from the screen it pushed down (a citation chip in
@@ -1307,7 +1310,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       root.style.removeProperty("--two-col-panel-left-edge");
     }
     root.dataset.twoCol = p.mode;
-    notePlayerSide();
+    // The player's side may have changed with the columns (the book choice opened or closed): the opening buttons follow it.
+    updateDockRoot();
   }
 
   function reducedMotion() {
@@ -1380,8 +1384,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   function setPlayerDocked(on) {
     if (_playerDocked === on) return;
     _playerDocked = on;
-    // On a window too narrow for both the panels go under the player, on its side, and back when it leaves (ADR-104 §8).
-    for (const entry of [..._overlayRegistry]) if (entry.dock && entry.controller.isOpen && entry.panel.isConnected) entry.relayout?.();
+    // On a window too narrow for both the panels go under the player, on its side, and back when it leaves (ADR-104 §8):
+    // from where they stood, as the screen moves (ADR-104 §11).
+    for (const entry of [..._overlayRegistry]) if (entry.dock && entry.controller.isOpen && entry.panel.isConnected) entry.relayout?.({ animate: true });
     enforceFit();
     syncDockedRoot(true);
     updateDockRoot();
