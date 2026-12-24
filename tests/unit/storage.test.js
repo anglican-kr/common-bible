@@ -351,19 +351,24 @@ test("KEY_SHORTCUT_LIST: keyShortcutAllowed를 거치는 키가 목록의 gated 
     }
   };
   walk(root);
+  // 부르는 곳마다 키를 하나 이상 찾아야 한다. 비교가 멀리 있거나 다른 방식(switch, includes)이면 실패해 사람이 보게 한다.
+  // 부르는 곳의 수도 정확히 본다: 새로 부르는 곳이 생기면 이 시험과 목록을 함께 고친다
   const found = new Set();
-  let calls = 0;
+  const sites = [];
   for (const file of files) {
     const lines = fs.readFileSync(file, "utf8").split("\n");
     lines.forEach((line, i) => {
-      if (!/keyShortcutAllowed\(e\)/.test(line)) return;
-      calls++;
-      const near = lines.slice(Math.max(0, i - 2), i + 1).join("\n");
-      for (const m of near.matchAll(/e\.key\s*[!=]==\s*"([^"]+)"/g)) found.add(m[1]);
+      const call = line.match(/keyShortcutAllowed\((\w+)\)/);
+      if (!call) return;
+      const near = lines.slice(Math.max(0, i - 3), i + 1).join("\n");
+      const keys = [...near.matchAll(new RegExp(`\\b${call[1]}\\.key\\s*[!=]==\\s*"([^"]+)"`, "g"))].map((m) => m[1]);
+      sites.push(`${path.relative(root, file)}:${i + 1}`);
+      assert.ok(keys.length > 0, `${path.relative(root, file)}:${i + 1}에서 비교하는 키를 찾지 못했다`);
+      for (const k of keys) found.add(k);
     });
   }
   const list = loadStorage().appStorage.KEY_SHORTCUT_LIST;
-  assert.ok(calls >= 2, `keyShortcutAllowed 호출 ${calls}곳`);
+  assert.deepEqual(sites.map((s) => s.split(":")[0]).sort(), ["app.js", "app/search.js"], sites.join(", "));
   assert.deepEqual([...found].sort(), [...list.filter((k) => k.gated).map((k) => k.key)].sort());
   // 스위치와 상관없는 키도 코드에 있다: Delete는 search.js `deleteClearsAll`
   const search = fs.readFileSync(path.join(root, "app/search.js"), "utf8");

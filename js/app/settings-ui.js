@@ -351,8 +351,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   const KEY_SHORTCUTS_INFO = "끄면 글자 키 하나로 된 단축키가 동작하지 않습니다. 음성 입력이나 화면 읽기 프로그램의 키와 겹칠 때 끕니다.";
   const KEY_LIST_GATED = "스위치로 끄는 키";
   const KEY_LIST_ALWAYS = "늘 동작하는 키";
-  // 검색 방법 패널의 「키보드 단축키 목록」 줄로 왔다(`openKeyShortcutList`): 다음에 그리는 단축키 줄이 ⓘ 목록을 펼치고 그 단추에 포커스를 둔다
-  let _keyListOpenNext = false;
+  // 검색 방법 패널의 「키보드 단축키 목록」 줄로 왔다(`openKeyShortcutList`): 다음에 그리는 단축키 줄이 ⓘ 목록을 펼치고 그 단추에 포커스를 둔다.
+  // 요청한 시각이다. 그 사이 화면이 바뀌어 줄을 그리지 않았으면 몇 초 뒤에 그냥 연 설정이 펼쳐지지 않게 버린다
+  let _keyListOpenNext = 0;
+  const KEY_LIST_OPEN_MS = 3000;
+  const keyListRequested = () => _keyListOpenNext !== 0 && Date.now() - _keyListOpenNext < KEY_LIST_OPEN_MS;
 
   /**
    * The key list in the ⓘ description: one labelled list for the keys the switch turns off and one for the keys that always
@@ -369,7 +372,13 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       wrap.appendChild(el("p", { className: "key-list-head", id }, head));
       // role="list": Safari drops a <ul>'s list role when its markers are hidden
       const ul = el("ul", { className: "key-list-items", role: "list", "aria-labelledby": id });
-      for (const k of keys) ul.appendChild(el("li", { className: "key-list-item" }, el("kbd", { className: "key-cap" }, k.label), el("span", {}, k.action)));
+      for (const k of keys) {
+        // A screen reader may skip 「/」 and 「?」 at its default punctuation level: it hears the key's name instead
+        const cap = k.spoken
+          ? el("kbd", { className: "key-cap" }, el("span", { "aria-hidden": "true" }, k.label), el("span", { className: "sr-only" }, k.spoken))
+          : el("kbd", { className: "key-cap" }, k.label);
+        ul.appendChild(el("li", { className: "key-list-item" }, cap, el("span", {}, k.action)));
+      }
       wrap.appendChild(ul);
     }
     return wrap;
@@ -385,6 +394,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const row = el("div", { className: "settings-row key-shortcuts-row" });
     const labelWrap = el("span", { className: "settings-label" });
     labelWrap.appendChild(el("label", { for: id }, KEY_SHORTCUTS_LABEL));
+    // 다른 줄의 ⓘ는 「… 안내」이지만 이것은 목록을 연다. 이름이 그 내용을 말한다
     const infoBtn = makeInfoButton("단축키 목록");
     infoBtn.dataset.setting = "key-shortcuts-info";
     labelWrap.appendChild(infoBtn);
@@ -415,14 +425,14 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       }
     });
 
-    if (_keyListOpenNext) {
+    if (keyListRequested()) {
       infoBtn.setAttribute("aria-expanded", "true");
       infoRow.hidden = false;
       // After the screen or the panel has taken its own focus and scroll. The request stays until a row still on screen
       // takes it: a redraw in between (a sync, a font arriving) builds a new row that opens again.
       requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (!infoBtn.isConnected || !_keyListOpenNext) return;
-        _keyListOpenNext = false;
+        if (!infoBtn.isConnected || !keyListRequested()) return;
+        _keyListOpenNext = 0;
         infoBtn.focus({ preventScroll: true });
         // The row goes to the top of what scrolls: the large layout's panel body (scrollIntoView would also shift the
         // panel itself, which clips), or the page under the small layout's title bar (`--top-bar-h`, bars.js).
@@ -2308,10 +2318,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     window.openSettings = openSettings;
 
     // 검색 방법 패널의 「키보드 단축키 목록」 줄(#1122): 설정을 열어 「‘/’와 ‘?’로 검색, 스페이스 재생」의 ⓘ 목록을 펼치고 그 ⓘ 단추에
-    // 포커스를 둔다. 큰 화면은 이 패널(열려 있으면 다시 그린다), 휴대폰은 설정 화면이고 그 ‹ 단추가 검색 화면으로 돌아간다(ADR-092 §3)
+    // 포커스를 둔다. 큰 화면은 이 패널이고 닫으면 포커스가 `returnTo`로 돌아간다. 이미 열려 있었으면 다시 그리기만 해 처음 연 곳으로
+    // 돌아간다. 휴대폰은 설정 화면이고 그 ‹ 단추가 검색 화면으로 돌아간다(ADR-092 §3)
     /** @param {HTMLElement | null} [returnTo] */
     window.openKeyShortcutList = (returnTo = null) => {
-      _keyListOpenNext = true;
+      _keyListOpenNext = Date.now();
       if (!window.appHelpers.isLargeLayout()) {
         if (window.enterScreen) window.enterScreen("/settings", false); else window.navigate?.("/settings");
         return;

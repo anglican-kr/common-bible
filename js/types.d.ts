@@ -2038,7 +2038,7 @@ export interface AppStorage {
   /** 글자 키 하나로 된 단축키를 실행해도 되는 keydown인가(ADR-091 §8): 설정이 켬이고, Ctrl, Alt, Meta 없이, 한글 조합 중이 아니며, 다른 처리기가 받지 않았다. */
   keyShortcutAllowed: (e: KeyboardEvent) => boolean;
   /** 설정 「‘/’와 ‘?’로 검색, 스페이스 재생」 줄의 ⓘ가 보이는 단축키 목록(#1122). `gated`는 스위치가 끄는 글자 키다. */
-  KEY_SHORTCUT_LIST: ReadonlyArray<Readonly<{ key: string; label: string; action: string; gated: boolean }>>;
+  KEY_SHORTCUT_LIST: ReadonlyArray<Readonly<{ key: string; label: string; spoken?: string; action: string; gated: boolean }>>;
   /** 설정 「디버그 모드」(ADR-077 §1). 저장값이 없으면 dev 호스트는 켬, 운영은 끔이고, 기기마다 따로라 동기화하지 않는다. */
   loadDebug: () => boolean;
   saveDebug: (on: boolean) => void;

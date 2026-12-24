@@ -2375,8 +2375,10 @@ _KEY_LIST = {
 
 
 def _key_lists(root):
-    """ⓘ 목록을 화면 읽기 프로그램이 읽는 대로: 이름이 붙은 목록마다 항목의 글."""
-    return {name: [t.replace("\n", " ").strip() for t in root.get_by_role("list", name=name).get_by_role("listitem").all_inner_texts()] for name in _KEY_LIST}
+    """ⓘ 목록을 화면 읽기 프로그램이 읽는 대로: 이름이 붙은 목록마다 항목의 보이는 글(화면 읽기 프로그램만 듣는 키 이름은 뺀다)."""
+    return {name: root.get_by_role("list", name=name).get_by_role("listitem").evaluate_all(
+        "(lis) => lis.map((li) => { const c = li.cloneNode(true); c.querySelectorAll('.sr-only').forEach((n) => n.remove());"
+        " return [...c.children].map((n) => n.textContent.trim()).join(' '); })") for name in _KEY_LIST}
 
 
 @pytest.mark.parametrize("where", ["popover", "320-24"])
@@ -2408,6 +2410,9 @@ def test_key_shortcuts_info_lists_every_shortcut(browser, where):
         desc = root.locator(f"#{info.get_attribute('aria-controls')}")
         desc.wait_for(state="visible")
         assert _key_lists(desc) == _KEY_LIST
+        # 문장 부호를 읽지 않는 화면 읽기 프로그램도 「/」와 「?」를 이름으로 듣는다. 보이는 글자는 읽지 않는다
+        assert desc.locator(".key-cap .sr-only").all_text_contents() == ["빗금", "물음표"]
+        assert desc.locator(".key-cap > [aria-hidden='true']").all_text_contents() == ["/", "?"]
         # 목록은 앱의 단축키 자료(storage.js)에서 만든다
         assert page.evaluate("window.appStorage.KEY_SHORTCUT_LIST.map((k) => k.label)") == ["/", "?", "스페이스", "Del"]
         facts = desc.evaluate("""(d) => { const host = d.closest('.settings-view, .side-panel-body');

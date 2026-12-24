@@ -782,11 +782,12 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
    * 바꾸면 이 목록도 고친다. `gated`는 스위치가 끄는 글자 키, 곧 `keyShortcutAllowed`를 거치는 키다. 유닛 시험(storage.test.js)이
    * `keyShortcutAllowed`를 부르는 곳의 키와 이 목록의 `gated` 키를 맞춰 본다. 브라우저와 운영체제가 정한 키(Tab, 창을 닫는 Esc)와 검색 창
    * 아래 패널의 키 안내 줄에 있는 키(↑↓, Enter, Esc)는 넣지 않는다.
-   * @type {ReadonlyArray<Readonly<{ key: string, label: string, action: string, gated: boolean }>>}
+   * `spoken`은 화면 읽기 프로그램이 문장 부호를 읽지 않을 때를 위한 키의 이름이다.
+   * @type {ReadonlyArray<Readonly<{ key: string, label: string, spoken?: string, action: string, gated: boolean }>>}
    */
   const KEY_SHORTCUT_LIST = Object.freeze([
-    Object.freeze({ key: "/", label: "/", action: "검색 창으로 가기", gated: true }),
-    Object.freeze({ key: "?", label: "?", action: "검색 방법 보기", gated: true }),
+    Object.freeze({ key: "/", label: "/", spoken: "빗금", action: "검색 창으로 가기", gated: true }),
+    Object.freeze({ key: "?", label: "?", spoken: "물음표", action: "검색 방법 보기", gated: true }),
     Object.freeze({ key: " ", label: "스페이스", action: "오디오 재생과 멈춤", gated: true }),
     // 검색 창에서 커서가 글의 끝에 있을 때만(ADR-091 §9). 글자 키가 아니라 스위치와 상관없이 동작한다
     Object.freeze({ key: "Delete", label: "Del", action: "검색 창의 검색어 모두 지우기", gated: false }),
