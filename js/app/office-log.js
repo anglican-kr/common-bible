@@ -232,7 +232,7 @@ function officeTargetNames(lines) {
 
 /**
  * 이번 측정에서 읽은 대상 줄을 그 날짜와 탭의 기억에 더한다(`memory`를 고친다). 대상이 모두 기억에 있으면 참이다. 대상이 없으면 거짓이다.
- * @param {Map<string, Set<string>>} memory  "날짜|탭" → 읽은 대상 줄의 이름
+ * @param {Map<string, Set<string>>} memory  "날짜|탭|화면을 연 날" → 읽은 대상 줄의 이름
  * @param {string} key @param {ReadonlyArray<string | null>} names @param {ReadonlyArray<boolean>} read
  * @returns {boolean}
  */
@@ -309,7 +309,8 @@ function judgeOffice(visit) {
     return;
   }
   pruneTargets(_targetsRead, _todayKey(new Date()));
-  if (!rememberTargets(_targetsRead, `${visit.date}|${visit.tab}`, names, visit.read)) return;
+  // 화면을 연 날도 키에 넣는다. 전날 미리 끝까지 읽은 줄이 그날 연 화면의 첫 측정에서 곧바로 판정을 채우지 않게 한다(ADR-103 §2 「그날 읽으면」)
+  if (!rememberTargets(_targetsRead, `${visit.date}|${visit.tab}|${visit.openedDay}`, names, visit.read)) return;
   _judgedVisit = visit.id;
   if (!sameDay(visit.date, visit.openedDay)) return;
   const store = window.syncStoreV2;

@@ -1577,6 +1577,9 @@ function startPassage(base, items) {
 function startLectionaryTracker() {
   stopReadingTracker();
   const info = _lectionaryDrawn;
+  // 한 번 그린 화면의 정보는 한 번만 쓴다. 전례독서 모듈을 받지 못한 실패 화면처럼 lectionary.js가 돌지 않아 비우지 못한 그리기에서
+  // 앞서 그린 탭의 날짜와 탭으로 재지 않게 한다
+  _lectionaryDrawn = null;
   const place = info ? LECTIONARY_PLACES[/** @type {keyof typeof LECTIONARY_PLACES} */ (info.tab)] : undefined;
   if (!info || !place) return;
   /** @type {Map<string, PassageTarget>} */
