@@ -298,6 +298,18 @@ function closeProfileMenu() {
   _overlay?.close();
 }
 
+/**
+ * The large layout's settings popover's ‹ (ADR-092 §3, #1131): the menu opens again under `trigger`, focus on the item at
+ * `itemHref`, so a screen reader hears the menu's name and then the item the popover was opened from.
+ * @param {HTMLButtonElement} trigger  the top bar's profile button
+ * @param {string} itemHref
+ */
+function reopenProfileMenu(trigger, itemHref) {
+  if (!_panel || trigger.getClientRects().length === 0) return;
+  openProfileMenu(trigger, false);
+  /** @type {HTMLElement | null} */ (_panel.querySelector(`a[href="${itemHref}"]`))?.focus();
+}
+
 // ── Screens with a back button (ADR-092 §3, 사용자 결정 2026-12-23, #1053) ──
 //
 // A screen with the title bar's ‹ button goes back to the screen it was opened from, as that screen was left: its scroll
@@ -476,4 +488,4 @@ window.closeProfileMenu = () => { if (!isOpen()) return false; closeProfileMenu(
 // lectionary.js opens the settings screen from its ⓘ link with this, without importing the menu.
 window.enterScreen = enterScreen;
 
-export { makeProfileButton, initProfileMenu, refreshProfile, closeProfileMenu, enterScreen, makeBackButton, profileInitial, aboutLines };
+export { makeProfileButton, initProfileMenu, refreshProfile, closeProfileMenu, reopenProfileMenu, enterScreen, makeBackButton, profileInitial, aboutLines };

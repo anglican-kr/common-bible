@@ -90,7 +90,13 @@ document.addEventListener("keydown", (e) => {
     // The profile editor's layers (ADR-094 §4): the crop dialog, the photo menu, then the large layout's panel. Its
     // panel is a .settings-popover too, so it goes before the settings check below.
     if (window.closeProfileEdit?.()) return;
-    if (document.querySelector(".settings-popover:not([hidden]):not(.side-panel-closing)")) { window.closeSettings?.(); return; }
+    // The large layout's settings popover (ADR-092 §3, #1131) hangs over any open right panel as the 글자 popover does: it
+    // closes whole (not one step back to the menu), and the key stops here as above. A dialog opened over it (the
+    // 「해 질 때 저녁기도」 notice) takes this key itself (bookmark.js `closeTopmostModal`), and nothing under the popover does.
+    if (window.settingsPopoverOpen?.()) {
+      if (window.settingsPopoverOnTop?.()) { window.closeSettings?.(); e.stopImmediatePropagation(); }
+      return;
+    }
     // The propers sheet (ADR-086 §9) sits under the layers above, so it closes only once they are gone. A note tooltip
     // opened from the rite behind it closes on this key in citations.js, so the sheet waits for the next Escape. Returning
     // here also keeps the same key from closing the ⓘ note under it.

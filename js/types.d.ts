@@ -2497,6 +2497,10 @@ declare global {
     closeTypePanel?: () => boolean;
     /** 큰 화면의 글자 팝오버가 열려 있는지(type-panel.js, ADR-101 §6). Esc를 받는 다른 층이 팝오버에 먼저 양보한다. */
     typePopoverOpen?: () => boolean;
+    /** 큰 화면의 설정 팝오버가 열려 있는지(settings-ui.js, ADR-092 §3). Esc를 받는 아래의 패널이 팝오버에 먼저 양보한다. */
+    settingsPopoverOpen?: () => boolean;
+    /** 설정 팝오버가 열려 있고 그 위에 다른 창(알림 창)이 없는지. 맨 위의 층일 때만 Esc가 팝오버를 닫는다. */
+    settingsPopoverOnTop?: () => boolean;
     /** 판이 열린 채 다시 그린 상단 바의 새 단추를 판의 단추로 삼는다(calendar.js `adoptPickerTrigger`). 캘린더 모듈을 받기 전에는 없다. */
     adoptCalendarPickerTrigger?: (trigger: HTMLElement, view: "month" | "list" | "lectionary") => boolean;
     closeBookmarkDrawer?: () => void;
