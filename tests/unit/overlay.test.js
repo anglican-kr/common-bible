@@ -1098,6 +1098,21 @@ test("sidePanel: asSheet keeps the large layout's bottom sheet (the citations on
   assert.equal(panel.dataset.sideMode, undefined);
 });
 
+test("sidePanel: a right panel kept as the large layout's sheet closes the popover of another (#1147)", () => {
+  // The citations below two columns open as the sheet; a chip pressed from the keyboard gives the bookmark popover no
+  // press outside it, and the blocking sheet would leave it hanging beside it.
+  const env = makeEnv();
+  env.setViewport(1000, 800);
+  const { panel } = popoverPanel(env);
+  const list = env.createOverlay({ panel, sidePanel: { cover: false, popover: () => true } });
+  list.open();
+  assert.equal(list.sideMode, "popover");
+  const cite = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false, asSheet: () => true } });
+  cite.open();
+  assert.equal(cite.sideMode, null);
+  assert.equal(list.isOpen, false, "the popover closes");
+});
+
 test("staysOnNavigate: a route change keeps the panel open while it says so", () => {
   const env = makeEnv();
   env.setViewport(1280, 800);

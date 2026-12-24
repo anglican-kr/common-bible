@@ -442,6 +442,21 @@ def test_두_열이_아닌_창의_북마크_팝오버는_바를_옮기지_않는
     ctx.close()
 
 
+def test_두_열이_아닌_창의_북마크_팝오버는_오른쪽에_붙인_플레이어_아래에_뜬다(browser):
+    """창 1000px의 PC에서 플레이어를 오른쪽에 붙이고 북마크 목록을 열면, 팝오버는 플레이어를 덮지 않고 그 아래에서 시작한다. 떠 있는
+    패널이던 때처럼 플레이어의 조작 단추를 그대로 누를 수 있다(ADR-100 §6, ADR-105 §5, #1147)."""
+    ctx, page = _open(browser, viewport={"width": 1000, "height": 800})
+    _dock(page)
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    page.wait_for_timeout(400)
+    page.locator(".title-bookmark-btn").click()
+    page.wait_for_selector("#bookmark-drawer[data-side-mode='popover']:not([hidden])")
+    page.wait_for_timeout(400)
+    player, drawer = _box(page, SHEET), _box(page, "#bookmark-drawer")
+    assert drawer["top"] >= player["bottom"], (player, drawer)
+    ctx.close()
+
+
 def test_타이머_고르기의_바탕은_플레이어의_바탕이다(browser):
     ctx, page = _open(browser)
     page.locator("#audio-sheet .audio-sheet-timer").click()

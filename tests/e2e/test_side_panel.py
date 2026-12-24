@@ -373,6 +373,24 @@ def test_citations_open_as_sheet_below_two_columns_and_as_panel_otherwise(browse
     ctx.close()
 
 
+def test_citations_opened_from_the_keyboard_close_the_bookmark_popover(browser):
+    """⑦ 1180px 아래에서 북마크 팝오버를 연 채 키보드로 인용 칩을 열면, 인용 시트가 팝오버를 닫는다. 바깥 누르기가 없어도 패널이
+    다른 패널을 닫던 것과 같다. 시트가 뒤를 막으므로 남은 팝오버에는 갈 수 없다(#1147)."""
+    ctx = _ctx(browser, 1000, 800)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/matt/16")
+    page.wait_for_selector(".cite-chip", timeout=10_000)
+    page.click("#page-title .title-bookmark-btn")
+    page.wait_for_selector(f"{DRAWER}[data-side-mode='popover']:not([hidden])")
+    page.wait_for_timeout(400)
+    page.locator(".cite-chip").first.focus()
+    page.keyboard.press("Enter")
+    page.wait_for_selector(f"{CITE}:not([hidden])")
+    page.locator(DRAWER).wait_for(state="hidden")
+    assert _mode(page, CITE) is None
+    ctx.close()
+
+
 def test_open_citations_turn_into_the_sheet_below_two_columns_and_back(browser):
     """⑦ 인용된 구절을 연 채 가로 창을 1180px 아래로 좁히면 같은 내용의 아래 시트가 되고, 다시 넓히면 패널로 돌아온다. 든 방향은
     그대로이고 폭만 바뀐다(ADR-105 §5, 2026-12-24부터)."""

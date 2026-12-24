@@ -27,6 +27,7 @@ title: "feat: 큰 화면의 북마크와 인용된 구절을 창의 폭으로 �
 - **「절기에 맞는 다른 글」과 검색의 책 선택**(고치지 않음, 사용자가 아직 정하지 않았다). 둘 다 이미 기기와 든 방향을 보지 않고 폭만 본다. 「절기에 맞는 다른 글」은 1180px 아래에서 덮지 않고 뜨는 패널이라 본문을 가린다. 같은 기준으로 맞추려면 그 아래에서 인용된 구절처럼 아래의 시트로 열면 된다(옵션 `asSheet`). 책 선택은 1180px 아래에서 뒤를 덮는 모달이고 휴대폰의 시트와 같은 동작이라 이미 같은 기준이다.
 - **핀을 없앰.** 핀 단추(`#bm-pin-btn`), 그 CSS, 저장 함수(`loadBookmarkPinned`, `saveBookmarkPinned`)와 그 유닛 시험을 지웠다. 저장값 `bible-bookmark-pinned`는 읽지도 쓰지도 않아 옛 기기에 남아도 아무 일이 없다. 고정해 두었던 사람은 1180px 이상에서 늘 패널이라 달라지는 것이 없다.
 - **1180px 아래 마우스 창의 북마크.** 전의 떠 있는 패널은 성서 탭 안에서 북마크를 고르거나 장을 넘겨도 열려 있었다. 이제 팝오버라 고르거나 화면을 옮기면 닫힌다. 1180px 이상의 패널은 전처럼 열려 있다.
+- **팝오버가 떠 있는 패널이 하던 일을 잇는다**(리뷰에서 찾음). 1180px 아래의 PC에서 플레이어를 오른쪽에 붙였으면 북마크 팝오버는 플레이어 아래에서 시작한다. 단추 아래에 그대로 뜨면 플레이어의 조작 단추를 덮는다. 인용된 구절이 시트로 열리면 열린 북마크 팝오버를 닫는다. 키보드로 인용 칩을 열면 바깥 누르기가 없어 팝오버가 시트 옆에 남고, 시트가 뒤를 막아 그 팝오버에는 갈 수 없었다(`overlay.js` `open`).
 - **창이 1180px을 넘나들 때.** 목록을 연 채 넘나들면 패널과 팝오버가 그 자리에서 바뀐다(움직임 없이). 인용된 구절은 패널과 시트가 바뀐다. 전에는 터치 여부가 바뀔 때도 다시 정했으나, 이제 터치 여부는 보지 않는다. 다시 정하는 일은 `overlay.js`의 `relayoutAll`이 맡고, `bookmark.js`가 따로 두던 같은 일의 리스너는 지웠다.
 - **주석.** `overlay.js`에서 북마크와 인용된 구절을 기기로 나눈다고 적은 곳과 프로필 편집을 패널로 적은 Esc의 주석(#1155에서 남은 것, PM 허락)을 고쳤다. `helpers.js`, `settings-ui.js`, `type-panel.js`, `types.d.ts`, `css/style.css`, `tests/unit/overlay.test.js`에서 「태블릿의 북마크 팝오버」와 핀을 적은 주석도 고쳤다. 팝오버가 패널이 되며 움직이는 `overlay.js`의 갈래는 부르는 곳이 없어졌으나 범용 동작이라 남겼다.
 
@@ -37,7 +38,7 @@ title: "feat: 큰 화면의 북마크와 인용된 구절을 창의 폭으로 �
   - 새 규칙과 다르게 기대하던 시험: `test_bookmark_popover.py`, `test_side_panel.py`, `test_dock_sides.py`, `test_chapter_title.py`, `test_audio_large_player.py`. 새 규칙으로 고치고 핀만 보던 시험은 지웠다. 폭만으로 패널과 팝오버가 정해지는지(터치 1180, 1133, 820px, 마우스 1280, 1000px), 열린 목록이 1180px을 넘나들며 바뀌는지, 인용된 구절이 1180px 아래에서 방향과 상관없이 시트인지와 열린 채 넘나들며 바뀌는지를 더했다. 이름이 맞지 않게 된 `test_fonts.py`의 시험도 고쳤다.
   - 따로 돌리면 통과하는 시험: `test_reading_progress.py`, `test_lectionary_reading.py`(52개 통과). 전체 실행의 부하에서 시간이 모자랐다.
   - 이 변경 전의 `release/3.0`(6752c847)에서도 실패하는 시험: `test_note_tooltip.py::test_tab_walks_through_the_parallel_tooltip_after_its_anchor[chromium-desktop]`, `test_lectionary_view.py::test_parish_redraw_waits_for_a_window_opened_from_the_settings_popover[chromium]`. 이 PR과 관계없다.
-- `release/3.0`(bce22581)을 합친 뒤 관련 e2e 일곱 파일(위 여섯과 `test_cite_sheet.py`) 232개 통과. 그 뒤 리스너를 지우고 시험을 더한 다음 북마크의 네 파일 146개 통과
+- `release/3.0`(bce22581)을 합친 뒤 관련 e2e 일곱 파일(위 여섯과 `test_cite_sheet.py`) 232개 통과. 그 뒤 리스너를 지우고 시험을 더한 다음 북마크의 네 파일 146개 통과. 리뷰의 두 지적을 고치며 더한 시험(붙인 플레이어 아래의 팝오버, 키보드로 연 인용 시트)은 고치기 전에 실패하고 고친 뒤 통과
 
 ## 갱신한 문서
 

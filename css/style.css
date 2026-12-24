@@ -11093,9 +11093,12 @@ body.bm-select-active .bm-reading-folder a {
 /* The bookmark popover below two columns (ADR-097 §7, ADR-105 §5): the list under the element that opened it (overlay.js `placePopover` sets
    `--popover-top` and `--popover-right`; without them it stands where a floating panel's top does), as wide as the panel and
    as tall as the list, down to the panel's gap above the window's bottom edge. It covers nothing. It grows in from the
-   corner by its button as the popovers do, and fades out in the right panel's exit time (the same token, ADR-097 §11). */
+   corner by its button as the popovers do, and fades out in the right panel's exit time (the same token, ADR-097 §11).
+   Below the PC's player docked right it starts under the player, as the floating panel it replaced did (ADR-100 §6, #1147):
+   hanging from its button it would cover the player's controls. */
 #bookmark-drawer.side-panel[data-side-mode="popover"] {
-  --popover-at: var(--popover-top, calc(var(--top-bar-h, 0px) + var(--side-panel-gap)));
+  --popover-at: max(var(--popover-top, calc(var(--top-bar-h, 0px) + var(--side-panel-gap))),
+    calc(var(--top-bar-h, 0px) + var(--side-panel-gap) + var(--player-stack-right, 0px)));
   top: var(--popover-at);
   right: var(--popover-right, calc(var(--side-panel-gap) + env(safe-area-inset-right)));
   bottom: auto;

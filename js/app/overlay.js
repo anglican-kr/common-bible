@@ -841,6 +841,16 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
         // Closing the search's book choice may let the PC's docked player go back left on a window too narrow for both; a
         // panel opened then stands on the player's side (ADR-104 §8).
         if (dock) _side = sideNow();
+      } else if (sidePanel && isLargeLayout()) {
+        // A right panel kept as the large layout's bottom sheet (`asSheet`: the citations below two columns, ADR-105 §5)
+        // still replaces a right panel shown as a popover (the bookmark list), as the panel it stands for would: a chip
+        // pressed from the keyboard leaves no press outside the popover, and the blocking sheet would leave it hanging
+        // beside it, out of reach (#1147). The dialogs a popover opens itself are not right panels and leave it open.
+        for (const entry of _overlayRegistry) {
+          if (entry.controller !== controller && entry.controller.isOpen && entry.relayout && entry.controller.sideMode === "popover") {
+            entry.controller.close({ fromOutside: true });
+          }
+        }
       }
       // One layer at a time: a blocking overlay closes any open non-blocking one first. The small layout's drop-down
       // calendar sits above every sheet and scrim, so a sheet opened from the screen it pushed down (a citation chip in
