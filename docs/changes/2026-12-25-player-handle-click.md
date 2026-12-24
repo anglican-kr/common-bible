@@ -1,7 +1,7 @@
 ---
 date: 2026-12-25
 branch: fix/player-handle-click-1191
-pr:
+pr: 1192
 title: "fix: 떠 있는 플레이어 바의 손잡이를 조금 끈 뒤 늦게 오는 click에 바가 반대쪽으로 옮겨지지 않게"
 ---
 
