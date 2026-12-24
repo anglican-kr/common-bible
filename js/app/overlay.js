@@ -633,6 +633,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       entry.assign(it.side, it.cell, { quiet: it.id === opening });
       if (sideChanges) entry.relayout?.({ animate });
     }
+    updateDockRoot();
     if (later.length) {
       setTimeout(() => {
         if (gen !== _arrangeGen) return;
@@ -1260,6 +1261,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
           _assignedSide = mine?.side ?? "right";
           applyArrange(r, { animate: true, opening: key });
           _side = sideNow();
+          // The split of its column changes with it, also under two columns where the columns are not placed (ADR-106 §3).
+          updateDockRoot();
         }
       }
       // One layer at a time: a blocking overlay closes any open non-blocking one first. The small layout's drop-down
