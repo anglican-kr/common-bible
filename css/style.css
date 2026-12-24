@@ -765,6 +765,10 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   align-items: center;
   gap: var(--space-1);
 }
+/* The nav and, after it outside its landmark, the book list's bookmark list button when the list stands left (ADR-104 §5).
+   A box only on the large layout's top bar. */
+#header-start { display: contents; }
+#header-list-slot-start { display: none; }
 .header-nav-link {
   display: inline-flex;
   align-items: center;
@@ -3836,6 +3840,11 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
     --side-aside-right: calc(var(--two-col-panel-edge, calc(var(--side-panel-w) + var(--side-panel-gap))) + var(--side-panel-gap) + env(safe-area-inset-right));
   }
   html.side-aside :is(.chapter-popover.drop-panel, .drop-backing) { right: var(--side-aside-right); }
+  /* A panel in the left column (ADR-104 §9): the picker and its backing start 12px after its right edge. */
+  html.side-aside-left {
+    --side-aside-left: calc(var(--two-col-panel-left-edge, calc(var(--side-panel-w) + var(--side-panel-gap))) + var(--side-panel-gap) + env(safe-area-inset-left));
+  }
+  html.side-aside-left :is(.chapter-popover.drop-panel, .drop-backing) { left: var(--side-aside-left); }
 }
 
 .popover-item {
@@ -8073,7 +8082,14 @@ body.cites-shown .note-anchor--variant:focus-visible {
   }
   /* The hairline is the header's own border here: a generated box would be a grid cell (ADR-043 §1). */
   #app-header::after { display: none; }
-  #header-nav { grid-area: nav; justify-self: start; padding: var(--space-2) 0 var(--space-2) var(--space-6); }
+  #header-start {
+    grid-area: nav;
+    justify-self: start;
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-2) 0 var(--space-2) var(--space-6);
+  }
   #header-actions { display: contents; }
   #search-bar { grid-area: search; }
   #header-end {
@@ -8085,7 +8101,16 @@ body.cites-shown .note-anchor--variant:focus-visible {
     padding-inline-end: var(--space-6);
   }
   #header-list-slot { display: contents; }
-  #header-list-slot > .title-bookmark-btn { position: static; transform: none; }
+  #header-list-slot > .title-bookmark-btn,
+  #header-list-slot-start > .title-bookmark-btn { position: static; transform: none; }
+  /* The bookmark list placed left: its button stands after the tabs, and in the title row at its left end, outermost after a
+     back button; the headphone button one step in, the 글자 button at the right end (ADR-104 §5). */
+  html[data-dock-left~="bookmarks"] #header-list-slot-start { display: contents; }
+  html[data-dock-left~="bookmarks"] #header-list-slot > .title-bookmark-btn { display: none; }
+  html[data-dock-left~="bookmarks"] #page-title > .title-bookmark-btn { left: var(--space-6); right: auto; }
+  html[data-dock-left~="bookmarks"] #page-title:has(> .title-back-btn) > .title-bookmark-btn { left: calc(var(--space-6) + var(--icon-btn-touch)); }
+  html[data-dock-left~="bookmarks"] #page-title:has(> .title-bookmark-btn) > .title-start { left: calc(var(--space-6) + var(--icon-btn-touch)); }
+  html[data-dock-left~="bookmarks"] #page-title > .title-type-btn { right: var(--space-6); }
   #page-title {
     grid-area: title;
     position: relative;
@@ -10891,6 +10916,15 @@ body.bm-select-active .bm-reading-folder a {
   right: calc(var(--two-col-panel-right, var(--side-panel-gap)) + env(safe-area-inset-right));
   --side-panel-off: var(--two-col-panel-right, var(--side-panel-gap));
 }
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode="dock"][data-side-at="left"] {
+  /* A panel placed left (ADR-104 §3): beside the screen on its left, and in and out over the left edge. The PC's docked
+     player stands in the right column only, so nothing stands above it. */
+  left: calc(var(--two-col-panel-left, var(--side-panel-gap)) + env(safe-area-inset-left));
+  right: auto;
+  top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap));
+  --side-panel-off: var(--two-col-panel-left, var(--side-panel-gap));
+  --side-panel-dir: -1;
+}
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode="cover"] {
   top: calc(var(--side-panel-gap) + env(safe-area-inset-top));
   z-index: 72;   /* over its scrim (71) and the top bar */
@@ -10905,12 +10939,12 @@ body.bm-select-active .bm-reading-folder a {
   pointer-events: none;
 }
 @keyframes side-panel-in {
-  from { transform: translateX(calc(100% + var(--side-panel-off, var(--side-panel-gap)))); }
+  from { transform: translateX(calc(var(--side-panel-dir, 1) * (100% + var(--side-panel-off, var(--side-panel-gap))))); }
   to   { transform: translateX(0); }
 }
 @keyframes side-panel-out {
   from { transform: translateX(0); }
-  to   { transform: translateX(calc(100% + var(--side-panel-off, var(--side-panel-gap)))); }
+  to   { transform: translateX(calc(var(--side-panel-dir, 1) * (100% + var(--side-panel-off, var(--side-panel-gap))))); }
 }
 /* Reduced motion: no slide either way. The exit still ends at once: the sheets' closing waits for `animationend` (an
    `animation: none` would leave the panel standing still until their fallback timer), so it runs for a millisecond. */
@@ -10935,6 +10969,12 @@ body.bm-select-active .bm-reading-folder a {
   /* A short list leaves the popover shorter than the 「더 보기」 menu hanging from its head: the menu reaches past its
      bottom edge instead of being cut there. The list scrolls inside its own rounded box. */
   overflow: visible;
+}
+/* Placed left, it hangs from the left end of its button (ADR-104 §5) and grows from that corner. */
+#bookmark-drawer.side-panel[data-side-mode="popover"][data-side-at="left"] {
+  left: var(--popover-left, calc(var(--side-panel-gap) + env(safe-area-inset-left)));
+  right: auto;
+  transform-origin: top left;
 }
 #bookmark-drawer.side-panel[data-side-mode="popover"] > #bookmark-drawer-body {
   border-radius: 0 0 var(--radius-modal) var(--radius-modal);
@@ -11001,6 +11041,38 @@ body.bm-select-active .bm-reading-folder a {
   color: var(--text);
 }
 .side-panel-close { min-height: var(--icon-btn-touch); }
+/* The handle at the head's start of a panel that can stand on either side (overlay.js `makeDockHandle`, ADR-104 §4): the
+   large player's handle (#audio-sheet-move), six dots. A press opens the side menu; dragging comes in stage 3. */
+.dock-handle {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-btn-touch);
+  height: var(--icon-btn-touch);
+  min-height: 0;
+  margin-inline-start: calc(-1 * var(--space-2));
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.dock-handle[hidden] { display: none; }
+.dock-handle svg { width: 1.25rem; height: 1.25rem; }
+@media (hover: hover) {
+  .dock-handle:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+}
+.dock-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* The side menu: the bookmark list's 「더 보기」 menu (.title-action-menu), hung under the handle (its place set in script). */
+.title-action-menu.dock-menu {
+  position: fixed;
+  right: auto;
+  min-width: 11rem;
+  z-index: 30;
+  transform-origin: top left;
+}
 .side-panel-body:focus { outline: none; }
 /* Beside the results each pick searches at once: no 「적용」 (search.js `atOnce`, ADR-097 §8). The limit note stays. While the
    panel is open the search field's popover leaves out its 「책 선택」 row: the panel is already there. */
@@ -11039,7 +11111,8 @@ html.side-docked #verse-select-bar {
    is the whole window (the top bar group). Its 44px target stops at the panel's left edge rather than reach over it (a large
    font fills the room beside the panel with the column). */
 html.side-docked #chapter-ribbon {
-  --ribbon-right: max(var(--two-col-panel-edge) + (var(--touch-target) - var(--ribbon-w)) / 2, var(--two-col-right) + var(--ribbon-inset));
+  /* With a panel on the left alone there is no right panel's edge: the ribbon follows the column (ADR-104 §8). */
+  --ribbon-right: max(var(--two-col-panel-edge, 0px) + (var(--touch-target) - var(--ribbon-w)) / 2, var(--two-col-right) + var(--ribbon-inset));
 }
 
 /* ── 큰 화면의 팝오버, 메뉴, 확인 창과 뒤를 덮는 막이 나타나고 사라지는 움직임(ADR-097 §11, 이슈 #1045) ──

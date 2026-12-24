@@ -56,6 +56,8 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   const BOOKMARK_KEY = "bible-bookmarks";
   // 태블릿에서 북마크 목록을 핀으로 고정했는지(ADR-097 §7). "1"이면 고정. 기기의 화면에 맞춘 선택이라 동기화하지 않는다. 로컬 전용
   const BOOKMARK_PINNED_KEY = "bible-bookmark-pinned";
+  // 큰 화면의 패널마다 왼쪽에 둘지 오른쪽에 둘지(ADR-104 §6). {"bookmarks":"left"} 같은 객체. 기기의 화면에 맞춘 선택이라 동기화하지 않는다. 로컬 전용
+  const PANEL_SIDES_KEY = "bible-panel-sides";
   const INSTALL_NUDGE_KEY = "bible-install-nudge";
   const SEARCH_HISTORY_KEY = "bible-search-history";
   // ADR-038 §3 — 전례독서 뷰의 연중 주일 트랙 선택(카드 「연속 독서」, 「복음 주제」). 값 하나 "1" | "2" — 마지막으로 고른 트랙이 날짜 · 해와
@@ -394,6 +396,41 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     try {
       if (on) localStorage.setItem(BOOKMARK_PINNED_KEY, "1");
       else localStorage.removeItem(BOOKMARK_PINNED_KEY);
+    } catch { /* storage blocked: kept until reload */ }
+  }
+
+  // ── The large layout's panel sides (ADR-104 §6) ──
+
+  /**
+   * Which side each registered panel stands on, by its id. Unknown keys (a newer version's panels) are kept; a value that
+   * is neither "left" nor "right" is dropped. Unreadable or malformed → {}.
+   * @returns {Record<string, "left" | "right">}
+   */
+  function loadPanelSides() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PANEL_SIDES_KEY) || "{}");
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+      /** @type {Record<string, "left" | "right">} */
+      const out = {};
+      for (const [k, v] of Object.entries(raw)) if (v === "left" || v === "right") out[k] = v;
+      return out;
+    } catch { return {}; }
+  }
+
+  /**
+   * Store one panel's side, keeping the others. Blocked storage: the caller's copy keeps it until reload.
+   * @param {string} id @param {"left" | "right"} side
+   */
+  function savePanelSide(id, side) {
+    try {
+      // Only this key changes: a value a newer version wrote for another panel (stage 2's "left-top") is kept as it is.
+      /** @type {unknown} */
+      let raw = {};
+      try { raw = JSON.parse(localStorage.getItem(PANEL_SIDES_KEY) || "{}"); } catch { raw = {}; }
+      /** @type {Record<string, unknown>} */
+      const sides = raw && typeof raw === "object" && !Array.isArray(raw) ? /** @type {Record<string, unknown>} */ (raw) : {};
+      sides[id] = side;
+      localStorage.setItem(PANEL_SIDES_KEY, JSON.stringify(sides));
     } catch { /* storage blocked: kept until reload */ }
   }
 
@@ -1047,6 +1084,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     loadAudioContinuous, saveAudioContinuous,
     loadAudioPlayerPrefs, saveAudioPlayerPrefs,
     loadBookmarkPinned, saveBookmarkPinned,
+    loadPanelSides, savePanelSide,
     loadFontSize, saveFontSize,
     loadSeasonBg, saveSeasonBg, saveLaunchPalette,
     loadFontChoice, saveFontChoice,
