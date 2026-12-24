@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: fix/cal-peek-area-1153
+pr: 1156
 title: "fix: 월간 표의 미리 보기를 캘린더 영역 안에"
 ---
 
