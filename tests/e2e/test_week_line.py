@@ -389,6 +389,7 @@ def test_강제_색상에서는_점과_별표를_글자의_시스템_색으로_�
     finally:
         ctx.close()
 
+
 def test_다른_탭이_기록을_저장하면_1분_틱_뒤에_점이_생긴다(browser):
     ctx = _context(browser, script=_seed({}))
     try:
