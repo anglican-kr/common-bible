@@ -2,6 +2,7 @@
 date: 2026-12-25
 branch: docs/privacy-restructure-1185
 title: "docs: 개인정보처리방침을 운영자가 받는 정보 중심으로"
+pr: 1186
 ---
 
 ## 요약
