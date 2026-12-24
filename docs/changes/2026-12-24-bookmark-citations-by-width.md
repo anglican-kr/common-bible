@@ -1,7 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/bookmark-width-1147
-pr:
+pr: 1164
 title: "feat: 큰 화면의 북마크와 인용된 구절을 창의 폭으로 나누고 핀을 없앰"
 ---
 
