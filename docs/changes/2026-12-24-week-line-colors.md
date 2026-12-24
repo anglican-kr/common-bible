@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/week-line-colors-1172
+pr: 1182
 title: "style: 이번 주 줄의 점과 별표에 기도마다의 색"
 ---
 
