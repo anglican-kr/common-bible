@@ -2438,7 +2438,8 @@ def test_canticle_results_show_the_canticle_name(page):
 def test_psalter_verse_reference_and_book_name(page):
     """전례시편과 송가의 책 이름도 구절로 읽는다. 송가의 카드는 송가 이름이다. `전례시편 23`은 `시편 23`과 같이 그 시편을 읽는 전례일을
     찾는다. 책 이름만 치면 첫 편의 카드이고, 송가는 첫 송가의 이름이다(ADR-046 §4, §5). 「송가」라는 낱말은 공동번역(에페 5:19, 골로
-    3:16)에 있어 결과도 함께 나온다. 결과가 없는 「성무일과 송가」는 Enter로 첫 송가를 연다고 알린다."""
+    3:16)에 있어 결과도 함께 나온다. 결과가 없는 「성무일과 송가」는 Enter로 첫 송가를 연다고 알린다. 첫 송가는 목록에 보이는 차례의 첫 송가인 성모 마리아 송가다
+    (ADR-047 §6)."""
     _goto_search(page, "송가 11:1-3")
     assert page.inner_text(".search-result-ref-title") == "즈가리야 송가 1-3절"
     assert page.locator(".search-result-ref-card").get_attribute("href") == "/cant/11/1-3"
@@ -2453,14 +2454,14 @@ def test_psalter_verse_reference_and_book_name(page):
     assert page.inner_text(".search-result-ref-title") == "시편 23편"
 
     _goto_search(page, "송가")
-    assert page.inner_text(".search-result-ref-title") == "모세송가"
-    assert page.locator(".search-result-ref-card").get_attribute("href") == "/cant/1"
+    assert page.inner_text(".search-result-ref-title") == "성모 마리아 송가"
+    assert page.locator(".search-result-ref-card").get_attribute("href") == "/cant/12"
     assert page.inner_text("h2.search-count") == "성서 본문 2건 (1/1쪽)"
 
     _goto_search(page, "성무일과 송가")
-    assert page.inner_text(".search-result-ref-title") == "모세송가"
+    assert page.inner_text(".search-result-ref-title") == "성모 마리아 송가"
     assert page.inner_text(".search-note") == (
-        "‘성무일과 송가’가 들어간 성서 본문, 성시, 전례일은 없습니다. 검색창에서 Enter를 누르면 모세송가를 바로 엽니다."
+        "‘성무일과 송가’가 들어간 성서 본문, 성시, 전례일은 없습니다. 검색창에서 Enter를 누르면 성모 마리아 송가를 바로 엽니다."
     )
 
 
