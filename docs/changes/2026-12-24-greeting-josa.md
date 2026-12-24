@@ -1,5 +1,5 @@
 ---
-pr: TBD
+pr: 1176
 date: 2026-12-24
 branch: feat/greeting-josa
 title: "feat: 홈의 인사말을 「주님께서 ○○과 함께」로"
