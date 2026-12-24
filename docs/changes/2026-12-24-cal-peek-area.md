@@ -27,6 +27,7 @@ title: "fix: 월간 표의 미리 보기를 캘린더 영역 안에"
 
 - 유닛: `node --test tests/unit/*.test.js` 3501개 통과(`roomBesidePanels` 시험 3개를 더했다). `npm run typecheck` 통과.
 - e2e(포트 8371, 고유 사본): 새 시험 `test_peek_stays_inside_the_calendar_area_and_out_of_the_right_panel`(1920 · 1440 · 1180px)과 `test_peek_is_never_larger_than_the_calendar_area_with_the_largest_font`이 통과했다. 고치기 전의 `calendar.js`로 돌리면 넷 모두 실패했다(1920 · 1440px의 3월 5일 창이 영역 밖, 1180px과 큰 글자에서 창이 칸을 덮음).
+- e2e `test_calendar_view.py` 전체 184개 통과(마지막에 한 번).
 - e2e `test_note_tooltip.py`의 패널 관련 시험(`stays_inside_the_reading_column`, `follows_the_column`) 17개 통과(주석 창의 계산을 공용 함수로 옮긴 뒤).
 
 ## 갱신한 문서
@@ -34,3 +35,9 @@ title: "fix: 월간 표의 미리 보기를 캘린더 영역 안에"
 - `docs/decisions/093-continuous-month-table-and-sunday-rite.md` — 상태 줄, §3의 창 자리(캘린더 영역, 좁히기, 표가 옮겨 갈 때 닫기), 「검토한 대안」 셋
 - `docs/topics/liturgical.md` — 미리 보기의 자리
 - `docs/topics/bible-text.md` — 주석 툴팁의 자리가 공용 함수를 쓴다는 것
+
+## 리뷰 반영
+
+- PR 전 리뷰: Critical과 Important는 없었다. Minor를 고쳤다. 패널을 닫은 뒤의 단언이 늘 참이던 것을 실제로 다시 올려 보는 단언으로 바꿨다. 표가 옮겨 가는 동안 열지 않는 가드에 시험을 더했다(가드를 빼면 실패한다). 영역이 비면 테두리만 남지 않게 창을 닫는다. 문서의 위 끝 서술에 머리가 고정되지 않은 경우를 더했다. 쪽을 바꾸는 경로가 `layout:change`를 보내지 않는 까닭을 주석에 적었다. 옮겨 가는 동안 열지 않은 칸을 나중에 다시 열지 않는 것은 그대로 두었다(위 「확정 · 근거」).
+- `/code-review high` 1회차: important 없음.
+- CI의 e2e(달력)에서 1180px 경우가 한 번 실패했다. 패널을 연 뒤 한 칸에서 그 날짜의 미리 보기가 30초 안에 열리지 않았다. 로컬에서는 이 브랜치와 `release/3.0`을 합친 트리 모두 통과해 재현하지 못했다. 패널이 들어온 뒤 표가 자리를 고치는 동안 잰 칸의 좌표가 낡았을 가능성이 커, 시험이 칸 자리를 다시 재어 네 번까지 올리고 실패하면 마우스 아래의 칸과 열린 창의 날짜를 남기게 했다.
