@@ -1045,6 +1045,12 @@ test("sidePanel: under two columns one panel at a time — opening one closes th
   b.open();
   assert.equal(a.isOpen, false);
   assert.equal(b.isOpen, true);
+  // A covering panel opened over a floating one closes it too: it is no dialog holding the close back.
+  const c = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: true } });
+  c.open();
+  assert.equal(c.sideMode, "cover");
+  assert.equal(b.isOpen, false);
+  assert.equal(c.isOpen, true);
 });
 
 test("sidePanel: crossing 1180px with the panel open sets the mode again and blocks or frees the screen (ADR-097 §6)", () => {
@@ -1670,6 +1676,9 @@ test("arrangeDock: opening on a window of one column (design §15.4 rows 15-22-3
     "L=[플/북] closes 책", "the book choice closed lets the player go back left, with the list");
   assert.equal(arrange(env, 0, [D("플", "right", 1, "right", "full", PLAYER), D("인", "right", 2)], { type: "open", id: "인" }), "R=[플/인]", "22-3: under two columns");
   assert.equal(arrange(env, 0, [D("북", "left", 1, "right", "full"), D("인", "right", 2)], { type: "open", id: "인" }), "R=[인] closes 북", "one panel under two columns");
+  const r = env.arrangeDock({ items: [D("플", "right", 1, "right", "full", PLAYER), D("책", "right", 2, null, null, { rightOnly: true, covers: true })],
+    columns: 0, event: { type: "open", id: "책" } });
+  assert.deepEqual(r.items.map((it) => `${it.id}:${it.cell}`).sort(), ["책:full", "플:full"], "a covering panel shares no column with the player");
 });
 
 test("arrangeDock: moving from the menu (design §15.4 rows 25-38)", () => {

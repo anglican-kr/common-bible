@@ -207,6 +207,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * @property {number} seq  when it was opened (`openSeq`)
    * @property {boolean} [pinned]  the PC's docked player: never closed by these rules, and it decides the gathered column
    * @property {boolean} [rightOnly]  a column panel without `dock` (the search's book choice): the right side only
+   * @property {boolean} [covers]  under two columns it covers the screen (the book choice): it shares no column with the player
    * @property {DockSide | null} [side]  where it stands now (null for the one being opened)
    * @property {DockCell | null} [cell]
    */
@@ -320,7 +321,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
           : rest.find((it) => it.id === state.focusId) ?? [...rest].sort((a, b) => b.seq - a.seq)[0];
         for (const it of rest) if (it !== keep) shut(it);
       }
-      const col = [...items.filter((it) => it.pinned).slice(0, 1), ...items.filter((it) => !it.pinned)];
+      // A covering panel covers the player too: it takes no cell under it, and the player keeps the whole column.
+      for (const it of items) if (it.covers) put(it, "right", "full");
+      const col = [...items.filter((it) => it.pinned).slice(0, 1), ...items.filter((it) => !it.pinned && !it.covers)];
       if (col.length === 1) put(col[0], "right", "full");
       else if (col.length === 2) { put(col[0], "right", "top"); put(col[1], "right", "bottom"); }
     } else if (columns === 2) {
@@ -546,15 +549,15 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   let _playerSeen = null;
   /**
    * `player-side:change` when the docked player's side or cell changes: audio-sheet.js moves it, from where it stood when
-   * a menu moved it (`animate`).
-   * @param {boolean} [animate]
+   * a menu moved it (`animate`, `from`: its box before the move, measured before the columns were placed anew).
+   * @param {boolean} [animate] @param {DOMRect | null} [from]
    */
-  function notePlayerSide(animate = false) {
+  function notePlayerSide(animate = false, from = null) {
     const now = _player.docked ? `${playerSide()} ${_player.cell}` : null;
     if (now === _playerSeen) return;
     const moved = _playerSeen !== null && now !== null;
     _playerSeen = now;
-    window.dispatchEvent?.(new CustomEvent("player-side:change", { detail: { animate: animate && moved } }));
+    window.dispatchEvent?.(new CustomEvent("player-side:change", { detail: { animate: animate && moved, from: animate && moved ? from : null } }));
   }
 
   /** The open panels that stand in a column, first opened first. */
@@ -568,7 +571,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   function dockItems() {
     /** @type {DockItem[]} */
     const items = columnEntries().map((e) => ({
-      id: e.key, place: e.dock ? sides()[e.dock.id] ?? "right" : "right", seq: e.openSeq(), rightOnly: !e.dock,
+      id: e.key, place: e.dock ? sides()[e.dock.id] ?? "right" : "right", seq: e.openSeq(), rightOnly: !e.dock, covers: e.controller.sideMode === "cover",
       side: e.cell() ? e.side() : null, cell: e.cell(),
     }));
     if (_player.docked) items.push({ id: "player", place: sides().player ?? "right", seq: _player.seq, pinned: true, side: _player.side, cell: _player.cell });
@@ -607,7 +610,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    */
   function applyArrange(r, { animate = false, grow = false, opening, moved = false } = {}) {
     if (r.close.length) {
-      const held = columnEntries().filter((e) => r.close.includes(e.key));
+      // A dialog over them holds the closes back; the panel being opened is no such dialog, though it covers (the book choice
+      // under two columns).
+      const held = columnEntries().filter((e) => r.close.includes(e.key) || e.key === opening);
       if (_overlayRegistry.some((e) => e.panel.isConnected && e.controller.isOpen && e.blocking() && !held.includes(e))) {
         _fitPending = true;
         return false;
@@ -689,9 +694,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * `data-dock-split-left` and `-right`, how a column of two shares its height. `panel-side:change` tells the title row to
    * measure its ends again.
    */
-  /** @param {boolean} [animate]  a menu moved things: the player goes from where it stood */
-  function updateDockRoot(animate = false) {
-    notePlayerSide(animate);
+  /** @param {boolean} [animate]  a menu moved things: the player goes from where it stood (`from`) @param {DOMRect | null} [from] */
+  function updateDockRoot(animate = false, from = null) {
+    notePlayerSide(animate, from);
     const root = document.documentElement;
     if (!root?.dataset) return;
     const ids = [...new Set(_overlayRegistry.filter((e) => e.dock && e.panel.isConnected).map((e) => /** @type {import("../types.js").SidePanelDock} */ (e.dock).id))]
@@ -743,10 +748,14 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       return null;
     }
     const r = arrangeNow({ type: "move", id: id === "player" ? "player" : /** @type {NonNullable<typeof entry>} */ (entry).key, to: place });
+    // Where the player stood, before the columns are placed anew: a column it leaves loses its place, and the player
+    // measured after that would seem to stand at the window's edge.
+    const sheet = _player.docked && typeof document.getElementById === "function" ? document.getElementById("audio-sheet") : null;
+    const from = sheet && typeof sheet.getBoundingClientRect === "function" ? sheet.getBoundingClientRect() : null;
     // The swapped panel's key is its `dock.id` already; the book choice is never swapped (its rows cannot be pressed).
     applyArrange(r, { animate: true, moved: true });
     syncDockedRoot(true);
-    updateDockRoot(!reducedMotion());
+    updateDockRoot(!reducedMotion(), from);
     return r;
   }
 

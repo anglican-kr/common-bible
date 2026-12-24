@@ -994,7 +994,8 @@ window.addEventListener("resize", () => {
 // stood (ADR-106 §11).
 window.addEventListener("player-side:change", (e) => {
   if (_overlay?.isOpen && _placeNow() === "dock") {
-    if (/** @type {CustomEvent} */ (e).detail?.animate) _moveFrom(_sheetEl().getBoundingClientRect());
+    const detail = /** @type {CustomEvent} */ (e).detail;
+    if (detail?.animate) _moveFrom(detail.from ?? _sheetEl().getBoundingClientRect());
     else _paintSide();
   }
   _paintHeadphoneSide();

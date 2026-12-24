@@ -1998,6 +1998,7 @@ export interface DockItem {
   seq: number;
   pinned?: boolean;
   rightOnly?: boolean;
+  covers?: boolean;
   side?: "left" | "right" | null;
   cell?: "full" | "top" | "bottom" | null;
 }
