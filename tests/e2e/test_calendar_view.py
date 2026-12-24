@@ -389,16 +389,22 @@ def test_peek_stays_inside_the_calendar_area_and_out_of_the_right_panel(desktop_
     _open_profile_panel(page)
     for date in page.evaluate(EDGE_CELLS):
         _peek_inside_area(page, date)
-    # 창이 열린 채 패널을 닫으면 표가 옮겨 가므로 그 자리에서 창이 닫힌다. 다 옮겨 간 뒤 마우스 아래의 칸에서 다시 열리면 영역 안이다
+    # 창이 열린 채 패널을 닫으면 표가 옮겨 가므로 그 자리에서 창이 닫힌다. 옮겨 가는 동안은 키보드로 칸에 초점을 옮겨도 열지 않는다(그동안 표에
+    # `transform`이 있어 자리가 어긋난다). 다 옮겨 간 뒤에는 넓어진 영역 안에 다시 연다
     assert page.evaluate(PEEK_STATE)["shown"]
-    closed_at_once = page.evaluate("""() => { document.querySelector('#profile-edit-panel .sheet-close').click();
-        return document.getElementById('cal-peek').hidden; }""")
-    assert closed_at_once
+    friday = page.evaluate(EDGE_CELLS)[1]
+    page.keyboard.press("Shift")   # 마지막 입력을 키보드로 해 둔다(`:focus-visible`)
+    during = page.evaluate("""(d) => { document.querySelector('#profile-edit-panel .sheet-close').click();
+        const closed = document.getElementById('cal-peek').hidden;
+        const cell = document.querySelector(`.cal-grid a.cal-cell[data-date="${d}"]`);
+        cell.focus();
+        return { closed, sliding: document.querySelector('main#app').getAnimations().some((a) => a.playState === 'running'),
+                 visible: cell.matches(':focus-visible'), hidden: document.getElementById('cal-peek').hidden }; }""", friday)
+    assert during == {"closed": True, "sliding": True, "visible": True, "hidden": True}, during
     page.wait_for_selector(EDIT_PANEL, state="hidden")
     page.wait_for_function("() => document.querySelector('main#app').getAnimations().every((a) => a.playState !== 'running')")
-    page.wait_for_timeout(500)
-    peek, area = page.evaluate(PEEK_STATE), page.evaluate(PEEK_AREA)
-    assert not peek["shown"] or (area["left"] - 0.5 <= peek["left"] and peek["right"] <= area["right"] + 0.5), (peek, area)
+    page.evaluate("() => document.activeElement?.blur()")
+    _peek_inside_area(page, friday)
 
 
 def test_peek_is_never_larger_than_the_calendar_area_with_the_largest_font(desktop_context):

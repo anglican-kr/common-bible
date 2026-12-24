@@ -2248,6 +2248,11 @@ function attachPeek(list, signal) {
       Math.max(rows.left, PEEK_GAP_PX), Math.min(rows.right, vw - PEEK_GAP_PX), PEEK_GAP_PX);
     const top = Math.max(rows.top, barBottom() + weekHeadHeight(root) + PEEK_GAP_PX);
     const bottom = Math.min(rows.bottom, window.innerHeight - PEEK_GAP_PX);
+    // 표의 끝이 요일 머리 가까이까지 올라가 영역이 비면 창의 테두리만 남지 않게 닫는다
+    if (bottom <= top || hi <= lo) {
+      hide();
+      return;
+    }
     peek.style.maxWidth = `${Math.max(0, Math.floor(hi - lo))}px`;
     peek.style.maxHeight = `${Math.max(0, Math.floor(bottom - top))}px`;
     // 칸에 붙인다. 어느 칸의 창인지 보이게 한다. 오른쪽에 자리가 없으면 왼쪽이다. 양쪽 모두 모자라면(좁은 영역, 큰 글자) 넓은 쪽의 폭으로 창을
@@ -2272,7 +2277,8 @@ function attachPeek(list, signal) {
     peek.style.top = `${Math.round(y)}px`;
   };
   // 옆 패널이 들어오거나 나가 표가 옮겨 가는 동안(overlay.js `layout:change`, 0.25-0.4초) 표에 CSS `transform`이 있어, 화면에 고정해 그리는 창의
-  // 자리가 어긋난다. 그동안은 열지 않고, 열려 있던 창은 `layout:change`에 닫는다
+  // 자리가 어긋난다. 그동안은 열지 않고, 열려 있던 창은 `layout:change`에 닫는다. 이미 두 열인 채 패널의 쪽을 바꾸는 경로(overlay.js)는 이 이벤트를
+  // 보내지 않지만, 그 동작은 모두 누름이나 초점 이동으로 시작해 `pointerout`이나 `focusout`이 창을 먼저 닫는다
   const sliding = () => !!root.closest("main#app")?.getAnimations?.().some((a) => a.playState === "running");
   const hide = () => {
     clearTimeout(openTimer);
