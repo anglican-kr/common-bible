@@ -47,4 +47,5 @@ title: "feat: 큰 화면의 장 고르기를 제목 아래의 팝오버로"
 - `docs/decisions/091-search-screen.md` §8: 「/」로 닫히는 팝오버에 장 고르기를 더함
 - `DESIGN.md`: 팝오버의 바탕, `--shadow-3`, 장 고르기 패널과 내려오는 패널의 줄
 - `docs/design/redesign-screens.md` 「장 화면」과 ADR 표, `docs/design/dock-panels.md` §8
+- `docs/decisions/105-popover-and-panel.md` §2와 `DESIGN.md`의 점검표(#1152에서 들어옴): 장 고르기의 「닫기」와 두 단추의 자리를 이 구현에 맞춤
 - `docs/topics/routing.md` 「장 화면의 이전 장과 다음 장, 장 고르기의 책」, `docs/topics/design-system.md` 「떠 있는 오른쪽 패널」
