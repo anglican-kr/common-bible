@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/update-row-version-1098
+pr: 1099
 title: "feat: 설정 「업데이트」 줄에 지금의 앱 버전"
 ---
 
