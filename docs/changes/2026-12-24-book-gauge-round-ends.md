@@ -2,6 +2,7 @@
 date: 2026-12-24
 branch: feat/book-gauge-round-1177
 title: "style: 성서 목록에서 줄의 양 끝에 오는 읽은 장 선의 끝을 둥글게"
+pr: 1179
 ---
 
 ## 요약
