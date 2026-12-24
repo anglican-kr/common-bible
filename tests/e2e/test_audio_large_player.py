@@ -545,6 +545,26 @@ def test_두_열이_아닌_창에서_붙인_플레이어가_있으면_위에_뜬
     ctx.close()
 
 
+def test_낮은_창에서_붙인_플레이어가_있어도_인용된_구절은_읽을_수_있는_높이로_창_안에_선다(browser):
+    """창 1000×600의 PC에서 플레이어를 붙이고 화면 아래쪽의 칩을 누르거나 손잡이로 옮겨도, 패널은 창 안에 머리와 몇 줄이 드는
+    높이(120px 이상)로 선다. 붙인 플레이어 아래에 그만큼의 자리가 없으면 위로 가지 않는다(#1169)."""
+    ctx, page = _open(browser, viewport={"width": 1000, "height": 600}, path="matt/21")
+    _dock(page)
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    page.wait_for_timeout(400)
+    page.evaluate("() => { const c = document.querySelectorAll('.cite-chip')[3]; window.scrollBy({ top: c.getBoundingClientRect().top - 480, behavior: 'instant' }); }")
+    page.wait_for_timeout(200)
+    page.locator(".cite-chip").nth(3).click()
+    page.wait_for_selector("#cite-sheet:not([hidden])")
+    page.wait_for_timeout(500)
+    for _ in range(2):
+        panel = _box(page, "#cite-sheet")
+        assert panel["bottom"] - panel["top"] >= 120 and panel["bottom"] <= 600 - 11, panel
+        page.click("#cite-sheet-move")
+        page.wait_for_timeout(300)
+    ctx.close()
+
+
 def test_타이머_고르기의_바탕은_플레이어의_바탕이다(browser):
     ctx, page = _open(browser)
     page.locator("#audio-sheet .audio-sheet-timer").click()

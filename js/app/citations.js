@@ -1361,6 +1361,8 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
 
   /** The gap left between the chip and the sheet's top edge. */
   const CHIP_GAP = 12;
+  /** The least height the floating panel is of use at (its head and a few lines): a place that leaves less is not taken. */
+  const FLOAT_MIN_H = 120;
 
   /** Whether the sheet stands as the bottom sheet now, not as a panel beside the text. @param {HTMLElement} sheet */
   function _shownAsSheet(sheet) {
@@ -1438,8 +1440,10 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
       // top bar, the bottom one with the bars at the bottom, as drop-panel.js measures its place.
       const bars = window.appBars;
       const top = _floatTopAt(sheet, at) + (at ? bars?.barShift?.() ?? 0 : bars?.bottomBarShift?.() ?? 0);
-      // Its height there: at the top, under a bar or a docked player, it is shorter (css/style.css)
+      // Its height there: at the top, under a bar or a docked player, it is shorter (css/style.css), down to nothing in a
+      // low window under a tall docked player: a place too short to read in is never the one that covers less.
       const h = sheet.offsetHeight;
+      if (h < FLOAT_MIN_H) return Infinity;
       return Math.max(0, Math.min(r.bottom + CHIP_GAP, top + h) - Math.max(r.top - CHIP_GAP, top));
     };
     const here = covered(now);
@@ -1452,6 +1456,10 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     const was = sheet.dataset.at === "top" ? "top" : null;
     _floatTopAt(sheet, at);
     if (was === at) return;
+    if (sheet.offsetHeight < FLOAT_MIN_H) {   // no room there (under a tall docked player in a low window): stay
+      _floatTopAt(sheet, was);
+      return;
+    }
     const name = document.getElementById("cite-sheet-title")?.textContent || "인용된 구절";
     window.announce?.(`${name}을 ${at ? "위로" : "아래로"} 옮겼습니다.`);
   }

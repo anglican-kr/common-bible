@@ -7060,7 +7060,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   /* Under the PC's docked player too (it stands under the title row on the right below two columns, ADR-100 §6): the panel
      at the top starts below it, so it covers none of its controls, as the bookmark popover does (#1147) */
   html.player-docked #cite-sheet:not([data-side-mode])[data-at="top"] {
-    --cite-float-drop: calc(var(--player-dock-h, 0px) + var(--side-panel-gap));
+    /* The player's box, not its content: a low window holds it under its content height (its max-height below) */
+    --cite-float-drop: calc(min(var(--player-dock-h, 0px), 100dvh - var(--top-bar-h, 0px) - 2 * var(--side-panel-gap) - env(safe-area-inset-bottom)) + var(--side-panel-gap));
   }
   /* The handle moves it up and down: shown only on the floating panel (the panel's own handle is overlay.js's) */
   #cite-sheet:not([data-side-mode]) #cite-sheet-move { display: flex; cursor: grab; touch-action: none; }
