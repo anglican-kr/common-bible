@@ -7016,7 +7016,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
     animation: player-out var(--duration-slow) ease-in both;
   }
 }
-@media (min-width: 700px) and (min-height: 600px) and (prefers-reduced-motion: reduce) {
+/* Reduced motion: no motion here either (the phone's sheet has none there already) */
+@media (prefers-reduced-motion: reduce) {
   #cite-sheet:not([data-side-mode]):not([hidden]):not(.cite-sheet-closing),
   #cite-sheet:not([data-side-mode]).cite-sheet-closing { animation: none; }
 }
