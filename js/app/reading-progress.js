@@ -87,7 +87,7 @@ const knownUnitCounts = new Map();
  * @returns {void}
  */
 function rememberUnitCount(bookId, chapter, n) {
-  if (Number.isSafeInteger(n) && n >= 1) knownUnitCounts.set(`${bookId}-${chapter}`, n);
+  if (Number.isSafeInteger(n) && n >= 1 && n <= UNIT_MAX_N) knownUnitCounts.set(`${bookId}-${chapter}`, n);
 }
 
 /** @param {ReadingRecord} reading @returns {string[]} every device key of `counts` and `verses`, without "__proto__" */
@@ -197,7 +197,7 @@ function unitReadCounts(reading, bookId, chapter, n) {
  */
 function chapterCount(reading, bookId, chapter, n) {
   const units = n === undefined ? resolveUnitCount(reading, bookId, chapter) : n;
-  if (!Number.isSafeInteger(units) || units < 1) return roundOf(reading, bookId, chapter, 0);
+  if (!Number.isSafeInteger(units) || units < 1 || units > UNIT_MAX_N) return roundOf(reading, bookId, chapter, 0);
   return Math.min(...unitReadCounts(reading, bookId, chapter, units));
 }
 
@@ -441,6 +441,37 @@ function addUnitReads(reading, deviceId, bookId, chapter, n, units) {
   }
   writeOwnEntry(reading, deviceId, bookId, chapter, arr[chapter - 1], k);
   return raised;
+}
+
+/**
+ * Take one extra read off each of `units` on this device (never below none), for reads a count of the same chapter
+ * already holds. Mutates `reading`.
+ * @param {ReadingRecord} reading @param {string} deviceId @param {string} bookId @param {number} chapter
+ * @param {number} n @param {ReadonlyArray<number>} units
+ * @returns {void}
+ */
+function removeUnitReads(reading, deviceId, bookId, chapter, n, units) {
+  const entry = deviceUnitEntry(reading, deviceId, bookId, chapter);
+  if (!entry || entry.n !== n || !units.length) return;
+  const count = deviceChapterCount(reading, deviceId, bookId, chapter);
+  const k = ownExtraReads(reading, deviceId, bookId, chapter, n, count);
+  for (const u of new Set(units)) if (Number.isSafeInteger(u) && u >= 0 && u < n && k[u] > 0) k[u] -= 1;
+  writeOwnEntry(reading, deviceId, bookId, chapter, count, k);
+}
+
+/**
+ * Whether the stopped read (units 0..u-1 read from the chapter's start) with this device's extra reads and `extra` would
+ * cover every unit of the chapter: then those first units go to this device's extra reads too, so the chapter count goes
+ * up and old builds see the chapter read (설계 §6 「올림」).
+ * @param {ReadingRecord} reading @param {string} deviceId @param {string} bookId @param {number} chapter
+ * @param {number} n @param {number} u @param {ReadonlyArray<number>} extra
+ * @returns {boolean}
+ */
+function partialCompletes(reading, deviceId, bookId, chapter, n, u, extra) {
+  if (!Number.isSafeInteger(n) || n < 1 || n > UNIT_MAX_N || !(u >= 1)) return false;
+  const k = ownExtraReads(reading, deviceId, bookId, chapter, n, deviceChapterCount(reading, deviceId, bookId, chapter));
+  for (const i of extra) if (i >= 0 && i < n) k[i] += 1;
+  return k.every((x, i) => x >= 1 || i < u);
 }
 
 /**
@@ -809,7 +840,10 @@ const PARTIAL_SAVE_DELAY_MS = 500;
  * @property {number[]} unitOf  each line's unit number, -1 for none (ADR-078 §1)
  * @property {number} units  the chapter's unit count, its data's `verses` length; 0 when the data was not given
  * @property {number[]} filled  syllable-ms each line was given in this visit (allotReading)
- * @property {boolean[]} unitsAtStart  per unit, read when the visit started (the stopped read's lines)
+ * @property {boolean[]} unitsAtStart  per unit, read when the visit started: the stopped read's lines, or written by an
+ *   earlier visit while the chapter stayed open (`recorded`)
+ * @property {boolean[]} recorded  per unit, written by a visit that ended while the chapter stayed open (ADR-078 §2)
+ * @property {number[]} recordedExtra  units such visits added to this device's extra reads
  * @property {number} shown  ms the app was visible in this visit; nothing is recorded before VISIT_MIN_MS
  * @property {number} added  ms of `shown` already added to the stopped read's time spent (ADR-069 §2)
  * @property {number} prefix  lines read from the start (a resumed read's count until the visit reads further)
@@ -835,7 +869,9 @@ function startVisit(t) {
     ? validPartial(window.syncStoreV2.loadReading(), t.bookId, t.chapter, t.units || undefined) : null;
   t.filled = initialFilled(t.needs, stopped ? stopped.n : 0);
   const read = linesRead(t.filled, t.needs);
-  t.unitsAtStart = unitsRead(read, t.unitOf, t.units);
+  // 앱을 오가며 방문이 새로 시작되어도, 장을 열어 둔 동안 앞의 방문이 적은 단위는 다시 세지 않는다. 그 화면에 다시 10초쯤 머물면
+  // 위에서부터 나눠 주는 몫으로 같은 줄이 또 다 읽혀, 한 번 읽은 단위가 앱을 오갈 때마다 늘었다(PR 전 리뷰 2026-12-24)
+  t.unitsAtStart = unitsRead(read, t.unitOf, t.units).map((done, i) => done || Boolean(t.recorded[i]));
   t.prefix = leadingCount(read);
   t.shown = 0;
   t.added = 0;
@@ -876,44 +912,41 @@ function measure(t) {
 }
 
 /**
- * Put the stopped read into `reading`: the first `prefix` lines, stopped at the last one's verse number, with the units
- * read from the start (u), when the visit read further than the record of this round (a record that already reaches
+ * What saving the stopped read would write: the first `prefix` lines, stopped at the last one's verse number, with the
+ * units read from the start (u), when the visit read further than the record of this round (a record that already reaches
  * further, another device's synced in meanwhile, is kept, its u raised to this visit's). Either way the visit's time not
  * yet added goes onto the record's time spent (ADR-069 §2), so with a record of this round and nothing read further only
- * the time is saved. Returns the units the stopped read covers from the start afterwards (0 with none), or null when
- * nothing changed.
+ * the time is saved. `u` is what the stopped read covers from the start after the save (0 with none); `write` is null
+ * when nothing would change.
  * 멈춘 기록이 없는 장에는 시간도 남기지 않는다. 그 방문에서 본 절은 다음에 처음부터 다시 잰다(ADR-069 §2).
  * @param {ChapterTracker} t @param {ReadingRecord} reading @param {boolean} advanced
- * @returns {{ u: number, changed: boolean }}
+ * @returns {{ u: number, sec: number, write: { n: number, v: number, d: number, u: number } | null }}
  */
-function putPartial(t, reading, advanced) {
-  const units = t.units || undefined;
-  const kept = validPartial(reading, t.bookId, t.chapter, units);
+function planPartial(t, reading, advanced) {
+  const kept = validPartial(reading, t.bookId, t.chapter, t.units || undefined);
   const read = linesRead(t.filled, t.needs);
   const u = t.units ? leadingCount(unitsRead(read, t.unitOf, t.units)) : 0;
   const sec = wholeSeconds(t.shown - t.added);
   let n, v, keptU = kept?.u ?? 0;
   if (kept && (!advanced || kept.n >= t.prefix)) {
-    if (sec < 1 && u <= keptU) return { u: keptU, changed: false };
+    if (sec < 1 && u <= keptU) return { u: keptU, sec: 0, write: null };
     ({ n, v } = kept);
   } else if (advanced) {
     // 「3a」처럼 나뉜 절은 그 절 번호다. 번호가 없는 요소면 읽던 절을 가리킬 수 없으므로 저장하지 않는다
     v = parseInt(t.items[t.prefix - 1]?.getAttribute("data-vref") ?? "", 10);
-    if (!Number.isSafeInteger(v) || v < 1) return { u: keptU, changed: false };
+    if (!Number.isSafeInteger(v) || v < 1) return { u: keptU, sec: 0, write: null };
     n = t.prefix;
     keptU = 0;
   } else {
-    return { u: 0, changed: false };
+    return { u: 0, sec: 0, write: null };
   }
-  t.added += sec * 1000;
   const out = Math.max(u, keptU);
-  setPartial(reading, t.bookId, t.chapter, n, v, (kept?.d ?? 0) + sec, out, t.units);
-  return { u: out, changed: true };
+  return { u: out, sec, write: { n, v, d: (kept?.d ?? 0) + sec, u: out } };
 }
 
 /**
- * Save the stopped read (putPartial). Called when a save waits after the lines read from the start grew; the visit's
- * other units are written when it ends (endVisit).
+ * Save the stopped read (planPartial). Called when a save waits after the lines read from the start grew; the visit's
+ * other units are written when it ends (endVisit). A refused save is tried again at the next save or the visit's end.
  * @param {ChapterTracker} t
  */
 function flushPartial(t) {
@@ -926,9 +959,13 @@ function flushPartial(t) {
   // included (ADR-078 §2); the prefix cannot have advanced by then (measure).
   if (!store || t.counted || t.ended || t.shown < VISIT_MIN_MS) return;
   const reading = store.loadReading();
-  if (!putPartial(t, reading, advanced).changed) return;
-  // 저장이 거절되어도(기기 저장 공간이 가득 참) 알리지 않는다. 마지막에 읽은 곳의 저장과 같다(known-issues §35)
-  store.saveReading(reading);
+  const { sec, write } = planPartial(t, reading, advanced);
+  if (!write) return;
+  setPartial(reading, t.bookId, t.chapter, write.n, write.v, write.d, write.u, t.units);
+  // 저장이 거절되어도(기기 저장 공간이 가득 참) 알리지 않는다. 마지막에 읽은 곳의 저장과 같다(known-issues §35). 거절된 저장은
+  // 다음 저장이나 방문의 끝에 다시 한다
+  if (store.saveReading(reading) === "saved") t.added += sec * 1000;
+  else t.pendingSave = t.pendingSave || advanced;
   // 읽기 기록은 읽던 위치와 같은 때에 동기화한다(ADR-079 §1)
 }
 
@@ -945,10 +982,11 @@ function moveSavedEntry(saved, entry) {
 }
 
 /**
- * End the visit (leaving the chapter, the app hidden, the page closed — ADR-078 §2): save the stopped read, add one read on
- * this device to each unit read in this visit that the stopped read does not cover from the start (ADR-078 §3, 설계 §5),
- * and leave one read log entry with the units newly read and the visit's time (설계 §7). Nothing before the visit lasted
- * VISIT_MIN_MS; a counted chapter has nothing left.
+ * End the visit (leaving the chapter, the app hidden, the page closed — ADR-078 §2): add one read on this device to each
+ * unit read in this visit that the stopped read does not cover from the start (ADR-078 §3, 설계 §5), save the stopped
+ * read, and leave one read log entry with the units newly read and the visit's time (설계 §7). When the stopped read and
+ * this device's extra reads then cover the whole chapter, the stopped read's units become extra reads too and the
+ * chapter count goes up (설계 §6 「올림」). Nothing before the visit lasted VISIT_MIN_MS; a counted chapter has nothing left.
  * @param {ChapterTracker} t
  */
 function endVisit(t) {
@@ -961,7 +999,8 @@ function endVisit(t) {
   t.ended = true;
   if (!store || t.counted || wasEnded || t.shown < VISIT_MIN_MS) return;
   const reading = store.loadReading();
-  const { u, changed } = putPartial(t, reading, advanced);
+  const dev = store.getDeviceId();
+  const plan = planPartial(t, reading, advanced);
   /** @type {number[]} */
   const fresh = [];
   /** @type {number[]} */
@@ -971,18 +1010,39 @@ function endVisit(t) {
     for (let i = 0; i < t.units; i++) {
       if (!done[i] || t.unitsAtStart[i]) continue;
       fresh.push(i);
-      if (i >= u) extra.push(i);
+      if (i >= plan.u) extra.push(i);
     }
   }
-  if (!changed && !fresh.length) return;
-  const raised = extra.length ? addUnitReads(reading, store.getDeviceId(), t.bookId, t.chapter, t.units, extra) : 0;
+  if (!plan.write && !fresh.length) return;
+  const visitExtra = [...extra];
+  if (partialCompletes(reading, dev, t.bookId, t.chapter, t.units, plan.u, extra)) {
+    for (let i = 0; i < plan.u; i++) if (!extra.includes(i)) extra.push(i);
+  }
+  const before = chapterCount(reading, t.bookId, t.chapter, t.units || undefined);
+  const raised = extra.length ? addUnitReads(reading, dev, t.bookId, t.chapter, t.units, extra) : 0;
+  // 멈춘 기록은 더 읽은 횟수를 적은 뒤에 쓴다. 회차(r)가 그 뒤의 것이어야 바로 지난 회차의 기록이 되지 않는다(PR 전 리뷰 2026-12-24).
+  // 올렸으면 그 장은 이번 회차를 다 읽었고 멈춘 기록도 더 읽은 횟수에 들어갔다
+  if (!raised && plan.write) {
+    const w = plan.write;
+    setPartial(reading, t.bookId, t.chapter, w.n, w.v, w.d, w.u, t.units);
+  }
   const entry = fresh.length
     ? addReadLog(reading, t.bookId, t.chapter, Math.floor(Date.now() / 1000), wholeSeconds(t.shown), 0, formatUnitRanges(fresh), t.units)
     : null;
   const saved = store.saveReading(reading) === "saved";
   moveSavedEntry(saved, entry);
-  if (saved && raised) {
-    // 더 읽은 횟수가 장 전체를 덮어 이 기기의 장 횟수가 올랐다. 장을 셀 때와 같이 바로 동기화하고 축하를 본다(ADR-079 §1)
+  if (!saved) return;
+  for (const i of fresh) t.recorded[i] = true;
+  if (raised) {
+    // 한 번 연 동안에는 한 번까지 센다(ADR-069 §1). 그 뒤 오디오로 다 들어도 다시 세지 않는다
+    t.counted = true;
+    if (t.interval !== null) clearInterval(t.interval);
+    t.interval = null;
+  } else {
+    t.recordedExtra.push(...visitExtra);
+  }
+  if (raised || chapterCount(reading, t.bookId, t.chapter, t.units || undefined) > before) {
+    // 이 장을 다 읽었다. 장을 셀 때와 같이 바로 동기화하고 축하를 본다(ADR-079 §1)
     window.driveSync?.scheduleUpload("screen-count");
     window.readingProgress?.cheerIfDue?.();
   }
@@ -1006,6 +1066,11 @@ function countVisit(t, heardSec = null) {
   const store = window.syncStoreV2;
   if (!store) return;
   const reading = store.loadReading();
+  // 화면을 잠그고 들어 장을 센 때, 장을 열어 둔 동안 앞의 방문이 더 읽은 횟수로 적은 단위는 이 장 횟수가 맡는다. 화면을 켜 둔 채
+  // 들은 때(방문이 이어져 아직 적지 않았다)와 같게 한 번으로 센다(ADR-069 §1 「한 방문에서는 먼저 온 것만」)
+  if (heardSec !== null && t.recordedExtra.length) {
+    removeUnitReads(reading, store.getDeviceId(), t.bookId, t.chapter, t.units, t.recordedExtra);
+  }
   addChapterRead(reading, store.getDeviceId(), t.bookId, t.chapter);
   const all = Array.from({ length: t.units }, (_, i) => i);
   const fresh = heardSec === null ? all.filter((i) => !t.unitsAtStart[i]) : all;
@@ -1076,7 +1141,7 @@ function startReadingTracker(bookId, chapter, verses) {
   /** @type {ChapterTracker} */
   const t = {
     bookId, chapter, items, needs: items.map((el) => lineNeed(el.textContent ?? "")), unitOf, units, filled: [],
-    unitsAtStart: [], shown: 0, added: 0, prefix: 0, last: performance.now(), counted: false, ended: false,
+    unitsAtStart: [], recorded: new Array(units).fill(false), recordedExtra: [], shown: 0, added: 0, prefix: 0, last: performance.now(), counted: false, ended: false,
     pendingSave: false, interval: null, saveTimer: null, listeners: new AbortController(),
   };
   startVisit(t);

@@ -429,6 +429,49 @@ def test_떨어진_곳에서_읽은_단위는_이_기기의_더_읽은_횟수가
     assert counts == [0] * 20 + [1] * (value[3] - 19) + [0] * (n_units - 1 - value[3])
 
 
+def test_앱을_오가도_장을_열어_둔_동안_적은_단위는_다시_세지_않는다(desktop_context):
+    """가려지면 방문이 끝나 그때까지 읽은 단위를 적고, 다시 보이면 새 방문이다. 같은 화면에 다시 머물러도 장을 열어 둔 동안 앞의 방문이
+    적은 단위는 다시 세지 않는다(PR 전 리뷰 2026-12-24: 메시지를 보고 돌아올 때마다 같은 절이 한 번씩 늘었다)."""
+    verses = _verses("matt-5")
+    page = desktop_context.new_page()
+    _open(page, "/matt/5")
+    page.evaluate(ITEM_TO_TOP, page.evaluate(LINE_UNITS, verses).index(20))
+    page.clock.run_for(12_000)
+    page.evaluate(HIDE)
+    device = page.evaluate("() => window.syncStoreV2.getDeviceId()")
+    first = _reading(page)["verses"][device]["matt"]["5"]
+    assert first[0] == len(verses) and first[2] == 20 and first[-1] == 1, first
+    for _ in range(3):
+        page.clock.run_for(5_000)
+        page.evaluate(SHOW)
+        page.clock.run_for(12_000)
+        page.evaluate(HIDE)
+    assert _reading(page)["verses"][device]["matt"]["5"] == first
+    assert len(_read_log(page)) == 1
+
+
+def test_멈춘_기록과_더_읽은_횟수로_장을_다_읽으면_장_횟수로_올린다(desktop_context):
+    """창세기 1장의 뒷부분을 먼저 읽고(이 기기의 더 읽은 횟수), 다시 열어 처음부터 그 앞까지 읽고 떠나면 장을 다 읽은 것이다. 멈춘
+    기록이 맡을 앞부분도 더 읽은 횟수에 넣어 이 기기의 장 횟수를 1 올리고 멈춘 기록과 더 읽은 횟수를 지운다. 그래야 옛 버전에서도 다
+    읽은 장으로 보인다(설계 §6 「올림」, PR 전 리뷰 2026-12-24)."""
+    page = desktop_context.new_page()
+    _open(page, "/gen/1")
+    page.evaluate(ITEM_TO_TOP, 10)
+    _settle(page)
+    _read_at(page, 30)
+    _go(page, "/gen/2")
+    device = page.evaluate("() => window.syncStoreV2.getDeviceId()")
+    assert _reading(page)["verses"][device]["gen"]["1"][2] == 10
+    assert _count(page, "gen", 1) == 0
+
+    _go(page, "/gen/1")
+    page.clock.run_for(max(3, math.ceil(_lines_need(page, 0, 10) / 33)) * 1000)
+    _go(page, "/gen/2")
+    reading = _reading(page)
+    assert _count(page, "gen", 1) == 1
+    assert "verses" not in reading and "1" not in reading.get("partial", {}).get("gen", {}), reading
+
+
 # 한 화면으로 잘못 보는 자리의 높이. 작은 화면: 상단 바 아래부터 화면 끝까지(화면 아래 막대를 넣는다).
 # 큰 화면: 화면 위 끝부터 화면 아래의 막대(떠 있는 플레이어나 그 자리의 안내, ADR-100 §4) 위까지(상단 바를 넣는다).
 WRONG_SCREEN = {

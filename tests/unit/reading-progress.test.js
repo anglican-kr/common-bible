@@ -31,16 +31,16 @@ function loadCalc() {
   vm.runInContext(
     `${extractBlock("READING_CALC", SOURCE)}
      this.fns = { chapterCount, unitReadCounts, rememberUnitCount, parseUnitEntry, bookRounds, readThroughs, cheerLines,
-       cheerMessage, readingPlace, readingHref, bookListHref, addChapterRead, addUnitReads, formatUnitRanges, setPartial,
-       partialSeconds, addReadLog, placeRecord };`,
+       cheerMessage, readingPlace, readingHref, bookListHref, addChapterRead, addUnitReads, removeUnitReads, partialCompletes,
+       formatUnitRanges, setPartial, partialSeconds, addReadLog, placeRecord };`,
     c,
     { filename: "reading-progress.js" },
   );
   return c.fns;
 }
 const { chapterCount, unitReadCounts, parseUnitEntry, bookRounds, readThroughs, cheerLines, cheerMessage, readingPlace,
-  readingHref, bookListHref, addChapterRead, addUnitReads, formatUnitRanges, setPartial, partialSeconds, addReadLog,
-  placeRecord } = loadCalc();
+  readingHref, bookListHref, addChapterRead, addUnitReads, removeUnitReads, partialCompletes, formatUnitRanges, setPartial,
+  partialSeconds, addReadLog, placeRecord } = loadCalc();
 
 // The tracker's pure timing rules (설계 reading-progress §5) run in their own sandbox: the block takes measurements
 // only, no DOM.
@@ -575,6 +575,35 @@ test("멈춘 기록의 u를 적고, r은 멈춘 기록을 빼고 센 장의 회�
   assert.deepEqual(plain(r.partial.matt[5]), { r: 1, n: 6, v: 3, d: 40, u: 2 });
   setPartial(r, "matt", 5, 6, 3, 40, 0, 4);
   assert.deepEqual(plain(r.partial.matt[5]), { r: 1, n: 6, v: 3, d: 40 }, "u가 1 미만이면 적지 않는다");
+});
+
+test("멈춘 기록과 이 기기의 더 읽은 횟수가 함께 장을 덮는지 본다(올림에 멈춘 기록을 넣는 때)", () => {
+  const r = { verses: { D: { x: { 1: [6, 0, 3, 5, 1] } } } };
+  assert.equal(partialCompletes(r, "D", "x", 1, 6, 3, []), true);
+  assert.equal(partialCompletes(r, "D", "x", 1, 6, 2, []), false, "단위 2가 비었다");
+  assert.equal(partialCompletes(r, "D", "x", 1, 6, 2, [2]), true, "이번 방문이 단위 2를 읽었다");
+  assert.equal(partialCompletes({}, "D", "x", 1, 6, 3, [3, 4]), false);
+  assert.equal(partialCompletes(r, "E", "x", 1, 6, 3, []), false, "다른 기기의 더 읽은 횟수는 이 기기의 올림에 들지 않는다");
+  assert.equal(partialCompletes(r, "D", "x", 1, 6, 0, []), false);
+  assert.equal(partialCompletes(r, "D", "x", 1, 0, 3, []), false);
+});
+
+test("장 횟수가 맡게 된 더 읽은 횟수를 뺀다: 0 밑으로 가지 않고, 다 빠지면 값을 지운다", () => {
+  const r = { counts: { D: { x: [1] } }, verses: { D: { x: { 1: [4, 1, 0, 1, 2, 3, 3, 1] } } } };
+  removeUnitReads(r, "D", "x", 1, 4, [0, 3, 2]);
+  assert.deepEqual(plain(r.verses.D.x[1]), [4, 1, 0, 0, 1, 1, 1, 2]);
+  removeUnitReads(r, "D", "x", 1, 4, [0, 1, 0, 1]);   // 같은 단위는 한 번만 뺀다
+  assert.deepEqual(plain(r.verses.D.x[1]), [4, 1, 1, 1, 1]);
+  removeUnitReads(r, "D", "x", 1, 4, [1, 2]);
+  assert.equal(Object.hasOwn(r, "verses"), false);
+  const other = { verses: { D: { x: { 1: [4, 0, 0, 3, 1] } } } };
+  removeUnitReads(other, "D", "x", 1, 5, [0]);
+  assert.deepEqual(plain(other.verses.D.x[1]), [4, 0, 0, 3, 1], "단위 수가 다른 값은 그대로다");
+});
+
+test("장의 횟수: 4096이 넘는 단위 수는 장 횟수만 본다", () => {
+  assert.equal(chapterCount({}, "x", 1, 1e9), 0);
+  assert.equal(chapterCount({ counts: { A: { x: [2] } } }, "x", 1, 5000), 2);
 });
 
 test("단위 번호를 기록의 구간으로 쓴다", () => {
