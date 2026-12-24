@@ -1512,6 +1512,46 @@ function slotVerseRuns(slot, chapterOf) {
 }
 
 /**
+ * @typedef {{ chapter: number, verses: ReadonlyArray<import("../types.js").BibleVerse>, verse: import("../types.js").BibleVerse,
+ *   key: string, lines: HTMLElement[], article: HTMLElement }} DrawnPick
+ */
+
+/**
+ * 발췌가 건너뛴 자리에서 나눈 토막(ADR-038 §3 「독서 렌더」, 사용자 결정 2026-12-24). 따옴표의 토막(`verseRuns`)과 같은 판정에, 반절로 잘라
+ * 버린 글에서 한 번 더 나눈다.
+ * - 같은 장에서는 장 데이터의 절 차례로 본다. 두 절 사이에 이 장의 절이 하나라도 있는데 고르지 않았으면 건너뛴 자리다. 이 번역에 없는 절
+ *   번호(마르 9:44, 46)는 장 데이터에 절이 없으므로 건너뛴 절이 아니고, 다른 장에서 옮겨 실린 절(`chapter_ref`)만 사이에 있어도 이어진다.
+ *   번역이 절의 자리를 옮겨 적은 장은 그 차례를 따른다. 「이사 38:1-6, 21-22, 7-8」은 장 데이터의 차례(6, 21, 22, 7)와 같아 나누지 않고,
+ *   「아모 5:6-7, 10-15」는 6절과 7절 사이에 적힌 9, 8절을 버렸으므로 7절 앞에서 나눈다.
+ * - 장의 마지막 절에서 다음 장의 첫 절로 넘어가면 이어진다(요나 1:1-2:2).
+ * - 「하」로 그린 절(앞의 상을 버렸다)은 토막의 첫 절이고 「상」으로 그린 절(뒤의 하를 버렸다)은 끝 절이다(「시편 104:24-34, 35하」, 복사
+ *   출처의 `halfVerseRanges`). 실제로 잘라 그린 반절만 본다(글의 `data-halves`, `trimHalfVerses`). `trimHalfVerses`는 그 번호의 본절만
+ *   자르므로(인스턴스 키가 번호 그대로인 절) 같은 번호의 ¶ 구절(「35_v」)은 보지 않는다.
+ * @param {ReadonlyArray<DrawnPick>} picks  in reading order
+ * @returns {number[][]} indices into `picks`
+ */
+function excerptGapRuns(picks) {
+  const halfOf = (/** @type {DrawnPick} */ p) => {
+    if (p.key !== String(p.verse.number)) return "";
+    const halves = (p.article.dataset.halves || "").split(",");
+    return halves.includes(`${p.key}a`) ? "a" : halves.includes(`${p.key}b`) ? "b" : "";
+  };
+  /** @type {number[][]} */
+  const runs = [];
+  for (const run of verseRuns(picks)) {
+    /** @type {number[]} */
+    let part = [];
+    for (const i of run) {
+      if (part.length && halfOf(picks[i]) === "b") { runs.push(part); part = []; }
+      part.push(i);
+      if (halfOf(picks[i]) === "a") { runs.push(part); part = []; }
+    }
+    if (part.length) runs.push(part);
+  }
+  return runs;
+}
+
+/**
  * 반절 경계 표 한 행(엔진 `findHalfVerse`) → 그 절의 줄 가운데 남길 줄(0부터, 양 끝 포함)과 줄 안에서 자를 줄.
  * 상은 처음부터 경계까지, 하는 경계부터 끝까지다(사용자 결정 2026-10-22 — 데이터 `liturgical/half-verses.md`).
  * 나누지 않으면 null이다. 표에 없거나 「전체」인 반절(로마 3:22하), 표의 줄이 그려진 줄 수를 넘는 절이 그렇다 —
@@ -3033,7 +3073,18 @@ function trimHalfVerses(article, verseSpec, bookId, chapter) {
  * @returns {HTMLElement[][]}
  */
 function quoteGroups(drawn) {
-  /** @type {Array<{ chapter: number, verses: ReadonlyArray<import("../types.js").BibleVerse>, verse: import("../types.js").BibleVerse, lines: HTMLElement[] }>} */
+  const picks = drawnPicks(drawn);
+  return verseRuns(picks).map((g) => g.flatMap((i) => picks[i].lines));
+}
+
+/**
+ * 그린 장마다 고른 절과 그 절의 줄(`quoteGroups`, `breakAtExcerptGaps`). 줄은 `data-vkey`의 「/」 앞(인스턴스 키)으로 고른 절에 맞추고,
+ * 줄이 남지 않은 절(지운 화자 줄만이던 절)은 뺀다.
+ * @param {ReadonlyArray<{ article: HTMLElement, run: ReturnType<typeof slotVerseRuns>[number] }>} drawn
+ * @returns {DrawnPick[]}
+ */
+function drawnPicks(drawn) {
+  /** @type {DrawnPick[]} */
   const picks = [];
   for (const { article, run } of drawn) {
     if (!run.data) continue;
@@ -3046,10 +3097,44 @@ function quoteGroups(drawn) {
     const verses = run.data.verses;
     run.verses.forEach((verse, i) => {
       const lines = linesOf.get(run.keys[i]);
-      if (lines?.length) picks.push({ chapter: run.chapter, verses, verse, lines });
+      if (lines?.length) picks.push({ chapter: run.chapter, verses, verse, key: run.keys[i], lines, article });
     });
   }
-  return verseRuns(picks).map((g) => g.flatMap((i) => picks[i].lines));
+  return picks;
+}
+
+/**
+ * 발췌가 건너뛴 자리의 다음 절을 새 단락으로 시작한다(ADR-038 §3 「독서 렌더」, 사용자 결정 2026-12-24). 줄글이면 단락 사이의 간격
+ * (`.paragraph-break`), 운문 줄이면 연 사이의 간격(`.stanza-break`)이다. 그 자리에 같거나 더 큰 간격이 이미 있으면(¶ 단락, 연 구분)
+ * 그대로 두고, 더 작은 간격(운문의 행 구분)이면 바꾼다. 줄 요소와 그 차례, `data-vkey`는 건드리지 않는다(읽은 절을 재는 줄 요소, #1092).
+ * 다음 토막이 다른 글(`article`, 장을 넘는 발췌)에서 시작하면 그 글이 바로 앞 글에 이어 그려졌을 때만 글의 위에 같은 간격을 둔다
+ * (`.lect-gap-before`). 사이에 시편 제목이나 영광송이 있으면 이미 떨어져 있다. 반절을 자르고 화자 줄을 지운 뒤에 실행한다.
+ * @param {ReadonlyArray<{ article: HTMLElement, run: ReturnType<typeof slotVerseRuns>[number] }>} drawn
+ */
+function breakAtExcerptGaps(drawn) {
+  const picks = drawnPicks(drawn);
+  const runs = excerptGapRuns(picks);
+  for (let r = 1; r < runs.length; r++) {
+    const pick = picks[runs[r][0]];
+    const before = picks[runs[r - 1][runs[r - 1].length - 1]];
+    const line = pick.lines[0];
+    const stanza = line.classList.contains("verse-poetry");
+    if (pick.article !== before.article) {
+      if (pick.article.previousElementSibling === before.article) pick.article.classList.add("lect-gap-before", ...(stanza ? ["lect-gap-before--stanza"] : []));
+      continue;
+    }
+    // 줄글 절 앞의 병행 ※는 절 밖, 절 바로 앞에 있다(views.js appendVerses). 간격은 그 앞이다
+    /** @type {Element} */
+    let at = line;
+    while (at.previousElementSibling?.classList.contains("parallel-anchor")) at = at.previousElementSibling;
+    /** @type {Element[]} */
+    const marks = [];
+    for (let n = at.previousElementSibling; breakRank(n) >= 0; n = /** @type {Element} */ (n).previousElementSibling) marks.push(/** @type {Element} */ (n));
+    const want = stanza ? "stanza-break" : "paragraph-break";
+    if (marks.some((m) => breakRank(m) >= BREAK_RANK[want])) continue;
+    marks.forEach((m) => m.remove());
+    at.before(el("span", { className: want, role: "presentation" }));
+  }
 }
 
 // 아가의 화자 줄 — 데이터에서 시행 한 줄을 차지한다(「(신부)」 「(신랑)」 「(합창단)」 「(신부와 신랑)」).
@@ -3369,6 +3454,8 @@ function buildReadingSection(slot, chapters, o = {}) {
   // 잘려서 짝을 잃은 따옴표를 채운다(ADR-038 §3 「독서 렌더」). 줄이 정해진 뒤(반절 자르기, 화자 줄 지우기)이고, 장을 넘어 이어지는
   // 토막이 있어 모든 장을 그린 뒤다. 괄호 선택 구절보다 먼저다. 운문의 〔는 내어 쓴 따옴표를 보고 그 자리를 정한다.
   fillMissingQuotes(quoteGroups(drawn));
+  // 발췌가 건너뛴 자리의 다음 절은 새 단락이다(ADR-038 §3 「독서 렌더」). 괄호 선택 구절의 〔는 그 줄 앞에 둔 간격 뒤에 온다
+  breakAtExcerptGaps(drawn);
   if (marksOptional) {
     for (const { article, run } of drawn) markOptionalVerses(article, run.chapter, mergedVerseTest(isOptional, slot, run.verses), o.optionalNoun);
     joinOptionalRuns(section);

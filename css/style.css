@@ -286,6 +286,12 @@
   --switch-android-off-track: #4b4953;
 }
 
+/* 양 끝이 투명해지는 가로선의 바탕: 제목 표시줄 아래의 선(#app-header::after)과 그 모양을 따른 선들(캘린더 목록의 날 사이, 달력의 요일 머리
+   아래, 내려오는 패널의 아래 끝, 오디오 막대의 위, 북마크 목록의 머리 아래, 장 본문 아래의 「마지막으로 읽은 때」 위). 값이 갈리지 않게 이
+   토큰 하나를 쓴다. --border가 테마마다 달라, 테마를 붙인 요소(html, settings-ui.js가 값을 읽는 숨은 요소)마다 다시 계산되도록
+   [data-theme]에도 둔다. */
+:root, [data-theme] { --rule-fade: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent); }
+
 /* ── 절기의 바탕 (ADR-088 §1, §2, 값은 DESIGN.md §2) ──
    settings-ui.js applySeasonBg가 <html>에 data-season을 붙인다. 설정 「절기에 맞춰 바탕색 적용」을 끄면 붙이지 않아 종이 색이 남는다.
    --bg는 홈 히어로의 가운데 색(--season-mid)을 종이 색에 라이트 22%, 다크 30%로 섞은 값이고, --home-top은 그 색 75%를 --bg에 섞은 값이다.
@@ -487,7 +493,7 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   display: block;
   height: 1px;
   margin-top: var(--space-3);
-  background: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent);
+  background: var(--rule-fade);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2156,7 +2162,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   left: 0;
   right: 0;
   height: 1px;
-  background: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent);
+  background: var(--rule-fade);
   pointer-events: none;
 }
 .cal-week {
@@ -2376,7 +2382,7 @@ html.drop-push .drop-backing {
     right: 0;
     bottom: 0;
     height: 1px;
-    background: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent);
+    background: var(--rule-fade);
     pointer-events: none;
   }
   /* 장 고르기 패널만 아래 선이 양 끝까지 이어지고, 패널 아래에 스크롤한 상단 바와 같은 그림자를 둔다(사용자 결정 2026-12-05). 달력은 위와 같다.
@@ -2592,7 +2598,7 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
 /* 선은 요일 머리와 날짜 사이에만 둔다(사용자 결정 2026-11-28). 표의 줄(tr)에는 바탕을 그리지 못하는 브라우저가 있어, 요일 칸마다 일곱 칸 너비의
    그라디언트를 아래 끝에 깔고 칸의 자리만큼 옮겨 한 줄로 잇는다 */
 .cal-picker-days thead th {
-  background-image: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent);
+  background-image: var(--rule-fade);
   background-size: 700% 1px;
   background-repeat: no-repeat;
 }
@@ -5907,7 +5913,7 @@ html.home-view #app-header { background: var(--home-top); }
 .home-place {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   height: 100%;
   padding: var(--space-3);
   border-radius: var(--radius-xl);
@@ -5921,17 +5927,19 @@ html.home-view #app-header { background: var(--home-top); }
   font-weight: 700;
   line-height: 1.3;
 }
+/* 한 줄의 카드는 가장 높은 카드에 맞춰 높이가 같다. 장 이름과 진행 막대를 아래 묶음으로 두고 남는 높이를 책 이름과 장 이름 사이에 두어,
+   책 이름이 몇 줄이든 장 이름과 막대가 같은 높이에 서고 막대는 카드의 아래 끝에 선다(#1083, #1090).
+   책 이름과 장 이름 사이는 적어도 `--space-1`(카드의 gap), 장 이름과 막대 사이는 `--space-3`(gap과 아래 여백)이다.
+   가장 높은 카드의 높이는 #1090 전과 같다 */
 .home-place-chapter {
-  margin-bottom: var(--space-3);
+  margin-top: auto;
+  margin-bottom: calc(var(--space-3) - var(--space-1));
   color: var(--text-secondary);
   font-size: var(--font-sm);
 }
-/* 진행 막대의 바탕은 제안한 값이다(seasonal-visual-system.md 「바탕과 글자」).
-   한 줄의 카드는 가장 높은 카드에 맞춰 높이가 같다. 남는 높이를 막대 위에 두어, 책 이름이 몇 줄이든 막대가 카드의 아래 끝에 선다.
-   장 이름과의 간격은 적어도 `--space-3`이다(장 이름의 아래 여백, #1083) */
+/* 진행 막대의 바탕은 제안한 값이다(seasonal-visual-system.md 「바탕과 글자」) */
 .home-place-bar {
   height: 4px;
-  margin-top: auto;
   border-radius: var(--radius-pill);
   background: #e8e3da;
   overflow: hidden;
@@ -6303,6 +6311,10 @@ html.home-view #app-header { background: var(--home-top); }
   display: block;
   margin-top: 1.5em;
 }
+/* 장을 넘는 발췌가 건너뛴 자리(「지혜 18:14-16, 19:1-6」): 다음 장의 글 위에 단락이나 연 사이와 같은 간격을 둔다(ADR-038 §3 「독서 렌더」,
+   lectionary.js `breakAtExcerptGaps`). em은 위의 두 간격처럼 본문 글자 크기다. */
+.chapter-text.lect-gap-before { margin-top: 0.9em; }
+.chapter-text.lect-gap-before--stanza { margin-top: 1.5em; }
 
 .pilcrow {
   font-family: var(--font-ui);
@@ -7532,7 +7544,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   left: 0;
   right: 0;
   height: 1px;
-  background: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent);
+  background: var(--rule-fade);
 }
 
 #audio-bar[hidden] {
@@ -9246,7 +9258,7 @@ body.verse-select-active .cite-chip {
   left: 0;
   right: 0;
   height: 1px;
-  background: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent);
+  background: var(--rule-fade);
 }
 /* The pin (ADR-097 §7) stands right after the title; the other buttons keep the head's right end. */
 #bookmark-drawer-title { flex: 0 1 auto; min-width: 0; }
@@ -11181,13 +11193,22 @@ a.title-step:focus-visible { background: var(--bg-card); }
   .picker-book:not(.current):hover { background: color-mix(in srgb, var(--text) 10%, var(--bg-card)); }
 }
 
-/* ── 마지막으로 읽은 때(ADR-099 §4): 본문 아래 오른쪽의 옅은 글 ── */
+/* ── 마지막으로 읽은 때(ADR-099 §4): 본문 아래 오른쪽의 옅은 글과 그 위의 선 ── */
 .chapter-last-read {
   margin: var(--space-4) 0 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  font-family: var(--font-ui);
   font-size: var(--font-sm);
   color: var(--text-secondary);
   text-align: end;
+}
+/* 본문에 대한 정보라 본문과 나누는 선을 위에 둔다(사용자 결정 2026-12-24, 이슈 #1089). 줄이 없으면(hidden) 선도 없다. 꾸밈이라 글이 없는 가상
+   요소로 그려 보조 기술이 읽지 않는다. */
+.chapter-last-read::before {
+  content: "";
+  display: block;
+  height: 1px;
+  margin-bottom: var(--space-3);
+  background: var(--rule-fade);
 }
 
 /* ── 성서 목록의 묶음(ADR-099 §5) ──

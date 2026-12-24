@@ -196,6 +196,41 @@ def test_마지막으로_읽은_때는_기록이_있는_장에만_적는다(open
     assert page.evaluate("() => getComputedStyle(document.querySelector('.chapter-last-read')).textAlign") in ("end", "right")
 
 
+_LAST_READ_RULE = """() => {
+  const line = document.querySelector('.chapter-last-read');
+  const rule = getComputedStyle(line, '::before');
+  const header = getComputedStyle(document.querySelector('#app-header'), '::after');
+  const root = getComputedStyle(document.documentElement);
+  return {
+    display: rule.display, content: rule.content, height: rule.height, bg: rule.backgroundImage,
+    headerBg: header.backgroundImage, lineFont: getComputedStyle(line).fontFamily, uiFont: root.getPropertyValue('--font-ui').trim(),
+    lineWidth: line.clientWidth, ruleWidth: parseFloat(rule.width), gap: parseFloat(rule.marginBottom),
+  };
+}"""
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_마지막으로_읽은_때_위에는_제목_표시줄_아래와_같은_선이_있고_줄이_없으면_선도_없다(open_page, theme):
+    """본문에 대한 정보라 위에 양 끝이 사라지는 선을 둔다. 제목 표시줄 아래의 선과 같은 값이고, 글이 없는 가상 요소라 읽히지 않는다. 글은 화면
+    글꼴이다(ADR-099 §4, 이슈 #1089)."""
+    page = open_page("/gen/7", PHONE, touch=True, init=f"localStorage.setItem('bible-theme', '{theme}')")
+    page.wait_for_selector("#app article.chapter-text")
+    page.wait_for_timeout(300)
+    # 기록이 없는 장: 줄이 숨어 선도 자리를 차지하지 않는다
+    assert page.evaluate("() => document.querySelector('.chapter-last-read').getClientRects().length") == 0
+    page.evaluate("""() => {
+      const t = new Date(2026, 11, 22, 21, 14).getTime() / 1000;
+      window.syncStoreV2.saveReading({ log: [[t, 'gen', 8, 60]] });
+    }""")
+    page.evaluate("() => window.navigate('/gen/8')")
+    page.wait_for_selector(".chapter-last-read:not([hidden])")
+    r = page.evaluate(_LAST_READ_RULE)
+    assert r["display"] == "block" and r["content"] == '""' and r["height"] == "1px"
+    assert r["bg"].startswith("linear-gradient") and r["bg"] == r["headerBg"]
+    assert abs(r["ruleWidth"] - r["lineWidth"]) < 1 and r["gap"] == 12
+    assert r["lineFont"].replace('"', "") == r["uiFont"].replace('"', "")
+
+
 # ── ⑤ 성서 목록 ─────────────────────────────────────────────────────────────
 
 def test_휴대폰의_성시_탭에는_전례시편과_송가_열셋이_있다(open_page):
