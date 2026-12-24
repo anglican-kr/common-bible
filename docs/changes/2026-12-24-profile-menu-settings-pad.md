@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: fix/profile-menu-settings-pad-1171
+pr: 1173
 title: "style: 프로필 메뉴 「설정」 줄의 위아래 여백"
 ---
 
@@ -24,3 +25,5 @@ title: "style: 프로필 메뉴 「설정」 줄의 위아래 여백"
 ## 갱신한 문서
 
 - `DESIGN.md`: 「프로필 메뉴」 줄에 줄 묶음(`.profile-menu-items`)의 위아래 여백
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
