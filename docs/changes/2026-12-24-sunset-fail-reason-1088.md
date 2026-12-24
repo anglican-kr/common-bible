@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: fix/sunset-fail-reason-1088
+pr: 1094
 title: "fix: 「해 질 때 저녁기도」에서 위치를 받지 못한 까닭을 알리기"
 ---
 
