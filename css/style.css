@@ -477,8 +477,8 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   html.vv-shifted #audio-bar { translate: 0 var(--vv-bottom-shift); }
 }
 /* The large layout's player (ADR-100): in its first place it stands from the bottom, like the bars; at the top, moved
-   anywhere (`top` from the layout viewport) or docked under the top bar it moves with the top bar. The notice of an mp3
-   that cannot load stands in the first place. */
+   anywhere (`top` from the layout viewport) or docked under the top bar it moves with the top bar. The offline notice of
+   an mp3 that cannot load stands in the first place. */
 @media (min-width: 700px) and (min-height: 600px) {
   html.vv-shifted #audio-bar { translate: -50% var(--vv-bottom-shift); }
   html.vv-shifted #audio-sheet[data-place="float"]:not([data-at]) { translate: -50% var(--vv-bottom-shift); }
@@ -8148,8 +8148,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   font-weight: 600;
 }
 
-/* Unavailable message — sized to match .audio-player so the sticky bar
-   keeps the same footprint whether audio is available or not. */
+/* The offline notice of an mp3 that cannot load (ADR-016 D4) — sized to match .audio-player so the bar keeps the same
+   footprint when the notice replaces the player. */
 .audio-unavailable {
   display: flex;
   align-items: center;
@@ -11732,8 +11732,8 @@ a.title-step:focus-visible { background: var(--bg-card); }
     pointer-events: none;
   }
 
-  /* No bar on the large layout: the player does its work. Only the notice of an mp3 that cannot load shows, floating in
-     the player's first place (ADR-100 §2). */
+  /* No bar on the large layout: the player does its work. Only the offline notice of an mp3 that cannot load shows,
+     floating in the player's first place (ADR-100 §2); any other reason hides the bar (ADR-016 D4). */
   #audio-bar:not(:has(.audio-unavailable)) { display: none; }
   #audio-bar:has(.audio-unavailable) {
     position: fixed;

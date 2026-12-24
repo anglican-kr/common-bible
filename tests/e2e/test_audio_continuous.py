@@ -29,7 +29,7 @@ import pytest
 from playwright.sync_api import expect
 
 from .conftest import RECORD_ANNOUNCEMENTS
-from .test_audio import BASE, UNAVAILABLE_NOTICE, _STUB_AUDIO, _continuous_off, _count, _is_visible, _open_chapter, open_player_sheet
+from .test_audio import BAR_GONE, BASE, OFFLINE_NOTICE, UNAVAILABLE_NOTICE, _STUB_AUDIO, _continuous_off, _count, _is_visible, _open_chapter, open_player_sheet
 from .test_navigation import _page_view_context, _sent
 
 
@@ -278,17 +278,18 @@ def test_다른_화면으로_가면_시트가_닫힌다(browser):
     ctx.close()
 
 
-def test_시트를_연_채_mp3를_받지_못하면_시트를_닫고_안내를_보인다(browser):
-    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+def test_시트를_연_채_mp3를_받지_못하면_시트를_닫고_바를_숨긴다(browser):
+    """녹음을 받지 못하면(오프라인이 아닌 까닭) 안내 없이 바를 숨긴다(2026-12-24, 이슈 #1180). 시트가 열려 있었으면 먼저 닫는다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO, keep_bar=False)
     open_player_sheet(page)
     page.evaluate("""() => {
       const a = window.__audio;
       Object.defineProperty(a, 'error', { get: () => ({ code: 2 }), configurable: true });
       a.dispatchEvent(new Event('error'));
     }""")
-    page.wait_for_selector(".audio-unavailable")
+    page.wait_for_function(BAR_GONE)
     page.wait_for_function("() => document.getElementById('audio-sheet').hidden === true", timeout=3000)
-    assert _is_visible(page, ".audio-unavailable")
+    expect(page.locator(".audio-unavailable")).to_have_count(0)
     ctx.close()
 
 
@@ -326,10 +327,10 @@ def test_넘어간_장을_다시_그려도_멈추지_않는다(browser):
     ctx.close()
 
 
-def test_넘어간_장의_mp3를_받지_못하면_안내를_보이고_화면을_옮기지_않는다(browser):
-    """다음 장을 넣자마자 mp3를 받지 못하면(오류 code 4) 재생은 멈추고 안내가 보인다. 기다리던 화면 옮기기는 버려져, 안내가 보인
-    뒤 화면이 늦게 옮겨 가지 않는다."""
-    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+def test_넘어간_장의_mp3를_받지_못하면_바를_숨기고_화면을_옮기지_않는다(browser):
+    """다음 장을 넣자마자 mp3를 받지 못하면(오류 code 4) 재생은 멈추고 바가 숨는다(2026-12-24, 이슈 #1180). 기다리던 화면 옮기기는
+    버려져, 바가 숨은 뒤 화면이 늦게 옮겨 가지 않는다. 보이는 안내는 없고 화면 읽기 프로그램에만 그 장의 이름과 까닭을 알린다."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO, keep_bar=False)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.evaluate(RECORD_ANNOUNCEMENTS)
@@ -342,24 +343,49 @@ def test_넘어간_장의_mp3를_받지_못하면_안내를_보이고_화면을_
       };
       a.dispatchEvent(new Event('ended'));
     }""")
-    page.wait_for_selector(".audio-unavailable")
+    page.wait_for_function(BAR_GONE)
     shown_at = page.evaluate("() => location.pathname")
     page.wait_for_timeout(3000)
-    assert page.evaluate("() => location.pathname") == shown_at, "no late move after the notice"
+    assert page.evaluate("() => location.pathname") == shown_at, "no late move after the bar went"
     assert shown_at == "/gen/1", "the screen stays where it was: nothing plays to follow"
     assert page.evaluate("() => window.getCurrentAudio()") is None, "the failed chapter must leave the player empty"
-    expect(page.locator(".audio-unavailable")).to_have_count(1)
-    # The screen still shows 1장: the notice names the chapter that failed (known-issues §118).
-    expect(page.locator(".audio-unavailable")).to_have_text("창세기 2장 오디오 파일을 준비 중입니다.")
-    # The player stopped with no press: a screen reader user hears why (WCAG 4.1.3), in the same words.
+    assert page.evaluate("() => document.getElementById('audio-bar').hidden")
+    expect(page.locator(".audio-unavailable")).to_have_count(0)
+    # The player stopped with no press: a screen reader user hears why (WCAG 4.1.3, ADR-016 D4). The screen still shows
+    # 1장, so the words name the chapter that failed (known-issues §118).
     assert page.evaluate("() => window.__said") == ["창세기 2장 오디오 파일을 준비 중입니다."]
     assert not errors, errors
     ctx.close()
 
 
+def test_넘어간_장이_오프라인이면_그_장의_이름과_연결_안내를_보인다(browser):
+    """넘어간 장의 mp3를 오프라인이라 받지 못하면 「인터넷에 연결하면 들을 수 있습니다.」 안내는 그대로 보이고, 화면은 앞 장에 있으므로
+    그 장의 이름을 앞에 둔다(known-issues §118). 바를 숨기는 것은 오프라인이 아닌 까닭뿐이다(2026-12-24, 이슈 #1180)."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO, keep_bar=False)
+    # The server does not answer: the check finds the device offline (ADR-016 D4).
+    page.route("**/data/audio/**", lambda route: route.abort("internetdisconnected") if route.request.method == "HEAD"
+               else route.fulfill(status=404))
+    page.evaluate(RECORD_ANNOUNCEMENTS)
+    page.evaluate("""() => {
+      const a = window.__audio;
+      a.play = function () {
+        Object.defineProperty(a, 'error', { get: () => ({ code: 4 }), configurable: true });
+        queueMicrotask(() => a.dispatchEvent(new Event('error')));
+        return Promise.reject(new DOMException('The element has no supported sources.', 'NotSupportedError'));
+      };
+      a.dispatchEvent(new Event('ended'));
+    }""")
+    expect(page.locator(".audio-unavailable")).to_have_text("창세기 2장은 " + OFFLINE_NOTICE)
+    assert page.evaluate("() => location.pathname") == "/gen/1"
+    assert _is_visible(page, "#audio-bar")
+    assert page.evaluate("() => window.__said") == ["창세기 2장은 " + OFFLINE_NOTICE]
+    ctx.close()
+
+
 def test_재생하던_장의_mp3를_받지_못하게_되면_안내를_알린다(browser):
-    """재생을 누른 뒤 mp3를 더 받지 못하면(연결이 끊김) 소리가 멈추고 바가 안내로 바뀐다. 스크린 리더에도 그 까닭을 알린다."""
-    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO)
+    """재생을 누른 뒤 mp3를 더 받지 못하면 소리가 멈추고 바가 숨는다. 서버는 응답하므로 오프라인 안내가 아니다(2026-12-24, 이슈
+    #1180). 보이는 안내가 없어도 화면 읽기 프로그램에는 그 까닭을 알린다(ADR-016 D4)."""
+    ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO, keep_bar=False)
     page.locator(".audio-play-btn").click()
     page.wait_for_timeout(300)   # the bar's 「재생」 is said in the next frame
     page.evaluate(RECORD_ANNOUNCEMENTS)
@@ -368,20 +394,29 @@ def test_재생하던_장의_mp3를_받지_못하게_되면_안내를_알린다(
       Object.defineProperty(a, 'error', { get: () => ({ code: 2 }), configurable: true });
       a.dispatchEvent(new Event('error'));
     }""")
-    page.wait_for_selector(".audio-unavailable")
+    page.wait_for_function(BAR_GONE)
     page.wait_for_function("(n) => window.__said.includes(n)", arg=UNAVAILABLE_NOTICE)
+    expect(page.locator(".audio-unavailable")).to_have_count(0)
     ctx.close()
 
 
-def test_장을_열며_mp3를_받지_못하면_안내는_보이기만_하고_제목_알림을_남긴다(browser):
-    """장을 열면 mp3를 바로 요청하므로, 받지 못하면 재생을 누르기 전에 바가 안내로 바뀐다. 이때는 알리지 않는다. 알리는 칸이 하나라
-    라우터가 알린 장 제목(또는 업데이트 안내)을 덮어쓴다. 안내는 바 자리에서 읽을 수 있다."""
-    ctx, page = _open_chapter(browser, "gen/1")
-    page.locator(".audio-unavailable").wait_for(state="visible")
+def test_장을_열며_mp3를_받지_못하면_바를_숨기기만_하고_제목_알림을_남긴다(browser):
+    """장을 열면 mp3를 바로 요청하므로, 받지 못하면 재생을 누르기 전에 바가 숨는다(2026-12-24, 이슈 #1180). 이때는 알리지 않는다.
+    알리는 칸이 하나라 라우터가 알린 장 제목(또는 업데이트 안내)을 덮어쓴다. 아무것도 재생하지 않았으니 멈춘 소리도 없다."""
+    ctx, page = _open_chapter(browser, "gen/1", keep_bar=False)
+    page.wait_for_function(BAR_GONE)
     page.evaluate(RECORD_ANNOUNCEMENTS)
+    # The check of 2장's mp3 asks the server last (HEAD); the bar goes once it answers.
+    heads = []
+    page.on("request", lambda r: heads.append(r.url) if r.method == "HEAD" and "gen-2.mp3" in r.url else None)
     page.evaluate("() => navigate('/gen/2')")
     page.wait_for_function("() => location.pathname === '/gen/2' && document.title.startsWith('창세기 2장')")
-    page.locator(".audio-unavailable").wait_for(state="visible")
+    for _ in range(100):
+        if heads:
+            break
+        page.wait_for_timeout(50)
+    assert heads, "2장's check must have asked the server"
+    page.wait_for_function(BAR_GONE)
     page.wait_for_timeout(500)
     assert page.evaluate("() => window.__said") == ["창세기 2장"]
     ctx.close()

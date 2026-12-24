@@ -52,12 +52,11 @@ function focusedBarControl() {
 }
 
 // ── BEGIN AUDIO_BOOKS ── (tests/unit/audio-player.test.js가 이 블록을 잘라 내어 검증한다)
-// 전례시편과 송가(`division: "liturgical"`)는 녹음이 없어 「오디오 파일을 준비 중입니다.」를 보이지 않는다. 곧 들을 수
-// 있다는 뜻으로 읽히기 때문이다(사용자 결정 2026-11-19). 안내만 지우면 재생되지 않는 플레이어가 남으므로 오디오 바를 아예
-// 보이지 않는다(구현하며 정함, ADR-016 D4).
+// 전례시편과 송가(`division: "liturgical"`)는 녹음이 없어 처음부터 오디오 바를 보이지 않고 mp3도 요청하지 않는다(사용자 결정
+// 2026-11-19, ADR-016 D4).
 /**
  * Does this book get an audio bar? A book the list does not know (or no list yet) keeps the bar, as every book did
- * before; its mp3 request then decides the notice (AUDIO_ERROR_NOTICE).
+ * before; its mp3 request then decides whether a notice shows or the bar goes (AUDIO_ERROR_NOTICE).
  * @param {string} bookId @param {readonly BookEntry[] | null} books
  * @returns {boolean}
  */
@@ -68,12 +67,13 @@ function bookHasAudio(bookId, books) {
 // ── END AUDIO_BOOKS ──
 
 // ── BEGIN AUDIO_ERROR_NOTICE ── (tests/unit/audio-player.test.js가 이 블록을 잘라 내어 검증한다)
-// Which notice the audio bar shows when a chapter's mp3 fails to load (ADR-016 D4). The media error cannot say why:
+// Why a chapter's mp3 failed to load, which decides what takes the player's place (ADR-016 D4). The media error cannot say why:
 // Chromium reports a 404, a dropped connection and an offline device with the same MediaError (code 4), so the reasons
 // are checked one by one, cheapest first, and the network is asked only when the first two leave "offline" possible.
-// 오프라인이고, 오디오가 있는 장인데 이 기기에 저장되어 있지 않아 불러오지 못하면 「인터넷에 연결하면 들을 수 있습니다.」를,
-// 그 밖에는 「오디오 파일을 준비 중입니다.」를 보인다. 캐시에서 지운 장과 한 번도 듣지 않은 장은 구별하지 않는다
-// (사용자 결정 2026-11-07, known-issues §26).
+// 오프라인이고, 오디오가 있는 장인데 이 기기에 저장되어 있지 않아 불러오지 못하면 「인터넷에 연결하면 들을 수 있습니다.」를
+// 보인다. 캐시에서 지운 장과 한 번도 듣지 않은 장은 구별하지 않는다(사용자 결정 2026-11-07, known-issues §26). 그 밖에는
+// 안내 없이 바를 숨기고(사용자 결정 2026-12-24, 이슈 #1180), 「오디오 파일을 준비 중입니다.」는 화면 읽기 프로그램에만 알린다
+// (`showAudioUnavailable`).
 
 /** @typedef {"offline" | "unavailable"} AudioNotice */
 
@@ -84,7 +84,7 @@ const AUDIO_NOTICE_TEXT = {
 };
 
 // 연속 재생으로 넘어간 장의 mp3를 받지 못하면 화면은 그 앞 장에 머문다. 안내만 보고는 어느 장의 일인지 알 수 없으므로 그 장의
-// 이름을 앞에 둔다(known-issues §118). 두 안내의 문구는 사용자 결정 2026-12-10이다.
+// 이름을 앞에 둔다(known-issues §118). 두 글의 문구는 사용자 결정 2026-12-10이다.
 /**
  * Does the last syllable end in a final consonant? A copy of helpers.js `hasBatchim`: this block runs alone in the unit
  * test's vm, with no imports.
@@ -417,7 +417,7 @@ function showAudioPlayer(bookId, chapter) {
   _paintBarTimer();
 
   // Error: the mp3 did not load (preload="metadata" fetches it when the chapter opens, before any play). Find out why,
-  // then replace the player with the matching notice.
+  // then replace the player with the offline notice or take the bar away (showAudioUnavailable).
   function showNotice() {
     // The chapter in the player, which may not be the one this bar was drawn for: continuous playback puts the next
     // chapter in the player before the screen follows (ADR-073 §3), and that chapter's mp3 is the one that failed.
@@ -452,14 +452,16 @@ function showAudioPlayer(bookId, chapter) {
 }
 
 /**
+ * The player is gone for this chapter: the offline notice takes the bar's place, any other reason takes the bar away
+ * (ADR-016 D4).
  * @param {AudioNotice} notice
  * @param {boolean} [stoppedPlay]  the mp3 failed after the chapter was asked to play (audio-engine.js `playAsked`)
  * @param {string | null} [name]  the failed chapter's name when it is not the chapter on screen (noticeText)
  */
 function showAudioUnavailable(notice, stoppedPlay = false, name = null) {
   const text = noticeText(notice, name);
-  // Keyboard focus on the controls this replaces goes to the notice, not to the start of the page (WCAG 2.4.3,
-  // known-issues §117).
+  // Keyboard focus on the controls this removes goes to the notice, or to the main content when no notice shows, not to
+  // the start of the page (WCAG 2.4.3, known-issues §117).
   const active = document.activeElement;
   const hadFocus = !!active && active !== document.body
     && (!!active.closest("#audio-bar, #audio-sheet") || active.classList.contains("title-audio-btn"));
@@ -468,20 +470,30 @@ function showAudioUnavailable(notice, stoppedPlay = false, name = null) {
   closePlayerSheet();
   _dropHeadphone();
   clearNode($audioBar);
-  const msg = el("p", { className: "audio-unavailable" });
-  // 두 안내 모두 같은 아이콘을 쓴다.
-  msg.appendChild(el("span", { className: "audio-unavailable-icon", "aria-hidden": "true" }));
-  msg.appendChild(document.createTextNode(` ${text}`));
-  $audioBar.appendChild(msg);
-  $audioBar.hidden = false;
-  if (hadFocus) {
-    msg.tabIndex = -1;
-    msg.focus({ preventScroll: true });
+  /** @type {HTMLElement | null} */
+  let focusTo = null;
+  if (notice === "offline") {
+    const msg = el("p", { className: "audio-unavailable" });
+    msg.appendChild(el("span", { className: "audio-unavailable-icon", "aria-hidden": "true" }));
+    msg.appendChild(document.createTextNode(` ${text}`));
+    $audioBar.appendChild(msg);
+    $audioBar.hidden = false;
+    focusTo = msg;
+  } else {
+    // 「오디오 파일을 준비 중입니다.」는 보이지 않고 바를 숨긴다(사용자 결정 2026-12-24, 이슈 #1180). 전례시편과 송가처럼
+    // 헤드폰 단추도 바도 없는 장이 된다.
+    $audioBar.hidden = true;
+    // The skip link's target: the chapter this bar served.
+    focusTo = document.getElementById("app");
   }
-  // 듣던 소리나 기다리던 소리(누른 재생, 다음 장으로 넘어간 재생)가 이 오류로 멈췄으면 스크린 리더에도 알린다(WCAG 4.1.3). 연속
-  // 재생으로 넘어간 장이면 아무것도 누르지 않았는데 소리가 멈춘다. 장을 열며 미리 받다가 실패한 것은 알리지 않는다. 알리는 칸이
-  // 하나라 라우터가 알린 장 제목이나 업데이트 안내를 덮어쓰고, 안내는 바 자리에서 읽을 수 있다(2026-12-09). 컨트롤에 있던 포커스는
-  // 위에서 안내로 옮겼다(known-issues §117).
+  if (hadFocus && focusTo) {
+    if (!focusTo.hasAttribute("tabindex")) focusTo.tabIndex = -1;
+    focusTo.focus({ preventScroll: true });
+  }
+  // 듣던 소리나 기다리던 소리(누른 재생, 다음 장으로 넘어간 재생)가 이 오류로 멈췄으면 화면 읽기 프로그램에도 알린다(WCAG
+  // 4.1.3). 연속 재생으로 넘어간 장이면 아무것도 누르지 않았는데 소리가 멈춘다. 바를 숨기는 경우에도 알린다. 컨트롤과 헤드폰
+  // 단추가 사라지기만 하면 왜 멈췄는지 들을 길이 없다(Claude 판단 2026-12-24, ADR-016 「검토한 대안」 K). 장을 열며 미리 받다가
+  // 실패한 것은 알리지 않는다. 알리는 칸이 하나라 라우터가 알린 장 제목이나 업데이트 안내를 덮어쓰기 때문이다(2026-12-09).
   if (stoppedPlay) announce(text);
 }
 

@@ -12,7 +12,7 @@
   - 타이머 고르기는 바 위의 팝오버다
   - 창이 작은 화면이 되면 플레이어를 닫고 바가 돌아온다. 다시 커지면 플레이어가 돌아온다
   - 재생한 장이면 제목 줄 아래 선이 재생 위치를 보인다
-  - mp3를 불러오지 못하면 헤드폰 단추를 빼고 안내를 처음 자리에 띄운다
+  - mp3를 불러오지 못하면 헤드폰 단추를 뺀다. 오프라인이면 안내를 처음 자리에 띄우고, 다른 까닭이면 안내 없이 치운다(2026-12-24)
   - 떠 있는 바는 왼쪽이나 오른쪽에 둔 패널(ADR-104) 밑으로 들어가지 않는다. 처음 자리는 읽기 칸의 가운데에 읽기 칸보다 넓지 않고, 옮긴 자리는
     패널 옆으로 비켰다가 패널이 닫히면 돌아간다(#1144)
   - 헤드폰 단추는 플레이어가 보이는 동안에도 둘레에 바탕을 그리지 않는다(#1144)
@@ -22,9 +22,11 @@
 
 import json
 
+import pytest
+
 from playwright.sync_api import expect
 
-from .test_audio import BASE, UNAVAILABLE_NOTICE, _STUB_AUDIO
+from .test_audio import BAR_GONE, BASE, OFFLINE_NOTICE, _STUB_AUDIO
 
 PC = {"width": 1280, "height": 800}
 TABLET = {"width": 820, "height": 1180}
@@ -384,9 +386,21 @@ def test_재생한_장이면_제목_줄_아래_선이_재생_위치를_보인다
     ctx.close()
 
 
-def test_mp3를_불러오지_못하면_헤드폰_단추를_빼고_안내를_처음_자리에_띄운다(browser):
+def test_mp3를_받지_못하면_헤드폰_단추와_플레이어를_안내_없이_치운다(browser):
+    """서버는 응답하는데 mp3가 없으면 안내를 띄우지 않는다(2026-12-24, 이슈 #1180, ADR-016 D4)."""
     ctx, page = _open(browser, stub=False)
-    page.wait_for_selector(f"#audio-bar .audio-unavailable:has-text('{UNAVAILABLE_NOTICE}')")
+    page.wait_for_function(BAR_GONE)
+    expect(page.locator(HEADPHONE)).to_have_count(0)
+    expect(page.locator(SHEET)).to_be_hidden()
+    expect(page.locator(".audio-unavailable")).to_have_count(0)
+    ctx.close()
+
+
+def test_오프라인이라_mp3를_받지_못하면_헤드폰_단추를_빼고_안내를_처음_자리에_띄운다(browser):
+    ctx, page = _open(browser, stub=False)
+    page.route("**/data/audio/**", lambda route: route.abort("internetdisconnected"))
+    page.reload()
+    page.wait_for_selector(f"#audio-bar .audio-unavailable:has-text('{OFFLINE_NOTICE}')")
     expect(page.locator(HEADPHONE)).to_have_count(0)
     # 처음에 연 플레이어는 mp3를 받지 못하면 밀려 나가며 닫힌다(0.4초쯤). 안내가 그보다 먼저 뜰 수 있어 닫히기를 기다린다
     expect(page.locator(SHEET)).to_be_hidden()
@@ -580,14 +594,24 @@ _FAIL_MP3 = """() => { const a = window.__audio;
   a.dispatchEvent(new Event('error')); }"""
 
 
-def test_플레이어에_포커스가_있을_때_mp3를_받지_못하면_포커스는_안내로_간다(browser):
-    """플레이어와 헤드폰 단추가 사라져도 포커스가 페이지 처음으로 가지 않는다(WCAG 2.4.3, known-issues §117)."""
+@pytest.mark.parametrize("offline", [True, False], ids=["offline-notice", "bar-gone"])
+@pytest.mark.parametrize("control", ["#audio-sheet .audio-sheet-play", HEADPHONE], ids=["player", "headphone"])
+def test_플레이어에_포커스가_있을_때_mp3를_받지_못하면_포커스는_안내나_본문으로_간다(browser, offline, control):
+    """플레이어와 헤드폰 단추가 사라져도 포커스가 페이지 처음으로 가지 않는다(WCAG 2.4.3, known-issues §117). 오프라인 안내가 뜨면
+    안내로, 바를 숨기면 「본문 바로가기」가 옮기는 본문(`main#app`)으로 간다(ADR-016 D4, 2026-12-24)."""
     ctx, page = _open(browser)
-    page.locator("#audio-sheet .audio-sheet-play").focus()
+    if offline:
+        page.route("**/data/audio/**", lambda route: route.abort("internetdisconnected"))
+    page.locator(control).focus()
     page.evaluate(_FAIL_MP3)
-    page.wait_for_selector("#audio-bar .audio-unavailable")
+    if offline:
+        page.wait_for_selector("#audio-bar .audio-unavailable")
+    else:
+        page.wait_for_function(BAR_GONE)
     page.wait_for_timeout(400)
-    assert page.evaluate("() => document.activeElement.matches('#audio-bar .audio-unavailable')")
+    target = "#audio-bar .audio-unavailable" if offline else "main#app"
+    assert page.evaluate(f"() => document.activeElement.matches('{target}')"), \
+        page.evaluate("() => document.activeElement.outerHTML.slice(0, 120)")
     ctx.close()
 
 
