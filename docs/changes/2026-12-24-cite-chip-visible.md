@@ -39,8 +39,9 @@ title: "feat: 1180px 아래의 인용된 구절을 떠 있는 패널로 열고, 
 
 - 유닛(3513개)과 `npm run typecheck` 통과
 - e2e: 휴대폰의 여백과 스크롤(장 끝의 칩, 이미 보이는 칩, 닫을 때 여백이 함께 줄어드는 것, 끌기에 따라가는 여백, 열린 채 다른 칩, 키보드와 움직임 줄이기, 장 넘기기), 큰 화면의 떠 있는 패널(가릴 자리면 위에 뜸, 끌어 둔 자리를 다음에 지키지 않음, 끌기와 화살표 키, 열린 채 가린 칩을 누르면 건너감, 모양과 높이, 플레이어 바 위와 위에 둔 바 아래), 두 열의 패널은 그대로인 것을 `test_cite_sheet.py`, `test_side_panel.py`, `test_audio_large_player.py`에 더하거나 고쳤다. #1168 부분의 새 시험은 고치기 전의 코드에서 실패한다.
-- `release/3.0`(944eac10)을 합친 트리에서 관련 e2e 여덟 파일(`test_cite_sheet.py`, `test_side_panel.py`, `test_audio_large_player.py`, `test_dock_sides.py`, `test_lectionary_cites.py`, `test_sheet_touch.py`, `test_note_tooltip.py`, `test_bookmark_popover.py`) 248개 통과, 1개 실패. 실패한 `test_note_tooltip.py::test_tab_walks_through_the_parallel_tooltip_after_its_anchor[chromium-desktop]`는 이 변경 전의 `release/3.0`에서도 실패하는 시험이다(#1063에 적힘).
+- 리뷰 고침과 #1174를 담은 `release/3.0`(c5471813)을 합친 트리에서 관련 e2e 아홉 파일(`test_cite_sheet.py`, `test_side_panel.py`, `test_audio_large_player.py`, `test_dock_sides.py`, `test_dock_cells.py`, `test_lectionary_cites.py`, `test_sheet_touch.py`, `test_note_tooltip.py`, `test_bookmark_popover.py`) 287개 통과, 1개 실패. 실패한 `test_note_tooltip.py::test_tab_walks_through_the_parallel_tooltip_after_its_anchor[chromium-desktop]`는 이 변경 전의 `release/3.0`에서도 실패하는 시험이다(#1063에 적힘).
 - 실제 아이패드와 iOS의 `vv-shifted` 상태에서는 확인하지 않았다.
+- #1174(병행 본문 제목, #1170)의 원장에 빠진 리뷰 기록: PR 전 리뷰에서 Critical과 Important는 없었고 Minor 셋은 PR 전에 반영했다. PR 뒤 `code-review high`는 한 회차였고 지적이 없었다.
 
 ## 갱신한 문서
 
