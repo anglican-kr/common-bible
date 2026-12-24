@@ -2,6 +2,7 @@
 date: 2026-12-24
 branch: fix/search-canticle-all-1130
 title: "fix: 검색 바로 가기의 성무일과 송가 줄이 송가 목록으로"
+pr: 1136
 ---
 
 ## 요약
