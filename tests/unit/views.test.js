@@ -824,6 +824,45 @@ test("bookListPlace: a row names the chapter its link opens, only when that is n
   assert.equal(place({ id: "gen" }, "/gen/x"), null);
 });
 
+// ── BOOK_GAUGE ───────────────────────────────────────────────────────────────
+
+function loadBookGauge() {
+  const ctx = { Object, Array, String, Number, console,
+    chUnit: (id) => (id === "cant" ? "" : id === "ps" || id === "lps" ? "편" : "장") };
+  vm.createContext(ctx);
+  vm.runInContext(`${extractBlock("BOOK_GAUGE")}\nthis.fns = { bookGaugeImage, bookRateText };`, ctx, { filename: "views-book-gauge.js" });
+  return ctx.fns;
+}
+
+test("bookGaugeImage: 이어 읽은 장마다 읽은 색의 구간 하나, 나머지는 비운다 (ADR-099 §5)", () => {
+  const { bookGaugeImage } = loadBookGauge();
+  const R = "var(--book-gauge-read)";
+  // 차례로 읽은 책: 왼쪽부터 한 구간
+  assert.equal(bookGaugeImage([true, true, false, false]),
+    `linear-gradient(to right, transparent 0%, ${R} 0% 50%, transparent 50%)`);
+  // 띄엄띄엄: 구간마다 따로
+  assert.equal(bookGaugeImage([true, false, true, true, false]),
+    `linear-gradient(to right, transparent 0%, ${R} 0% 20%, transparent 20%, transparent 40%, ${R} 40% 80%, transparent 80%)`);
+  // 다 읽은 책과 한 장짜리 책(오바디야)
+  assert.equal(bookGaugeImage([true]), `linear-gradient(to right, transparent 0%, ${R} 0% 100%, transparent 100%)`);
+  assert.equal(bookGaugeImage([false, false]), "none");
+  // 시편: 150칸이어도 구간 수만큼만 정지점이 생긴다. 자리는 소수 넷째 자리까지
+  const ps = Array.from({ length: 150 }, (_, i) => i < 23 || (i >= 50 && i < 80));
+  const img = bookGaugeImage(ps);
+  assert.equal((img.match(/var\(--book-gauge-read\)/g) ?? []).length, 2);
+  assert.match(img, /transparent 15\.3333%/);
+  const alt = bookGaugeImage(Array.from({ length: 150 }, (_, i) => i % 2 === 0));
+  assert.equal((alt.match(/var\(--book-gauge-read\)/g) ?? []).length, 75);
+});
+
+test("bookRateText: 보이는 독서율과 화면 읽기 프로그램이 읽는 장 수, 시편은 편 (ADR-099 §5)", () => {
+  const { bookRateText } = loadBookGauge();
+  assert.deepEqual({ ...bookRateText({ id: "gen" }, { read: 12, total: 50, rate: 24 }) },
+    { shown: "24%", spoken: "50장 가운데 12장 읽음" });
+  assert.deepEqual({ ...bookRateText({ id: "ps" }, { read: 3, total: 150, rate: 2 }) },
+    { shown: "2%", spoken: "150편 가운데 3편 읽음" });
+});
+
 // ── Richer DOM stub for POPOVER + COMPACT_HEADER ─────────────────────────────
 // The popover/compact-header functions need a richer surface than the basic
 // makeDom() above: addEventListener, hidden, classList, focus(), contains(),

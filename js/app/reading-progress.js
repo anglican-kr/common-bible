@@ -207,6 +207,42 @@ function chapterTotal(book) {
 }
 
 /**
+ * The book list's reading rate (ADR-099 §5): read ÷ total as a rounded whole percent, never below 1 once a chapter is read
+ * and never 100 before every chapter is.
+ * @param {number} read @param {number} total
+ * @returns {number}
+ */
+function readingRate(read, total) {
+  if (!(total > 0) || !(read > 0)) return 0;
+  if (read >= total) return 100;
+  return Math.min(99, Math.max(1, Math.round((read / total) * 100)));
+}
+
+/**
+ * A book's reading for the book list's per-chapter line (ADR-099 §5): per chapter 1..chapter_count whether it was read
+ * whole, how many were, and the rate. null for a book not started (no chapter read whole) and for the liturgical books
+ * (a liturgical psalm read counts as the psalm's, ADR-078 §5; canticles are not measured).
+ * A chapter counts read when it was read whole at least once in all the record. When the reading rounds of ADR-102 §3
+ * come, "read" becomes "read in this round" here, and only here.
+ * @param {ReadingRecord} reading @param {BookEntry} book
+ * @returns {{ flags: boolean[], read: number, total: number, rate: number } | null}
+ */
+function bookProgress(reading, book) {
+  if (book?.division === "liturgical") return null;
+  const total = chapterTotal(book);
+  if (total < 1) return null;
+  /** @type {boolean[]} */
+  const flags = [];
+  let read = 0;
+  for (let c = 1; c <= total; c++) {
+    const done = chapterCount(reading, book.id, c) >= 1;
+    flags.push(done);
+    if (done) read++;
+  }
+  return read ? { flags, read, total, rate: readingRate(read, total) } : null;
+}
+
+/**
  * Times the whole book was read: the smallest chapter count over chapters 1..chapter_count. Entries past chapter_count
  * are ignored; a missing chapter is 0.
  * @param {ReadingRecord} reading @param {BookEntry} book
@@ -1654,7 +1690,8 @@ function lectionaryVisit() {
 
 // ── Window facade ──
 window.readingProgress = {
-  chapterCount, unitReadCounts, rememberUnitCount, bookRounds, readThroughs, cheerLines, cheerMessage, cheerIfDue, readingPlace,
+  chapterCount, unitReadCounts, rememberUnitCount, bookRounds, bookProgress, readingRate, readThroughs, cheerLines,
+  cheerMessage, cheerIfDue, readingPlace,
   readingHref, bookListHref, addChapterRead, addUnitReads, formatUnitRanges, setPartial, partialSeconds, addReadLog, placeRecord,
   isSeen, tickTime, wholeSeconds, lineNeed, allotReading, linesRead, initialFilled, leadingCount, unitsRead,
   startReadingTracker, stopReadingTracker, chapterHeard, startLectionaryTracker, startPsalterTracker, noteLectionaryDrawn,
@@ -1663,7 +1700,8 @@ window.readingProgress = {
 };
 
 export {
-  chapterCount, unitReadCounts, rememberUnitCount, bookRounds, readThroughs, cheerLines, cheerMessage, cheerIfDue, readingPlace,
+  chapterCount, unitReadCounts, rememberUnitCount, bookRounds, bookProgress, readingRate, readThroughs, cheerLines,
+  cheerMessage, cheerIfDue, readingPlace,
   readingHref, bookListHref, addChapterRead, addUnitReads, formatUnitRanges, setPartial, partialSeconds, addReadLog, placeRecord,
   isSeen, tickTime, wholeSeconds, lineNeed, allotReading, linesRead, initialFilled, leadingCount, unitsRead,
   startReadingTracker, stopReadingTracker, chapterHeard, startLectionaryTracker, startPsalterTracker, noteLectionaryDrawn,
