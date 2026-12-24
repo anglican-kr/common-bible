@@ -14,7 +14,7 @@
 //     buildSearchPagination) — minimal Element + el shim
 //   - IS_MOBILE block — isSmallLayout stub
 //   - FOCUS_FALLBACK block (focusPickOrHome) — HTMLElement stub and tabbar.js's `tabBarHome`
-//   - SEARCH_GO block (goDates, pageWindow) — pure, inside PURE HELPERS
+//   - SEARCH_GO block (goDates, pageWindow, goCanticles) — pure, inside PURE HELPERS
 //   - PAGE_SIZE block (searchPageSize) — window and barBottom stubs
 //   - AUTO_NAVIGATE block (consumeSearchAutoNavigate) — pure state
 
@@ -268,6 +268,8 @@ function loadPureHelpers() {
     buildSnippet: ctx.buildSnippet,
     buildSearchPagination: ctx.buildSearchPagination,
     pageWindow: ctx.pageWindow,
+    goCanticles: ctx.goCanticles,
+    deleteClearsAll: ctx.deleteClearsAll,
     goDates: ctx.goDates,
     buildSearchUrl: ctx.buildSearchUrl,
     formatSearchDate: ctx.formatSearchDate,
@@ -2499,3 +2501,81 @@ test("buildSearchPills: 결과가 있는 묶음만 「성서 본문, 성시, 전
   assert.deepStrictEqual(two.children.map((a) => recursiveText(a)), ["성시 12건", "전례일 3건"]);
 });
 
+
+// ── goCanticles (ADR-091 §5, #1116) ──────────────────────────────────────────
+
+const CANT_TITLES = {
+  1: "모세송가", 2: "하느님 찬미송가", 3: "창조송가", 4: "이사야 첫째 송가", 5: "이사야 둘째 송가", 6: "이사야 셋째 송가",
+  7: "참회송가", 8: "어린양송가", 9: "구원송가", 10: "찬양송가", 11: "즈가리야 송가", 12: "성모 마리아 송가", 13: "시므온 송가",
+};
+const CANT_LA = {
+  1: "Cantemus Domino", 2: "Te Deum", 3: "Benedicite, omnia opera Domini", 4: "Ecce, Deus", 5: "Quaerite Dominum",
+  6: "Surge, illuminare", 7: "Kyrie Pantokrator", 8: "Dignus es", 9: "Magna et mirabilia", 10: "Benedictus es, Domine",
+  11: "Benedictus Dominus Deus", 12: "Magnificat", 13: "Nunc dimittis",
+};
+
+test("goCanticles: 이름에 검색어가 들어 있으면 그 송가다. 공백은 가리지 않고 장 번호 차례다", () => {
+  const h = loadPureHelpers();
+  const g = (q) => Array.from(h.goCanticles(q, CANT_TITLES, CANT_LA));
+  assert.deepStrictEqual(g("모세송가"), [1]);
+  assert.deepStrictEqual(g("즈가리야송가"), [11]);
+  assert.deepStrictEqual(g("즈가리야 송가"), [11]);
+  assert.deepStrictEqual(g("성모마리아송가"), [12]);
+  assert.deepStrictEqual(g("이사야"), [4, 5, 6]);
+  assert.deepStrictEqual(g("이사야 송가"), [4, 5, 6], "띄어 쓴 낱말은 따로 찾는다");
+  assert.deepStrictEqual(g("송가 이사야"), [4, 5, 6]);
+  assert.deepStrictEqual(g("마리아 송가"), [12]);
+  assert.deepStrictEqual(g("하느님"), [2], "이름 가운데의 낱말에도 맞는다");
+  assert.deepStrictEqual(g("송가"), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  assert.deepStrictEqual(g("시편"), []);
+  assert.deepStrictEqual(g("모"), [], "한 글자는 찾지 않는다");
+  assert.deepStrictEqual(g("  "), []);
+});
+
+test("goCanticles: 12장은 「성모송가」와 「성모 마리아 송가」 모두로 찾는다. 데이터가 어느 이름이어도 줄은 하나다", () => {
+  const h = loadPureHelpers();
+  assert.deepStrictEqual(Array.from(h.goCanticles("성모송가", CANT_TITLES, CANT_LA)), [12]);
+  assert.deepStrictEqual(Array.from(h.goCanticles("성모", CANT_TITLES, CANT_LA)), [12]);
+  const old = { ...CANT_TITLES, 12: "성모송가" };
+  assert.deepStrictEqual(Array.from(h.goCanticles("성모송가", old, CANT_LA)), [12]);
+  assert.deepStrictEqual(Array.from(h.goCanticles("성모 마리아 송가", old, CANT_LA)), [12], "이름을 바꾸기 전의 데이터에서도 새 이름으로 찾는다");
+});
+
+test("goCanticles: 라틴어 이름은 대소문자, 공백, 문장 부호를 가리지 않고 앞부분 세 글자 이상으로 찾는다", () => {
+  const h = loadPureHelpers();
+  const g = (q) => Array.from(h.goCanticles(q, CANT_TITLES, CANT_LA));
+  assert.deepStrictEqual(g("Magnificat"), [12]);
+  assert.deepStrictEqual(g("magni"), [12]);
+  assert.deepStrictEqual(g("te deum"), [2]);
+  assert.deepStrictEqual(g("TeDeum"), [2]);
+  assert.deepStrictEqual(g("benedictus"), [10, 11]);
+  assert.deepStrictEqual(g("Benedicite, omnia"), [3]);
+  assert.deepStrictEqual(g("es"), [], "이름 가운데의 글로는 찾지 않는다");
+  assert.deepStrictEqual(g("ma"), [], "세 글자보다 짧으면 찾지 않는다");
+  assert.deepStrictEqual(g("mag"), [9, 12]);
+  assert.deepStrictEqual(g("deum"), []);
+});
+
+test("goCanticles: 책 목록이 없거나 이름이 비면 빈 배열이다", () => {
+  const h = loadPureHelpers();
+  assert.deepStrictEqual(Array.from(h.goCanticles("모세", undefined, undefined)), []);
+  assert.deepStrictEqual(Array.from(h.goCanticles("Magnificat", undefined, CANT_LA)), [12]);
+  assert.deepStrictEqual(Array.from(h.goCanticles("constructor", {}, {})), []);
+});
+
+// ── deleteClearsAll (ADR-091 §9, #1116) ──────────────────────────────────────
+
+test("deleteClearsAll: 커서가 글 끝에 있고 고른 글이 없을 때 Delete만 모두 지운다", () => {
+  const h = loadPureHelpers();
+  const at = (value, start, end = start) => ({ value, selectionStart: start, selectionEnd: end });
+  assert.equal(h.deleteClearsAll({ key: "Delete" }, at("이사야", 3)), true);
+  assert.equal(h.deleteClearsAll({ key: "Delete" }, at("이사야", 1)), false, "가운데면 원래대로 한 글자");
+  assert.equal(h.deleteClearsAll({ key: "Delete" }, at("이사야", 0, 3)), false, "고른 글이 있으면 원래대로");
+  assert.equal(h.deleteClearsAll({ key: "Delete" }, at("", 0)), false);
+  assert.equal(h.deleteClearsAll({ key: "Backspace" }, at("이사야", 3)), false);
+  assert.equal(h.deleteClearsAll({ key: "Delete", isComposing: true }, at("이사야", 3)), false);
+  assert.equal(h.deleteClearsAll({ key: "Delete", keyCode: 229 }, at("이사야", 3)), false);
+  for (const mod of ["shiftKey", "ctrlKey", "altKey", "metaKey"]) {
+    assert.equal(h.deleteClearsAll({ key: "Delete", [mod]: true }, at("이사야", 3)), false, mod);
+  }
+});
