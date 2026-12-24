@@ -2017,12 +2017,9 @@ export interface AppStorage {
   saveAudioContinuous: (v: boolean) => void;
   loadAudioPlayerPrefs: () => AudioPlayerPrefs;
   saveAudioPlayerPrefs: (prefs: AudioPlayerPrefs) => void;
-  // 태블릿의 북마크 목록을 핀으로 고정했는지(`bible-bookmark-pinned`, ADR-097 §7). 기기마다, 동기화하지 않는다.
-  loadBookmarkPinned: () => boolean;
   // 큰 화면의 패널마다 왼쪽에 둘지 오른쪽에 둘지(`bible-panel-sides`, ADR-104 §6). 기기마다, 동기화하지 않는다.
   loadPanelSides: () => Record<string, "left" | "right">;
   savePanelSide: (id: string, side: "left" | "right") => void;
-  saveBookmarkPinned: (on: boolean) => void;
 
   // Search history
   normalizeSearchQuery: (q: unknown) => string;

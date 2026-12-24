@@ -9492,9 +9492,8 @@ body.verse-select-active .cite-chip {
   height: 1px;
   background: var(--rule-fade);
 }
-/* The pin (ADR-097 §7) stands right after the title; the other buttons keep the head's right end. */
+/* The title shrinks before the buttons, which keep the head's right end. */
 #bookmark-drawer-title { flex: 0 1 auto; min-width: 0; }
-#bm-pin-btn[aria-pressed="true"] .bm-pin-head { fill: currentColor; }
 #bookmark-drawer-actions {
   margin-inline-start: auto;
   display: flex;

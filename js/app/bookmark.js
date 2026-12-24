@@ -17,7 +17,7 @@
 /** @typedef {import("../types.js").BooksData} BooksData */
 /** @typedef {import("../types.js").AppBookmark} AppBookmark */
 
-const { _$, el, SHEET_INERT_SELECTORS, isTouchInput, isTwoColumn, TWO_COLUMN_QUERY, TOUCH_INPUT_QUERY } = window.appHelpers;
+const { _$, el, SHEET_INERT_SELECTORS, isTwoColumn, TWO_COLUMN_QUERY } = window.appHelpers;
 const { createOverlay, attachSheetDrag, attachSheetResize } = window.appOverlay;
 const { readingContext } = window;
 
@@ -149,7 +149,6 @@ const $bookmarkDrawer = _$("bookmark-drawer");
 const $bookmarkDrawerClose = _$("bookmark-drawer-close");
 const $bookmarkDrawerActions = _$("bookmark-drawer-actions");
 const $bmAddFolderBtn = /** @type {HTMLButtonElement} */ (_$("bm-add-folder-btn"));
-const $bmPinBtn = /** @type {HTMLButtonElement} */ (_$("bm-pin-btn"));   // 목록 고정(ADR-097 §7)
 // $bmImportBtn / $bmImportInput + the import modal refs moved to bookmark-modals.js (PR5d).
 const $driveDisconnectScrim = _$("drive-disconnect-scrim");
 const $driveDisconnectModal = _$("drive-disconnect-modal");
@@ -292,9 +291,9 @@ function unlockPage() {
 }
 
 /**
- * Whether the open list stays open while the reader moves on (ADR-097 §7): a right panel that does not cover the screen —
- * the PC's, or the tablet's pinned one — while the new screen is still in the Bible tab. A bookmark picked from it opens
- * beside it, and turning chapters keeps it; the home and the calendar close it. The tablet's popover closes.
+ * Whether the open list stays open while the reader moves on (ADR-097 §7): a right panel that does not cover the screen
+ * (the two-column panel) while the new screen is still in the Bible tab. A bookmark picked from it opens beside it, and
+ * turning chapters keeps it; the home and the calendar close it. The popover closes.
  */
 function drawerStays() {
   return drawerStaysFor(location.pathname);
@@ -312,22 +311,16 @@ function drawerStaysFor(path) {
   return (mode === "dock" || mode === "float") && window.tabHistory?.tabOf(new URL(path, location.href).pathname) === "bible";
 }
 
-// ── The tablet's popover and pin (ADR-097 §7) ──
-// A touch device opens the list as a popover under the element that opened it; the pin in its head makes it the right
-// panel the PC has. The pin shows on a touch device whose window is two columns wide (1180px, ADR-097 §4), so a pinned
-// list always stands beside the screen and never covers it. Being pinned is kept on the device (`bible-bookmark-pinned`,
-// not synced): below that width the pinned list opens as the popover again.
-let _pinned = window.appStorage.loadBookmarkPinned();
+// ── The popover below two columns (ADR-097 §7, ADR-105 §5) ──
+// Below the two-column width (1180px) the large layout opens the list as a popover under the element that opened it; at
+// that width or wider, the right panel beside the screen. Only the window's width decides, not the device: no pin (removed
+// 2026-12-24; its old `bible-bookmark-pinned` value is neither read nor written).
 /** The element the open list was opened from: the popover hangs under it. @type {HTMLElement | null} */
 let _anchor = null;
 
-/** Whether the pin shows: a touch device whose window is two columns wide (the large layout, 1180px or wider). */
-function pinShown() {
-  return isTwoColumn() && isTouchInput();
-}
 /** Whether the large layout opens the list as the popover now (asked by the overlay at each open and relayout). */
 function showsPopover() {
-  return isTouchInput() && !(_pinned && pinShown());
+  return !isTwoColumn();
 }
 /** Where the popover hangs: the element it was opened from while it is on screen, else the list button shown now. */
 function popoverAnchor() {
@@ -343,8 +336,8 @@ const drawerOverlay = createOverlay({
   ariaExpanded: ".title-bookmark-btn",   // 제목 줄의 북마크 목록 단추(ADR-096 §5)
   // The list buttons toggle the popover themselves (openBookmarkDrawer): their press is not a press outside it.
   outsideIgnore: ".title-bookmark-btn, .home-all",
-  // The large layout's floating right panel, which never covers the screen (ADR-097 §5), or on a touch device the popover
-  // under the button until the list is pinned (§7).
+  // The large layout's right panel beside the screen at two columns, or below that width the popover under the button
+  // (ADR-097 §7, ADR-105 §5). It never covers the screen.
   sidePanel: {
     cover: false,
     popover: showsPopover,
@@ -354,7 +347,6 @@ const drawerOverlay = createOverlay({
     // Crossing into or out of the small layout: the sheet locks the page, the panel frees it.
     onLayoutChange: () => {
       syncListClasses();
-      syncPinBtn();
       if (drawerOverlay.sideMode) unlockPage();
       else lockPage();
     },
@@ -364,7 +356,6 @@ const drawerOverlay = createOverlay({
   returnFocusFallback: () => visibleListBtn(),
   onOpen: () => {
     syncListClasses();
-    syncPinBtn();
     // The list is open, in any of its forms (bookmark-select.js gives focus back into it when the select mode ends).
     document.body.classList.add("bm-list-shown");
     if (_bookmarkDrawerCloseTimer) { clearTimeout(_bookmarkDrawerCloseTimer); _bookmarkDrawerCloseTimer = null; }
@@ -393,42 +384,19 @@ const drawerOverlay = createOverlay({
 });
 
 /**
- * 목록이 열린 동안 리본을 숨긴다(ADR-096 §1). 두 열의 패널은 본문 옆에 있으므로 그대로 둔다(ADR-097 §7). 두 열이 아닌 큰 화면의 패널과
- * 태블릿의 팝오버는 읽기 칸의 오른쪽 위를 덮어 리본과 겹친다.
+ * 목록이 열린 동안 리본을 숨긴다(ADR-096 §1). 두 열의 패널은 본문 옆에 있으므로 그대로 둔다(ADR-097 §7). 두 열이 아닌 큰 화면의
+ * 팝오버는 읽기 칸의 오른쪽 위를 덮어 리본과 겹친다.
  */
 function syncListClasses() {
   document.body.classList.toggle("bm-list-open", drawerOverlay.sideMode !== "dock");
 }
 
-/** The pin shows where it can be used, and says whether the list is pinned (`aria-pressed`). */
-function syncPinBtn() {
-  $bmPinBtn.hidden = !pinShown();
-  $bmPinBtn.setAttribute("aria-pressed", _pinned ? "true" : "false");
-}
-
-// Pinning makes the popover the right panel where it stands, and unpinning the popover under the button again: what is
-// in the list stays (the scroll, the open folders, the select mode), and focus stays on the pin. The reader asked for it,
-// so the panel comes in and the screen moves as on an open (ADR-097 §11).
-$bmPinBtn.addEventListener("click", () => {
-  _pinned = !_pinned;
-  window.appStorage.saveBookmarkPinned(_pinned);
-  syncPinBtn();
-  drawerOverlay.relayout({ animate: true });
+// Turning a tablet across 1180px, or resizing a window across it, sets the open list's form again at once (ADR-097 §6).
+window.matchMedia(TWO_COLUMN_QUERY).addEventListener?.("change", () => {
+  if (!drawerOverlay.isOpen) return;
+  drawerOverlay.relayout();
   syncListClasses();
 });
-
-syncPinBtn();
-
-// Turning a tablet across 1180px, or a pointer that becomes or stops being touch (a Windows laptop folded into a tablet),
-// sets the open list's form again at once, and the pin shows or hides.
-for (const q of [TWO_COLUMN_QUERY, TOUCH_INPUT_QUERY]) {
-  window.matchMedia(q).addEventListener?.("change", () => {
-    syncPinBtn();
-    if (!drawerOverlay.isOpen) return;
-    drawerOverlay.relayout();
-    syncListClasses();
-  });
-}
 
 /** The chapter the open list was opened on (its menu's 「절 선택」 needs it), or null. */
 /** @type {{ bookId: string, chapter: number } | null} */

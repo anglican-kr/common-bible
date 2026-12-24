@@ -79,9 +79,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * @typedef {Object} SidePanelOptions
    * @property {boolean | (() => boolean)} [cover]  Whether the panel dims and blocks the screen when there are no two columns.
    * @property {(() => boolean) | null} [asSheet]  True where the large layout opens it as its bottom sheet after all (the
-   *   citations on a tablet held upright, ADR-097 §5). Asked again when the window turns.
+   *   citations below two columns, ADR-097 §5, ADR-105 §5). Asked again when the window changes.
    * @property {(() => boolean) | null} [popover]  True where the large layout opens it as a popover under the element that
-   *   opened it instead (the tablet's bookmark list until it is pinned, ADR-097 §7): it covers nothing, moves nothing, is a
+   *   opened it instead (the bookmark list below two columns, ADR-097 §7, ADR-105 §5): it covers nothing, moves nothing, is a
    *   named region, and a press outside it closes it. Asked at each open and when the mode is set again.
    * @property {(() => (HTMLElement | null)) | null} [anchor]  The popover hangs under this element (its right edge on the
    *   element's); without one, or when it is not on screen, where a floating panel's top stands.
@@ -206,7 +206,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   }
   let _openCounter = 0;
 
-  /** @param {SidePanelMode | null} mode  whether a panel in that mode stands in a column (not the tablet's popover) */
+  /** @param {SidePanelMode | null} mode  whether a panel in that mode stands in a column (not the bookmark popover) */
   function takesColumn(mode) {
     return !!mode && mode !== "popover";
   }
@@ -294,7 +294,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     if ((s[id] ?? "right") === side) return;
     s[id] = side;
     window.appStorage?.savePanelSide?.(id, side);
-    // The buttons first: the tablet's popover hangs from the list button where it now stands.
+    // The buttons first: the bookmark popover hangs from the list button where it now stands.
     updateDockRoot();
     const entry = _overlayRegistry.find((e) => e.dock?.id === id && e.panel.isConnected && e.controller.isOpen);
     if (!entry) return;
@@ -327,7 +327,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   const _escNone = /** @type {HTMLElement} */ (/** @type {unknown} */ ({}));
   window.addEventListener?.("keydown", (e) => {
     if (e.key !== "Escape") return;
-    // The choice is this key's alone: a later call of a panel's close (a button that closes the profile editor) is not.
+    // The choice is this key's alone: a later call of a panel's close (a button in another layer that closes it) is not.
     setTimeout(() => { _escChoice = null; }, 0);
     const cols = columnEntries();
     if (cols.length < 2) { _escChoice = null; return; }
@@ -528,7 +528,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     /** @type {SidePanelMode | null} */
     let _sideMode = null;
     const dock = sidePanel?.dock ?? null;
-    /** The side it stands on while it has a mode (ADR-104 §2): "left" only docked, or as the tablet's popover of a panel
+    /** The side it stands on while it has a mode (ADR-104 §2): "left" only docked, or as the bookmark popover of a panel
      * placed left (then the side its button is on). @type {"left" | "right"} */
     let _side = "right";
     /** When it was opened, against the other panels: where two no longer fit, the one opened first closes (ADR-104 §2). */
@@ -671,7 +671,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
     /**
      * The handle in the head (ADR-104 §4): made at the first open, shown only where the panel can stand on either side — two
-     * columns, docked or the tablet's popover, and not while the PC's docked player holds the right column of a window too
+     * columns, docked or the bookmark popover, and not while the PC's docked player holds the right column of a window too
      * narrow for both (§8).
      */
     function syncHandle() {
@@ -739,7 +739,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       // One panel a side (ADR-104 §2): a panel that takes a column closes the one on its side, and the other side's too where
       // the window does not hold both. Popovers and panels close each other as before.
       // A popover that is not a right panel (`popover`, the chapter picker under the title button) and a right panel shown as a
-      // popover (the tablet's bookmark popover, the 글자 popover) do not hang together (issue #1142): opening one closes the
+      // popover (the bookmark popover, the 글자 popover) do not hang together (issue #1142): opening one closes the
       // other, focus left where it is, as a press outside it would. Two right panels shown as popovers close each other below.
       if (isPopover()) {
         for (const entry of _overlayRegistry) {
