@@ -1347,6 +1347,8 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
+        // The 글자 popover hangs over the sheet's panel: app.js closes it first, the sheet on the next Escape (ADR-101 §6)
+        if (window.typePopoverOpen?.()) return;
         const sheet = document.getElementById("cite-sheet");
         if (sheet && !sheet.hidden) {
           e.stopPropagation();
