@@ -352,19 +352,110 @@ def test_휴대폰의_글자_시트는_내용만큼의_높이다(browser):
     ctx.close()
 
 
-def test_큰_화면의_글자_패널은_떠_있는_오른쪽_패널이고_Esc로_닫는다(browser):
-    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
-    ctx.add_init_script(CLEAR_APP_STORAGE)
+_POPOVER = """() => { const t = document.getElementById('type-sheet'), b = document.querySelector('#page-title .title-type-btn');
+  const tr = t.getBoundingClientRect(), br = b.getBoundingClientRect(), root = document.documentElement, a = document.activeElement;
+  return { open: !t.hidden && !t.classList.contains('type-sheet-closing'), mode: t.dataset.sideMode ?? null, role: t.getAttribute('role'),
+    right: Math.round(tr.right - br.right), gap: Math.round(tr.top - br.bottom), w: Math.round(tr.width), h: Math.round(tr.height),
+    // 8px under the button, or right under the top bar where the bar reaches lower (the lectionary's tab row, overlay.js `placePopover`)
+    under: Math.round(tr.top - Math.max(br.bottom + 8, parseFloat(getComputedStyle(root).getPropertyValue('--top-bar-h')) || 0)),
+    bodyH: Math.round(document.getElementById('type-sheet-body').scrollHeight), room: Math.round(innerHeight - tr.top),
+    docked: root.classList.contains('side-docked'), aside: root.classList.contains('side-aside'),
+    scrim: !!document.querySelector('.side-panel-scrim:not([hidden])'), expanded: b.getAttribute('aria-expanded'),
+    focus: a ? (a.id || a.className) : null }; }"""
+
+
+def _open_large(browser, path, viewport, store=""):
+    ctx = browser.new_context(viewport=viewport)
+    ctx.add_init_script(CLEAR_APP_STORAGE + store)
     page = ctx.new_page()
-    page.goto(f"{BASE}/ps/23")
+    page.goto(f"{BASE}{path}")
     wait_app_ready(page)
-    page.locator("#page-title > .title-type-btn").click()
-    sheet = page.locator("#type-sheet")
-    sheet.wait_for(state="visible")
-    assert sheet.get_attribute("data-side-mode") in ("float", "dock")
-    assert page.locator(".side-panel-scrim:visible").count() == 0
+    page.wait_for_selector("#page-title .title-type-btn")
+    page.locator("#page-title .title-type-btn").click()
+    page.wait_for_function("() => document.activeElement?.id === 'type-sheet-close'")
+    page.wait_for_timeout(300)   # the popover's entry ends
+    return ctx, page
+
+
+@pytest.mark.parametrize("viewport", [{"width": 1280, "height": 800}, {"width": 1024, "height": 768}, {"width": 820, "height": 1180}],
+                         ids=["pc-two-columns", "pc-narrow", "tablet-upright"])
+def test_큰_화면의_글자_패널은_글자_단추_아래의_팝오버이고_Esc로_닫는다(browser, viewport):
+    """큰 화면에서는 창의 폭과 상관없이 글자 단추 아래의 팝오버다(ADR-101 §6, 이슈 #1110). 단추 아래 8px에 오른쪽 끝을 단추에 맞추고, 폭은
+    기본 글자 크기에서 368px, 높이는 내용만큼이다. 본문을 밀지 않고 두 열도 만들지 않으며 뒤를 덮지 않는다. 이름 「글자」의 영역이고 Esc로
+    닫으면 초점이 글자 단추로 돌아간다."""
+    ctx, page = _open_large(browser, "/ps/23", viewport)
+    st = page.evaluate(_POPOVER)
+    assert st["open"] and st["mode"] == "popover" and st["role"] == "region", st
+    assert st["right"] == 0 and st["gap"] == 8 and st["w"] == 368, st
+    assert st["h"] < st["room"] - 12, st   # as tall as its rows, not down to the window's bottom
+    assert not st["docked"] and not st["aside"] and not st["scrim"], st
+    assert st["expanded"] == "true" and page.locator("#type-sheet").get_attribute("aria-labelledby") == "type-sheet-title"
     page.keyboard.press("Escape")
-    sheet.wait_for(state="hidden")
+    page.locator("#type-sheet").wait_for(state="hidden")
+    assert page.evaluate("() => document.activeElement.classList.contains('title-type-btn')")
+    ctx.close()
+
+
+def test_글자_팝오버는_바깥을_누르거나_단추를_다시_누르면_닫힌다(browser):
+    """바깥 누르기와 글자 단추를 다시 누르는 것이 팝오버를 닫는다(ADR-101 §6). 본문의 글을 누른 것은 초점을 옮기지 않아 초점이 글자 단추로
+    돌아온다. 위 막대의 검색 창을 누르면 초점은 검색 창에 남는다(ADR-097 §9)."""
+    ctx, page = _open_large(browser, "/gen/1", {"width": 1280, "height": 800})
+    page.mouse.click(300, 500)
+    page.locator("#type-sheet").wait_for(state="hidden")
+    assert page.evaluate("() => document.activeElement.classList.contains('title-type-btn')")
+    page.locator("#page-title .title-type-btn").click()
+    page.wait_for_selector("#type-sheet:not([hidden])")
+    page.wait_for_timeout(300)
+    page.locator("#page-title .title-type-btn").click()
+    page.locator("#type-sheet").wait_for(state="hidden")
+    page.locator("#page-title .title-type-btn").click()
+    page.wait_for_function("() => document.activeElement?.id === 'type-sheet-close'")
+    page.wait_for_timeout(300)
+    page.locator("#search-input").click()
+    page.locator("#type-sheet").wait_for(state="hidden")
+    assert page.evaluate("() => document.activeElement.id") == "search-input"
+    ctx.close()
+
+
+@pytest.mark.parametrize("path", ["/gen/1", "/lectionary/2026-12-25"])
+def test_글자_팝오버는_글자_크기와_글꼴과_테마를_바꿔도_열린_채_단추_아래에_있다(browser, path):
+    """팝오버에서 글자 크기, 본문 글꼴, 화면 글꼴, 테마를 바꾸면 제목 줄을 다시 잰다. 팝오버는 닫히지 않고 글자 단추 아래 8px, 오른쪽 끝을
+    단추에 맞춘 자리에 있다(ADR-101 §6). 전례독서는 탭 줄까지가 상단 바라 그 바로 아래다. 폭은 글자 크기를 따라 넓어져 네 줄이 한 줄씩 선다."""
+    ctx, page = _open_large(browser, path, {"width": 1280, "height": 800})
+    sheet = page.locator("#type-sheet")
+    for _ in range(3):
+        sheet.get_by_role("button", name="글자 크게").click()
+        page.wait_for_timeout(500)
+        st = page.evaluate(_POPOVER)
+        assert st["open"] and st["right"] == 0 and st["under"] == 0, st
+    assert page.evaluate(_POPOVER)["w"] == 464   # 16rem + 80px at the 24px root
+    rows = page.evaluate("""() => [...document.querySelectorAll('#type-sheet .settings-row')].map((r) => {
+      const [name, control] = r.children; return Math.abs(name.getBoundingClientRect().top - control.getBoundingClientRect().top) < 20; })""")
+    assert rows == [True] * 4, rows
+    for label in ("본문 글꼴", "화면 글꼴"):
+        sheet.get_by_label(label, exact=True).select_option(index=1)
+        page.wait_for_timeout(500)
+        st = page.evaluate(_POPOVER)
+        assert st["open"] and st["right"] == 0 and st["under"] == 0, (label, st)
+    sheet.get_by_role("button", name="다크").click()
+    page.wait_for_timeout(300)
+    st = page.evaluate(_POPOVER)
+    assert st["open"] and st["right"] == 0 and st["under"] == 0, st
+    ctx.close()
+
+
+def test_창이_휴대폰_배치가_되면_글자_팝오버는_시트가_되고_다시_팝오버가_된다(browser):
+    """열린 채 창이 작은 화면이 되면 닫지 않고 시트가 되고, 큰 화면으로 돌아오면 다시 단추 아래의 팝오버다. 바뀔 때 들어오는 움직임은 없다."""
+    ctx, page = _open_large(browser, "/gen/1", {"width": 1024, "height": 768})
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_timeout(300)
+    st = page.evaluate(_POPOVER)
+    assert st["open"] and st["mode"] is None, st
+    page.set_viewport_size({"width": 1024, "height": 768})
+    page.wait_for_timeout(300)
+    st = page.evaluate(_POPOVER)
+    assert st["open"] and st["mode"] == "popover" and st["right"] == 0 and st["gap"] == 8, st
+    assert page.evaluate("() => document.getElementById('type-sheet').getAnimations().length") == 0
     ctx.close()
 
 
@@ -571,9 +662,10 @@ _PANELS = """() => { const d = document.getElementById('bookmark-drawer'), t = d
 
 
 @pytest.mark.parametrize("width, height, pinned", [(1133, 744, False), (1180, 820, True)], ids=["popover", "pinned"])
-def test_글자_패널을_열면_북마크_팝오버나_고정한_패널이_닫히고_포커스는_글자_패널로_간다(browser, width, height, pinned):
-    """오른쪽 패널은 하나만 열린다(ADR-097 §3, §7). 태블릿의 북마크 팝오버나 고정한 북마크 패널이 열린 채 글자 단추를 누르면 북마크는 닫히고
-    포커스는 글자 패널의 닫기로 간다. 닫히는 동안 글자 패널은 눌리지 않고, 닫히면 포커스는 글자 단추로 돌아온다."""
+def test_글자_팝오버는_고정한_북마크_패널을_두고_그_위에_뜨고_북마크_팝오버는_바깥_누르기로_닫힌다(browser, width, height, pinned):
+    """글자 팝오버는 오른쪽 열에 서지 않아 열린 오른쪽 패널을 닫지 않고 그 위에 뜬다(ADR-101 §6). 고정한 북마크 패널은 그대로 열려 있다.
+    태블릿의 북마크 팝오버는 글자 단추를 누르는 것이 바깥 누르기라 닫힌다. 포커스는 글자 팝오버의 닫기로 간다. 닫히는 동안 글자 팝오버는
+    눌리지 않고, 닫히면 포커스는 글자 단추로 돌아온다."""
     ctx = browser.new_context(viewport={"width": width, "height": height}, has_touch=True, is_mobile=True)
     ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-cite-coachmark-seen', '1');"
                         + ("localStorage.setItem('bible-bookmark-pinned', '1');" if pinned else ""))
@@ -590,15 +682,29 @@ def test_글자_패널을_열면_북마크_팝오버나_고정한_패널이_닫�
     assert mode == ("dock" if pinned else "popover"), mode
     page.click("#page-title .title-type-btn")
     page.wait_for_function("() => document.activeElement && document.activeElement.id === 'type-sheet-close'")
-    page.wait_for_timeout(400)
-    assert page.evaluate(_PANELS) == {"drawer": False, "type": True, "focus": "type-sheet-close"}
+    page.wait_for_timeout(450)
+    assert page.evaluate(_PANELS) == {"drawer": pinned, "type": True, "focus": "type-sheet-close"}
+    # Over the docked panel: the popover is what a press at its middle reaches
+    on_top = page.evaluate("""() => { const r = document.getElementById('type-sheet').getBoundingClientRect();
+      return document.getElementById('type-sheet').contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }""")
+    assert on_top
     page.click("#type-sheet-close")
     closing = page.evaluate("() => { const t = document.getElementById('type-sheet'); return [t.inert, getComputedStyle(t).pointerEvents]; }")
     assert closing == [True, "none"], closing
     page.wait_for_selector("#type-sheet", state="hidden")
     assert page.evaluate("() => document.activeElement.classList.contains('title-type-btn')")
+    assert page.evaluate(_PANELS)["drawer"] == pinned
     ctx.close()
 
+
+def test_글자_팝오버가_열린_채_오른쪽_패널을_열면_팝오버가_닫힌다(browser):
+    """오른쪽 패널을 열면 글자 팝오버는 닫힌다(ADR-101 §6). 키보드로 북마크 목록 단추를 눌러도 같다(바깥 누르기가 없다)."""
+    ctx, page = _open_large(browser, "/gen/1", {"width": 1280, "height": 800})
+    page.locator("#page-title .title-bookmark-btn").focus()
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#bookmark-drawer[data-side-mode='dock']:not([hidden])")
+    page.locator("#type-sheet").wait_for(state="hidden")
+    ctx.close()
 
 
 def _open_type_panel_with_audio(browser, viewport, touch):
@@ -632,12 +738,12 @@ def _space_plays(page):
     return page.evaluate("() => window.__audio.paused") is False
 
 
-@pytest.mark.parametrize("viewport, mode", [({"width": 1280, "height": 800}, "dock"), ({"width": 1024, "height": 768}, "float")])
-def test_큰_화면에서_글자_패널이_열린_채_단축키가_동작하고_패널은_열린_채로_있다(browser, viewport, mode):
+@pytest.mark.parametrize("viewport", [{"width": 1280, "height": 800}, {"width": 1024, "height": 768}])
+def test_큰_화면에서_글자_패널이_열린_채_단축키가_동작하고_패널은_열린_채로_있다(browser, viewport):
     """글자 패널은 뒤를 막지 않는다(`modal: false`, ADR-101 §6). 열린 채 「/」는 위 막대의 검색 창으로, 「?」는 검색 방법으로 간다. 패널
     안의 단추에 포커스가 있어도 「/」가 동작한다. 스페이스 키는 재생을 바꾼다. 그동안 패널은 열린 채로 있다(ADR-091 §8, #1065)."""
     ctx, page = _open_type_panel_with_audio(browser, viewport, False)
-    assert page.locator("#type-sheet").get_attribute("data-side-mode") == mode
+    assert page.locator("#type-sheet").get_attribute("data-side-mode") == "popover"
     for key, row in (("/", ".search-book-row"), ("?", ".search-guide-head")):
         page.evaluate("() => document.activeElement?.blur()")
         page.locator("body").press(key)
