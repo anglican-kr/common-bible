@@ -117,7 +117,7 @@ function releasePlace() {
  * Draw a role in a font. Online it switches at once and downloads in the background (사용자 결정 2026-12-23: the picker
  * does not wait); the reading place is held from before the switch until the download is in (or `LOAD_WAIT_MS` passed),
  * so the text the new font rewraps stays where it was. Offline a sliced font stays off, and a file font is drawn only
- * when every weight the role needs is kept (ADR-101 §4). Also the path for a font another device chose (sync).
+ * when every weight the role needs is kept (ADR-101 §4).
  * @param {FontRole} role @param {FontChoice} font
  * @returns {Promise<void>}
  */
@@ -154,7 +154,7 @@ async function applyFont(role, font) {
 }
 
 /**
- * The user picked a font: save it (and sync it) and draw it.
+ * The user picked a font: save it on this device (not synced, ADR-101 §8) and draw it.
  * @param {FontRole} role @param {string} id
  * @returns {Promise<void>}
  */
@@ -333,9 +333,6 @@ function prefetchScreenSlices() {
   books.catch(() => null).then((data) => document.fonts.load(spec, charsOf(UI_CHARS + (data ? JSON.stringify(data) : ""))))
     .catch(() => { /* only a head start */ });
 }
-
-/** Sync: a font another device chose (state-machine.js). @param {FontRole} role @param {string} id */
-window.applyFontChoice = (role, id) => { applyFont(role, window.fontCatalog.fontFor(role, id)); };
 
 export {
   OFFLINE_NOTE, ROLE_WEIGHTS, BODY_FONT_WAIT_MS, UI_CHARS, fontList, offlineNoteFor, chooseFont, applyFont, initFonts, dropUnchosenFontFiles,
