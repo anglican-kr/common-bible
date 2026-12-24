@@ -65,6 +65,7 @@ HIG 3대 테마를 본 앱 맥락으로 옮기면 다음과 같다.
 | `--accent` | `#3a3a42` | `#b8b8c2` | UI 강조(버튼, 링크, 활성, 포커스). **고정 중립 차콜이며 절기가 바뀌어도 변하지 않는다** |
 | `--accent-light` | `#56565f` | `#cecdd7` | 강조 변형(고정) |
 | `--border` | `#e6e1d9` | `#403f48` | 구분선, 테두리 |
+| `--rule-fade` | `--border` | `--border` | 양 끝 20%가 투명해지는 `--border` 1px 선의 바탕(`linear-gradient`). 제목 표시줄 아래의 선(`#app-header::after`)과 그 모양을 따른 선이 모두 이 토큰을 쓴다 |
 | `--rubric` | `#a3402c` | `#dc8c77` | **루브릭 색**. 읽는 글의 표지와 지시문에만 쓴다(아래 「루브릭 색」) |
 | `--solid` / `--on-solid` | `#2a2520` / `#faf8f5` | `#d9d4cc` / `#232229` | 채움 단추의 바탕과 그 위의 글자. 오디오 재생 단추 둘과 라이트의 홈 기도 단추에 쓴다. 다크의 홈 기도 단추는 반투명이다(§7 「홈」) |
 | `--selected-tint` | `--text` 8% | `--text` 8% | 고른 탭 뒤의 원(작은 화면)과 알약(큰 화면) |
@@ -356,7 +357,7 @@ HIG의 절제된 깊이 표현이다. 라이트 기준 값이며, **다크에서
 | 구분 탭 | `#division-tabs-slot`, `.top-tabs`, `.top-tab`, `.book-filter-tabs`, `.book-filter-tab` | 성서 목록의 구분 탭과 검색의 책 선택 시트의 탭은 아래 「전례독서 탭 줄」과 같은 모양이다(사용자 결정 2026-12-02). 성서 목록의 탭은 상단 바의 맨 아래 줄(`#division-tabs-slot`)이고 주소를 바꾸는 링크다. 큰 화면의 이어 읽기 배너는 헤더와 탭 줄 사이에 있다. 시트의 탭은 시트 머리 아래의 줄이고, 시트 안에서 책을 바꿔 보이는 단추다(`role="tab"`). 고른 책이 있는 시트의 탭은 이름 뒤에 권수를 `--accent`로 보인다 | ADR-024, ADR-033, ADR-060 |
 | 장 고르기 패널 | `.chapter-popover`, `.popover-grid`, `.popover-item`, `.picker-books`, `.picker-book`, `.title-pick-chip` | 모든 화면에서 제목 아래로 내려오는 창 폭의 패널(`.drop-panel`)이고 아래 끝에 양 끝까지 이어지는 선이 있고, 패널이 열린 동안 바탕(`.drop-backing`)이 아래로 `--shadow-3`를 드리운다. 격자 카드는 휴대폰 6칸, 큰 화면 12칸(2.875rem), 창 폭 1180px 이상 20칸. 열린 동안 제목은 날짜 고르기의 해와 달 단추와 같은 두 단추(`--selected-tint`, 누른 것은 `--accent` 채움)와 위로 향한 꺾쇠의 닫기 단추. 큰 화면은 8px 위에서 내려오며 나타나고 같은 길로 사라진다(옮기기와 투명도, 시간과 곡선은 팝오버의 `--popover-in-*`, `--popover-out-*`). 책의 칸은 짧은 이름, 휴대폰은 구분 탭과 다섯 칸, 외경은 `#8a5a1c`(다크 `#d9a86a`) | ADR-024, ADR-099 §3 |
 | 장 화면의 ‹ › | `.title-step` | 캘린더와 전례독서의 ‹ ›와 같은 그림과 44px 원형(`--accent`). 휴대폰은 장 이름 바로 오른쪽, 큰 화면은 제목 줄의 장 이름 앞뒤. 갈 곳이 없으면 자리만 둔다 | ADR-099 §1 |
-| 마지막으로 읽은 때 | `.chapter-last-read` | 본문 아래 오른쪽, `--font-sm`, `--text-secondary` | ADR-099 §4 |
+| 마지막으로 읽은 때 | `.chapter-last-read` | 본문 아래 오른쪽, `--font-ui`, `--font-sm`, `--text-secondary`. 위에 읽기 칸 폭의 `--rule-fade` 1px 선(`::before`)을 두고, 본문의 마지막 줄과 선 사이는 `--space-4`, 선과 글 사이는 `--space-3`이다. 줄이 없으면 선도 없다 | ADR-099 §4 |
 | 성서 목록의 묶음 | `.book-group`, `.book-group-head`, `.book-sub-head`, `.book-list a.is-deutero` | 휴대폰은 구분 탭이 고른 묶음만, 큰 화면은 머리(이름 `--font-md` 700, 권수 `--text-secondary`)와 함께 모두. 창 폭 1180px 이상은 두 열 | ADR-099 §5 |
 | 내려오는 패널 | `.drop-panel`, `.drop-backing`, `.drop-closing`, `html.drop-push` | 작은 화면의 달력과 모든 화면의 장 고르기 패널이 함께 쓴다. 상단 바 아래에서 펼쳐지고 화면을 밀어 낸다(`drop-panel.js`). 아래 끝의 선은 양 끝이 투명해지고 그림자는 없다(장 고르기 패널만 다르다) | ADR-058 §3, ADR-062 §6 |
 | 바텀 시트 / 사이드 패널 | `#cite-sheet`, `#bookmark-drawer`, `.book-filter-sheet`, `#audio-sheet`, `#propers-sheet`, `.sheet-close` | 작은 화면: 하단 시트(상단 `--radius-xl`, `--shadow-sheet`, 핸들, 높이 드래그 리사이즈, 안전 영역). 놓은 높이가 화면의 30%보다 낮으면 30%로 돌아오고 20%보다 낮으면 닫힌다. 책 선택 시트만 칩 두 줄과 「적용」 단추가 보이는 높이로 돌아오고(ADR-033), 플레이어 시트는 내용 높이로 돌아온다(ADR-073 §5). 큰 화면: 떠 있는 오른쪽 패널(`.side-panel`, 위 「큰 화면의 상단 바, 제목 줄, 오른쪽 패널」). 플레이어 시트는 큰 화면에서 플레이어 자체가 된다(아래 「큰 화면의 플레이어」, ADR-100). 머리의 오른쪽 끝에 「닫기」 글자 단추(`.sheet-close`)를 둔다(「시트 vs 모달」) | ADR-022·032·097 |
