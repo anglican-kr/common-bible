@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/week-line-rule-fade-1172
+pr: 1178
 title: "style: 이번 주 줄 위의 가는 선의 양 끝을 투명하게"
 ---
 
