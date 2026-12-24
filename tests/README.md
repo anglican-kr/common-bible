@@ -128,7 +128,7 @@ npx tsc -p tsconfig.worker.json --noEmit   # 검색 워커(Web Worker — 다른
 
 ```bash
 # 1. 의존성(최초 1회)
-pip install pytest-playwright && playwright install chromium
+pip install pytest-playwright pillow && playwright install chromium   # Pillow는 test_book_list.py가 선의 픽셀을 잰다
 
 # 2. 개발 서버(별도 터미널) — SPA-aware 서버여야 History API 경로가 동작
 python3 scripts/serve.py 8080
