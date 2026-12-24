@@ -322,6 +322,7 @@ def test_large_screen_menu_opens_the_settings_popover_below_the_profile_button(b
         page.locator(BAR_BTN).click()
         page.locator(MENU).wait_for(state="visible")
         assert page.locator(".profile-menu-scrim").is_hidden()
+        assert all(gap >= 12 for gap in page.evaluate(ITEM_GAPS)), page.evaluate(ITEM_GAPS)   # #1171
         page.locator(f"{MENU} .profile-menu-item[href='/settings']").click()
         pop = page.locator(".settings-popover")
         pop.wait_for(state="visible")

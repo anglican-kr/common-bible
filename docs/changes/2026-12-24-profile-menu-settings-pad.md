@@ -26,4 +26,8 @@ title: "style: 프로필 메뉴 「설정」 줄의 위아래 여백"
 
 - `DESIGN.md`: 「프로필 메뉴」 줄에 줄 묶음(`.profile-menu-items`)의 위아래 여백
 
+## 리뷰 반영
+
+- 1회차(`/code-review high`): 사소한 지적 둘을 고쳤다. 큰 화면 팝오버의 시험(`test_large_screen_menu_opens_the_settings_popover_below_the_profile_button`)에도 줄 묶음의 위아래 간격 검사를 더했고(휴대폰과 같은 규칙이라도 큰 화면만 바꾸는 규칙이 생기면 걸리도록), `DESIGN.md`가 「머리와 저작권 줄처럼」이라 같은 간격으로 읽히던 것을 「12px 이상」과 잰 값으로 고쳤다. 고친 세 시험이 통과했다.
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
