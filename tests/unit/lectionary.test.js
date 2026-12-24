@@ -23,7 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadAppHelpers, SEASON_BLOCK } from "./harness.js";
 // 화면 모델이 쓰는 공용 도우미. 손으로 옮긴 사본 대신 진짜 helpers.js의 것을 한 번만 받는다.
-const { isFormerNorthChurch } = loadAppHelpers();
+const { isFormerNorthChurch, verseRuns } = loadAppHelpers();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "../..");
@@ -44,7 +44,7 @@ function load() {
   const ctx = {
     Object, Array, Set, Map, String, Number, Boolean, Math, JSON, console, Error,
     parseInt, isNaN, Date, NaN, URLSearchParams,
-    isFormerNorthChurch,
+    isFormerNorthChurch, verseRuns,
   };
   vm.createContext(ctx);
   // 엔진 모듈 상태는 블록 밖에 있어 prelude 로 재선언한다(설계서 §3.3).
@@ -2209,4 +2209,68 @@ test("withEucharistForm: 이 화면과 검색 결과(search.js)의 두 도우미
   }
   assert.strictEqual(ctx.withEucharistForm("/lectionary/2027-01-06", "readings"), "/lectionary/2027-01-06");
   assert.strictEqual(ctx.withEucharistForm("/lectionary/d/x?from=2027-03-21", "readings"), "/lectionary/d/x?from=2027-03-21");
+});
+
+// ── 발췌가 건너뛴 자리의 토막(ADR-038 §3 「독서 렌더」, #1097) ─────────────────
+
+/**
+ * 장 하나의 절 목록(장 JSON의 차례)과 그 장에서 고른 절. `numbers`의 항목은 번호나 절 객체다. `picked`는 고른 절의 번호(같은 번호가 둘이면
+ * 차례대로)이고, `halves`는 글의 `data-halves`(「35b」)다.
+ */
+function gapPicks(chapter, numbers, picked, { halves = "", spec = "" } = {}) {
+  const verses = numbers.map((n) => (typeof n === "number" ? { number: n } : n));
+  const article = { dataset: { halves } };
+  const used = new Set();
+  return picked.map((n) => {
+    const verse = verses.find((v) => v.number === n && !used.has(v));
+    used.add(verse);
+    return { chapter, verses, verse, spec, lines: [], article };
+  });
+}
+const upTo = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+
+test("excerptGapRuns: 절을 건너뛴 자리에서 나눈다 — 말라 3:1-4, 23-24는 23절이 새 토막", () => {
+  same(ctx.excerptGapRuns(gapPicks(3, upTo(1, 24), [1, 2, 3, 4, 23, 24])), [[0, 1, 2, 3], [4, 5]]);
+});
+
+test("excerptGapRuns: 이 번역에 없는 절 번호는 건너뛴 절이 아니다 — 마르 9:43-48(44, 46이 없다)", () => {
+  same(ctx.excerptGapRuns(gapPicks(9, [42, 43, 45, 47, 48, 49], [43, 45, 47, 48])), [[0, 1, 2, 3]]);
+  // 병합 절(「12-13」)은 끝 번호까지 덮는다
+  same(ctx.excerptGapRuns(gapPicks(4, [11, { number: 12, range_end: 13 }, 14], [11, 12, 14])), [[0, 1, 2]]);
+});
+
+test("excerptGapRuns: 번역이 옮겨 적은 절은 번호로 본다 — 아모 5:6-7, 10-15는 10절 앞만 나눈다", () => {
+  // 공동번역은 6절과 7절 사이에 9, 8절을 적었다. 독서표는 6-7을 건너뛰지 않았고 8-9를 건너뛰었다
+  same(ctx.excerptGapRuns(gapPicks(5, [5, 6, 9, 8, 7, 10, 11], [6, 7, 10, 11])), [[0, 1], [2, 3]]);
+  // 번호가 뒤로 가는 자리(욥 31:24-40 — 38, 39, 40상이 8절 뒤에 있다)와 데이터의 반쪽 절 둘(이사 10:16ㄱ, 18ㄴ, 16ㄴ)은 이어진다
+  same(ctx.excerptGapRuns(gapPicks(31, [8, 38, 39, 40, 9, 23, 24, 25], [38, 39, 40, 24, 25])), [[0, 1, 2, 3, 4]]);
+  // 장 전체(「아모 5:1-17」)는 6절에서 9절로 번호가 뛰지만 7, 8절도 독서에 있다 — 건너뛴 절이 없다
+  same(ctx.excerptGapRuns(gapPicks(5, [5, 6, 9, 8, 7, 10], [5, 6, 9, 8, 7, 10])), [[0, 1, 2, 3, 4, 5]]);
+  // 욥 31:24-40은 37절에서 40하로 번호가 뛰지만 38, 39절은 앞에 보인다
+  same(ctx.excerptGapRuns(gapPicks(31, [8, 38, 39, 40, 9, 24, 37, 40], [38, 39, 40, 24, 37, 40])), [[0, 1, 2, 3, 4, 5]]);
+  same(ctx.excerptGapRuns(gapPicks(10, [15, 16, 18, 16, 17], [15, 16, 16])), [[0, 1, 2]]);
+});
+
+test("excerptGapRuns: 다니 3의 히브리 본문은 사이의 그리스어 추가 본문을 건너뛴 절로 보지 않는다", () => {
+  const verses = [22, 23, ...upTo(24, 90).map((n) => ({ number: n, lxx_only: true })), { number: 24, alt_ref: 91 }, { number: 25, alt_ref: 92 }];
+  same(ctx.excerptGapRuns(gapPicks(3, verses, [22, 23, 24], { spec: "19-30" })), [[0, 1, 2]]);
+  // 그리스어 체계(「3:25, 34-43」)에서는 그리스어 번호로 본다
+  same(ctx.excerptGapRuns(gapPicks(3, verses, [25, 34, 35], { spec: "25, 34-43" })), [[0], [1, 2]]);
+});
+
+test("excerptGapRuns: 장의 마지막 번호에서 다음 장의 첫 번호로 이어지면 한 토막, 아니면 나눈다", () => {
+  same(ctx.excerptGapRuns([...gapPicks(1, [1, 2, 3], [2, 3]), ...gapPicks(2, [1, 2], [1, 2])]), [[0, 1, 2, 3]]);   // 요나 1:1-2:2와 같은 경우
+  same(ctx.excerptGapRuns([...gapPicks(18, [14, 15, 16, 17], [14, 15, 16]), ...gapPicks(19, [1, 2], [1, 2])]), [[0, 1, 2], [3, 4]]);   // 지혜 18:14-16, 19:1-6
+  same(ctx.excerptGapRuns([...gapPicks(6, [21, 22], [21, 22]), ...gapPicks(7, [23, 24], [24])]), [[0, 1], [2]]);   // 창세 6:9-22, 7:24
+  same(ctx.excerptGapRuns([...gapPicks(4, [1, 2], [1, 2]), ...gapPicks(7, [1, 2], [1, 2])]), [[0, 1], [2, 3]]);   // 시편 4, 7
+});
+
+test("excerptGapRuns: 반절로 버린 글도 건너뛴 자리다 — 「하」는 토막의 시작, 「상」은 토막의 끝", () => {
+  same(ctx.excerptGapRuns(gapPicks(104, [33, 34, 35], [33, 34, 35], { halves: "35b" })), [[0, 1], [2]]);   // 시편 104:24-34, 35하
+  same(ctx.excerptGapRuns(gapPicks(56, [2, 3, 4, 5, 6], [2, 3, 6], { halves: "3a" })), [[0, 1], [2]]);   // 이사 56:1-2, 3상, 6-8
+  // 「12하-13, 20상」: 13과 20 사이만 나눈다. 첫 절의 하, 끝 절의 상은 나눌 자리가 아니다
+  same(ctx.excerptGapRuns(gapPicks(5, [11, 12, 13, 14, 19, 20, 21], [12, 13, 20], { halves: "12b,20a" })), [[0, 1], [2]]);
+  same(ctx.excerptGapRuns(gapPicks(45, [6, 7, 8], [6, 7, 8], { halves: "6b" })), [[0, 1, 2]]);   // 이사 45:6하-8
+  // 표에 경계가 없어 절 전체를 그린 반절(`data-halves`에 없다)은 나누지 않는다
+  same(ctx.excerptGapRuns(gapPicks(17, [11, 12, 13], [11, 12, 13])), [[0, 1, 2]]);
 });
