@@ -200,7 +200,7 @@ export type ReadingLogEntry = [t: number, bookId: string, chapter: number, d: nu
 
 // Reading progress in the sync document (설계 reading-progress §2). counts[device][bookId][i] is how many times chapter
 // i+1 was read on that device; partial[bookId][chapter] a stopped read; cheered how many whole-Bible reads were celebrated;
-// log one entry per counted read, with its time and duration.
+// log one entry per counted read, with its time and duration; offices the days a lectionary office was read on its day.
 export type ReadingRecord = {
   counts?: Record<string, Record<string, number[]>>;
   partial?: Record<string, Record<string, ReadingPartial>>;
@@ -208,6 +208,10 @@ export type ReadingRecord = {
   verses?: Record<string, Record<string, Record<string, number[]>>>;
   cheered?: number;
   log?: ReadingLogEntry[];
+  // offices["YYYY-MM-DD"] = the letters of the lectionary offices read that day on that day, each once in code point
+  // order: e 감사성찬례, m 아침기도, d 낮기도, v 저녁기도, c 밤기도 (ADR-103, 설계 office-days-week-line §4). Letters a later
+  // build adds are kept.
+  offices?: Record<string, string>;
   [key: string]: unknown;
 };
 

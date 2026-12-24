@@ -1290,6 +1290,170 @@ test("unknownReadingFields lists the fields this build does not know, and none f
   assert.deepEqual(plain(store.unknownReadingFields(progress(undefined))), []);
 });
 
+// ── 전례독서를 그날 읽은 기록 offices (ADR-103, 설계 office-days-week-line §6, §7) ──
+
+// A build before ADR-103: the same file with `offices` taken out of the known fields and of the merge, so it goes
+// through _copyUnknown as any field the build does not know.
+function loadOld() {
+  const before = SOURCE;
+  const known = '"cheered", "log", "offices"]';
+  const call = /\n  const offices = _mergeOffices\(_own\(L, "offices"\), _own\(R, "offices"\)\);\n  if \(Object.keys\(offices\).length\) out.offices = offices;/;
+  assert.ok(before.includes(known) && call.test(before), "the old build is made from the current source");
+  const oldSource = before.replace(known, '"cheered", "log"]').replace(call, "");
+  const win = {};
+  const ctx = { localStorage: makeLocalStorage({}), window: win, JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date,
+    console, Error, isNaN, parseInt, crypto: globalThis.crypto, Uint8Array };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(oldSource, ctx, { filename: "store-v2-old.js" });
+  return win.syncStoreV2;
+}
+
+const offices = (m) => plain(m).offices;
+
+test("offices: 같은 날 다른 기도는 글자의 합집합이고, 같은 글자는 하나다(§7의 1, 2)", () => {
+  const { store } = load();
+  assert.deepEqual(offices(store.mergeReading({ offices: { "2026-12-24": "m" } }, { offices: { "2026-12-24": "v" } })),
+    { "2026-12-24": "mv" });
+  assert.deepEqual(offices(store.mergeReading({ offices: { "2026-12-24": "m" } }, { offices: { "2026-12-24": "m" } })),
+    { "2026-12-24": "m" });
+  assert.deepEqual(offices(store.mergeReading(
+    { offices: { "2026-12-20": "e", "2026-12-24": "cm" } },
+    { offices: { "2026-12-21": "v", "2026-12-24": "ev" } },
+  )), { "2026-12-20": "e", "2026-12-21": "v", "2026-12-24": "cemv" });
+});
+
+test("offices: 값은 같은 글자를 하나로 하고 코드 포인트 순으로 정리한다 — 정리되지 않은 값(vm, mm)도", () => {
+  const { store } = load();
+  assert.deepEqual(offices(store.mergeReading({ offices: { "2026-12-24": "vm", "2026-12-23": "mm" } }, undefined)),
+    { "2026-12-23": "m", "2026-12-24": "mv" });
+  assert.deepEqual(offices(store.mergeReading({ offices: { "2026-12-24": "vmc" } }, { offices: { "2026-12-24": "edm" } })),
+    { "2026-12-24": "cdemv" });
+});
+
+test("offices: 이 버전이 모르는 소문자 글자는 나중 버전의 기도로 보고 남긴다", () => {
+  const { store } = load();
+  assert.deepEqual(offices(store.mergeReading({ offices: { "2026-12-24": "zm" } }, { offices: { "2026-12-24": "q" } })),
+    { "2026-12-24": "mqz" });
+});
+
+test("offices: 형식에 맞지 않는 키와 값은 버리고, 비면 키도 필드도 남기지 않는다(§7의 12)", () => {
+  const { store, ctx } = load();
+  const bad = JSON.parse(`{"offices": {
+    "2026-13-01": "m", "2026-1-1": "m", "2026-12-24T00:00": "m", "__proto__": "m", "constructor": "m", "toString": "m",
+    "2026-12-01": "", "2026-12-02": "M", "2026-12-03": 3, "2026-12-04": ["m"], "2026-12-05": {"m": 1}, "2026-12-06": null,
+    "2026-12-07": "m1", "2026-12-08": "${"a".repeat(27)}", "2026-12-09": "ev"
+  }}`);
+  const m = store.mergeReading(bad, undefined);
+  assert.deepEqual(plain(m.offices), { "2026-12-09": "ev" });
+  assert.equal(vm.runInContext("Object.getPrototypeOf({}).m", ctx), undefined, "__proto__ 키가 프로토타입에 새지 않는다");
+  assert.equal(Object.hasOwn(m.offices, "__proto__"), false);
+
+  const empty = store.mergeReading({ counts: { A: { gen: [1] } }, offices: { "2026-12-01": "", "x": "m" } }, { offices: {} });
+  assert.equal(Object.hasOwn(empty, "offices"), false);
+  for (const v of [null, "m", 3, ["2026-12-24"], true]) {
+    assert.equal(Object.hasOwn(store.mergeReading({ offices: v }, { counts: {} }), "offices"), false, JSON.stringify(v));
+  }
+  // 한쪽이 형식에 맞지 않는 필드여도 다른 쪽의 날짜는 남는다
+  assert.deepEqual(offices(store.mergeReading({ offices: "m" }, { offices: { "2026-12-24": "m" } })), { "2026-12-24": "m" });
+});
+
+test("offices: 사본 셋을 어떤 차례와 묶음으로 합쳐도 같고, 같은 사본을 두 번 합쳐도 같다(§6)", () => {
+  const { store } = load();
+  const copies = [
+    { offices: { "2026-12-20": "e", "2026-12-24": "m" } },
+    { offices: { "2026-12-24": "vz", "2026-12-21": "mm" } },
+    { offices: { "2026-12-24": "c", "2026-12-20": "d", "2026-13-01": "e" } },
+  ];
+  const want = { "2026-12-20": "de", "2026-12-21": "m", "2026-12-24": "cmvz" };
+  const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+  for (const [a, b, c] of orders) {
+    const left = store.mergeReading(store.mergeReading(copies[a], copies[b]), copies[c]);
+    const right = store.mergeReading(copies[a], store.mergeReading(copies[b], copies[c]));
+    assert.deepEqual(offices(left), want, `(${a}${b})${c}`);
+    assert.deepEqual(offices(right), want, `${a}(${b}${c})`);
+    // 키 순서까지 같아 두 기기가 같은 데이터 해시를 낸다
+    assert.equal(JSON.stringify(plain(left).offices), JSON.stringify(want));
+  }
+  const once = store.mergeReading(copies[0], copies[1]);
+  assert.deepEqual(plain(store.mergeReading(once, once)), plain(once));
+  assert.deepEqual(plain(store.mergeReading(once, copies[1])), plain(once));
+});
+
+test("offices: 두 기기가 몇 초 안에 함께 올려도 각자의 파일을 합치면 둘 다 남는다(§7의 3)", () => {
+  const { store } = load();
+  const here = doc({ reading: { offices: { "2026-12-24": "m" } } });
+  const fileA = doc({ reading: { offices: { "2026-12-24": "m" } } });
+  const fileB = doc({ reading: { offices: { "2026-12-24": "v" } } });
+  assert.deepEqual(plain(store.mergeAll(here, [fileA, fileB])).reading.offices, { "2026-12-24": "mv" });
+  assert.equal(store.dataHash(store.mergeAll(here, [fileB, fileA])), store.dataHash(store.mergeAll(here, [fileA, fileB])));
+});
+
+test("offices: 로그인하지 않고 쓰던 기기를 계정에 연결하면 날짜마다 합쳐진다(§7의 4)", () => {
+  const { store } = load();
+  const local = doc({ reading: { counts: { C: { gen: [1] } }, offices: { "2026-12-22": "e", "2026-12-24": "c" } } });
+  const account = [
+    doc({ reading: { offices: { "2026-12-20": "e", "2026-12-24": "m" } } }),
+    doc({ reading: { offices: { "2026-12-24": "v" } } }),
+  ];
+  assert.deepEqual(plain(store.mergeAll(local, account)).reading.offices,
+    { "2026-12-20": "e", "2026-12-22": "e", "2026-12-24": "cmv" });
+});
+
+test("offices: offices를 모르는 옛 버전이 하나를 통째로 고른 사본을 합쳐도 새 버전에서 날짜가 사라지지 않는다(§7의 5)", () => {
+  const { store } = load();
+  const old = loadOld();
+  const newA = { offices: { "2026-12-24": "m" } };
+  const newB = { offices: { "2026-12-20": "e", "2026-12-21": "v" } };
+  // 옛 버전 O는 두 사본 가운데 하나를 통째로 고른다(필드가 많은 쪽)
+  const oCopy = plain(old.mergeReading(newA, newB));
+  assert.deepEqual(oCopy.offices, newB.offices, "옛 병합은 하나를 고른다 — 12-24가 빠진다");
+  // 새 버전 기기는 O의 파일과 다른 새 버전 기기의 파일을 날짜마다 합친다
+  assert.deepEqual(offices(store.mergeReading(oCopy, newA)), { "2026-12-20": "e", "2026-12-21": "v", "2026-12-24": "m" });
+  assert.deepEqual(offices(store.mergeReading(newB, store.mergeReading(oCopy, newA))),
+    { "2026-12-20": "e", "2026-12-21": "v", "2026-12-24": "m" });
+  // 옛 버전은 이 필드를 모르는 필드로 세어, 이 필드가 든 기기의 파일을 정리하지 않는다(§7의 5-1)
+  assert.deepEqual(plain(old.unknownReadingFields(newA)), ["offices"]);
+});
+
+test("offices: 같은 기기 식별자의 두 사본(백업에서 복원)과 정리하며 옮겨 담는 사본도 합집합이다(§7의 8, 10)", () => {
+  const { store } = load();
+  const restored = doc({ deviceId: "A", reading: { offices: { "2026-12-01": "e" } } });
+  const original = doc({ deviceId: "A", reading: { offices: { "2026-12-01": "m", "2026-12-24": "v" } } });
+  assert.deepEqual(plain(store.mergeDocs(restored, original)).reading.offices, { "2026-12-01": "em", "2026-12-24": "v" });
+  // 정리하는 기기는 지울 파일을 자기 사본에 먼저 합친다: 고를 것이 없다
+  const own = doc({ reading: { offices: { "2026-12-24": "c" } } });
+  const retired = doc({ reading: { offices: { "2026-09-01": "e", "2026-12-24": "e" } } });
+  assert.deepEqual(plain(store.mergeDocs(own, retired)).reading.offices, { "2026-09-01": "e", "2026-12-24": "ce" });
+});
+
+test("offices: 병합은 시각을 비교하지 않는다 — 시계가 틀린 기기의 기록도 다른 기기의 기록을 지우지 않는다(§7의 7)", () => {
+  const { store } = load();
+  const wrong = doc({ lastRead: { v: "gen/1", _u: 9e12 }, reading: { offices: { "2027-12-24": "m" } } });
+  const right = doc({ lastRead: { v: "ex/1", _u: 1 }, reading: { offices: { "2026-12-24": "v" } } });
+  assert.deepEqual(plain(store.mergeDocs(wrong, right)).reading.offices, { "2026-12-24": "v", "2027-12-24": "m" });
+  assert.deepEqual(plain(store.mergeDocs(right, wrong)).reading.offices, { "2026-12-24": "v", "2027-12-24": "m" });
+});
+
+test("offices: unknownReadingFields는 offices를 모르는 필드로 세지 않는다 — verses와 함께 든 기록, progress 파일로도", () => {
+  const { store } = load();
+  assert.deepEqual(plain(store.unknownReadingFields({ offices: { "2026-12-24": "m" } })), []);
+  assert.deepEqual(plain(store.unknownReadingFields({
+    counts: {}, partial: {}, verses: { A: { gen: { 1: [31, 0, 0, 3] } } }, cheered: 1, log: [], offices: { "2026-12-24": "m" },
+  })), []);
+  const { files } = loadDriveFiles();
+  const reading = { counts: { A: { gen: [1] } }, log: [[1780000000, "gen", 1, 300]], offices: { "2026-12-24": "emv" } };
+  const progress = files.ownFiles(doc({ reading }), "A").find((f) => f.kind === "progress").data;
+  assert.deepEqual(plain(progress.offices), { "2026-12-24": "emv" }, "progress 파일에 offices가 든다");
+  assert.deepEqual(plain(store.unknownReadingFields(progress)), []);
+});
+
+test("offices: saveReading으로 저장한 값을 loadReading이 읽는다", () => {
+  const { store } = load();
+  assert.equal(store.saveReading({ offices: { "2026-12-24": "m" } }), "saved");
+  assert.deepEqual(plain(store.loadReading().offices), { "2026-12-24": "m" });
+});
+
 test("읽기 기록: sameReading은 키 순서와 상관없이 reading만 견준다", () => {
   const { store } = load();
   assert.equal(store.sameReading(doc(), doc()), true);

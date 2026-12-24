@@ -623,7 +623,8 @@ function saveProfileEntry(key, value) {
 // read beyond the chapter count, below), cheered (times the whole-Bible read was
 // celebrated), log (one entry per read: [t, bookId, chapter, d, place, units, n] since ADR-078 stage 2 — place 0 the chapter
 // screen, 1 audio, units the unit numbers newly read, n the chapter's units — and before it [t, bookId, chapter, d] or
-// [t, bookId, chapter, d, 1] for a chapter counted by audio; t is the UTC time in seconds, d the seconds it took) }
+// [t, bookId, chapter, d, 1] for a chapter counted by audio; t is the UTC time in seconds, d the seconds it took),
+// offices (per date "YYYY-MM-DD" the letters of the lectionary offices read that day on that day, ADR-103) }
 // (설계 §2, ADR-069 §2, ADR-078 §4).
 // The merge never lowers a count and never drops a log entry: a read made on any device stays. Every value is read as it would be from a
 // damaged file — own keys only, anything that is not a safe non-negative integer counts as 0 — since the document
@@ -847,8 +848,37 @@ function _mergeVerses(a, b, counts) {
   return out;
 }
 
+// Merged `offices` (ADR-103, 설계 office-days-week-line §6): per date the union of both sides' letters, each once, in
+// code point order. A key or value out of form (§4) is dropped; a date left with no letter, and a field left with no
+// date, are not kept. A union is commutative, associative and idempotent, so the device's state, every device's file and
+// sync.json give the same result in any order (ADR-081 §3). Letters this build does not know stay, as a later build's
+// offices. js/app/office-log.js holds the same two patterns (this file cannot import it) — keep them in step.
+const _OFFICE_DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const _OFFICE_VALUE_RE = /^[a-z]{1,26}$/;
+
+/** @param {unknown} a @param {unknown} b @returns {Record<string, string>} */
+function _mergeOffices(a, b) {
+  /** @type {Map<string, Set<string>>} */
+  const days = new Map();
+  for (const side of [a, b]) {
+    if (!_isRecord(side)) continue;
+    for (const date of Object.keys(side)) {
+      if (!_OFFICE_DATE_RE.test(date)) continue;
+      const value = side[date];
+      if (typeof value !== "string" || !_OFFICE_VALUE_RE.test(value)) continue;
+      const letters = days.get(date) ?? new Set();
+      for (const ch of value) letters.add(ch);
+      days.set(date, letters);
+    }
+  }
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const date of [...days.keys()].sort()) out[date] = [.../** @type {Set<string>} */ (days.get(date))].sort().join("");
+  return out;
+}
+
 const _DOC_KNOWN = ["bookmarks", "settings", "lastRead", "reading", "profile", "schemaVersion", "deviceId"];
-const _READING_KNOWN = ["counts", "partial", "verses", "cheered", "log"];
+const _READING_KNOWN = ["counts", "partial", "verses", "cheered", "log", "offices"];
 
 // Fields this build does not know are kept, as a newer client's field survives a merge with an older one (the way the
 // settings' unknown keys do). Two values that differ go by the tie rule (2단계 계획 해석 15): there is no time to compare.
@@ -898,6 +928,8 @@ function mergeReading(local, remote) {
   if (cheers.length) out.cheered = Math.max(...cheers);
   const log = mergeLog(_own(L, "log"), _own(R, "log"));
   if (log.length) out.log = log;
+  const offices = _mergeOffices(_own(L, "offices"), _own(R, "offices"));
+  if (Object.keys(offices).length) out.offices = offices;
   _copyUnknown(out, L, R, _READING_KNOWN);
   return out;
 }

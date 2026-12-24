@@ -1,6 +1,6 @@
 # 북마크, 절 선택, 모아 읽기, 읽기 기록
 
-소유 코드: `js/app/bookmark*.js`, `js/app/verse-spec.js`, `js/app/reading-progress.js`
+소유 코드: `js/app/bookmark*.js`, `js/app/verse-spec.js`, `js/app/reading-progress.js`, `js/app/office-log.js`
 
 북마크 저장과 폴더, 가져오기와 내보내기, 합치기, 절 선택 모드, 폴더 모아 읽기(`/read/<folderId>`)를 다룬다. 읽기 기록(장과 절마다 읽은 횟수, 완독과 통독, 책마다의 읽던 위치)과 북마크 목록 끝의 「읽던 위치」 폴더, 통독 축하도 다룬다. Drive 동기화와 읽기 기록의 병합은 동기화 주제 문서(`topics/sync.md`)가, 주소의 절 범위와 성서 목록의 책 링크는 라우팅 주제 문서(`topics/routing.md`)가, 오디오의 들은 구간은 오디오 주제 문서(`topics/audio.md`)가 다룬다.
 
