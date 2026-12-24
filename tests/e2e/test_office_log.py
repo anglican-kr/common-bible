@@ -264,3 +264,57 @@ def test_자정_직전에_연_화면이_자정_뒤에_저절로_다시_그려져
     page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
     _read_at(page, 22)
     assert _offices(page) == {"2026-12-24": "c"}
+
+
+HIDE = """() => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+  document.dispatchEvent(new Event('visibilitychange'));
+}"""
+SHOW = """() => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+  document.dispatchEvent(new Event('visibilitychange'));
+}"""
+
+
+def test_읽는_중에_앱이_가려졌다_다시_보여도_앞에서_읽은_줄을_이어_간다(desktop_context):
+    page = desktop_context.new_page()
+    _open(page, "/lectionary/2026-12-24?office=morning", "2026-12-24T09:00:00")
+    # 화면 절반쯤까지 읽는다
+    height = page.evaluate("() => document.documentElement.scrollHeight")
+    while page.evaluate("() => scrollY + innerHeight") < height / 2:
+        syl = page.evaluate(SEEN_SYLLABLES, LINES)
+        page.clock.run_for(max(math.ceil(syl / 22), 3) * 1000)
+        page.evaluate(SCROLL_BY, page.evaluate(SCREEN_STEP))
+        _settle(page)
+    first = page.evaluate("() => window.readingProgress.lectionaryVisit().id")
+    # 가려지면 ADR-078의 방문이 끝나고, 다시 보이면 새 방문이 처음부터 잰다(줄마다 읽었는지가 모두 거짓)
+    page.evaluate(HIDE)
+    page.evaluate(SHOW)
+    page.clock.run_for(1_000)
+    v = page.evaluate("() => { const v = window.readingProgress.lectionaryVisit(); return [v.id, v.read.filter(Boolean).length]; }")
+    assert v[0] == first
+    assert _offices(page) == {}
+    # 남은 아래쪽만 읽어도 기억한 위쪽과 합쳐 저장한다
+    _read_at(page, 22)
+    assert _offices(page) == {"2026-12-24": "m"}
+
+
+def test_전날_미리_끝까지_읽은_화면은_그날_다시_열어도_처음부터_읽어야_저장한다(desktop_context):
+    page = desktop_context.new_page()
+    _open(page, "/lectionary/2026-12-24?office=morning", "2026-12-23T21:00:00")
+    _read_at(page, 22)
+    assert _offices(page) == {}
+    # 다음 날 아침에 같은 화면을 다시 연다: 전날 읽은 줄로 곧바로 저장하지 않는다
+    page.clock.set_system_time(datetime.datetime.fromisoformat("2026-12-24T09:00:00"))
+    page.evaluate("() => navigate('/')")
+    page.wait_for_function("() => location.pathname === '/'")
+    page.clock.run_for(6_000)   # 곧바로 다시 그린 화면(5초 안)이 아니다
+    page.evaluate("() => navigate('/lectionary/2026-12-24?office=morning')")
+    _wait_tracked(page)
+    assert page.evaluate("() => window.readingProgress.lectionaryVisit().openedDay") == "2026-12-24"
+    page.clock.run_for(3_000)
+    assert _offices(page) == {}
+    page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
+    _settle(page)
+    _read_at(page, 22)
+    assert _offices(page) == {"2026-12-24": "m"}
