@@ -26,6 +26,7 @@ import math
 import re
 
 import pytest
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from .conftest import (
     open_settings_view,
@@ -358,14 +359,30 @@ def _open_profile_panel(page):
     assert page.evaluate("() => document.getElementById('profile-edit-panel').dataset.sideMode") == "dock"
 
 
+# 마우스 아래의 칸과 미리 보기가 가리키는 칸(실패했을 때의 기록)
+UNDER_MOUSE = """([x, y]) => ({ under: document.elementFromPoint(x, y)?.closest('a.cal-cell')?.dataset.date ?? null,
+    shown: document.querySelector('a.cal-cell[aria-describedby="cal-peek"]')?.dataset.date ?? null, y: scrollY })"""
+
+
 def _peek_inside_area(page, date):
-    """`date` 칸에 마우스를 올려 미리 보기를 열고, 창의 네 변이 캘린더 영역 안이고 창이 그 칸을 가리지 않는지 본다."""
-    head = page.locator(".cal-weekdays").bounding_box()
-    page.mouse.move(head["x"] + 10, head["y"] + head["height"] / 2)
-    page.wait_for_function("() => document.getElementById('cal-peek').hidden")
+    """`date` 칸에 마우스를 올려 미리 보기를 열고, 창의 네 변이 캘린더 영역 안이고 창이 그 칸을 가리지 않는지 본다. 옆 패널이 들어온 뒤 표가 자리를
+    고치는 동안 잰 칸의 자리는 낡을 수 있어(CI의 느린 기계에서 1180px), 그 날짜의 창이 열리지 않으면 칸을 다시 재어 다시 올린다."""
+    tries = []
+    for _ in range(4):
+        head = page.locator(".cal-weekdays").bounding_box()
+        page.mouse.move(head["x"] + 10, head["y"] + head["height"] / 2)
+        page.wait_for_function("() => document.getElementById('cal-peek').hidden")
+        cell = _cell_box(page, date)
+        page.mouse.move(cell["x"], cell["y"])
+        try:
+            page.wait_for_function("d => document.querySelector('a.cal-cell[aria-describedby=\"cal-peek\"]')?.dataset.date === d",
+                                   arg=date, timeout=3000)
+            break
+        except PlaywrightTimeoutError:
+            tries.append(page.evaluate(UNDER_MOUSE, [cell["x"], cell["y"]]))
+    else:
+        raise AssertionError(f"{date}의 미리 보기가 열리지 않았다: {tries}")
     cell = _cell_box(page, date)
-    page.mouse.move(cell["x"], cell["y"])
-    page.wait_for_function("d => document.querySelector('a.cal-cell[aria-describedby=\"cal-peek\"]')?.dataset.date === d", arg=date)
     peek, area = page.evaluate(PEEK_STATE), page.evaluate(PEEK_AREA)
     inside = (peek["left"] >= area["left"] - 0.5 and peek["right"] <= area["right"] + 0.5
               and peek["top"] >= area["top"] - 0.5 and peek["bottom"] <= area["bottom"] + 0.5)
