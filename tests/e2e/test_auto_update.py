@@ -979,8 +979,8 @@ def test_auto_update_search_typed_then_searched_does_not_wait(browser):
 
 
 def test_auto_update_closed_settings_popover_does_not_wait(browser):
-    """큰 화면의 설정 패널에서 ⓘ 설명을 펼친 채 「닫기」로 패널을 닫으면, 그 설명은 다음에 열 때까지 문서에 남지만 보이지 않으므로
-    막지 않는다. 보이는 것만 막는다. 덮지 않는 패널은 바깥을 눌러서는 닫히지 않는다(ADR-097 §5)."""
+    """큰 화면의 설정 팝오버에서 ⓘ 설명을 펼친 채 Esc로 팝오버를 닫으면, 그 설명은 다음에 열 때까지 문서에 남지만 보이지 않으므로
+    막지 않는다. 보이는 것만 막는다(팝오버의 머리에는 「닫기」가 없다, ADR-092 §3)."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE + _VISIBILITY_STUB + _SW_WAITING_STUB)
     page = ctx.new_page()
@@ -990,7 +990,7 @@ def test_auto_update_closed_settings_popover_does_not_wait(browser):
         pop = open_settings(page)
         pop.get_by_role("button", name="자동 업데이트 안내").click()
         page.wait_for_selector(".settings-popover .settings-drive-info-row:not([hidden])")
-        pop.locator(".side-panel-close").click()
+        page.keyboard.press("Escape")
         page.wait_for_selector(".settings-popover", state="hidden")
         assert page.locator(".settings-drive-info-row:not([hidden])").count() >= 1   # 문서에는 남아 있다
         _hide(page)
