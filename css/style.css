@@ -309,12 +309,12 @@
 
 /* 팝오버, 메뉴, 대화상자의 바탕은 절기와 상관없다(ADR-088 §1). 안의 칸과 줄이 --bg를 그대로 쓰도록 여기서 종이 색으로 되돌린다.
    작은 화면에서 제목 표시줄 아래로 내려오는 패널(.drop-panel)은 제목 표시줄과 이어지는 면이라 절기의 바탕을 쓰고, 큰 화면에서는 떠 있는 팝오버라 종이 색이다.
-   장 고르기 패널은 큰 화면에서도 제목 줄 아래로 내려오는 면이라 절기의 바탕 그대로다(ADR-099 §3). */
+   장 고르기 패널도 같다. 큰 화면에서는 제목 단추 아래의 팝오버다(ADR-099 §3, 이슈 #1142). */
 [role="dialog"]:not(.drop-panel),
 [role="alertdialog"],
 .settings-popover { --bg: var(--paper); }
 @media (min-width: 700px) and (min-height: 600px) {
-  .drop-panel:not(.chapter-popover) { --bg: var(--paper); }
+  .drop-panel { --bg: var(--paper); }
 }
 /* 시트와 큰 화면의 떠 있는 오른쪽 패널의 바탕은 절기의 바탕색이다(이슈 #1037, ADR-088 §1, ADR-097 §3). 문서 뿌리에서 정해, 위에서 종이 색으로 되돌린 --bg와
    상관없이 절기의 바탕을 물려받는다. 설정 「절기에 맞춰 바탕색 적용」을 끄면 뿌리의 --bg가 종이 색이라 이것도 종이 색이다. */
@@ -2317,7 +2317,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   background: var(--bg);
   pointer-events: none;
 }
-/* 큰 화면에서 화면을 밀어 내는 패널은 장 고르기 패널뿐이다(ADR-099 §3). 큰 화면의 달력은 팝오버라 밀지 않는다(calendar.js) */
+/* 큰 화면에서는 화면을 밀어 내는 패널이 없다. 달력과 장 고르기 패널은 팝오버라 밀지 않는다(calendar.js, views.js, ADR-099 §3) */
 main#app,
 .drop-backing { transition: transform var(--duration-base) ease-in; }
 #lect-tabs-slot { transition: transform var(--duration-base) ease-in, box-shadow var(--duration-fast) ease; }
@@ -2383,32 +2383,33 @@ html.drop-push .drop-backing {
      그림자가 본문 바로 위에서 본문과 같은 속도로 움직인다. 패널에 두고 패널의 자르기를 그림자만큼 늘리면 패널의 끝이 본문보다 앞서 간다(코드 리뷰
      2026-12-05). 바탕의 위쪽은 상단 바와 패널 뒤라 그림자는 아래로만 보인다. 밀어 낸 길이(--drop-h)가 없으면 그림자의 자리도 0이다 */
 }
-/* 장 고르기 패널(ADR-099 §3)은 모든 화면에서 제목 아래로 내려온다. 아래 선은 양 끝까지 이어지고, 패널 아래에 스크롤한 상단 바와 같은 그림자를 둔다
+/* 휴대폰의 장 고르기 패널(ADR-099 §3)은 제목 표시줄 아래로 내려온다. 아래 선은 양 끝까지 이어지고, 패널 아래에 스크롤한 상단 바와 같은 그림자를 둔다
    (사용자 결정 2026-12-05). 달력은 위와 같다. 그림자는 패널이 아니라 밀려난 화면과 같이 움직이는 바탕(.drop-backing)에 둔다. 바탕의 아래 끝은 늘
    밀려난 화면의 위 끝이라, 펼치고 접는 동안에도 그림자가 본문 바로 위에서 본문과 같은 속도로 움직인다. 패널에 두고 패널의 자르기를 그림자만큼 늘리면
    패널의 끝이 본문보다 앞서 간다(코드 리뷰 2026-12-05). 바탕의 위쪽은 상단 바와 패널 뒤라 그림자는 아래로만 보인다. 밀어 낸 길이(--drop-h)가 없으면
-   그림자의 자리도 0이다 */
-html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
-  display: block;
-  box-shadow: var(--shadow-3);
-  clip-path: inset(0 0 calc(-1 * min(var(--drop-h, 0px), 32px)) 0);
-}
-.chapter-popover.drop-panel {
-  /* 본문 칸보다 넓은 화면에서도 선이 창의 양 끝까지 이어지게 패널을 창 폭으로 두고, 칸은 안쪽 여백으로 본문 칸의 자리에 둔다. 큰 화면은 격자가
-     본문 칸보다 넓어(20칸) 창의 가운데에 선다(아래) */
-  --drop-side: max(0px, (100% - var(--max-width)) / 2);
-  max-width: none;
-  padding-inline: calc(var(--drop-side) + max(var(--space-3), env(safe-area-inset-left))) calc(var(--drop-side) + max(var(--space-3), env(safe-area-inset-right)));
-}
-.chapter-popover.drop-panel::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 1px;
-  background: var(--border);
-  pointer-events: none;
+   그림자의 자리도 0이다. 큰 화면은 제목 단추 아래의 팝오버라(이슈 #1142) 선과 바탕이 없다 */
+@media not all and (min-width: 700px) and (min-height: 600px) {
+  html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
+    display: block;
+    box-shadow: var(--shadow-3);
+    clip-path: inset(0 0 calc(-1 * min(var(--drop-h, 0px), 32px)) 0);
+  }
+  .chapter-popover.drop-panel {
+    /* 본문 칸보다 넓은 화면(가로로 든 휴대폰)에서도 선이 창의 양 끝까지 이어지게 패널을 창 폭으로 두고, 칸은 안쪽 여백으로 본문 칸의 자리에 둔다 */
+    --drop-side: max(0px, (100% - var(--max-width)) / 2);
+    max-width: none;
+    padding-inline: calc(var(--drop-side) + max(var(--space-3), env(safe-area-inset-left))) calc(var(--drop-side) + max(var(--space-3), env(safe-area-inset-right)));
+  }
+  .chapter-popover.drop-panel::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    background: var(--border);
+    pointer-events: none;
+  }
 }
 .cal-picker-head { flex-shrink: 0; }
 /* 칸의 포커스 테두리가 스크롤 상자에 잘리지 않게 안쪽 여백을 두고, 같은 크기의 바깥 여백을 음수로 두어 자리는 그대로 둔다. 좌우는 패널의 여백만큼이라
@@ -2701,11 +2702,11 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   font-weight: 600;
 }
 
-/* 넓은 화면: 제목 아래 팝오버(장 고르기 팝오버 .chapter-popover와 같은 반경, 그림자, 테두리). 이 패널은 작아서 오른쪽 패널이 아니라 팝오버다
+/* 넓은 화면: 제목 아래 팝오버(날짜 고르기와 장 고르기, 같은 반경, 그림자, 테두리). 이 패널은 작아서 오른쪽 패널이 아니라 팝오버다
    (DESIGN.md §6). 자리(top, left)는 drop-panel.js `place`가 제목 단추로 잰다. */
 @media (min-width: 700px) and (min-height: 600px) {
   .drop-backing { display: none; }
-  .drop-panel:not(.chapter-popover) {
+  .drop-panel {
     right: auto;
     bottom: auto;
     max-width: calc(100vw - 16px);
@@ -2723,7 +2724,6 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   }
   .drop-panel:not(.chapter-popover):not([hidden]):not(.drop-closing),
   .drop-panel:not(.chapter-popover):not([hidden]):not(.drop-closing) > * { animation: none; }
-  .chapter-popover.drop-panel { --drop-side: 0px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3792,7 +3792,7 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   }
 }
 
-/* 장 고르기 패널(ADR-062 §6). 작은 화면에서는 상단 바 아래로 내려오는 `.drop-panel`이고 큰 화면에서는 제목 아래의 팝오버다.
+/* 장 고르기 패널(ADR-099 §3). 작은 화면에서는 상단 바 아래로 내려오는 `.drop-panel`이고 큰 화면에서는 제목 단추 아래의 팝오버다(이슈 #1142).
    자리와 높이 제한은 drop-panel.js `place`가 잰다. 패널이 제목 칸 밖에 있어 본문 글꼴을 물려받으므로 글꼴을 달력의 패널과 같이 정해 둔다 */
 .chapter-popover {
   font-family: var(--font-ui);
@@ -3815,8 +3815,9 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   margin: -4px;
 }
 
-/* 장 목록 화면(.chapter-grid)과 같은 카드 격자다. 칸 수는 휴대폰 6칸, 큰 화면 12칸, 창의 폭 1180px 이상 20칸이다(ADR-099 §3). 큰 화면의 칸은
-   52px(2.875rem) 둘레이고 격자가 창의 가운데에 선다. 책의 격자(.picker-cells)도 같은 칸 수다. 휴대폰의 책 칸은 짧은 이름이 들어가게 다섯 칸이다 */
+/* 장 목록 화면(.chapter-grid)과 같은 카드 격자다. 칸 수는 휴대폰 6칸, 큰 화면 10칸이다(ADR-099 §3, 이슈 #1142). 큰 화면의 칸은 52px(2.875rem)
+   둘레이고, 팝오버의 폭이 10칸에 맞춰져 장 번호가 열 단위로 줄을 바꾼다. 책의 격자(.picker-cells)도 같은 칸 수다. 휴대폰의 책 칸은 짧은 이름이
+   들어가게 다섯 칸이다 */
 .chapter-popover { --pick-cols: 6; --pick-cell: 1fr; }
 /* 큰 화면의 칸은 52px 둘레다(뿌리 글자 18px에서 2.875rem) */
 .popover-grid { container-type: inline-size; }
@@ -3828,34 +3829,19 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   gap: var(--space-2);
 }
 .picker-cells { --pick-cols: 5; }
-/* 큰 화면의 책 격자는 패널의 칸 수를 받는다. 오른쪽 열이 열린 동안에는 views.js `fitPickerColumns`가 패널에 좁아진 폭의 칸 수를 적는다 */
+/* 큰 화면의 팝오버(이슈 #1142): 폭은 10칸의 격자와 좌우 여백이고, 창이 좁거나 글자가 크면 창의 양 끝에서 8px 안쪽까지다. 그때는 칸이 좁아진다.
+   좌우에 둔 패널과 PC에 붙인 플레이어 위에 뜬다(그 패널들은 z-index 60, 71). 책 격자는 패널의 칸 수를 받는다 */
 @media (min-width: 700px) and (min-height: 600px) {
-  .chapter-popover { --pick-cols: 12; --pick-cell: 2.875rem; }
+  .chapter-popover { --pick-cols: 10; --pick-cell: 2.875rem; }
   .chapter-popover .picker-cells { --pick-cols: inherit; }
-}
-@media (min-width: 700px) and (min-height: 600px) {
-  @media (min-width: 1180px) {
-    .chapter-popover { --pick-cols: 20; }
+  .chapter-popover.drop-panel {
+    z-index: 72;
+    box-sizing: border-box;
+    width: calc(var(--pick-cols) * var(--pick-cell) + (var(--pick-cols) - 1) * var(--space-2) + 2 * var(--space-3) + 2px);
+    max-width: calc(100vw - 16px);
+    padding: var(--space-2) var(--space-3) var(--space-3);
   }
 }
-/* 오른쪽 열(오른쪽 패널이나 PC에 붙인 플레이어)이 열린 동안 장 고르기 패널과 가림막은 그 열의 왼쪽 끝 12px 앞에서 끝난다(ADR-099 §3, 이슈 #1078).
-   overlay.js가 뿌리에 `side-aside`를 붙인다. 두 열이면 패널의 왼쪽 끝은 `--two-col-panel-edge`(ADR-097 §4)이고, 두 열이 아니면 떠 있는 패널과
-   덮는 패널의 자리(창의 가장자리에서 12px, 폭 --side-panel-w)다. 열고 닫을 때 오른쪽 끝이 옮겨 가는 움직임은 overlay.js `syncDockedRoot`가 맡는다 */
-@media (min-width: 700px) and (min-height: 600px) {
-  html.side-aside {
-    --side-aside-right: calc(min(var(--side-panel-w), 100vw - 2 * var(--side-panel-gap)) + 2 * var(--side-panel-gap) + env(safe-area-inset-right));
-  }
-  html.side-aside.side-docked {
-    --side-aside-right: calc(var(--two-col-panel-edge, calc(var(--side-panel-w) + var(--side-panel-gap))) + var(--side-panel-gap) + env(safe-area-inset-right));
-  }
-  html.side-aside :is(.chapter-popover.drop-panel, .drop-backing) { right: var(--side-aside-right); }
-  /* A panel in the left column (ADR-104 §9): the picker and its backing start 12px after its right edge. */
-  html.side-aside-left {
-    --side-aside-left: calc(var(--two-col-panel-left-edge, calc(var(--side-panel-w) + var(--side-panel-gap))) + var(--side-panel-gap) + env(safe-area-inset-left));
-  }
-  html.side-aside-left :is(.chapter-popover.drop-panel, .drop-backing) { left: var(--side-aside-left); }
-}
-
 .popover-item {
   display: flex;
   align-items: center;
@@ -11208,7 +11194,8 @@ html.side-docked #chapter-ribbon {
 
 /* ── 장 화면의 제목: 이전 장과 다음 장, 열린 동안의 두 단추(ADR-099 §1, §3) ──
    휴대폰은 장 이름 바로 오른쪽에 ‹ ›, 큰 화면은 제목 줄 가운데의 장 이름 앞뒤다(views.js `placeChapterSteps`가 ‹의 자리를 옮긴다). 그림은 캘린더와
-   전례독서의 ‹ ›(.lect-datenav-btn)와 같다. 장 고르기 패널이 열린 동안에는 제목 단추와 ‹ ›를 숨기고 책과 장의 두 단추를 보인다. */
+   전례독서의 ‹ ›(.lect-datenav-btn)와 같다. 휴대폰에서 장 고르기 패널이 열린 동안에는 제목 단추와 ‹ ›를 숨기고 책과 장의 두 단추를 보인다. 큰 화면은
+   제목 단추와 ‹ ›를 그대로 두고, 두 단추는 팝오버의 머리(.picker-head)에 선다(이슈 #1142). */
 .title-step {
   position: relative;
   z-index: 1;
@@ -11235,8 +11222,24 @@ a.title-step:focus-visible { background: var(--bg-card); }
   gap: 6px;
   min-width: 0;
 }
-#page-title:has(> .title-picker-btn[aria-expanded="true"]) > :is(.title-picker-btn, .title-step) { display: none; }
-#page-title:has(> .title-picker-btn[aria-expanded="true"]) > .title-pick-chips { display: inline-flex; }
+@media not all and (min-width: 700px) and (min-height: 600px) {
+  #page-title:has(> .title-picker-btn[aria-expanded="true"]) > :is(.title-picker-btn, .title-step) { display: none; }
+  #page-title:has(> .title-picker-btn[aria-expanded="true"]) > .title-pick-chips { display: inline-flex; }
+}
+/* 큰 화면의 팝오버의 머리: 책과 장의 두 단추가 왼쪽부터 선다. 닫기 단추는 없다(글자 팝오버, 설정 팝오버와 같다). 휴대폰에서는 숨긴다 */
+.picker-head { display: none; }
+@media (min-width: 700px) and (min-height: 600px) {
+  .picker-head {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin: 0 0 var(--space-2);
+    font-size: var(--font-base);
+  }
+  .picker-head > .title-pick-chip { margin-block: 0; }
+}
 /* 두 단추는 날짜 고르기의 해와 달 단추(.cal-picker-chip, ADR-093 §5)와 같은 모양이다. 보이는 격자의 단추가 채워진다 */
 .title-pick-chip {
   display: block;
@@ -11761,36 +11764,23 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
   #audio-sheet[data-place].audio-sheet-closing { animation: none; }
 }
 
-/* ── 큰 화면에서 장 고르기 패널이 나타나고 사라지는 움직임(ADR-099 §3) ──
-   휴대폰은 위의 내려오는 패널(자르기가 펼쳐지는 drop-panel-*) 그대로다. 큰 화면은 패널이 넓어 자르기로 펼치면 빠르게 보여, 옮기기와 투명도만으로
-   8px 위에서 내려오며 나타나고 같은 길로 사라진다. 시간과 곡선은 단추에서 여는 패널의 규칙대로 팝오버의 토큰이다(DESIGN.md 「움직임」, #1045: 나타날 때
-   --popover-in-*, 사라질 때 --popover-out-*). 밀려나는 본문도 같은 시간과 곡선이다. 닫히는 동안
-   패널은 눌리지 않는다(.drop-closing). 움직임을 줄인 설정이면 바로 바뀐다(views.js `closeTransition`, 아래 조건). */
-@keyframes chapter-picker-in {
-  from { opacity: 0; transform: translateY(-8px); }
-}
+/* ── 큰 화면에서 장 고르기 팝오버가 나타나고 사라지는 움직임(ADR-099 §3, 이슈 #1142) ──
+   휴대폰은 위의 내려오는 패널(자르기가 펼쳐지는 drop-panel-*) 그대로다. 큰 화면은 제목 단추 아래의 팝오버라 날짜 고르기와 같이 94%에서 커지며
+   불투명해지고, 97%로 작아지며 투명하게 사라진다. 시간과 곡선은 팝오버의 토큰이다(ADR-097 §11, #1045: 나타날 때 --popover-in-*, 사라질 때
+   --popover-out-*). 가운데에 두는 옮기기(translateX(-50%))가 크기보다 뒤에 적용되어 팝오버 자신의 왼쪽 위 모서리가 보이는 위 가운데다(.cal-picker와
+   같다). 닫히는 동안 패널은 눌리지 않는다(.drop-closing). 장을 골라 닫을 때와 움직임을 줄인 설정이면 바로 사라진다(views.js `closeTransition`). */
 @keyframes chapter-picker-out {
-  to { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 0; scale: 0.97; }
 }
 @media (min-width: 700px) and (min-height: 600px) {
   @media (prefers-reduced-motion: no-preference) {
+    .chapter-popover.drop-panel { transform-origin: top left; }
     .chapter-popover.drop-panel:not([hidden]):not(.drop-closing) {
-      animation: chapter-picker-in var(--popover-in-duration) var(--popover-in-ease) backwards;
+      animation: popover-in var(--popover-in-duration) var(--popover-in-ease) backwards;
     }
     .chapter-popover.drop-panel.drop-closing {
       animation: chapter-picker-out var(--popover-out-duration) var(--popover-out-ease) both;
     }
     .chapter-popover.drop-panel:not([hidden]) > * { animation: none; }
-    /* 밀려난 본문은 패널이 접히는 시간과 곡선에 올라오고, 펼칠 때는 패널과 같은 시간과 곡선에 내려간다 */
-    main#app,
-    .drop-backing {
-      transition-duration: var(--popover-out-duration);
-      transition-timing-function: var(--popover-out-ease);
-    }
-    html.drop-push main#app,
-    html.drop-push .drop-backing {
-      transition-duration: var(--popover-in-duration);
-      transition-timing-function: var(--popover-in-ease);
-    }
   }
 }

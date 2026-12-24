@@ -536,8 +536,9 @@ def test_붙인_플레이어를_숨기면_화면은_플레이어와_함께_돌�
     ctx.close()
 
 
-def test_PC에_붙인_플레이어가_있으면_장_고르기_패널은_그_왼쪽_끝_12px_앞에서_끝난다(browser):
-    """붙인 플레이어도 오른쪽 열이다(ADR-099 §3, 이슈 #1078). 장 고르기 패널이 플레이어를 가리지 않고, 떼면 창 폭으로 돌아간다."""
+def test_PC에_붙인_플레이어가_있어도_장_고르기는_제목_단추_아래에_뜨고_좁아지지_않는다(browser):
+    """장 고르기는 큰 화면에서 제목 단추 아래의 팝오버다(ADR-099 §3, 이슈 #1142). 붙인 플레이어(ADR-100 §6) 때문에 좁아지지 않고, 겹치면 그 위에
+    뜬다. 팝오버를 닫으면 플레이어의 손잡이를 누를 수 있다."""
     ctx, page = _open(browser)
     page.locator(MOVE).click()
     expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
@@ -545,8 +546,12 @@ def test_PC에_붙인_플레이어가_있으면_장_고르기_패널은_그_왼�
     page.click("#page-title .title-picker-btn")
     page.wait_for_selector(".chapter-popover:not([hidden]) .popover-item.current")
     page.wait_for_timeout(450)
-    picker, player = _box(page, ".chapter-popover"), _box(page, SHEET)
-    assert picker["left"] <= 0.5 and abs(picker["right"] - (player["left"] - 12)) <= 1, (picker, player)
+    picker, btn = _box(page, ".chapter-popover"), _box(page, "#page-title .title-picker-btn")
+    assert abs((picker["left"] + picker["right"]) / 2 - (btn["left"] + btn["right"]) / 2) <= 1, (picker, btn)
+    cols = "() => getComputedStyle(document.querySelector('.chapter-popover .popover-grid')).gridTemplateColumns.split(' ').length"
+    assert page.evaluate(cols) == 10
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(450)
     hit = """(s) => { const b = document.querySelector(s), r = b.getBoundingClientRect();
       const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && b.contains(e); }"""
     assert page.evaluate(hit, MOVE)

@@ -95,15 +95,15 @@ function setTitle(text, mobileText) {
 // Exercised by tests/unit/views.test.js. setTitleWithChapterPicker renders the chapter screen's title: the title button,
 // the previous and next chapter (‹ ›), and the two buttons the title becomes while the picker is open. The picker it
 // toggles is one panel kept right after the top bar (ensureChapterPicker) and refilled on open.
-// 장 고르기 패널(ADR-099 §3, ADR-062 §6을 대체한다): 모든 화면에서 제목 표시줄(큰 화면은 제목 줄) 아래로 창 전체 폭의 패널이 내려오고 본문을
-// 패널의 아래 끝까지 밀어 낸다. 내려오는 달력과 같이 뒤를 막지 않고, 제목을 다시 누르거나 Esc를 누르면 접혀 올라간다(drop-panel.js). 열린 동안
-// 제목은 책과 장의 두 단추가 되어, 책의 격자에서 다른 책도 고른다. 패널은 제목 칸 밖에 둔다. 제목 칸은 고정 위치(position: fixed)의 기준이 되고
-// (drop-panel.js 머리 주석), 장을 옮겨 제목을 다시 그려도 패널이 새 화면 위에서 접혀 올라가야 한다.
+// 장 고르기 패널(ADR-099 §3, ADR-062 §6을 대체한다). 휴대폰은 제목 표시줄 아래로 창 전체 폭의 패널이 내려오고 본문을 패널의 아래 끝까지
+// 밀어 낸다. 내려오는 달력과 같이 뒤를 막지 않고, 제목을 다시 누르거나 Esc를 누르면 접혀 올라간다(drop-panel.js). 열린 동안 제목은 책과 장의
+// 두 단추가 된다. 큰 화면(태블릿과 PC)은 제목 단추 아래에 떠 있는 팝오버다(이슈 #1142). 날짜 고르기의 팝오버와 같은 자리(drop-panel.js `place`)와
+// 종이 면이고, 본문을 밀지 않으며, 두 단추는 팝오버의 머리에 선다. 바깥을 누르면 닫히고, 장을 고르면 움직임 없이 바로 닫힌다. 두 화면 모두 책의
+// 격자에서 다른 책도 고른다. 패널은 제목 칸 밖에 둔다. 제목 칸은 고정 위치(position: fixed)의 기준이 되고(drop-panel.js 머리 주석), 장을
+// 옮겨 제목을 다시 그려도 패널이 새 화면 위에서 닫혀야 한다.
 
-/** 패널이 화면에서 차지하는 높이의 상한(창 높이에 대한 비율). 시편 150편의 패널이 본문을 모두 밀어 내지 않게 한다. */
+/** 휴대폰의 패널이 화면에서 차지하는 높이의 상한(창 높이에 대한 비율). 시편 150편의 패널이 본문을 모두 밀어 내지 않게 한다. 큰 화면의 팝오버는 창의 아래 끝까지다. */
 const CHAPTER_DROP_MAX = 0.6;
-/** 오른쪽 열 옆에서 좁아진 장 고르기 격자의 가장 적은 칸 수. 휴대폰의 칸 수와 같다(ADR-099 §3) */
-const PICKER_MIN_COLS = 6;
 
 /** The chapter number the picker gives a book's prologue (집회서 머리말), as the audio player does (`sir-0`). */
 const PROLOGUE_CH = 0;
@@ -124,13 +124,23 @@ const LITURGICAL_DIVISION = "liturgical";
 let chapterPicker = null;
 
 /**
+ * 패널의 격자를 비운다. 큰 화면의 팝오버의 머리(`.picker-head`, 두 단추)는 남긴다.
+ * @param {HTMLElement} panel
+ */
+function clearPickerBody(panel) {
+  for (const child of [...panel.children]) if (!child.classList.contains("picker-head")) child.remove();
+}
+
+/**
  * 패널의 칸을 그 책의 장으로 채운다. 지금 장에는 표시를 단다. 다른 책의 장 격자(책을 고른 뒤)에는 지금 장이 없다.
+ * 장의 칸은 제목 단추와 같은 포커스 자리(`data-focus-key`)를 단다. 장을 고르면 패널과 제목이 새 장으로 바뀌어 누른 칸이 사라지므로, 라우터가 포커스를
+ * 새 제목 단추로 돌려준다(helpers.js `restoreFocusSpot`, 이슈 #1142).
  * @param {HTMLElement} panel
  * @param {BookEntry} book
  * @param {number | null} currentCh  PROLOGUE_CH on the prologue screen, null for a book other than the one on the screen
  */
 function fillChapterPicker(panel, book, currentCh) {
-  clearNode(panel);
+  clearPickerBody(panel);
   // 송가는 숫자 격자 대신 송가 이름의 목록이다(ADR-047 §2). 이름이 하나라도 있으면 이름 칸이고, 이름이 없는 번호는 숫자다.
   const named = Object.keys(book.titles ?? {}).length > 0;
   const grid = el("div", { className: named ? "popover-grid popover-names" : "popover-grid" });
@@ -138,7 +148,7 @@ function fillChapterPicker(panel, book, currentCh) {
     const isCurrent = currentCh === PROLOGUE_CH;
     const item = el(
       "a",
-      { className: isCurrent ? "popover-item popover-prologue current" : "popover-item popover-prologue", href: `/${book.id}/prologue` },
+      { className: isCurrent ? "popover-item popover-prologue current" : "popover-item popover-prologue", href: `/${book.id}/prologue`, "data-focus-key": "picker" },
       "머리말"
     );
     if (isCurrent) item.setAttribute("aria-current", "true");
@@ -149,7 +159,7 @@ function fillChapterPicker(panel, book, currentCh) {
     const isCurrent = i === currentCh;
     const item = el(
       "a",
-      { className: isCurrent ? "popover-item current" : "popover-item", href: `/${book.id}/${i}` },
+      { className: isCurrent ? "popover-item current" : "popover-item", href: `/${book.id}/${i}`, "data-focus-key": "picker" },
       chapterTitle(book, i) ?? String(i)
     );
     if (isCurrent) item.setAttribute("aria-current", "true");
@@ -200,7 +210,7 @@ function buildPickerBook(b, div, currentId) {
  * @param {(div: string) => void} onTab
  */
 function fillBookPicker(panel, books, currentId, large, tab, onTab) {
-  clearNode(panel);
+  clearPickerBody(panel);
   const groups = pickerGroups(books);
   const body = el("div", { className: "picker-books" });
   if (large) {
@@ -294,63 +304,40 @@ function placeChapterSteps() {
 }
 
 /**
- * 열린 동안의 제목의 두 단추를 패널에 맞춘다. 보이는 격자의 단추가 채워진다(날짜 고르기의 해와 달 단추와 같다, ADR-093 §5). 장의 단추는 화면의
- * 책이면 지금 장(「12장」), 고른 다른 책이면 「장 고르기」(시편 「편 고르기」)다.
+ * 열린 동안의 두 단추를 패널에 맞춘다. 휴대폰은 제목 줄의 두 단추, 큰 화면은 팝오버의 머리의 두 단추다(둘 다 고친다, CSS가 한쪽만 보인다).
+ * 보이는 격자의 단추가 채워진다(날짜 고르기의 해와 달 단추와 같다, ADR-093 §5). 장의 단추는 화면의 책이면 지금 장(「12장」), 고른 다른 책이면
+ * 「장 고르기」(시편 「편 고르기」)다.
  * @param {ChapterPicker} picker
  */
 function syncPickerChips(picker) {
   const t = picker.target;
   const shown = picker.shown;
-  const chips = $title.querySelector(":scope > .title-pick-chips");
-  if (!t || !shown || !chips) return;
-  const bookChip = chips.querySelector('[data-pick="book"]');
-  const chapterChip = chips.querySelector('[data-pick="chapter"]');
-  if (!bookChip || !chapterChip) return;
-  // 휴대폰은 제목처럼 짧은 이름이다(신약은 「1고린토」, 송가는 「송가」). 큰 화면은 정식 이름이다. 그래도 넘치면 말줄임표로 자른다(CSS)
-  const shortName = NT_MOBILE_NAME[shown.id] ?? (shown.division === LITURGICAL_DIVISION ? shown.short_name_ko : null);
-  clearNode(bookChip);
-  if (shortName && shortName !== shown.name_ko) {
-    bookChip.append(
-      el("span", { className: "title-text-full", "aria-hidden": "true" }, shown.name_ko),
-      el("span", { className: "title-text-mobile", "aria-hidden": "true" }, shortName));
-  } else {
-    bookChip.append(el("span", { "aria-hidden": "true" }, shown.name_ko));
+  if (!t || !shown) return;
+  for (const chips of [$title.querySelector(":scope > .title-pick-chips"), picker.panel.querySelector(".picker-head")]) {
+    const bookChip = chips?.querySelector('[data-pick="book"]');
+    const chapterChip = chips?.querySelector('[data-pick="chapter"]');
+    if (!bookChip || !chapterChip) continue;
+    // 휴대폰은 제목처럼 짧은 이름이다(신약은 「1고린토」, 송가는 「송가」). 큰 화면은 정식 이름이다. 그래도 넘치면 말줄임표로 자른다(CSS)
+    const shortName = NT_MOBILE_NAME[shown.id] ?? (shown.division === LITURGICAL_DIVISION ? shown.short_name_ko : null);
+    clearNode(bookChip);
+    if (shortName && shortName !== shown.name_ko) {
+      bookChip.append(
+        el("span", { className: "title-text-full", "aria-hidden": "true" }, shown.name_ko),
+        el("span", { className: "title-text-mobile", "aria-hidden": "true" }, shortName));
+    } else {
+      bookChip.append(el("span", { "aria-hidden": "true" }, shown.name_ko));
+    }
+    bookChip.setAttribute("aria-label", `${shown.name_ko}, 책 선택`);
+    bookChip.setAttribute("aria-pressed", String(picker.mode === "book"));
+    const unit = chUnitNoun(shown.id);
+    const here = shown.id === t.book.id;
+    const chText = here
+      ? (t.ch === PROLOGUE_CH ? "머리말" : chapterTitle(shown, t.ch) ?? `${t.ch}${chUnit(shown.id)}`)
+      : `${unit} 고르기`;
+    chapterChip.textContent = chText;
+    chapterChip.setAttribute("aria-label", here ? `${chText}, ${unit} 선택` : chText);
+    chapterChip.setAttribute("aria-pressed", String(picker.mode === "chapter"));
   }
-  bookChip.setAttribute("aria-label", `${shown.name_ko}, 책 선택`);
-  bookChip.setAttribute("aria-pressed", String(picker.mode === "book"));
-  const unit = chUnitNoun(shown.id);
-  const here = shown.id === t.book.id;
-  const chText = here
-    ? (t.ch === PROLOGUE_CH ? "머리말" : chapterTitle(shown, t.ch) ?? `${t.ch}${chUnit(shown.id)}`)
-    : `${unit} 고르기`;
-  chapterChip.textContent = chText;
-  chapterChip.setAttribute("aria-label", here ? `${chText}, ${unit} 선택` : chText);
-  chapterChip.setAttribute("aria-pressed", String(picker.mode === "chapter"));
-}
-
-/**
- * 오른쪽 열이나 왼쪽 열이 열린 동안(뿌리의 `side-aside`, `side-aside-left`, overlay.js) 큰 화면의 격자 칸 수를 좁아진 폭에 들어가는 만큼으로
- * 적는다(ADR-099 §3, 이슈 #1078, ADR-104 §9).
- * 칸(`--pick-cell`)과 틈으로 몇 칸이 들어가는지 세어 6칸부터 그 창의 칸 수(CSS의 12칸이나 20칸)까지로 둔다. 패널의 폭은 이미 새 폭이어야 한다
- * (overlay.js가 오른쪽 끝을 옮기기 전에 알린다). 칸이 바뀌는 것은 그 한 번이고, 오른쪽 끝이 옮겨 가는 동안에는 바뀌지 않는다.
- * 오른쪽 열이 닫혀 있거나 휴대폰이면 적은 값을 지워 CSS의 칸 수로 돌아간다.
- * @param {HTMLElement} panel  보이는 장 고르기 패널 @param {boolean} large  큰 화면인가
- */
-function fitPickerColumns(panel, large) {
-  panel.style?.removeProperty?.("--pick-cols");
-  const rootClasses = document.documentElement?.classList;
-  if (!large || !(rootClasses?.contains("side-aside") || rootClasses?.contains("side-aside-left"))) return;
-  const style = getComputedStyle(panel);
-  const most = parseInt(style.getPropertyValue("--pick-cols"), 10);
-  const cellRaw = style.getPropertyValue("--pick-cell").trim();
-  const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  const cell = cellRaw.endsWith("rem") ? parseFloat(cellRaw) * rootPx : parseFloat(cellRaw);
-  const grid = panel.querySelector(".popover-grid, .picker-cells");
-  const gap = grid ? parseFloat(getComputedStyle(grid).columnGap) || 0 : 0;
-  const room = panel.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
-  if (!Number.isFinite(most) || !(cell > 0) || !(room > 0)) return;
-  const fits = Math.floor((room + gap) / (cell + gap));
-  panel.style.setProperty("--pick-cols", String(Math.max(PICKER_MIN_COLS, Math.min(most, fits))));
 }
 
 /** 장 고르기 패널을 한 번 만들어 상단 바 바로 뒤에 둔다. @returns {ChapterPicker} */
@@ -361,16 +348,17 @@ function ensureChapterPicker() {
   const panel = el("div", { className: "chapter-popover drop-panel", role: "region" });
   panel.hidden = true;
   drop.mount(panel);
-  // 휴대폰과 큰 화면은 책의 격자가 다르다(탭과 묶음). 경계를 넘으면 패널을 닫는다(아래)
+  // 휴대폰과 큰 화면은 책의 격자(탭과 묶음)와 패널(내려오는 패널과 팝오버)이 다르다. 경계를 넘으면 패널을 닫는다(아래)
   const large = window.matchMedia(LARGE_LAYOUT_QUERY);
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let layoutSwitching = false;
+  /** 다음 닫기는 움직임 없이 바로 한다: 경계를 넘을 때, 큰 화면에서 장을 고를 때(이슈 #1142) */
+  let instantClose = false;
   /** 접히는 중이면 멈추는 함수(drop-panel.js `foldUp`). 움직임 중에 다시 열면 부른다. @type {(() => void) | null} */
   let cancelFold = null;
+  // 휴대폰은 상단 바 바로 아래의 창 폭 패널, 큰 화면은 제목 단추 아래 가운데의 팝오버다. 팝오버는 창 밖으로 나가지 않고 창의 아래 끝까지다
   const place = () => {
     const t = picker.target;
-    fitPickerColumns(panel, large.matches);
-    drop.place(panel, t?.btn.isConnected ? t.btn : null, window.innerHeight * CHAPTER_DROP_MAX, { full: true });
+    drop.place(panel, t?.btn.isConnected ? t.btn : null, large.matches ? Infinity : window.innerHeight * CHAPTER_DROP_MAX);
   };
   /** 패널 안의 처음 포커스: 지금 장이나 지금 책의 칸, 없으면 첫 칸. 그 칸을 스크롤 상자의 가운데에 둔다. */
   const focusCurrent = () => {
@@ -409,22 +397,26 @@ function ensureChapterPicker() {
       panel.setAttribute("aria-label", "책 선택");
     }
     syncPickerChips(picker);
+    // 큰 화면의 팝오버는 격자의 높이가 바뀐다(장의 격자와 책의 격자). 아래 끝이 창 밖으로 나가지 않게 높이의 상한을 다시 잰다
+    if (overlay.isOpen) place();
   };
-  // Overlay lifecycle (hidden toggle, outside-click, focus restore) is owned by the shared controller (ADR-032).
+  // Overlay lifecycle (hidden toggle, outside press, focus restore) is owned by the shared controller (ADR-032).
   // closeOnEsc stays off: app.js's central Escape coordinator routes Escape via window.closeChapterPopover.
   // aria-expanded is set on the current title button in onOpen/onClose. outsideIgnore is the title's buttons.
   const overlay = createOverlay({
     panel,
-    // 모든 화면에서 Tab을 가두지 않고 밀려난 본문을 그대로 쓰게 둔다(ADR-099 §3)
+    // 모든 화면에서 Tab을 가두지 않는다. 휴대폰은 밀려난 본문을 그대로 쓰고(ADR-099 §3), 큰 화면의 팝오버는 글자 팝오버처럼 뒤를 막지 않는다
     modal: false,
-    closeOnOutside: true,
+    // 큰 화면의 팝오버는 바깥을 누르면 닫힌다(글자 팝오버와 같다, ADR-097 §9). 휴대폰의 패널은 밀려난 본문을 눌러도 닫지 않는다
+    popover: () => large.matches,
+    // 제목 단추는 스스로 여닫는다. 휴대폰의 두 단추는 제목 줄에 있다
     outsideIgnore: ".title-picker-btn, .title-pick-chips",
     // 포커스는 onClose가 돌려준다. 패널이 열린 동안 본문으로 옮긴 포커스는 그 자리에 둔다
     returnFocus: false,
     onOpen: () => {
       cancelFold?.();
       cancelFold = null;
-      // 큰 화면에서는 글자 팝오버와 함께 열리지 않는다. 둘 다 제목 줄에 매달리고, 이 패널이 팝오버를 덮는다(ADR-101 §6)
+      // 큰 화면에서는 글자 팝오버와 함께 열리지 않는다. 둘 다 제목 줄에 매달린다(ADR-101 §6). 태블릿의 북마크 팝오버는 overlay.js가 닫는다(`popover`)
       if (large.matches) window.closeTypePanel?.();
       const t = picker.target;
       picker.tab = null;
@@ -434,8 +426,8 @@ function ensureChapterPicker() {
         t.btn.setAttribute("aria-expanded", "true");
       }
       place();
-      // 열면 본문을 밀어 낸다. 밀면서 주석 툴팁을 닫는다(drop-panel.js `push`)
-      drop.push(panel);
+      // 휴대폰은 열면 본문을 밀어 낸다. 밀면서 주석 툴팁을 닫는다(drop-panel.js `push`). 큰 화면의 팝오버는 밀지 않는다
+      if (!large.matches) drop.push(panel);
       focusCurrent();
     },
     onClose: () => {
@@ -447,11 +439,14 @@ function ensureChapterPicker() {
       const chips = $title.querySelector(":scope > .title-pick-chips");
       if (btn?.isConnected && (!active || active === document.body || panel.contains(active) || chips?.contains(active))) btn.focus();
     },
-    // 장을 고르면 패널이 새 장의 화면 위에서 접혀 올라가고, 새 화면은 밀려나지 않은 제자리에 바로 그린다(내려오는 달력과 같다, ADR-058 §3)
+    // 장을 고르면 패널이 새 장의 화면 위에서 닫히고, 새 화면은 밀려나지 않은 제자리에 바로 그린다(내려오는 달력과 같다, ADR-058 §3)
     onNavigateAway: drop.settle,
-    // 패널은 위로 접히며 닫힌다. 움직임을 줄인 설정, 작은 화면과 큰 화면의 경계를 넘을 때는 바로 닫는다
+    // 휴대폰의 패널은 위로 접히며, 큰 화면의 팝오버는 흐려지며 닫힌다. 움직임을 줄인 설정, 작은 화면과 큰 화면의 경계를 넘을 때, 큰 화면에서 장을
+    // 고를 때는 바로 닫는다
     closeTransition: (p, finalizeHide) => {
-      if (layoutSwitching || reduceMotion.matches) {
+      const instant = instantClose || reduceMotion.matches;
+      instantClose = false;
+      if (instant) {
         finalizeHide();
         drop.clearPlace(p);
         return;
@@ -468,6 +463,8 @@ function ensureChapterPicker() {
     const t = e.target;
     if (!(t instanceof Element)) return;
     if (t.tagName === "A") {
+      // 큰 화면에서 장을 고르면 팝오버가 흐려지는 동안 남지 않고 바로 닫힌다(사용자 결정 2026-12-24, 이슈 #1142). 휴대폰은 지금처럼 접혀 올라간다
+      instantClose = large.matches;
       overlay.close();
       return;
     }
@@ -479,41 +476,43 @@ function ensureChapterPicker() {
       focusCurrent();
     }
   });
-  // 창 크기가 바뀌면 자리를 다시 잡는다. 레이아웃의 경계를 넘으면 패널을 움직임 없이 닫는다. 책의 격자의 모양이 레이아웃마다 다르다
+  // 창 크기가 바뀌면 자리를 다시 잡는다. 레이아웃의 경계를 넘으면 패널을 움직임 없이 닫는다. 책의 격자와 패널의 모양이 레이아웃마다 다르다
   window.addEventListener("resize", () => {
     if (overlay.isOpen) place();
-  });
-  // 오른쪽 열이 열리거나 닫히면 패널의 폭이 바뀐다(overlay.js). 좁아질 때는 움직임의 처음에, 넓어질 때는 움직임이 끝난 뒤에 새 폭의 칸 수로
-  // 바꾼다(ADR-099 §3). 넓어지는 처음에 넓은 칸 수로 바꾸면 아직 좁은 패널에서 칸이 줄어든다(`later`가 그 처음의 알림이다)
-  window.addEventListener("side-aside:change", (e) => {
-    if (overlay.isOpen && !(e instanceof CustomEvent && e.detail?.later)) place();
   });
   large.addEventListener("change", () => {
     placeChapterSteps();
     if (!overlay.isOpen) return;
-    layoutSwitching = true;
+    instantClose = true;
     overlay.close();
-    layoutSwitching = false;
   });
+  // 큰 화면의 팝오버는 초점이 위 막대(검색 창, 탭, 프로필 단추)로 가면 닫고 초점은 그 자리에 둔다. 「/」와 「?」로 연 검색 도우미와 프로필 메뉴가
+  // 제목 아래에 뜬 팝오버와 겹친다(글자 팝오버와 같다, ADR-101 §6). 휴대폰의 패널은 위 막대와 함께 쓴다(ADR-091 §8)
+  for (const id of ["header-nav", "header-actions"]) {
+    document.getElementById(id)?.addEventListener("focusin", () => {
+      if (large.matches && overlay.isOpen) overlay.close({ fromOutside: true });
+    });
+  }
   /** @type {ChapterPicker} */
   const picker = { panel, overlay, target: null, mode: "chapter", shown: null, tab: null, show };
   chapterPicker = picker;
+  // 큰 화면의 팝오버의 머리: 책과 장의 두 단추. 닫기 단추는 없다(글자 팝오버, 설정 팝오버와 같다). 휴대폰에서는 CSS가 숨긴다
+  panel.prepend(el("div", { className: "picker-head" }, ...buildPickChipPair(picker)));
   // Exposed for app.js's Escape coordinator + route() nav dismissal (ADR-032).
   window.closeChapterPopover = () => overlay.close();
   return picker;
 }
 
 /**
- * 열린 동안의 제목: 책과 장의 두 단추와 닫기 단추(ADR-099 §3). 닫혀 있는 동안 CSS가 숨긴다(`#page-title:has(... [aria-expanded="true"])`).
+ * 책과 장의 두 단추(ADR-099 §3). 채워진 책 단추를 다시 누르면 장의 격자로 돌아오고, 채워진 장 단추를 다시 누르면 닫는다.
  * @param {ChapterPicker} picker
+ * @returns {[HTMLButtonElement, HTMLButtonElement]}
  */
-function buildPickerChips(picker) {
-  const bookChip = el("button", { type: "button", className: "title-pick-chip", "aria-pressed": "false" });
+function buildPickChipPair(picker) {
+  const bookChip = /** @type {HTMLButtonElement} */ (el("button", { type: "button", className: "title-pick-chip", "aria-pressed": "false" }));
   bookChip.dataset.pick = "book";
-  const chapterChip = el("button", { type: "button", className: "title-pick-chip", "aria-pressed": "false" });
+  const chapterChip = /** @type {HTMLButtonElement} */ (el("button", { type: "button", className: "title-pick-chip", "aria-pressed": "false" }));
   chapterChip.dataset.pick = "chapter";
-  const close = el("button", { type: "button", className: "title-pick-close", "aria-label": "고르기 닫기", title: "닫기" }, headerIcon(PICK_CLOSE_ICON));
-  // 채워진 책 단추를 다시 누르면 장의 격자로 돌아오고, 채워진 장 단추를 다시 누르면 닫는다
   bookChip.addEventListener("click", () => {
     picker.show(picker.mode === "book" ? "chapter" : "book");
     bookChip.focus({ preventScroll: true });
@@ -525,8 +524,18 @@ function buildPickerChips(picker) {
       chapterChip.focus({ preventScroll: true });
     }
   });
+  return [bookChip, chapterChip];
+}
+
+/**
+ * 휴대폰에서 열린 동안의 제목: 책과 장의 두 단추와 닫기 단추(ADR-099 §3). 닫혀 있는 동안과 큰 화면에서는 CSS가 숨긴다
+ * (`#page-title:has(... [aria-expanded="true"])`). 큰 화면의 두 단추는 팝오버의 머리에 있다.
+ * @param {ChapterPicker} picker
+ */
+function buildPickerChips(picker) {
+  const close = el("button", { type: "button", className: "title-pick-close", "aria-label": "고르기 닫기", title: "닫기" }, headerIcon(PICK_CLOSE_ICON));
   close.addEventListener("click", () => picker.overlay.close());
-  return el("span", { className: "title-pick-chips" }, bookChip, chapterChip, close);
+  return el("span", { className: "title-pick-chips" }, ...buildPickChipPair(picker), close);
 }
 
 /**

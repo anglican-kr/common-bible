@@ -1807,6 +1807,8 @@ export interface OverlayOptions {
   closeOnEsc?: boolean;
   closeOnOutside?: boolean;
   outsideIgnore?: string | null;
+  // 참이면(열 때마다 묻는다) 뒤를 막지 않는 팝오버다. 밖을 누르면 닫고, 열면 열린 다른 팝오버를 닫는다(큰 화면의 장 고르기, ADR-099 §3, 이슈 #1142).
+  popover?: (() => boolean) | null;
   trapContainer?: HTMLElement;
   initialFocus?: (() => HTMLElement | null) | HTMLElement | string | null;
   returnFocus?: boolean | HTMLElement;
@@ -1892,7 +1894,7 @@ export interface AppBars {
 export interface AppDropPanel {
   POPOVER_GAP: number;
   mount: (panel: HTMLElement) => void;
-  place: (panel: HTMLElement, trigger: HTMLElement | null, maxHeight?: number, opts?: { full?: boolean }) => void;
+  place: (panel: HTMLElement, trigger: HTMLElement | null, maxHeight?: number) => void;
   clearPlace: (panel: HTMLElement) => void;
   dropLength: (panel: HTMLElement) => number;
   pushedBy: () => number;
