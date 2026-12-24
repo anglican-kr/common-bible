@@ -345,18 +345,18 @@ EDGE_CELLS = """() => { const head = document.querySelector('.cal-weekdays').get
     const pick = (r) => { const cells = r.querySelectorAll('a.cal-cell'); return [cells[0], cells[5], cells[6]].map((a) => a.dataset.date); };
     return [...pick(rows[0]), ...pick(rows[rows.length - 1])]; }"""
 
-PROFILE_BTN = "#settings-anchor .profile-btn"
-EDIT_PANEL = "#profile-edit-panel"
+SIDE_PANEL = "#bookmark-drawer"
 
 
-def _open_profile_panel(page):
-    """상단 바의 프로필 메뉴에서 「편집」을 눌러 프로필 편집 패널을 연다. 큰 화면에서는 오른쪽에 붙는다(ADR-097 §3). 표가 왼쪽으로 옮겨 가는 움직임이 끝날 때까지 기다린다."""
-    page.locator(PROFILE_BTN).click()
-    page.locator("#profile-menu a[href='/profile']").click()   # 연결하지 않은 사람의 「프로필 편집」
-    page.wait_for_selector(f"{EDIT_PANEL}:not([hidden])")
-    page.wait_for_function("""() => [document.querySelector('main#app'), document.getElementById('profile-edit-panel')]
+def _open_side_panel(page):
+    """캘린더 화면 옆에 북마크 목록 패널을 연다. 캘린더의 제목 줄에는 목록 단추가 없어 `openBookmarkDrawer`로 연다(홈의 「모두 보기」와 같은 길).
+    큰 화면의 1180px 이상에서는 오른쪽에 붙는다(ADR-097 §4). 프로필 편집은 팝오버가 되어(ADR-105 §5) 이 자리에 쓰지 않는다. 표가 왼쪽으로 옮겨
+    가는 움직임이 끝날 때까지 기다린다."""
+    page.evaluate("() => window.openBookmarkDrawer(null, null)")
+    page.wait_for_selector(f"{SIDE_PANEL}:not([hidden])")
+    page.wait_for_function("""() => [document.querySelector('main#app'), document.getElementById('bookmark-drawer')]
         .every((e) => e.getAnimations().every((a) => a.playState !== 'running'))""")
-    assert page.evaluate("() => document.getElementById('profile-edit-panel').dataset.sideMode") == "dock"
+    assert page.evaluate("() => document.getElementById('bookmark-drawer').dataset.sideMode") == "dock"
 
 
 # 마우스 아래의 칸과 미리 보기가 가리키는 칸(실패했을 때의 기록)
@@ -393,7 +393,7 @@ def _peek_inside_area(page, date):
 
 @pytest.mark.parametrize("width", [1920, 1440, 1180])
 def test_peek_stays_inside_the_calendar_area_and_out_of_the_right_panel(desktop_context, width):
-    """미리 보기 창은 캘린더 영역(주의 줄의 좌우 끝, 요일 머리 아래부터 표의 아래 끝) 안에 선다(#1153). 오른쪽에 프로필 편집 패널이 붙어 표가
+    """미리 보기 창은 캘린더 영역(주의 줄의 좌우 끝, 요일 머리 아래부터 표의 아래 끝) 안에 선다(#1153). 오른쪽에 북마크 패널이 붙어 표가
     왼쪽으로 옮겨 가도 그 영역을 따르고 패널의 끝 8px 앞에서 끝난다. 첫 주와 마지막 주의 일요일, 금요일, 토요일 칸에서 창은 칸 옆이다. 고치기 전에는
     창의 가장자리만 보아, 1920px의 금요일 창이 표 밖으로 나가고 패널을 연 금요일과 토요일 창이 패널 밑으로 들어갔다. 패널이 닫혀 표가 옮겨 가면
     창이 닫힌다(옮겨 가는 동안은 자리가 어긋난다)."""
@@ -403,7 +403,7 @@ def test_peek_stays_inside_the_calendar_area_and_out_of_the_right_panel(desktop_
     page.wait_for_timeout(300)
     for date in page.evaluate(EDGE_CELLS):
         _peek_inside_area(page, date)
-    _open_profile_panel(page)
+    _open_side_panel(page)
     for date in page.evaluate(EDGE_CELLS):
         _peek_inside_area(page, date)
     # 창이 열린 채 패널을 닫으면 표가 옮겨 가므로 그 자리에서 창이 닫힌다. 옮겨 가는 동안은 키보드로 칸에 초점을 옮겨도 열지 않는다(그동안 표에
@@ -411,14 +411,14 @@ def test_peek_stays_inside_the_calendar_area_and_out_of_the_right_panel(desktop_
     assert page.evaluate(PEEK_STATE)["shown"]
     friday = page.evaluate(EDGE_CELLS)[1]
     page.keyboard.press("Shift")   # 마지막 입력을 키보드로 해 둔다(`:focus-visible`)
-    during = page.evaluate("""(d) => { document.querySelector('#profile-edit-panel .sheet-close').click();
+    during = page.evaluate("""(d) => { document.getElementById('bookmark-drawer-close').click();
         const closed = document.getElementById('cal-peek').hidden;
         const cell = document.querySelector(`.cal-grid a.cal-cell[data-date="${d}"]`);
         cell.focus();
         return { closed, sliding: document.querySelector('main#app').getAnimations().some((a) => a.playState === 'running'),
                  visible: cell.matches(':focus-visible'), hidden: document.getElementById('cal-peek').hidden }; }""", friday)
     assert during == {"closed": True, "sliding": True, "visible": True, "hidden": True}, during
-    page.wait_for_selector(EDIT_PANEL, state="hidden")
+    page.wait_for_selector(SIDE_PANEL, state="hidden")
     page.wait_for_function("() => document.querySelector('main#app').getAnimations().every((a) => a.playState !== 'running')")
     page.evaluate("() => document.activeElement?.blur()")
     _peek_inside_area(page, friday)
@@ -431,7 +431,7 @@ def test_peek_is_never_larger_than_the_calendar_area_with_the_largest_font(deskt
     _open(page, "calendar/2027-03")
     page.evaluate("() => { document.documentElement.style.fontSize = '24px'; }")
     page.wait_for_timeout(300)
-    _open_profile_panel(page)
+    _open_side_panel(page)
     for date in page.evaluate(EDGE_CELLS)[3:]:
         peek = _peek_inside_area(page, date)
         area = page.evaluate(PEEK_AREA)
