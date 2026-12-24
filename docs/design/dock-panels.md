@@ -93,7 +93,7 @@
 
 ### 간격의 세 안
 
-`dock-stage1.png`의 1에 1.7배로 그렸다. 리본은 읽기 칸 바깥 끝에서 6px 바깥에 오른쪽 끝을 두고(글 끝에서 오른쪽으로 8px), 누르는 자리(44px)는 리본의 양옆으로 15px씩 더 나간다. 지금 CSS는 누르는 자리가 패널의 왼쪽 끝을 넘지 않게 리본을 안쪽으로 옮긴다.
+`dock-stage1.png`의 1에 1.7배로 그렸다. 리본은 읽기 칸 바깥 끝에서 6px 바깥에 오른쪽 끝을 두고(글 끝에서 오른쪽으로 8px), 누르는 자리(44px)는 리본의 양옆으로 15px씩 더 나간다. 이 비교를 할 때의 CSS는 누르는 자리가 패널의 왼쪽 끝을 넘지 않게 리본을 안쪽으로 옮겼다. 그 뒤 리본은 제자리에 두고 누르는 자리만 패널의 왼쪽 끝에서 멈추도록 고쳤다(2026-12-24, ADR-104 §3). 아래 표의 「리본」 칸은 고치기 전의 값이다.
 
 | 안 | 간격 | 글 끝과 패널 | 리본 | 양쪽의 경계 |
 | --- | --- | --- | --- | --- |
@@ -246,7 +246,7 @@ createOverlay({
 
 - 장 고르기 패널과 가림막: `html.side-aside-left`이면 `left: var(--side-aside-left)`, 값은 `--two-col-panel-left-edge + 12px + 안전 영역 왼쪽`이다. 오른쪽 끝은 지금 규칙 그대로다. 1920px에서 양쪽이 열리면 560px에서 1360px까지 800px이고 칸 수는 그 폭에 들어가는 만큼(13칸)이다. ADR-099 §3의 「「그 자리」의 넓은 창은 20칸 그대로」는 오른쪽 열만 열린 경우의 서술이고, 왼쪽 열이 열리면 남은 폭으로 센다. 왼쪽만 열린 1440px은 911.75px(14칸)이다. 칸 수를 세는 `views.js` `fitPickerColumns`는 지금 `side-aside`가 없으면 CSS의 20칸으로 돌아가므로, `side-aside-left`도 보게 고친다. `side-aside:change`도 왼쪽 열이 바뀔 때 알린다. 왼쪽 열은 두 열에서만 생기므로 `float`, `cover`의 경우는 없다.
 - 왼쪽 끝이 옮겨 가는 움직임: `syncDockedRoot`의 오른쪽 끝 처리(`right`의 `animate`)에 `left`를 더한다. 칸 수를 다시 세는 때(좁아질 때 처음, 넓어질 때 끝)는 두 끝을 함께 본다.
-- 리본: `html.side-docked #chapter-ribbon`의 식을 `max(var(--two-col-panel-edge, 0px) + (var(--touch-target) - var(--ribbon-w)) / 2, var(--two-col-right) + var(--ribbon-inset))`으로 고친다. 왼쪽 열만 있을 때 `--two-col-panel-edge`가 없어 식이 무효가 되지 않게 한다. 그때 리본은 옮겨 간 읽기 칸의 오른쪽 끝(`--two-col-right`)을 따른다.
+- 리본: `html.side-docked #chapter-ribbon`의 식을 `max(var(--two-col-panel-edge, 0px) + (var(--touch-target) - var(--ribbon-w)) / 2, var(--two-col-right) + var(--ribbon-inset))`으로 고친다. 왼쪽 열만 있을 때 `--two-col-panel-edge`가 없어 식이 무효가 되지 않게 한다. 그때 리본은 옮겨 간 읽기 칸의 오른쪽 끝(`--two-col-right`)을 따른다. (2026-12-24에 바뀜: 그림은 제자리에 두고 누르는 자리만 패널의 왼쪽 끝에서 멈춘다. `--ribbon-hit-right`, ADR-104 §3)
 - 절 선택 바, 떠 있는 플레이어, 재생할 수 없을 때의 안내, 탭 줄의 탭은 `--two-col-left`, `--two-col-right`로 이미 화면의 가운데를 따른다. 고치지 않는다.
 
 ## 9. 단추
