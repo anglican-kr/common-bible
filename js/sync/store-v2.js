@@ -622,8 +622,9 @@ function saveProfileEntry(key, value) {
 }
 
 // ── Reading record ────────────────────────────────────────────────────────────
-// reading = { counts[device][bookId][i] (times chapter i+1 was read), partial[bookId][chapter] = { r, n, v, d? }
-// (a stopped read: round r, n verses seen, verse v, d seconds spent so far), cheered (times the whole-Bible read was
+// reading = { counts[device][bookId][i] (times chapter i+1 was read), partial[bookId][chapter] = { r, n, v, d?, u? }
+// (a stopped read: round r, n verses seen, verse v, d seconds spent so far, u units read from the start), verses (units
+// read beyond the chapter count, below), cheered (times the whole-Bible read was
 // celebrated), log (one entry per counted read: [t, bookId, chapter, d] or [t, bookId, chapter, d, 1] for a read
 // counted by audio; t is the UTC time in seconds, d the seconds it took) } (설계 §2, ADR-069 §2).
 // The merge never lowers a count and never drops a log entry: a read made on any device stays. Every value is read as it would be from a
@@ -774,8 +775,82 @@ function mergeLog(a, b) {
     .map(([, entry]) => entry);
 }
 
+// Units read beyond the chapter count, per device (ADR-078 §3, 설계 verse-reading-progress §6):
+// verses[device][bookId][chapter] = [n, c, start, end, k, …] — the device read units start..end c + k times (n the chapter's
+// units, c the device's chapter count when written). The app reads the same form (reading-progress.js parseUnitEntry);
+// keep the two in step. A value is kept as is or dropped whole: malformed, it counts as none.
+const _UNIT_MAX_N = 4096;
+const _UNIT_MAX_COUNT = 1 << 20;
+
+/** @param {unknown} x @returns {{ n: number, c: number, sum: number } | null} n, c and the sum of k over every unit */
+function _unitEntry(x) {
+  if (!Array.isArray(x) || x.length < 5 || (x.length - 2) % 3 !== 0) return null;
+  const n = x[0], c = x[1];
+  if (!Number.isSafeInteger(n) || n < 1 || n > _UNIT_MAX_N || !_isCount(c) || c > _UNIT_MAX_COUNT) return null;
+  let sum = 0, prevEnd = -1;
+  for (let i = 2; i < x.length; i += 3) {
+    const s = x[i], e = x[i + 1], k = x[i + 2];
+    if (!_isCount(s) || !_isCount(e) || !Number.isSafeInteger(k) || k < 1 || k > _UNIT_MAX_COUNT) return null;
+    if (s <= prevEnd || e < s || e >= n) return null;
+    sum += (e - s + 1) * k;
+    prevEnd = e;
+  }
+  return { n, c, sum };
+}
+
+// Of two well-formed values, whether `a` stays over `b`: the larger (c × n + sum) / n, then the JSON text later in order.
+// Each device writes only its own value and every write leaves each unit's count (c + k) the same or larger — moving
+// extra reads into the chapter count (올림) leaves it the same — so the larger is the later. A total order: picking the
+// largest of all copies gives the same value whatever order the copies are merged in.
+/** @param {unknown[]} ra @param {{ n: number, c: number, sum: number }} a @param {unknown[]} rb @param {{ n: number, c: number, sum: number }} b */
+function _unitKeeps(ra, a, rb, b) {
+  const la = (a.c * a.n + a.sum) * b.n, lb = (b.c * b.n + b.sum) * a.n;
+  if (la !== lb) return la > lb;
+  return JSON.stringify(ra) >= JSON.stringify(rb);
+}
+
+// Merged `verses`: per device, book and chapter the largest value of both sides (_unitKeeps), kept only while it reads
+// more than the merged chapter count of that device (c × n + sum > count × n); otherwise the counts already hold it and
+// it goes. A value dropped is no larger than a count that only grows, so no later merge would pick it again. Old builds
+// copy one side's `verses` whole (_copyUnknown) while merging the counts: a value they carried keeps its own c, so it reads
+// as the state it was written in and never adds a read the counts took over (설계 §6).
+/** @param {unknown} a @param {unknown} b @param {Record<string, Record<string, number[]>>} counts @returns {Record<string, Record<string, Record<string, number[]>>>} */
+function _mergeVerses(a, b, counts) {
+  /** @type {Record<string, Record<string, Record<string, number[]>>>} */
+  const out = {};
+  const sides = [a, b].filter(_isRecord);
+  for (const dev of new Set(sides.flatMap((v) => Object.keys(v)))) {
+    if (dev === "__proto__") continue;
+    const devs = sides.map((v) => _own(v, dev)).filter(_isRecord);
+    for (const id of new Set(devs.flatMap((d) => Object.keys(d)))) {
+      if (id === "__proto__") continue;
+      const books = devs.map((d) => _own(d, id)).filter(_isRecord);
+      for (const key of new Set(books.flatMap((bk) => Object.keys(bk)))) {
+        if (!/^[1-9]\d*$/.test(key)) continue;
+        /** @type {unknown[] | undefined} */
+        let best;
+        /** @type {{ n: number, c: number, sum: number } | undefined} */
+        let bestEntry;
+        for (const bk of books) {
+          const raw = _own(bk, key);
+          const entry = _unitEntry(raw);
+          if (!entry || !Array.isArray(raw)) continue;
+          if (!best || !bestEntry || _unitKeeps(raw, entry, best, bestEntry)) { best = raw; bestEntry = entry; }
+        }
+        if (!best || !bestEntry) continue;
+        const arr = _own(_own(counts, dev), id);
+        const count = Array.isArray(arr) && _isCount(arr[Number(key) - 1]) ? arr[Number(key) - 1] : 0;
+        if (bestEntry.c * bestEntry.n + bestEntry.sum <= count * bestEntry.n) continue;
+        const devOut = Object.hasOwn(out, dev) ? out[dev] : (out[dev] = {});
+        (Object.hasOwn(devOut, id) ? devOut[id] : (devOut[id] = {}))[key] = /** @type {number[]} */ ([...best]);
+      }
+    }
+  }
+  return out;
+}
+
 const _DOC_KNOWN = ["bookmarks", "settings", "lastRead", "reading", "profile", "schemaVersion", "deviceId"];
-const _READING_KNOWN = ["counts", "partial", "cheered", "log"];
+const _READING_KNOWN = ["counts", "partial", "verses", "cheered", "log"];
 
 // Fields this build does not know are kept, as a newer client's field survives a merge with an older one (the way the
 // settings' unknown keys do). Two values that differ go by the tie rule (2단계 계획 해석 15): there is no time to compare.
@@ -819,6 +894,8 @@ function mergeReading(local, remote) {
   if (Object.keys(counts).length) out.counts = counts;
   const partial = _mergePartial(_own(L, "partial"), _own(R, "partial"), counts);
   if (Object.keys(partial).length) out.partial = partial;
+  const verses = _mergeVerses(_own(L, "verses"), _own(R, "verses"), counts);
+  if (Object.keys(verses).length) out.verses = verses;
   const cheers = [_own(L, "cheered"), _own(R, "cheered")].filter(_isCount);
   if (cheers.length) out.cheered = Math.max(...cheers);
   const log = mergeLog(_own(L, "log"), _own(R, "log"));
