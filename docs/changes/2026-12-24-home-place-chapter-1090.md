@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: fix/home-place-chapter-1090
+pr: 1093
 title: "fix: 홈 「읽던 위치」 카드의 장 이름도 책 이름의 줄 수와 관계없이 같은 높이에"
 ---
 
