@@ -2081,6 +2081,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const { panel: popover, head, body } = buildSidePanel({ className: "settings-popover", title: "설정", id: "settings-panel", onClose: () => closeSettings() });
     // A popover, not a right panel: no `.side-panel` rules apply to it (its own are under `#settings-panel` in style.css)
     popover.classList.remove("side-panel");
+    // A dialog that keeps focus in it, like the profile menu it takes the place of
+    popover.setAttribute("aria-modal", "true");
     const back = el("button", { type: "button", className: "settings-popover-back", "aria-label": "프로필 메뉴로 돌아가기" },
       headerIcon(HEADER_ICON_PATHS.back));
     back.addEventListener("click", () => {
