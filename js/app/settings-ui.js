@@ -2165,7 +2165,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // profile button opens the same menu, whose 「설정」 is the settings screen.
     initProfileMenu();
     const btn = makeProfileButton();
-    const { panel: popover, head, body } = buildSidePanel({ className: "settings-popover", title: "설정", id: "settings-panel", onClose: () => closeSettings() });
+    const { panel: popover, head, body, close } = buildSidePanel({ className: "settings-popover", title: "설정", id: "settings-panel", onClose: () => closeSettings() });
+    // The head is 「‹ 설정」 alone (user decision 2026-12-24, #1131): no 「닫기」, as on the profile menu and the 글자 popover. A
+    // press outside and Escape close it. The right panels built with the same helper keep theirs.
+    close.remove();
     // A popover, not a right panel: no `.side-panel` rules apply to it (its own are under `#settings-panel` in style.css)
     popover.classList.remove("side-panel");
     // A dialog that keeps focus in it, like the profile menu it takes the place of
