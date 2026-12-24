@@ -1,5 +1,5 @@
 ---
-pr: TBD
+pr: 1189
 date: 2026-12-25
 branch: feat/greeting-josa-1188
 title: "feat: 인사말에서 「님」을 빼고 이름의 끝소리로 조사를 고름"
