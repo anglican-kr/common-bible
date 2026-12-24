@@ -321,7 +321,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * blocking sheet, out of reach of Tab and of a press outside it (#1147). The rule is enforceFit's (ADR-104 §2): the one
    * focus was in before the panels were set again stays, else the one opened last; a dialog open over them holds the close
    * back; the others close without moving focus. A panel that became a blocking sheet took focus as it was set again: focus
-   * goes back where it was. The 글자 popover (`overOthers`) stays over a panel that leaves the screen usable and closes
+   * goes back where it was before they close. The 글자 popover (`overOthers`) stays over a panel that leaves the screen usable and closes
    * under a blocking one, as on an open.
    * @param {Element | null} active  the focused element before the panels were set again
    */
@@ -336,12 +336,25 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       _fitPending = true;
       return;
     }
+    // Focus a closing panel took as it became a sheet goes back first: closed with focus inside, a panel hands it to what
+    // opened it (a chip far up the chapter), and the page would scroll there.
+    const now = document.activeElement;
+    if (now instanceof HTMLElement && shut.some((e) => e.panel.contains(now))) {
+      if (active instanceof HTMLElement && active.isConnected && active !== document.body && !shut.some((e) => e.panel.contains(active))) {
+        active.focus({ preventScroll: true });
+      } else now.blur();
+    }
     for (const entry of shut) entry.controller.close({ fromOutside: true });
-    if (active instanceof HTMLElement && active.isConnected && active !== document.activeElement && keep.panel.contains(active)) active.focus();
   }
 
   /** Set every open panel's mode and side again, close one of two that no longer fit, and place the columns. */
   function refit(animate = false) {
+    // A dialog over the panels (a new folder, a confirmation) holds the whole change back until it closes (ADR-104 §2): a
+    // panel turning into the blocking sheet below two columns would take focus from the dialog's field (#1147).
+    if (isLargeLayout() && _overlayRegistry.some((e) => !e.relayout && e.panel.isConnected && e.controller.isOpen && e.blocking())) {
+      _fitPending = true;
+      return;
+    }
     const active = document.activeElement;
     for (const entry of [..._overlayRegistry]) if (entry.relayout && entry.controller.isOpen && entry.panel.isConnected) entry.relayout();
     if (isLargeLayout()) keepOneOutOfColumns(active);
