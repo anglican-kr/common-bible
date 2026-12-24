@@ -222,7 +222,7 @@ def test_settings_link_gives_focus_back_to_itself_on_a_large_screen(desktop_cont
 # ── ④ 예식문의 차례 ──
 
 def test_evening_rite_puts_the_day_into_the_printed_order(mobile_context):
-    """2026-11-26 저녁기도: 기도서의 소제목 차례에 그날의 시편 둘(한 편마다 영광송), 서신과 복음(각각 알리는 말), 성모 마리아송가와 시므온송가,
+    """2026-11-26 저녁기도: 기도서의 소제목 차례에 그날의 시편 둘(한 편마다 영광송), 서신과 복음(각각 알리는 말), 성모 마리아 송가와 시므온송가,
     연중 34주간의 본기도와 맺음말이 들어간다(ADR-059 §3, §4)."""
     page = mobile_context.new_page()
     _open_rite(page, EVENING_RITE)
@@ -247,7 +247,7 @@ def test_evening_rite_puts_the_day_into_the_printed_order(mobile_context):
     # 오늘의 시편과 성서독서는 소제목 줄에 그날의 장절을, 독서 후 송가는 송가의 이름과 인쇄된 출처를 적는다. 독서는 표의 표기대로 줄인 이름이고,
     # 본문 위의 장절 줄과 송가의 제목 줄은 없다(ADR-059 §5, 사용자 결정 2026-12-01)
     assert _rite_head_refs(page) == [
-        ["오늘의 시편", "시편 134, 135"], ["성서독서", "에페 1:15-23"], ["독서 후 송가", "성모 마리아송가 루가 1:46-55"],
+        ["오늘의 시편", "시편 134, 135"], ["성서독서", "에페 1:15-23"], ["독서 후 송가", "성모 마리아 송가 루가 1:46-55"],
         ["성서독서", "루가 19:11-27"], ["독서 후 송가", "시므온송가 루가 2:29-32"],
     ]
     assert page.locator(".rite-section .lect-reading .lect-ref").count() == 0
@@ -548,7 +548,7 @@ def test_alternatives_are_picked_with_chips_under_the_heading(mobile_context):
     here = "/lectionary/2027-03-28?office=evening&rite=1"
     _open_rite(page, here[1:])
     assert _rite_head_refs(page) == [
-        ["성서독서", "이사 51:9-11"], ["독서 후 송가", "성모 마리아송가 루가 1:46-55"], ["독서 후 송가", "시므온송가 루가 2:29-32"],
+        ["성서독서", "이사 51:9-11"], ["독서 후 송가", "성모 마리아 송가 루가 1:46-55"], ["독서 후 송가", "시므온송가 루가 2:29-32"],
     ]
     chips = page.eval_on_selector_all(".rite-section > .rite-head + .office-choice", """els => els.map(n => [
       n.previousElementSibling.querySelector('.rite-h').textContent, n.getAttribute('aria-label'),
@@ -836,11 +836,11 @@ def test_popover_canticles_toggle_redraws_the_rite_in_place(desktop_context):
 
 
 def test_eve_evening_and_183_191_canticles_in_the_weekly_rite(mobile_context):
-    """전일의 줄을 쓰는 저녁(2026-12-24, 성탄 전일)은 다음 날 대축일의 송가이고(목요일 줄이면 이사야 셋째 송가, 성모 마리아송가), 183-191쪽
+    """전일의 줄을 쓰는 저녁(2026-12-24, 성탄 전일)은 다음 날 대축일의 송가이고(목요일 줄이면 이사야 셋째 송가, 성모 마리아 송가), 183-191쪽
     송가(2027-02-15 월요일 사순절 저녁의 참회송가)는 본문이 실리고 앞의 안내는 싣지 않는다(ADR-059 §3)."""
     page = mobile_context.new_page()
     _open_rite(page, "lectionary/2026-12-24?office=evening&rite=1&canticles=1")
-    assert _canticles(page) == ["성모 마리아송가", "시므온송가"]
+    assert _canticles(page) == ["성모 마리아 송가", "시므온송가"]
     _open_rite(page, "lectionary/2027-02-15?office=evening&rite=1&canticles=1")
     assert _canticles(page) == ["참회송가", "시므온송가"]
     page.wait_for_selector(".rite-section article[data-chapter='7'] .verse", timeout=20_000)

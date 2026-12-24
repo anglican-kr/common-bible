@@ -64,6 +64,20 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   /**
+   * 송가의 출처다. 기도서가 송가 제목 옆에 인쇄한 글(「루가 1:46-55」, 「다니 3:57-90 비교」)이고 books.json 송가 항목의 `sources`에서
+   * 읽는다(데이터 ADR-039 「`books.json` · 송가」, ADR-047 §6). 다른 책이거나 출처가 인쇄되지 않은 송가면 null이다.
+   * @param {{ sources?: { [chapter: string]: string } } | null | undefined} book
+   * @param {number | string | null | undefined} chapter
+   * @returns {string | null}
+   */
+  function chapterSource(book, chapter) {
+    const sources = book?.sources;
+    if (!sources || typeof sources !== "object" || chapter == null || !Object.hasOwn(sources, String(chapter))) return null;
+    const source = sources[String(chapter)];
+    return typeof source === "string" && source ? source : null;
+  }
+
+  /**
    * 장 하나를 가리키는 이름이다. 「요한의 복음서 3장」, 「시편 23편」이고, 송가는 책 이름 없이 송가 이름만이다(「이사야 셋째 송가」,
    * ADR-047 §1). `bookName`은 책 이름 자리에 쓸 이름이다(휴대폰의 짧은 이름 「마르코」). 송가 이름이 없으면 「성무일과 송가 6」이다.
    * @param {{ id: string, name_ko: string, titles?: { [chapter: string]: string } }} book
@@ -1182,7 +1196,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   return {
-    _$, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, wrapQuoteRuns, missingQuotes, verseRuns, fillMissingQuotes, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, headerIcon,
+    _$, chUnit, chUnitNoun, chapterTitle, chapterSource, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, wrapQuoteRuns, missingQuotes, verseRuns, fillMissingQuotes, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, headerIcon,
     HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, revealScrollLeft, revealTopTab, SCROLL_ANCHORING,
     isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TWO_COLUMN_QUERY, isTwoColumn, buildSidePanel, TOUCH_INPUT_QUERY, isTouchInput,
     SHEET_INERT_SELECTORS, APP_NAME,

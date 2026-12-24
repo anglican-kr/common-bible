@@ -907,7 +907,8 @@ test("A3 송가 라벨 — 어느 날이나 한 가지이고, 송가 이름이 �
   // 송가 이름은 books.json의 `titles`다 — 전례독서 화면이 읽는 곳(ADR-047 §5)
   const titles = JSON.parse(fs.readFileSync(path.join(ROOT, "data", "books.json"), "utf8")).find((b) => b.id === "cant").titles;
   for (const [id, chapter, name, label, count] of [
-    ["magnificat", 12, "성모송가", "루가 1:46하-55 (성모송가)", 10],
+    // 「성모 마리아 송가」(사용자 결정 2026-12-24, ADR-047 §1)
+    ["magnificat", 12, "성모 마리아 송가", "루가 1:46하-55 (성모 마리아 송가)", 10],
     ["benedictus", 11, "즈가리야 송가", "루가 1:68-79 (즈가리야 송가)", 2],
     ["ecce-deus", 4, "이사야 첫째 송가", "이사 12:2-6 (이사야 첫째 송가)", 2],
     ["te-deum", 2, "하느님 찬미송가", "하느님 찬미송가", 1],

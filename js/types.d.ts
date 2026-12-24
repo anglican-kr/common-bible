@@ -1022,6 +1022,10 @@ export interface BookEntry {
   titles?: { [chapter: string]: string };
   /** 송가(`cant`)만: 장 번호마다 라틴어 이름(「12」: 「Magnificat」). 검색의 「바로 가기」가 읽는다(ADR-091 §5). */
   titles_la?: { [chapter: string]: string };
+  /** 송가(`cant`)만: 장 번호마다 기도서가 제목 옆에 인쇄한 출처(「12」: 「루가 1:46-55」). 출처가 없는 송가는 키가 없다. 데이터 ADR-039, ADR-047 §6. */
+  sources?: { [chapter: string]: string };
+  /** 송가(`cant`)만: 목록에 보이는 장의 차례(`[12, 1, 2, …]`). 없거나 어긋나면 번호 차례다(`chapterOrder`, ADR-047 §6). */
+  chapter_order?: number[];
 }
 
 export type BooksData = ReadonlyArray<BookEntry>;
@@ -1664,6 +1668,7 @@ export interface AppHelpers {
   chUnitNoun: (bookId: string) => string;
   /** 송가 이름(books.json `titles`). 다른 책이거나 이름이 없으면 null(ADR-047 §5). */
   chapterTitle: (book: { titles?: { [chapter: string]: string } } | null | undefined, chapter: number | string | null | undefined) => string | null;
+  chapterSource: (book: { sources?: { [chapter: string]: string } } | null | undefined, chapter: number | string | null | undefined) => string | null;
   /** 장 하나의 이름 — 「요한의 복음서 3장」, 송가는 「이사야 셋째 송가」(ADR-047 §1). */
   chapterLabel: (book: { id: string; name_ko: string; titles?: { [chapter: string]: string } }, chapter: number | string, bookName?: string) => string;
   /** 절 범위의 위치 — 「요한의 복음서 3:16」, 송가는 「이사야 셋째 송가 1-3」(ADR-047 §1). */
@@ -1819,7 +1824,7 @@ export interface OverlayOptions {
   // 큰 화면에서 떠 있는 오른쪽 패널로 연다(ADR-097). 창이 1180px 이상이면 두 열("dock"), 아니면 `cover`대로 덮거나("cover") 덮지 않는다("float").
   // 열린 채 창이 그 폭이나 큰 화면의 경계를 넘으면 방식을 다시 정하고 `onLayoutChange`를 부른다. 작은 화면이 되면 방식을 정하지 않고 그것만 부른다.
   // `popover`가 참이면 큰 화면에서 패널 대신 `anchor` 아래의 팝오버("popover")로 연다. 덮지 않고 화면을 옮기지 않으며, 밖을 누르면 닫는다(태블릿의 북마크 목록, ADR-097 §7).
-  sidePanel?: { cover?: boolean | (() => boolean); asSheet?: (() => boolean) | null; popover?: (() => boolean) | null; anchor?: (() => HTMLElement | null) | null; onLayoutChange?: (() => void) | null } | null;
+  sidePanel?: { cover?: boolean | (() => boolean); asSheet?: (() => boolean) | null; popover?: (() => boolean) | null; anchor?: (() => HTMLElement | null) | null; overOthers?: boolean; onLayoutChange?: (() => void) | null } | null;
   // 주소가 바뀔 때(closeAllOverlays) 새 주소로 묻는다. 참이면 열린 패널을 새 화면 위에 그대로 둔다(PC의 북마크 패널, ADR-097 §7).
   staysOnNavigate?: (() => boolean) | null;
   // 닫을 때 돌아갈 요소가 문서에서 빠졌거나 숨었으면(남은 패널 밑에서 화면을 다시 그렸을 때) 대신 포커스를 줄 곳.
@@ -1830,7 +1835,8 @@ export type SidePanelMode = "dock" | "float" | "cover" | "popover";
 
 export interface OverlayController {
   open: (returnFocusEl?: HTMLElement | null) => void;
-  close: () => void;
+  // `fromOutside`: 바깥 누르기처럼 닫는다. 초점이 이미 다른 곳으로 갔으면 여는 단추로 돌려주지 않는다(ADR-097 §9).
+  close: (opts?: { fromOutside?: boolean }) => void;
   // 열린 오른쪽 패널의 방식을 지금의 조건으로 다시 정한다. `animate`는 사용자가 바꾼 때(북마크 목록의 핀, ADR-097 §7)라 화면과 패널이 움직인다.
   relayout: (opts?: { animate?: boolean }) => void;
   readonly isOpen: boolean;
@@ -2493,6 +2499,8 @@ declare global {
     closePropersSheet?: () => boolean;
     /** 글자 패널을 닫는다(type-panel.js, ADR-101 §6). 열려 있지 않으면 false다. app.js의 Esc 차례가 부른다. */
     closeTypePanel?: () => boolean;
+    /** 큰 화면의 글자 팝오버가 열려 있는지(type-panel.js, ADR-101 §6). Esc를 받는 다른 층이 팝오버에 먼저 양보한다. */
+    typePopoverOpen?: () => boolean;
     /** 판이 열린 채 다시 그린 상단 바의 새 단추를 판의 단추로 삼는다(calendar.js `adoptPickerTrigger`). 캘린더 모듈을 받기 전에는 없다. */
     adoptCalendarPickerTrigger?: (trigger: HTMLElement, view: "month" | "list" | "lectionary") => boolean;
     closeBookmarkDrawer?: () => void;
