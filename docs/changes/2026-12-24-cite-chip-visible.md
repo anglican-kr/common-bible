@@ -1,7 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/cite-chip-visible-1168
-pr:
+pr: 1181
 title: "feat: 1180px 아래의 인용된 구절을 떠 있는 패널로 열고, 누른 칩이 가리지 않게 함"
 ---
 
