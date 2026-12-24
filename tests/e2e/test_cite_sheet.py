@@ -4,6 +4,8 @@ ADR-022 인용 시트의 생명주기가 ADR-032 공용 오버레이 컨트롤�
 칩 클릭 → 시트 열림, 닫기 버튼/Escape → 닫힘 + 포커스 복귀가 유지되는지 검증한다.
 마태 16장에 실제 cite 칩(시편 62:12 · 잠언 24:12)이 있어 그 장으로 진입한다.
 """
+import pytest
+
 from .conftest import CLEAR_APP_STORAGE, assert_sheet_close_button
 
 BASE = "http://localhost:8080"
@@ -171,3 +173,171 @@ def test_back_to_the_list_restores_its_place_and_focus(browser):
             page.wait_for_selector("#cite-sheet", state="hidden", timeout=8_000)
         finally:
             ctx.close()
+
+
+# ── 시트가 누른 칩을 가리지 않는다(ADR-022 §6, #1168) ──
+
+_REVEAL_STATE = """() => { const c = document.querySelector('.cite-chip').getBoundingClientRect(); const s = document.getElementById('cite-sheet');
+  return { chipBottom: c.bottom, sheetTop: innerHeight - s.offsetHeight, sheetH: s.offsetHeight, scrollY: scrollY,
+           room: parseFloat(getComputedStyle(document.getElementById('app')).marginBottom), mode: s.dataset.sideMode || null }; }"""
+
+
+def _ctx_at(browser, width, height, *, touch=False, reduced=False):
+    ctx = browser.new_context(viewport={"width": width, "height": height}, has_touch=touch, is_mobile=touch,
+                              reduced_motion="reduce" if reduced else "no-preference")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_COACHMARK_SEEN)
+    page = ctx.new_page()
+    return ctx, page
+
+
+def _scroll_to(page, top):
+    page.evaluate("(t) => window.scrollTo({ top: t, behavior: 'instant' })", top)
+    page.wait_for_timeout(200)
+
+
+
+@pytest.mark.parametrize("width, height, touch", [(390, 844, True), (1133, 744, True), (1000, 800, False)],
+                         ids=["phone", "ipad-mini", "pc-narrow"])
+def test_a_chip_on_the_last_lines_comes_up_above_the_sheet(browser, width, height, touch):
+    """장의 끝(마태 16장의 칩은 끝 가까이)까지 내려 칩을 누르면, 본문 아래에 시트 높이만큼 여백이 생기고 칩이 시트 위 끝의 12px 위로
+    올라온다. 스크롤만으로는 문서가 더 내려갈 곳이 없어 올라오지 않는 자리다."""
+    ctx, page = _ctx_at(browser, width, height, touch=touch)
+    try:
+        page.goto(f"{BASE}/matt/16")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _scroll_to(page, 10**6)
+        page.click(".cite-chip")
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(1200)
+        st = page.evaluate(_REVEAL_STATE)
+        assert st["mode"] is None
+        assert abs(st["room"] - st["sheetH"]) <= 1, st
+        assert abs(st["chipBottom"] - (st["sheetTop"] - 12)) <= 2, st
+    finally:
+        ctx.close()
+
+
+def test_a_chip_already_in_view_does_not_move(browser):
+    """시트 위에 이미 보이는 칩을 누르면 창은 스크롤하지 않는다."""
+    ctx, page = _ctx_at(browser, 1133, 744, touch=True)
+    try:
+        page.goto(f"{BASE}/matt/21")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        top = page.evaluate("() => document.querySelector('.cite-chip').getBoundingClientRect().top + scrollY - 160")
+        _scroll_to(page, top)
+        before = page.evaluate("() => scrollY")
+        page.click(".cite-chip")
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(1000)
+        assert page.evaluate("() => scrollY") == before
+    finally:
+        ctx.close()
+
+
+def test_closing_takes_the_room_away_with_the_sheet(browser):
+    """닫으면 여백은 시트가 내려가는 동안 함께 줄어 0이 된다. 장의 끝에서 본문이 한 번에 튀지 않는다."""
+    ctx, page = _ctx_at(browser, 390, 844, touch=True)
+    try:
+        page.goto(f"{BASE}/matt/16")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _scroll_to(page, 10**6)
+        page.click(".cite-chip")
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(1200)
+        full = page.evaluate(_REVEAL_STATE)["room"]
+        page.click("#cite-sheet-close")
+        page.wait_for_timeout(120)
+        mid = page.evaluate(_REVEAL_STATE)["room"]
+        assert 0 < mid < full, (mid, full)
+        page.locator("#cite-sheet").wait_for(state="hidden")
+        page.wait_for_timeout(300)
+        assert page.evaluate(_REVEAL_STATE)["room"] == 0
+    finally:
+        ctx.close()
+
+
+def test_the_room_follows_a_drag_of_the_sheet(browser):
+    """휴대폰에서 시트를 끌어 높이를 바꾸면 여백도 같은 높이로 따라간다. 끌어 올려 칩을 다시 가려도 창은 스크롤하지 않는다."""
+    ctx, page = _ctx_at(browser, 390, 844)
+    try:
+        page.goto(f"{BASE}/matt/16")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _scroll_to(page, 10**6)
+        page.click(".cite-chip")
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(1200)
+        before = page.evaluate(_REVEAL_STATE)
+        box = page.locator("#cite-sheet-handle").bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x, y - 120, steps=8)
+        page.mouse.up()
+        page.wait_for_timeout(400)
+        after = page.evaluate(_REVEAL_STATE)
+        assert after["sheetH"] > before["sheetH"] + 60, (before, after)
+        assert abs(after["room"] - after["sheetH"]) <= 1, after
+        assert after["scrollY"] == before["scrollY"]
+    finally:
+        ctx.close()
+
+
+def test_a_chip_opened_from_the_keyboard_comes_up_at_once_with_reduced_motion(browser):
+    """키보드로 연 칩(포커스가 든 칩)도 같고, 움직임 줄이기에서는 스크롤이 바로 옮겨진다."""
+    ctx, page = _ctx_at(browser, 1133, 744, touch=True, reduced=True)
+    try:
+        page.goto(f"{BASE}/matt/16")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _scroll_to(page, 10**6)
+        page.locator(".cite-chip").first.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(60)
+        st = page.evaluate(_REVEAL_STATE)
+        assert abs(st["chipBottom"] - (st["sheetTop"] - 12)) <= 2, st
+    finally:
+        ctx.close()
+
+
+def test_the_panel_beside_the_text_has_no_room_and_no_scroll(browser):
+    """두 열(1180px 이상)에서 인용된 구절은 본문 옆의 패널이라 여백도 스크롤도 없다."""
+    ctx, page = _ctx_at(browser, 1280, 800)
+    try:
+        page.goto(f"{BASE}/matt/16")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _scroll_to(page, 10**6)
+        before = page.evaluate("() => scrollY")
+        page.click(".cite-chip")
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(800)
+        st = page.evaluate(_REVEAL_STATE)
+        assert st["mode"] == "dock" and st["room"] == 0 and st["scrollY"] == before, st
+    finally:
+        ctx.close()
+
+
+def test_turning_the_chapter_closes_the_sheet_and_its_room(browser):
+    """시트가 열린 채 장을 넘기면 시트가 닫히고 여백도 없어진다."""
+    ctx, page = _ctx_at(browser, 390, 844, touch=True)
+    try:
+        page.goto(f"{BASE}/matt/16")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _scroll_to(page, 10**6)
+        page.click(".cite-chip")
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(800)
+        page.evaluate("() => window.navigate ? window.navigate('/matt/17') : (location.href = '/matt/17')")
+        page.wait_for_function("() => location.pathname === '/matt/17'")
+        page.locator("#cite-sheet").wait_for(state="hidden")
+        page.wait_for_timeout(600)
+        assert page.evaluate(_REVEAL_STATE)["room"] == 0
+    finally:
+        ctx.close()

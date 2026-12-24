@@ -2330,7 +2330,8 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   pointer-events: none;
 }
 /* 큰 화면에서는 화면을 밀어 내는 패널이 없다. 달력과 장 고르기 패널은 팝오버라 밀지 않는다(calendar.js, views.js, ADR-099 §3) */
-main#app,
+/* main#app's margin-bottom: the room under the citations sheet (below, #1168) */
+main#app { transition: transform var(--duration-base) ease-in, margin-bottom var(--duration-base) ease-in; }
 .drop-backing { transition: transform var(--duration-base) ease-in; }
 #lect-tabs-slot { transition: transform var(--duration-base) ease-in, box-shadow var(--duration-fast) ease; }
 html.drop-push main#app,
@@ -5765,6 +5766,20 @@ a.search-page:active,
   max-width: var(--max-width);
   margin: 0 auto;
   padding: var(--space-8) var(--space-4) var(--space-4);
+}
+
+/* While the citations stand as the bottom sheet, the chapter has room below it as tall as the sheet (citations.js
+   `--cite-sheet-room`), so a chip pressed under the sheet, even on the last line, can come up above it (ADR-022 §6,
+   #1168). Not beside the text (a panel). It follows a drag at once; on a close it shrinks while the sheet slides down,
+   so near the chapter's end the text comes down with the sheet instead of jumping (the transition is main#app's, with
+   the drop-down calendar's push above). A margin, not padding: #app's bottom padding already makes room for the tab bar
+   and the audio bar. */
+html.cite-sheet-open:has(#cite-sheet:not([data-side-mode])) main#app {
+  margin-bottom: var(--cite-sheet-room, 0px);
+  transition-property: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  main#app { transition-property: transform; }
 }
 
 /* ── 홈 (ADR-090 §5, ADR-088 §2) ──────────────────────────────────────────────

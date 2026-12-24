@@ -1321,9 +1321,46 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     // side, and leaves it open on the other where both fit (ADR-104 §2).
     if (!window.appHelpers.isLargeLayout() || !window.appHelpers.isTwoColumn()) window.closePropersSheet?.();
     _citeSheetOverlay.open(returnFocusEl);
+    _revealChip(sheet, returnFocusEl);
     _updateSheetHeader();
 
     await _renderSheetBody();
+  }
+
+  // ── The sheet leaves the chip it was opened from in view (ADR-022 §6, #1168) ──
+  // Shown as a bottom sheet (the phone, the large layout below two columns), the sheet would cover a chip pressed under
+  // its top edge. While it is open the chapter gets room below it as tall as the sheet (css/style.css
+  // `--cite-sheet-room`), so even a chip on the chapter's last line can come up, and the page scrolls the chip to just
+  // above the sheet. A chip already in view stays put. Beside the text (a panel, 1180px and wider) neither applies.
+
+  /** The gap left between the chip and the sheet's top edge. */
+  const CHIP_GAP = 12;
+
+  /** Whether the sheet stands as the bottom sheet now, not as a panel beside the text. @param {HTMLElement} sheet */
+  function _shownAsSheet(sheet) {
+    return !sheet.hidden && !sheet.dataset.sideMode;
+  }
+
+  /** The room below the chapter follows the sheet's height (a drag on the phone changes it). @param {HTMLElement} sheet */
+  function _syncSheetRoom(sheet) {
+    if (sheet.hidden) return;
+    document.documentElement.style.setProperty("--cite-sheet-room", `${sheet.offsetHeight}px`);
+  }
+
+  /**
+   * Scroll a chip the sheet covers to just above it. Measured against where the sheet ends up (its height, not its box
+   * while it slides in), after the room is in place so the page can scroll that far.
+   * @param {HTMLElement} sheet
+   * @param {HTMLElement | null} chip
+   */
+  function _revealChip(sheet, chip) {
+    if (!chip || !chip.isConnected || !_shownAsSheet(sheet)) return;
+    _syncSheetRoom(sheet);
+    const sheetTop = window.innerHeight - sheet.offsetHeight;
+    const over = chip.getBoundingClientRect().bottom - (sheetTop - CHIP_GAP);
+    if (over <= 0) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    window.scrollBy({ top: over, behavior: reduce ? "instant" : "smooth" });
   }
 
   // Lifecycle (hidden toggle, rootClass remove, focus-trap cleanup, focus
@@ -1376,6 +1413,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
         },
       });
     }
+    if (sheet && typeof ResizeObserver === "function") new ResizeObserver(() => _syncSheetRoom(sheet)).observe(sheet);
     document.getElementById("cite-sheet-close")?.addEventListener("click", closeCiteSheet);
     const backBtn = document.getElementById("cite-sheet-back");
     // The chevron comes from the header icon spec (helpers.js headerIcon) — index.html keeps no static copy of it.
