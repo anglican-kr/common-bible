@@ -15,6 +15,8 @@
 """
 import json
 
+from .conftest import CLEAR_APP_STORAGE
+
 BASE = "http://localhost:8080"
 
 _LPS23_BOOKMARK = [{
@@ -180,7 +182,10 @@ def test_송가_고르기_목록은_송가_이름이다(mobile_context):
     page.click(".title-picker-btn")
     items = page.locator(".chapter-popover .popover-names .popover-item")
     assert items.count() == 13
-    assert items.first.inner_text() == "모세송가"
+    # 성모 마리아 송가가 맨 앞이고 나머지는 번호 차례다(ADR-047 §6)
+    assert items.all_inner_texts()[:3] == ["성모 마리아 송가", "모세송가", "하느님 찬미송가"]
+    assert items.first.get_attribute("href") == "/cant/12"
+    assert items.last.inner_text() == "시므온 송가"
     current = page.locator(".chapter-popover .popover-item.current")
     assert current.inner_text() == "이사야 셋째 송가"
     assert current.get_attribute("href") == "/cant/6"
@@ -192,8 +197,9 @@ def test_송가_목록_화면은_송가_이름이다(mobile_context):
     page.wait_for_selector(".chapter-grid.chapter-names a")
     links = page.locator(".chapter-grid.chapter-names a")
     assert links.count() == 13
-    assert links.nth(10).inner_text() == "즈가리야 송가"
-    assert links.nth(10).get_attribute("href") == "/cant/11"
+    assert [a.get_attribute("href") for a in links.all()] == [f"/cant/{n}" for n in (12, *range(1, 12), 13)]
+    assert links.nth(0).inner_text() == "성모 마리아 송가"
+    assert links.nth(11).inner_text() == "즈가리야 송가"
 
 
 def test_없는_송가는_번호와_송가로_알린다(mobile_context):
@@ -201,3 +207,70 @@ def test_없는_송가는_번호와_송가로_알린다(mobile_context):
     page.goto(f"{BASE}/cant/14")
     page.wait_for_selector("text=성무일과 송가에는 14번 송가가 없습니다")
     assert page.locator("a", has_text="송가 목록").count() == 1
+
+
+# ── ⑦ 송가의 보이는 차례와 출처 (ADR-047 §6, 이슈 #1108) ──
+
+def test_송가의_앞뒤_이동은_보이는_차례다(mobile_context):
+    """성모 마리아 송가(12번)가 맨 앞이라 그 앞은 없고 뒤는 모세송가다. 즈가리야 송가 뒤는 시므온 송가다."""
+    page = mobile_context.new_page()
+    expect = {
+        "cant/12": (None, "모세송가 →"),
+        "cant/1": ("← 성모 마리아 송가", "하느님 찬미송가 →"),
+        "cant/11": ("← 찬양송가", "시므온 송가 →"),
+        "cant/13": ("← 즈가리야 송가", None),
+    }
+    for path, (prev, nxt) in expect.items():
+        _open(page, path)
+        nav = page.locator("nav.chapter-nav")
+        texts = nav.locator("a").all_inner_texts()
+        assert texts == [t for t in (prev, nxt) if t], (path, texts)
+        # 제목의 ‹ ›도 같은 곳으로 간다(ADR-099 §2)
+        step_prev = page.locator('.title-step[data-dir="prev"]')
+        step_next = page.locator('.title-step[data-dir="next"]')
+        assert (step_prev.get_attribute("href") if prev else step_prev.evaluate("e => e.tagName")) == (
+            {"cant/1": "/cant/12", "cant/11": "/cant/10", "cant/13": "/cant/11"}.get(path, "SPAN")), path
+        assert (step_next.get_attribute("href") if nxt else step_next.evaluate("e => e.tagName")) == (
+            {"cant/12": "/cant/1", "cant/1": "/cant/2", "cant/11": "/cant/13"}.get(path, "SPAN")), path
+    _open(page, "cant/12")
+    assert page.locator(".title-picker-btn").inner_text().strip() == "성모 마리아 송가"
+    assert page.title().startswith("성모 마리아 송가")
+
+
+def test_송가의_장_화면은_제목_아래_본문_앞에_기도서의_출처를_적는다(mobile_context):
+    """기도서가 송가 제목 옆에 인쇄한 출처를 1절 위의 작은 글로 적는다. 장 본문 밖이고 링크가 아니다. 출처가 인쇄되지 않은
+    송가(하느님 찬미송가)에는 없고, 송가가 아닌 장에도 없다."""
+    page = mobile_context.new_page()
+    _open(page, "cant/12")
+    src = page.locator("#app > p.canticle-source")
+    assert src.count() == 1
+    assert src.evaluate("e => e.textContent") == "출처 루가 1:46-55"   # 「출처」는 화면 읽기 프로그램에만 읽힌다
+    assert src.locator(".sr-only").evaluate("e => e.textContent") == "출처 "
+    assert src.locator("a").count() == 0
+    # 본문 앞이고 본문 밖이다(절 고르기와 복사한 글에서 빠진다)
+    assert page.evaluate("() => { const s = document.querySelector('.canticle-source'), a = document.querySelector('article.chapter-text');"
+                         " return !!(s.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING) && !a.contains(s); }")
+    font = page.evaluate("() => { const s = getComputedStyle(document.querySelector('.canticle-source')),"
+                         " v = getComputedStyle(document.querySelector('article.chapter-text .verse')); return [parseFloat(s.fontSize), parseFloat(v.fontSize)]; }")
+    assert font[0] < font[1], font
+    _open(page, "cant/3")
+    assert page.locator(".canticle-source").evaluate("e => e.textContent") == "출처 다니 3:57-90 비교"
+    _open(page, "cant/2")
+    assert page.locator(".canticle-source").count() == 0
+    _open(page, "lps/23")
+    assert page.locator(".canticle-source").count() == 0
+
+
+def test_성서_목록의_성시는_성모_마리아_송가부터다(browser):
+    """휴대폰(402px)의 「성시」 탭과 큰 화면의 성시 묶음이 같은 차례다(ADR-099 §5, ADR-047 §6)."""
+    want = [f"/cant/{n}" for n in (12, *range(1, 12), 13)]
+    for viewport in ({"width": 402, "height": 874}, {"width": 1280, "height": 820}):
+        ctx = browser.new_context(viewport=viewport)
+        ctx.add_init_script(CLEAR_APP_STORAGE)
+        page = ctx.new_page()
+        page.goto(f"{BASE}/liturgical")
+        page.wait_for_selector('.book-group[data-div="liturgical"] a.book-row[data-book-id="cant"]')
+        rows = page.locator('.book-group[data-div="liturgical"] a.book-row[data-book-id="cant"]')
+        assert [a.get_attribute("href") for a in rows.all()] == want, viewport
+        assert rows.first.inner_text() == "성모 마리아 송가"
+        ctx.close()

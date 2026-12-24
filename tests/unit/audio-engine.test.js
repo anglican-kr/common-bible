@@ -36,7 +36,7 @@ function extractBlock(name) {
 
 const ctx = { module: { exports: {} } };
 vm.createContext(ctx);
-vm.runInContext(`${extractBlock("CHAPTER_STEP")}\nmodule.exports = { playOrder, audioKey, stepChapter, spotPath, readingStep };`, ctx);
+vm.runInContext(`${extractBlock("CHAPTER_STEP")}\nmodule.exports = { playOrder, audioKey, stepChapter, spotPath, readingStep, chapterOrder };`, ctx);
 const { audioKey, spotPath } = ctx.module.exports;
 // Objects made inside the vm have another realm's prototypes, so deepStrictEqual needs them copied into this realm.
 const local = (value) => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
@@ -151,4 +151,30 @@ test("readingStep: 전례시편과 송가는 그 책 안에서만 옮긴다", ()
   assert.equal(readingStep(books, "vulgate", { bookId: "lps", chapter: 150 }, 1), null);
   assert.equal(readingStep(books, "vulgate", { bookId: "cant", chapter: 1 }, -1), null);
   assert.equal(readingStep(books, "vulgate", { bookId: "nope", chapter: 1 }, 1), null);
+});
+const chapterOrder = (book) => local(ctx.module.exports.chapterOrder(book));
+const CANT_ORDER = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13];
+test("chapterOrder: books.json의 보이는 차례이고, 없거나 장을 빠뜨리거나 되풀이하면 번호 차례다(ADR-047 §6)", () => {
+  const plain = Array.from({ length: 13 }, (_, i) => i + 1);
+  assert.deepStrictEqual(chapterOrder({ chapter_count: 13, chapter_order: CANT_ORDER }), CANT_ORDER);
+  assert.deepStrictEqual(chapterOrder({ chapter_count: 13 }), plain);
+  assert.deepStrictEqual(chapterOrder({ chapter_count: 13, chapter_order: [12, 1, 2] }), plain);
+  assert.deepStrictEqual(chapterOrder({ chapter_count: 13, chapter_order: [12, 12, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13] }), plain);
+  assert.deepStrictEqual(chapterOrder({ chapter_count: 13, chapter_order: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }), plain);
+  assert.deepStrictEqual(chapterOrder({ chapter_count: 13, chapter_order: "12,1" }), plain);
+  assert.deepStrictEqual(chapterOrder({ chapter_count: 0 }), []);
+  // 돌려준 목록을 고쳐도 books.json의 칸은 그대로다
+  const book = { chapter_count: 13, chapter_order: CANT_ORDER.slice() };
+  ctx.module.exports.chapterOrder(book).reverse();
+  assert.deepStrictEqual(book.chapter_order, CANT_ORDER);
+});
+test("readingStep: 송가는 보이는 차례로 옮긴다(성모 마리아 송가가 맨 앞)", () => {
+  const books = [...BOOKS, { id: "cant", division: "liturgical", chapter_count: 13, has_prologue: false, chapter_order: CANT_ORDER }];
+  assert.equal(readingStep(books, "vulgate", { bookId: "cant", chapter: 12 }, -1), null);
+  assert.deepStrictEqual(readingStep(books, "vulgate", { bookId: "cant", chapter: 12 }, 1), { bookId: "cant", chapter: 1 });
+  assert.deepStrictEqual(readingStep(books, "vulgate", { bookId: "cant", chapter: 1 }, -1), { bookId: "cant", chapter: 12 });
+  assert.deepStrictEqual(readingStep(books, "vulgate", { bookId: "cant", chapter: 11 }, 1), { bookId: "cant", chapter: 13 });
+  assert.deepStrictEqual(readingStep(books, "vulgate", { bookId: "cant", chapter: 13 }, -1), { bookId: "cant", chapter: 11 });
+  assert.equal(readingStep(books, "vulgate", { bookId: "cant", chapter: 13 }, 1), null);
+  assert.equal(readingStep(books, "vulgate", { bookId: "cant", chapter: 14 }, 1), null);
 });

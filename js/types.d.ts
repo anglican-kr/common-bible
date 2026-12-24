@@ -1012,6 +1012,10 @@ export interface BookEntry {
   has_prologue: boolean;
   /** 송가(`cant`)만: 장 번호마다 송가 이름(「6」: 「이사야 셋째 송가」). 데이터 ADR-039 「`books.json` · 송가」, ADR-047 §5. */
   titles?: { [chapter: string]: string };
+  /** 송가(`cant`)만: 장 번호마다 기도서가 제목 옆에 인쇄한 출처(「12」: 「루가 1:46-55」). 출처가 없는 송가는 키가 없다. 데이터 ADR-039, ADR-047 §6. */
+  sources?: { [chapter: string]: string };
+  /** 송가(`cant`)만: 목록에 보이는 장의 차례(`[12, 1, 2, …]`). 없거나 어긋나면 번호 차례다(`chapterOrder`, ADR-047 §6). */
+  chapter_order?: number[];
 }
 
 export type BooksData = ReadonlyArray<BookEntry>;
@@ -1650,6 +1654,7 @@ export interface AppHelpers {
   chUnitNoun: (bookId: string) => string;
   /** 송가 이름(books.json `titles`). 다른 책이거나 이름이 없으면 null(ADR-047 §5). */
   chapterTitle: (book: { titles?: { [chapter: string]: string } } | null | undefined, chapter: number | string | null | undefined) => string | null;
+  chapterSource: (book: { sources?: { [chapter: string]: string } } | null | undefined, chapter: number | string | null | undefined) => string | null;
   /** 장 하나의 이름 — 「요한의 복음서 3장」, 송가는 「이사야 셋째 송가」(ADR-047 §1). */
   chapterLabel: (book: { id: string; name_ko: string; titles?: { [chapter: string]: string } }, chapter: number | string, bookName?: string) => string;
   /** 절 범위의 위치 — 「요한의 복음서 3:16」, 송가는 「이사야 셋째 송가 1-3」(ADR-047 §1). */

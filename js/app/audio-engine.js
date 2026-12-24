@@ -93,9 +93,26 @@ function stepChapter(books, bookOrder, spot, step, listed) {
 }
 
 /**
+ * A book's chapters in the order lists show them. books.json's `chapter_order` (the canticles: 성모 마리아 송가 first, 사용자
+ * 결정 2026-12-24, ADR-047 §6) when it holds every chapter 1..chapter_count once; otherwise 1..chapter_count, so data an
+ * old or broken build wrote never hides or repeats a chapter. The prologue is not in it.
+ * @param {{ chapter_count: number, chapter_order?: unknown }} book
+ * @returns {number[]}
+ */
+function chapterOrder(book) {
+  const count = Number.isSafeInteger(book.chapter_count) && book.chapter_count > 0 ? book.chapter_count : 0;
+  const plain = Array.from({ length: count }, (_, i) => i + 1);
+  const order = book.chapter_order;
+  if (!Array.isArray(order) || order.length !== count) return plain;
+  const seen = new Set(order);
+  return seen.size === count && plain.every((n) => seen.has(n)) ? order.slice() : plain;
+}
+
+/**
  * The chapter the chapter screen's ‹ › and arrow keys go to (ADR-099 §2): continuous playback's order, with nothing
  * skipped — a chapter with no recording is still a chapter to read. The liturgical psalter and the canticles are not in
- * that order (they are the prayer book's, ADR-037 §3) and step only within their own book.
+ * that order (they are the prayer book's, ADR-037 §3) and step only within their own book, in the order its list shows
+ * (`chapterOrder`).
  * @param {readonly BookEntry[]} books
  * @param {"canonical" | "vulgate"} bookOrder
  * @param {AudioSpot} spot
@@ -106,8 +123,10 @@ function readingStep(books, bookOrder, spot, step) {
   const book = books.find((b) => b.id === spot.bookId);
   if (!book) return null;
   if (book.division === "liturgical") {
-    const chapter = spot.chapter + step;
-    return chapter >= 1 && chapter <= book.chapter_count ? { bookId: book.id, chapter } : null;
+    const order = chapterOrder(book);
+    const at = order.indexOf(spot.chapter);
+    const chapter = at < 0 ? undefined : order[at + step];
+    return chapter === undefined ? null : { bookId: book.id, chapter };
   }
   return stepChapter(books, bookOrder, spot, step, null);
 }
@@ -1124,6 +1143,6 @@ function setRate(rate) {
   audio.playbackRate = rate;
 }
 
-export { readingStep, spotPath };
+export { readingStep, spotPath, chapterOrder };
 export { mp3Path, attach, detach, element, spot, chapterName, toggle, seek, setRate, savePosition, go, audioKeys, advancing, playAsked };
 export { setSleepTimer, sleepTimerLeftSec, pausedByTimer };
