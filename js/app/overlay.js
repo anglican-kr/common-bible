@@ -314,15 +314,29 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     }
   }
 
+  /**
+   * Out of the columns (below two columns: popovers, floating and covering panels, the sheet a panel is kept as) one right
+   * panel stands at a time, as `open()` leaves it: the one opened last stays and the others close (ADR-097 §3, #1147). A
+   * window narrowed from 1180px turns two panels of two sides into two of these, and enforceFit counts only columns: the
+   * bookmark popover or a floating panel would stay beside a blocking sheet, out of reach of Tab and of a press outside it.
+   * The 글자 popover (`overOthers`) stays over a panel that leaves the screen usable and closes under a blocking one, as on
+   * an open. One that had focus hands it back as a close does; the others close as a press outside would.
+   */
+  function keepOneOutOfColumns() {
+    const out = _overlayRegistry.filter((e) => e.relayout && e.controller.isOpen && e.panel.isConnected && e.controller.sideMode !== "dock");
+    const main = out.filter((e) => !e.overOthers);
+    if (!main.length) return;
+    const keep = main.reduce((a, b) => (b.openSeq() > a.openSeq() ? b : a));
+    for (const entry of out) {
+      if (entry === keep || (entry.overOthers && !keep.blocking())) continue;
+      entry.controller.close(entry.panel.contains(document.activeElement) ? undefined : { fromOutside: true });
+    }
+  }
+
   /** Set every open panel's mode and side again, close one of two that no longer fit, and place the columns. */
   function refit(animate = false) {
     for (const entry of [..._overlayRegistry]) if (entry.relayout && entry.controller.isOpen && entry.panel.isConnected) entry.relayout();
-    // A panel beside the bookmark list that becomes the sheet below two columns (the window narrowed from 1180px) takes no
-    // column, so enforceFit does not see the two (#1147).
-    if (isLargeLayout()) {
-      const sheet = _overlayRegistry.find((e) => e.relayout && e.controller.isOpen && e.panel.isConnected && !e.controller.sideMode);
-      if (sheet) closePopoversBesideSheet(sheet.controller);
-    }
+    if (isLargeLayout()) keepOneOutOfColumns();
     enforceFit();
     for (const entry of [..._overlayRegistry]) if (entry.dock && entry.controller.isOpen && entry.panel.isConnected) entry.relayout?.();
     syncDockedRoot(animate);

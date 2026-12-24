@@ -485,3 +485,28 @@ def test_양쪽의_패널을_연_채_1180px_아래로_줄이면_인용_시트가
     assert page.get_attribute(CITE, "role") == "dialog"
     page.locator(DRAWER).wait_for(state="hidden")
     ctx.close()
+
+
+def test_절기에_맞는_다른_글과_인용된_구절을_연_채_1180px_아래로_줄이면_하나만_남는다(browser):
+    """「절기에 맞는 다른 글」을 왼쪽, 인용된 구절을 오른쪽에 연 채 창을 1000px로 줄이면 앞의 것은 떠 있는 패널, 뒤의 것은 뒤를 막는
+    시트가 된다. 열 때처럼 나중에 연 인용된 구절이 남고 앞의 것은 닫힌다. 남으면 시트에 가려 Tab도 바깥 누르기도 닿지 않는다(#1147)."""
+    from .test_eucharist_rite import SHEET, _open_sheet
+    ctx = _ctx(browser, 1920, sides={"propers": "left"})
+    page = ctx.new_page()
+    page.goto(f"{BASE}/lectionary/2026-11-29?rite=1")   # 대림 1주일: 복음에 인용 칩이 있다(test_lectionary_cites.py)
+    page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
+    _open_sheet(page, "절기에 맞는 다른 축복문")
+    page.wait_for_timeout(450)
+    if page.locator(".cite-chip").count() == 0:
+        pytest.skip("이 날의 예식문에는 인용 칩이 없다")
+    page.locator(".cite-chip").first.scroll_into_view_if_needed()
+    page.locator(".cite-chip").first.click()
+    page.wait_for_selector(f"{CITE}:not([hidden])")
+    page.wait_for_timeout(450)
+    assert _open_now(page, SHEET) and _open_now(page, CITE)
+    page.set_viewport_size({"width": 1000, "height": 1000})
+    page.wait_for_timeout(450)
+    assert _open_now(page, CITE)
+    assert page.get_attribute(CITE, "role") == "dialog"
+    page.locator(SHEET).wait_for(state="hidden")
+    ctx.close()
