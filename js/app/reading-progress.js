@@ -849,20 +849,24 @@ function psalmUnitsRead(lpsRead, units, psalmCount) {
 }
 
 /**
- * Seconds given to each chapter's lines (key → whole seconds, rounded): the syllable-ms they got (allotReading) over
- * READ_RATE. A visit of several chapters leaves each its own share of the time (구현 계획 5); time given to prayers and
- * rubrics goes to none.
- * @param {ReadonlyArray<number>} filled @param {ReadonlyArray<string | null>} keyOf @param {number} rate  syllables per s
+ * Each chapter's share of the visit's time (key → whole seconds, rounded): the time the app was shown in the visit, split
+ * by the reading (syllable-ms, allotReading) its lines got against all lines'. A visit of several chapters leaves each its
+ * share, and the share of prayers and rubrics goes to none (구현 계획 5). The share is of real time, as the chapter
+ * screen's entry has the visit's time.
+ * @param {ReadonlyArray<number>} filled @param {ReadonlyArray<string | null>} keyOf @param {number} shownMs
  * @returns {Map<string, number>}
  */
-function secondsByKey(filled, keyOf, rate) {
+function secondsByKey(filled, keyOf, shownMs) {
   /** @type {Map<string, number>} */
   const sums = new Map();
+  let total = 0;
   for (let i = 0; i < filled.length; i++) {
+    total += filled[i];
     const key = keyOf[i];
     if (typeof key === "string") sums.set(key, (sums.get(key) ?? 0) + filled[i]);
   }
-  for (const [key, sum] of sums) sums.set(key, Math.round(sum / (rate * 1000)));
+  const shown = shownMs > 0 ? shownMs : 0;
+  for (const [key, sum] of sums) sums.set(key, total > 0 ? Math.round((shown * sum) / total / 1000) : 0);
   return sums;
 }
 // ── END PASSAGE_UNITS ──
@@ -1465,7 +1469,7 @@ function endPassageVisit(t, leaving) {
   if (!store || wasEnded || t.shown < VISIT_MIN_MS) return;
   const read = linesRead(t.filled, t.needs);
   const bySource = groupedUnitsRead(read, t.keyOf, t.unitOf, t.groupOf);
-  const secs = secondsByKey(t.filled, t.keyOf, READ_RATE);
+  const secs = secondsByKey(t.filled, t.keyOf, t.shown);
   /** @type {Map<string, { target: PassageTarget, units: Set<number>, sec: number }>} */
   const fresh = new Map();
   for (const [key, units] of bySource) {
@@ -1488,7 +1492,14 @@ function endPassageVisit(t, leaving) {
   const entries = [];
   for (const { target, units, sec } of fresh.values()) {
     const before = chapterCount(reading, target.bookId, target.chapter, target.n);
-    const raised = addUnitReads(reading, dev, target.bookId, target.chapter, target.n, [...units]);
+    const extra = [...units];
+    // 장 화면에서 멈춘 기록(앞부분)과 이번에 읽은 단위가 함께 장을 덮으면, 멈춘 기록의 단위도 더 읽은 횟수에 넣어 장 횟수로 올리고
+    // 멈춘 기록을 지운다. 장 화면의 방문과 같다(설계 §6 「올림」, PR 전 리뷰 2026-12-24). 건의 구간은 이번 방문의 단위만이다
+    const u = validPartial(reading, target.bookId, target.chapter, target.n)?.u ?? 0;
+    if (u && partialCompletes(reading, dev, target.bookId, target.chapter, target.n, u, extra)) {
+      for (let i = 0; i < u; i++) if (!units.has(i)) extra.push(i);
+    }
+    const raised = addUnitReads(reading, dev, target.bookId, target.chapter, target.n, extra);
     if (raised || chapterCount(reading, target.bookId, target.chapter, target.n) > before) completed = true;
     entries.push(addReadLog(reading, target.bookId, target.chapter, now, sec, t.place, formatUnitRanges([...units]), target.n,
       t.info?.date));
@@ -1528,7 +1539,8 @@ function startPassage(base, items) {
   for (const target of t.targets.values()) rememberUnitCount(target.bookId, target.chapter, target.n);
   startPassageVisit(t);
   _passage = t;
-  if (!items.length || !t.targets.size) return;
+  // 셀 장이 없는 탭(대조표가 없는 데이터의 낮기도와 밤기도)도 전례독서 화면이면 잰다. 이번 주 줄의 판정이 같은 측정을 읽는다
+  if (!items.length || (!t.targets.size && t.kind !== "lectionary")) return;
   t.interval = setInterval(() => measurePassage(t), TICK_MS);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") endPassageVisit(t, false);

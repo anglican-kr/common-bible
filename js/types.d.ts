@@ -194,8 +194,9 @@ export type SyncProfile = { name?: MTimed<string>; photo?: MTimed<string>; [key:
 export type ReadingPartial = { r: number; n: number; v: number; d?: number; u?: number };
 
 // One read (ADR-069 §2, ADR-078 §4): [t, bookId, chapter, d, place, units, n] — t the UTC time in seconds, d the visit's
-// seconds, place 0 the chapter screen and 1 audio, units the unit numbers newly read ("0-11,15"), n the chapter's unit
-// count. Entries before ADR-078 stage 2 are [t, bookId, chapter, d] (a chapter counted) and [t, bookId, chapter, d, 1]
+// seconds (on a passage screen, the chapter's share of them), place 0 the chapter screen, 1 audio, 2-6 the lectionary's
+// tabs and 7 the liturgical psalter's chapter screen, units the unit numbers newly read ("0-11,15"), n the chapter's unit
+// count. A lectionary tab's entry adds the screen's date ("YYYY-MM-DD") as its eighth value (ADR-103 설계 §4). Entries before ADR-078 stage 2 are [t, bookId, chapter, d] (a chapter counted) and [t, bookId, chapter, d, 1]
 // (counted by audio). Values a later build adds are kept as they are.
 export type ReadingLogEntry = [t: number, bookId: string, chapter: number, d: number, ...rest: Array<number | string>];
 
@@ -2295,7 +2296,7 @@ export type ReadingProgressFacade = {
   groupedUnitsRead: (read: ReadonlyArray<boolean>, keyOf: ReadonlyArray<string | null>, unitOf: ReadonlyArray<number>, groupOf: ReadonlyArray<number>) => Map<string, Set<number>>;
   validPsalmMap: (units: unknown, lpsCount: number, psalmCount: unknown) => boolean;
   psalmUnitsRead: (lpsRead: ReadonlySet<number>, units: ReadonlyArray<ReadonlyArray<number>>, psalmCount: number) => number[];
-  secondsByKey: (filled: ReadonlyArray<number>, keyOf: ReadonlyArray<string | null>, rate: number) => Map<string, number>;
+  secondsByKey: (filled: ReadonlyArray<number>, keyOf: ReadonlyArray<string | null>, shownMs: number) => Map<string, number>;
   LECTIONARY_PLACES: Readonly<{ eucharist: number; morning: number; midday: number; evening: number; compline: number }>;
   PSALTER_PLACE: number;
   unionRanges: (a: HeardRanges, b: HeardRanges) => HeardRanges;

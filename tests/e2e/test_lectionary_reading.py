@@ -16,6 +16,7 @@ Covers:
   - 독서표가 반만 실은 절(성령강림일 시편 104:35하)은 그린 반쪽의 줄을 읽으면 센다
   - 전례시편의 장 화면(`/lps/23`)은 시편 23편으로 세고, 곳 7이며 날짜와 멈춘 곳은 적지 않는다
   - 같은 날짜와 탭을 5초 안에 다시 그려도 적은 단위는 다시 세지 않는다. 일부만 읽고 떠나면 동기화를 요청한다(`leave-lectionary`)
+  - 장 화면의 멈춘 기록과 전례독서로 장을 다 읽으면 장 횟수로 올리고 멈춘 기록을 지운다
 """
 
 import datetime
@@ -288,3 +289,26 @@ def test_같은_탭을_다시_그려도_적은_단위는_다시_세지_않고_�
     _leave(page)
     assert len(_log(page)) > len(first)
     assert page.evaluate("() => window.__uploads") == ["leave-lectionary"]
+
+
+def test_멈춘_기록과_전례독서로_장을_다_읽으면_장_횟수로_올리고_멈춘_기록을_지운다(desktop_context):
+    """장 화면에서 이사 35장의 앞 다섯 절(단위 0-4)을 읽고 멈춘 사람이 아침기도에서 나머지(6-10절)를 읽었다. 장 화면의 방문처럼
+    멈춘 기록의 단위도 더 읽은 횟수에 넣어 이 기기의 장 횟수를 올리고 멈춘 기록을 지운다(설계 §6 「올림」). 옛 버전도 장 횟수로 본다."""
+    page = desktop_context.new_page()
+    _open(page, MORNING, "2026-12-24")
+    page.evaluate("""() => window.syncStoreV2.saveReading({ partial: { isa: { 35: { r: 0, n: 5, v: 5, u: 5 } } } })""")
+    page.evaluate("() => navigate(location.pathname + location.search)")
+    _wait_tracked(page)
+    # 이사 35장의 6절(단위 5)을 맨 위에 둔다. 1-5절은 화면 위로 지나 읽히지 않는다
+    page.evaluate("""() => {
+      const line = document.querySelector('#app article.chapter-text[data-book-id="isa"] .verse[data-unit="5"]');
+      window.scrollBy({ top: line.getBoundingClientRect().top - window.appBars.barBottom(), behavior: 'instant' });
+    }""")
+    _settle(page)
+    _read_at(page, 22)   # 여기서부터 끝까지 읽는다
+    _leave(page)
+    reading = _reading(page)
+    me = page.evaluate("() => window.syncStoreV2.getDeviceId()")
+    assert reading["counts"][me]["isa"][34] == 1
+    assert "isa" not in (reading.get("partial") or {})
+    assert [e[5] for e in _log(page) if e[1:3] == ["isa", 35]] == ["5-9"], "건의 구간은 이번 방문의 단위만이다"

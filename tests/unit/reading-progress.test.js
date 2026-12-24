@@ -849,9 +849,11 @@ test("전례시편을 시편의 단위로: 시편 단위에 대응하는 전례�
   assert.deepEqual(plain(psalmUnitsRead(new Set([0, 1]), [[0], [1]], 3)), [0, 1]);
 });
 
-test("장마다의 시간: 그 장의 줄에 나눠 준 몫을 초당 음절로 나눈 초이고, 기도문의 몫은 어느 장에도 들지 않는다", () => {
-  const got = secondsByKey([33000, 66000, 99000, 16000], [null, "matt:5", "matt:5", "ps:23"], 33);
-  assert.deepEqual(Object.fromEntries(got), { "matt:5": 5, "ps:23": 0 });
+test("장마다의 시간: 방문의 보인 시간을 줄에 나눠 준 몫의 비율로 나누고, 기도문의 몫은 어느 장에도 들지 않는다", () => {
+  // 방문 60초, 몫은 기도문 1, 마태 5장 3, 시편 23편 2: 마태 30초, 시편 20초, 기도문의 10초는 어느 장에도 없다
+  const got = secondsByKey([10000, 10000, 20000, 20000], [null, "matt:5", "matt:5", "ps:23"], 60000);
+  assert.deepEqual(Object.fromEntries(got), { "matt:5": 30, "ps:23": 20 });
+  assert.deepEqual(Object.fromEntries(secondsByKey([0, 0], ["matt:5", null], 9000)), { "matt:5": 0 }, "나눠 준 몫이 없으면 0");
 });
 
 test("addReadLog: 전례독서 탭의 건은 화면의 날짜를 여덟째 값으로 적고, 다른 곳과 어긋난 날짜는 적지 않는다(ADR-103 설계 §4)", () => {
