@@ -1045,11 +1045,13 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   // under the bundle's width, a large font) the chapter and the lectionary keep the line read at the top (`layout:*`
   // events, routing.js `holdReadingPlace`); the month table keeps its top row itself on a change of width (calendar.js).
   /** What moves with the screen: the screen, the tabs of the rows under the title row (their rows keep the window's left
-   * edge), the ribbon at the reading column's right end. */
+   * edge), the ribbon at the reading column's right end: its picture, not its button. Beside a right panel the 44px target
+   * stops at the panel's edge and the picture stands off its centre (css/style.css `--ribbon-hit-right`), so the button
+   * moves 5px more or less than the picture; moved as the button, the picture would jump 5px and slide back. */
   // While it moves (0.25s in, 0.4s out) the screen has a transform and so is the containing block of fixed elements inside it: none
   // is shown then but the month table's preview of a day (calendar.js `.cal-peek`), which a hover shows.
   // Not the floating player: the user may be dragging it, and a move under the pointer pulls it from the hand.
-  const SHIFTED = "main#app, #lect-tabs-slot .top-tabs, #division-tabs-slot .top-tabs, #chapter-ribbon, #audio-bar";
+  const SHIFTED = "main#app, #lect-tabs-slot .top-tabs, #division-tabs-slot .top-tabs, #chapter-ribbon svg, #audio-bar";
   /** @type {Animation[]} */
   let _shiftAnims = [];
 
