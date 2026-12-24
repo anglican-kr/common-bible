@@ -22,7 +22,7 @@ import { _bookmarkHref, _walkBookmarks, defaultBookmarkLabel } from "./bookmark-
 import { loadChapter } from "./data-fetch.js";
 import { hideAudioBar } from "./audio-player.js";
 import { makeProfileButton } from "./profile-menu.js";
-import { weekDays, weekLabel, weekMarksKey } from "./office-log.js";
+import { weekDays, weekLabel, weekMarksKey, officeDayOf } from "./office-log.js";
 import { currentGreetingName, onProfileChange } from "./profile.js";
 
 const { _$, el, clearNode, chUnit, isModifiedClick, APP_NAME } = window.appHelpers;
@@ -117,13 +117,27 @@ function prayerLabel(tab, rite) {
 /**
  * 기도 단추가 여는 오늘의 전례독서 주소. 쿼리는 calendar.js `lectionaryPathOf`와 같다(오늘이라 날짜를 적지 않는다). 낮기도와 밤기도는 늘
  * 예식문이라 형식을 적지 않는다. 감사성찬례와 아침기도, 저녁기도는 설정 「전례/예식문 보기」의 형식이고, 예식문이면 요일별 송가도 설정을 따른다.
- * @param {PrayerTab} tab @param {"readings" | "rite" | "weekly"} form
+ * `date`를 주면 그날의 주소다. 5시 전의 밤기도는 전날의 밤기도라 날짜를 적는다(`prayerHref`, ADR-090 §6, 이슈 #1187).
+ * @param {PrayerTab} tab @param {"readings" | "rite" | "weekly"} form @param {string | null} [date]  "YYYY-MM-DD"
  * @returns {string}
  */
-function prayerPath(tab, form) {
-  if (tab === "eucharist") return form === "readings" ? "/lectionary" : "/lectionary?rite=1";
-  if (tab === "midday" || tab === "compline") return `/lectionary?office=${tab}`;
-  return `/lectionary?office=${tab}${form === "readings" ? "" : "&rite=1"}${form === "weekly" ? "&canticles=1" : ""}`;
+function prayerPath(tab, form, date = null) {
+  const base = date ? `/lectionary/${date}` : "/lectionary";
+  if (tab === "eucharist") return form === "readings" ? base : `${base}?rite=1`;
+  if (tab === "midday" || tab === "compline") return `${base}?office=${tab}`;
+  return `${base}?office=${tab}${form === "readings" ? "" : "&rite=1"}${form === "weekly" ? "&canticles=1" : ""}`;
+}
+
+/**
+ * 그 시각에 기도 단추가 여는 주소. 기도의 날(office-log.js `officeDayOf`)이 오늘이면 날짜 없는 오늘의 주소이고, 0시부터 5시 전의 밤기도는
+ * 전날의 날짜를 적은 주소다(ADR-074 §1, 사용자 결정 2026-12-25, 이슈 #1187). 날짜 없는 주소는 늘 기기의 오늘로 읽히기 때문이다.
+ * @param {PrayerTab} tab @param {"readings" | "rite" | "weekly"} form @param {Date} now
+ * @returns {string}
+ */
+function prayerHref(tab, form, now) {
+  const today = toKey(now.getFullYear(), now.getMonth() + 1, now.getDate());
+  const day = officeDayOf(tab, today, now.getHours() * 60 + now.getMinutes());
+  return prayerPath(tab, form, day === today ? null : day);
 }
 
 /**
@@ -399,8 +413,8 @@ function fillPrayers(box, now) {
   // 감사성찬례는 그날의 설정 형식이다. 주일과 성탄대축일은 설정과 상관없이 예식문이라 「감사성찬례」다(ADR-093 §6)
   const euRite = loadEucharistBodyOn(toKey(now.getFullYear(), now.getMonth() + 1, now.getDate())) === "rite";
   const want = prayersNow(now).map((tab) => (tab === "eucharist"
-    ? { tab, label: prayerLabel(tab, euRite), href: prayerPath(tab, euRite ? "rite" : "readings") }
-    : { tab, label: prayerLabel(tab, rite), href: prayerPath(tab, form) }));
+    ? { tab, label: prayerLabel(tab, euRite), href: prayerHref(tab, euRite ? "rite" : "readings", now) }
+    : { tab, label: prayerLabel(tab, rite), href: prayerHref(tab, form, now) }));
   const key = JSON.stringify(want);
   if (box.dataset.prayers === key) return;
   box.dataset.prayers = key;
@@ -423,6 +437,16 @@ function buildHero(now, heroDay) {
   day.append(dot, name);
   const prayers = el("div", { className: "home-prayers" });
   fillPrayers(prayers, now);
+  // 밤기도 단추의 날은 누르는 때의 시각으로 다시 정한다. 1분마다 고치므로 자정을 넘긴 직후 그 틈에 누르면 날짜 없는 주소가 새 날의 밤기도를 연다.
+  // 누르기 시작할 때(가운데 단추, 길게 눌러 새 탭) 고치고, 키보드로 누를 때는 click에서 고친다. 이 처리기는 문서의 라우터보다 먼저 돌고, 라우터는
+  // 누른 때의 `href`를 읽는다(이슈 #1187)
+  /** @param {Event} e */
+  const refreshCompline = (e) => {
+    const a = e.target instanceof Element ? e.target.closest("a.home-prayer[data-prayer='compline']") : null;
+    if (a) a.setAttribute("href", prayerHref("compline", settingForm(), new Date()));
+  };
+  prayers.addEventListener("pointerdown", refreshCompline);
+  prayers.addEventListener("click", refreshCompline);
   // 기도 단추와 이번 주 줄 사이의 가는 선(사용자 결정 2026-12-21). 넓은 히어로의 상자에서는 두지 않는다(CSS)
   const rule = el("div", { className: "home-week-rule", "aria-hidden": "true" });
   const today = toKey(now.getFullYear(), now.getMonth() + 1, now.getDate());

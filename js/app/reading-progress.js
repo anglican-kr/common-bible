@@ -13,7 +13,7 @@
 
 import { openNoticeModal } from "./bookmark-modals.js";
 import { verseInstanceKeys } from "./verse-spec.js";
-import { judgeOffice } from "./office-log.js";
+import { judgeOffice, officeDayOf } from "./office-log.js";
 import { roundsToFinish, withRoundDone } from "./reading-rounds.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
@@ -1659,7 +1659,7 @@ function startPassage(base, items) {
 const REOPEN_HIDDEN_MS = 30 * 60 * 1000;
 
 /**
- * 앱이 가려진 동안 날이 바뀌고 30분 넘게 지났다가 다시 보이면, 그 화면을 그날 새로 연 것으로 본다(`openedDay`를 오늘로). 전날 열어 둔 화면을
+ * 앱이 가려진 동안 그 탭의 기도의 날(`officeDayOf`)이 바뀌고 30분 넘게 지났다가 다시 보이면, 그 화면을 그날 새로 연 것으로 본다(`openedDay`를 지금의 기도의 날로). 전날 열어 둔 화면을
  * 다음 날 아침에 마저 읽어도 전날의 기록이 되지 않는다(사용자 결정 「그날의 전례독서를 그날에」). 자정 둘레의 짧은 화면 잠금은 그대로 이어 간다
  * (ADR-103 설계 §5 「기록하는 날」).
  * @param {PassageTracker} t
@@ -1669,12 +1669,14 @@ function reopenedDay(t) {
   t.hiddenAt = 0;
   t.lastWall = Date.now();
   if (!t.info || !hiddenAt || Date.now() - hiddenAt <= REOPEN_HIDDEN_MS) return;
-  /** @param {Date} d */
-  const dayKey = (d) => String(d.getFullYear()).padStart(4, "0") + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" +
-    String(d.getDate()).padStart(2, "0");
-  const today = dayKey(new Date());
-  // 날이 가려진 동안 바뀌었을 때만이다. 자정 전에 연 밤기도를 자정 뒤까지 읽다가 화면이 꺼져 30분 넘게 지나도 그 화면을 연 날은 그대로다
-  if (dayKey(new Date(hiddenAt)) === today) return;
+  const tab = t.info.tab;
+  /** 그 탭의 기도의 날(기기의 날짜, 5시 전의 밤기도는 전날, ADR-103 §3). @param {Date} d */
+  const dayOf = (d) => officeDayOf(tab, String(d.getFullYear()).padStart(4, "0") + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" +
+    String(d.getDate()).padStart(2, "0"), d.getHours() * 60 + d.getMinutes());
+  const today = dayOf(new Date());
+  // 그 기도의 날이 가려진 동안 바뀌었을 때만이다. 자정 전에 연 밤기도를 자정 뒤까지 읽다가 화면이 꺼져 30분 넘게 지나도 그 화면을 연 날은
+  // 그대로다. 밤기도는 5시 전이면 여전히 전날이라 0시 40분에 다시 켜도 바꾸지 않는다(이슈 #1187)
+  if (dayOf(new Date(hiddenAt)) === today) return;
   if (today !== t.info.openedDay) t.info = { ...t.info, openedDay: today };
 }
 
