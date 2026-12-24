@@ -1364,7 +1364,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     },
   });
 
-  /** Build the report now, then open the dialog once the settings popover (desktop) has closed. */
+  /** Build the report now, then open the dialog: over the settings popover (desktop), else once no window is open. */
   async function openDiagnosticsDialog() {
     try {
       diagModule ??= await import("./diagnostics.js");
@@ -1389,7 +1389,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     $diagPreview.value = diagText;
     $diagStatus.textContent = "";
     setDiagPreview(false);
-    window.appOverlay.whenNoOverlayOpen(() => diagOverlay.open());
+    // Over the large layout's settings popover it opens at once and gives focus back to 「보내기」 (ADR-092 §3, #1131); any
+    // other open window closes first.
+    if (window.settingsPopoverOpen?.()) diagOverlay.open();
+    else window.appOverlay.whenNoOverlayOpen(() => diagOverlay.open());
   }
 
   function closeDiagnosticsDialog() {
