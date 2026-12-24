@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: fix/lect-excerpt-gap-1097
+pr: 1101
 title: "fix: 전례독서에서 발췌가 건너뛴 자리의 다음 절을 새 단락으로"
 ---
 
