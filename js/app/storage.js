@@ -382,31 +382,34 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     try { localStorage.setItem(AUDIO_PLAYER_KEY, JSON.stringify(prefs)); } catch { /* storage blocked: kept until reload */ }
   }
 
-  // ── The large layout's panel sides (ADR-104 §6) ──
+  // ── The large layout's panel places (ADR-104 §6, ADR-106 §8) ──
+
+  /** A side only, or a cell of a side (ADR-106 §1). */
+  const PANEL_PLACES = ["left", "right", "left-top", "left-bottom", "right-top", "right-bottom"];
 
   /**
-   * Which side each registered panel stands on, by its id. Unknown keys (a newer version's panels) are kept; a value that
-   * is neither "left" nor "right" is dropped. Unreadable or malformed → {}.
-   * @returns {Record<string, "left" | "right">}
+   * Where each registered panel stands, by its id: a side, or a cell of a side. Unknown keys (a newer version's panels) are
+   * kept; any other value is dropped. Unreadable or malformed → {}.
+   * @returns {Record<string, import("../types.js").PanelPlace>}
    */
   function loadPanelSides() {
     try {
       const raw = JSON.parse(localStorage.getItem(PANEL_SIDES_KEY) || "{}");
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-      /** @type {Record<string, "left" | "right">} */
+      /** @type {Record<string, import("../types.js").PanelPlace>} */
       const out = {};
-      for (const [k, v] of Object.entries(raw)) if (v === "left" || v === "right") out[k] = v;
+      for (const [k, v] of Object.entries(raw)) if (PANEL_PLACES.includes(v)) out[k] = /** @type {import("../types.js").PanelPlace} */ (v);
       return out;
     } catch { return {}; }
   }
 
   /**
-   * Store one panel's side, keeping the others. Blocked storage: the caller's copy keeps it until reload.
-   * @param {string} id @param {"left" | "right"} side
+   * Store one panel's place, keeping the others. Blocked storage: the caller's copy keeps it until reload.
+   * @param {string} id @param {import("../types.js").PanelPlace} side
    */
   function savePanelSide(id, side) {
     try {
-      // Only this key changes: a value a newer version wrote for another panel (stage 2's "left-top") is kept as it is.
+      // Only this key changes: a value a newer version wrote for another panel is kept as it is.
       /** @type {unknown} */
       let raw = {};
       try { raw = JSON.parse(localStorage.getItem(PANEL_SIDES_KEY) || "{}"); } catch { raw = {}; }

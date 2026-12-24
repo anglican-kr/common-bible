@@ -218,7 +218,8 @@ def _menu_rows(page):
 
 def test_PC는_손잡이를_누르면_자리_메뉴로_붙이고_떼며_북마크_패널은_그_아래에_선다(browser):
     """이슈 #1158: 패널의 손잡이와 같은 그림이라 누르면 같은 메뉴가 열린다(ADR-100 §5, §6). 떠 있으면 「왼쪽에 붙이기」와 「오른쪽에 붙이기」,
-    붙었으면 「왼쪽으로 이동」, 「오른쪽으로 이동」(지금 쪽은 누를 수 없다), 「패널에서 분리」다."""
+    붙었으면 패널과 같은 네 줄(ADR-106 §6)과 「패널에서 분리」다. 1280px은 한 열의 창이라 플레이어가 선 위 칸의 줄만 흐리고, 왼쪽 줄은
+    열 전체를 옮기고(설계 §15.4의 38), 「오른쪽 아래로 이동」은 아래의 북마크와 위아래를 바꾼다(37)."""
     ctx, page = _open(browser)
     move = page.locator(MOVE)
     expect(move).to_have_attribute("aria-label", "플레이어 자리")
@@ -253,7 +254,8 @@ def test_PC는_손잡이를_누르면_자리_메뉴로_붙이고_떼며_북마�
     drawer = _box(page, "#bookmark-drawer")
     assert abs(drawer["top"] - (player["bottom"] + 12)) < 2, (drawer, player)
     move.click()
-    assert _menu_rows(page) == [["왼쪽으로 이동", False], ["오른쪽으로 이동", True], ["패널에서 분리", False]]
+    assert _menu_rows(page) == [["왼쪽 위로 이동", False], ["왼쪽 아래로 이동", False], ["오른쪽 위로 이동", True],
+                                ["오른쪽 아래로 이동", False], ["패널에서 분리", False]]
     page.click(".dock-menu-item[data-row='float']")
     expect(page.locator(SHEET)).to_have_attribute("data-place", "float")
     expect(page.locator("#a11y-announce")).to_have_text("플레이어를 패널에서 분리했습니다.")
@@ -761,8 +763,8 @@ def _sides(page):
 
 
 def test_붙인_플레이어는_메뉴로_왼쪽과_오른쪽을_오가고_재생은_끊기지_않는다(browser):
-    """이슈 #1158: 붙인 플레이어도 다른 패널처럼 「왼쪽으로 이동」으로 왼쪽 열에 선다. 자리는 기기에 기억하고(`bible-panel-sides`의 `player`),
-    포커스는 손잡이에 남고, 옮기는 동안 소리가 멈추지 않는다."""
+    """이슈 #1158, ADR-106 §6: 붙인 플레이어도 다른 패널처럼 「왼쪽 위로 이동」으로 왼쪽 열에 선다(혼자라 위 끝은 열의 위 끝). 자리는 기기에
+    칸으로 기억하고(`bible-panel-sides`의 `player`), 포커스는 손잡이에 남고, 옮기는 동안 소리가 멈추지 않는다."""
     from .test_audio_continuous import _NATURAL_PLAYER
     ctx, page = _open(browser, viewport={"width": 1920, "height": 900})
     page.evaluate(_NATURAL_PLAYER)
@@ -773,9 +775,9 @@ def test_붙인_플레이어는_메뉴로_왼쪽과_오른쪽을_오가고_재�
     page.wait_for_timeout(400)
     right = _box(page, SHEET)
     page.locator(MOVE).click()
-    page.click(".dock-menu-item[data-side='left']")
+    page.click(".dock-menu-item[data-row='left-top']")
     expect(page.locator(SHEET)).to_have_attribute("data-side", "left")
-    expect(page.locator("#a11y-announce")).to_have_text("플레이어를 왼쪽으로 옮겼습니다.")
+    expect(page.locator("#a11y-announce")).to_contain_text("플레이어를 왼쪽 위로 옮겼습니다")
     assert page.evaluate("() => document.activeElement.id") == "audio-sheet-move"
     page.wait_for_timeout(400)   # it moves over the panels' coming-in time
     left = _box(page, SHEET)
@@ -783,14 +785,17 @@ def test_붙인_플레이어는_메뉴로_왼쪽과_오른쪽을_오가고_재�
     assert abs(left["left"] - 147.5) < 1 and abs(left["top"] - right["top"]) < 1, (left, right)
     app = _box(page, "#app")
     assert abs(app["left"] - left["right"] - 16) < 1.5, (app, left)
-    assert page.evaluate("() => document.documentElement.classList.contains('player-docked-left')")
-    assert _sides(page) == {"player": "left"}
+    expect(page.locator(SHEET)).to_have_attribute("data-dock-cell", "full")
+    assert _sides(page) == {"player": "left-top"}
     assert _prefs(page)["docked"] is True
     assert page.evaluate("() => [window.__audio.paused, window.__pauses]") == [False, 0]
     # The same menu keys as a panel's (ADR-104 §10): the rows, then Escape closes the menu only.
     page.locator(MOVE).focus()
     page.keyboard.press("Enter")
-    assert page.evaluate("() => document.activeElement.dataset.side") == "right", "the first row that moves it"
+    # Alone in the left column, both left rows are dimmed (design §15.5): the first row that moves it is the right top.
+    assert page.evaluate("() => document.activeElement.dataset.row") == "right-top", "the first row that moves it"
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("() => document.activeElement.dataset.row") == "right-bottom"
     page.keyboard.press("ArrowDown")
     assert page.evaluate("() => document.activeElement.dataset.row") == "float"
     page.keyboard.press("Escape")
@@ -826,8 +831,9 @@ def test_1920px에서_플레이어와_북마크의_쪽마다_자리(browser):
 
 
 def test_양쪽이_들어가지_않는_창에서는_북마크가_왼쪽_플레이어_아래에_선다(browser):
-    """1440px과 1180px(ADR-104 §8): 플레이어를 왼쪽에 붙이면 오른쪽에 둔 북마크도 플레이어 아래 왼쪽에 서고, 손잡이가 숨고, 목록 단추가
-    왼쪽이다. 플레이어를 떼면 북마크는 기억한 오른쪽으로 돌아간다."""
+    """1440px과 1180px(ADR-104 §8, ADR-106 §5): 플레이어를 왼쪽에 붙이면 오른쪽에 둔 북마크도 플레이어 아래 왼쪽에 서고, 목록 단추가
+    왼쪽이다. 북마크의 손잡이는 보이고, 메뉴는 플레이어와 위아래를 바꾸는 「왼쪽 위로 이동」만 누를 수 있다(설계 §15.5의 한 열, 아래 칸).
+    플레이어를 떼면 북마크는 기억한 오른쪽으로 돌아간다."""
     for width in (1440, 1180):
         ctx, page = _open(browser, viewport={"width": width, "height": 900}, sides={"player": "left"})
         _dock(page, "left")
@@ -837,7 +843,11 @@ def test_양쪽이_들어가지_않는_창에서는_북마크가_왼쪽_플레�
         player, drawer, app = _box(page, SHEET), _box(page, _DRAWER), _box(page, "#app")
         assert abs(drawer["left"] - player["left"]) < 1 and abs(drawer["top"] - (player["bottom"] + 12)) < 2, (width, player, drawer)
         assert app["left"] >= player["right"] + 15, (width, "the reading column stands right of the column", app, player)
-        assert page.locator("#bookmark-drawer .dock-handle").is_hidden()
+        assert page.locator("#bookmark-drawer .dock-handle").is_visible()
+        page.click("#bookmark-drawer .dock-handle")
+        page.wait_for_selector(".dock-menu:not([hidden])")
+        assert [r[1] for r in _menu_rows(page)] == [False, True, True, True], (width, _menu_rows(page))
+        page.keyboard.press("Escape")
         _undock(page)
         page.wait_for_timeout(450)
         drawer = _box(page, _DRAWER)
@@ -867,7 +877,8 @@ def test_두_열이_아닌_창에서는_왼쪽에_붙인_플레이어도_오른�
     assert _box(page, SHEET)["right"] > 1100 - 20
     assert _sides(page) == {"player": "right"}
     page.locator(MOVE).click()
-    assert _menu_rows(page) == [["왼쪽으로 이동", True], ["오른쪽으로 이동", True], ["패널에서 분리", False]]
+    assert _menu_rows(page) == [["왼쪽 위로 이동", True], ["왼쪽 아래로 이동", True], ["오른쪽 위로 이동", True],
+                                ["오른쪽 아래로 이동", True], ["패널에서 분리", False]]
     page.keyboard.press("Escape")
     page.evaluate("() => localStorage.setItem('bible-panel-sides', JSON.stringify({ player: 'left' }))")
     page.reload()
@@ -951,8 +962,8 @@ def test_사라지는_중에_다시_보인_붙인_플레이어는_패널과_줄�
 
 
 def test_창의_폭이_바뀌면_북마크가_플레이어_쪽과_기억한_쪽을_오간다(browser):
-    """1920px에서 플레이어 왼쪽, 북마크 오른쪽으로 연 채 1440px으로 좁히면 북마크가 플레이어 아래 왼쪽으로 오고(손잡이는 숨는다), 다시
-    넓히면 오른쪽 열로 돌아간다(ADR-104 §8)."""
+    """1920px에서 플레이어 왼쪽, 북마크 오른쪽으로 연 채 1440px으로 좁히면 북마크가 플레이어 아래 왼쪽으로 온다(ADR-104 §8, 설계 §15.4의
+    45). 손잡이는 보인다(ADR-106 §6). 다시 넓히면 오른쪽 열로 돌아간다(50)."""
     ctx, page = _open(browser, viewport={"width": 1920, "height": 900}, sides={"player": "left", "bookmarks": "right"})
     _dock(page, "left")
     page.wait_for_timeout(450)
@@ -962,7 +973,7 @@ def test_창의_폭이_바뀌면_북마크가_플레이어_쪽과_기억한_쪽�
     page.wait_for_timeout(600)
     player, drawer = _box(page, SHEET), _box(page, _DRAWER)
     assert abs(drawer["left"] - player["left"]) < 1 and drawer["top"] > player["bottom"], (player, drawer)
-    assert page.locator("#bookmark-drawer .dock-handle").is_hidden()
+    assert page.locator("#bookmark-drawer .dock-handle").is_visible()
     page.set_viewport_size({"width": 1920, "height": 900})
     page.wait_for_timeout(600)
     assert abs(1920 - _box(page, _DRAWER)["right"] - 147.5) < 1
@@ -979,16 +990,18 @@ def _title_row(page):
 
 
 def test_헤드폰_단추는_오른쪽에_붙인_플레이어를_따라간다(browser):
-    """사용자 결정 2026-12-24(#1158, ADR-104 §5): 헤드폰 단추는 붙인 플레이어의 쪽에 선다. 같은 쪽에서는 목록 단추가 바깥, 헤드폰이 한 칸 안,
-    글자 단추가 그 안이다. 숨겨도 그 쪽에 남고, 떠 있으면 왼쪽 끝이다."""
+    """사용자 결정 2026-12-24(#1158, ADR-104 §5): 헤드폰 단추는 붙인 플레이어의 쪽에 선다. 같은 쪽에서 둘 다 쪽만 기억했으면 헤드폰이 바깥,
+    목록 단추가 한 칸 안, 글자 단추가 그 안이다(ADR-106 §7, 설계 §15.6: 쪽만 기억한 둘은 플레이어가 위 칸). 숨겨도 그 쪽에 남고, 떠 있으면
+    왼쪽 끝이다."""
     ctx, page = _open(browser, viewport={"width": 1920, "height": 900})
     before = _title_row(page)
     assert before["headphone"] < 100, before
     _dock(page, "right")
     page.wait_for_timeout(400)
     row = _title_row(page)
-    assert row["list"] > row["headphone"] > row["type"] > 1700, ("right end: list, headphone, 글자 from the edge", row)
-    assert row["list"] - row["headphone"] == row["headphone"] - row["type"] == 44, row
+    assert row["headphone"] > row["list"] > row["type"] > 1700, ("right end: headphone, list, 글자 from the edge", row)
+    assert row["headphone"] - row["list"] == row["list"] - row["type"] == 44, row
+    assert page.evaluate("() => document.documentElement.dataset.dockFirst") == "player"
     assert row["title"][1] < row["type"] - 8, ("the title stays clear of the right end", row)
     # The row measures the headphone button at its right end (views.js `titleEndSelector`): the title keeps its full name
     # and its place at the window's centre.
@@ -1004,7 +1017,7 @@ def test_헤드폰_단추는_오른쪽에_붙인_플레이어를_따라간다(br
     page.wait_for_timeout(400)
     # Docked left, or floating: the left end.
     page.locator(MOVE).click()
-    page.click(".dock-menu-item[data-side='left']")
+    page.click(".dock-menu-item[data-row='left-top']")
     page.wait_for_timeout(400)
     assert _title_row(page)["headphone"] < 100
     _undock(page)
