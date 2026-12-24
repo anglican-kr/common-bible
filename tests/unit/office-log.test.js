@@ -30,7 +30,7 @@ function load(DateImpl = Date) {
   vm.runInContext(
     `${BLOCK}
      this.fns = { OFFICE_MARK, ALL_OFFICES, DOT_OFFICES, BONUS_OFFICES, normalizeMarks, addOffice, officesOn, weekOf, weekDays,
-       weekLabel, monthOffices, sameDay, officeTargetNames, rememberTargets, pruneTargets };`,
+       weekLabel, weekMarksKey, monthOffices, sameDay, officeTargetNames, rememberTargets, pruneTargets };`,
     ctx,
     { filename: "office-log.js" },
   );
@@ -358,4 +358,12 @@ test("pruneTargets: 오늘보다 이틀 넘게 앞선 날짜와 읽을 수 없�
   assert.deepEqual([...memory.keys()].sort(), ["2026-12-22|evening", "2026-12-24|morning", "2026-12-25|eucharist"]);
   fns.pruneTargets(memory, "bad");
   assert.equal(memory.size, 3, "오늘을 읽지 못하면 지우지 않는다");
+});
+
+test("weekMarksKey: 이번 주가 보이는 것이 같으면 같은 키, 이번 주의 점이나 주가 바뀌면 다른 키다", () => {
+  const a = fns.weekMarksKey({ offices: { "2026-12-24": "mv", "2026-12-19": "e" } }, "2026-12-24");
+  assert.equal(fns.weekMarksKey({ offices: { "2026-12-24": "vmz" } }, "2026-12-24"), a, "순서, 모르는 글자, 지난 주의 기록은 키를 바꾸지 않는다");
+  assert.notEqual(fns.weekMarksKey({ offices: { "2026-12-24": "emv" } }, "2026-12-24"), a);
+  assert.notEqual(fns.weekMarksKey({ offices: { "2026-12-24": "mv" } }, "2026-12-27"), a, "새 주");
+  assert.equal(fns.weekMarksKey(undefined, "2026-12-24"), fns.weekMarksKey({ offices: { "2026-12-27": "m" } }, "2026-12-24"));
 });
