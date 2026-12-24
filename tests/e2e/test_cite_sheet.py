@@ -510,3 +510,23 @@ def test_a_chip_pressed_while_open_that_the_panel_covers_sends_it_across(browser
         assert st["at"] == "top" and st["bottom"] <= st["chipTop"], st
     finally:
         ctx.close()
+
+
+def test_reopening_while_it_closes_keeps_the_place_the_chip_gave(browser):
+    """닫히는 움직임(0.4초) 도중에 화면 아래쪽의 칩을 누르면 패널은 위에 뜨고, 앞의 닫기가 끝나는 때가 와도 그 자리를 지킨다(#1169)."""
+    ctx, page = _ctx_at(browser, 1000, 800)
+    try:
+        page.goto(f"{BASE}/matt/16")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _scroll_to(page, 10**6)
+        page.click(".cite-chip")
+        page.wait_for_selector("#cite-sheet[data-at='top']:not([hidden])")
+        page.wait_for_timeout(600)
+        page.click("#cite-sheet-close")
+        page.wait_for_timeout(100)
+        page.evaluate("() => document.querySelector('.cite-chip').click()")
+        page.wait_for_timeout(1000)   # past both the cancelled exit and the new entry
+        assert page.evaluate(_FLOAT_STATE)["at"] == "top"
+    finally:
+        ctx.close()

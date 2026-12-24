@@ -1410,7 +1410,10 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     const h = sheet.offsetHeight;
     /** How much of the chip (and the gap around it) the panel covers there. @param {"top" | null} at */
     const covered = (at) => {
-      const top = _floatTopAt(sheet, at);
+      // Where iOS moved the panel with the visible area (html.vv-shifted, known-issues §88): the top panel moves with the
+      // top bar, the bottom one with the bars at the bottom, as drop-panel.js measures its place.
+      const bars = window.appBars;
+      const top = _floatTopAt(sheet, at) + (at ? bars?.barShift?.() ?? 0 : bars?.bottomBarShift?.() ?? 0);
       return Math.max(0, Math.min(r.bottom + CHIP_GAP, top + h) - Math.max(r.top - CHIP_GAP, top));
     };
     const here = covered(now);
@@ -1449,7 +1452,13 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
         move.removeEventListener("pointermove", onMove);
         move.removeEventListener("pointerup", onEnd);
         move.removeEventListener("pointercancel", onEnd);
+        move.removeEventListener("lostpointercapture", onEnd);
         if (!dragging) return;
+        if (!_floating(sheet)) {   // closed (Escape) or turned into another shape mid-drag: just let go
+          sheet.classList.remove("cite-sheet-dragging");
+          sheet.style.translate = "";
+          return;
+        }
         // The click this pointerup fires is not a press.
         dragged = true;
         setTimeout(() => { dragged = false; }, 0);
@@ -1461,6 +1470,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
       move.addEventListener("pointermove", onMove);
       move.addEventListener("pointerup", onEnd);
       move.addEventListener("pointercancel", onEnd);
+      move.addEventListener("lostpointercapture", onEnd);
     });
     move.addEventListener("click", () => {
       if (dragged || !_floating(sheet)) return;
@@ -1513,10 +1523,14 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
           panel.classList.add("cite-sheet-closing");
           const done = () => {
             if (_citeSheetCloseTimer) { clearTimeout(_citeSheetCloseTimer); _citeSheetCloseTimer = null; }
+            // Reopened before the exit ended (onOpen took the class off): this listener outlived the cancelled exit and
+            // would fire at the end of the new entry, undoing the place `_placeFloat` just gave it.
+            if (!panel.classList.contains("cite-sheet-closing")) return;
             finalizeHide(); // no-op if reopened (seq guard)
-            panel.classList.remove("cite-sheet-closing");
+            panel.classList.remove("cite-sheet-closing", "cite-sheet-dragging");
             panel.style.height = "";
             panel.style.width = "";
+            panel.style.translate = "";
             delete panel.dataset.at;   // the next open places the floating panel by its chip again (#1169)
           };
           panel.addEventListener("animationend", done, { once: true });
