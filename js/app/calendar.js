@@ -2271,7 +2271,7 @@ function attachPeek(list, signal) {
     peek.style.left = `${Math.round(left)}px`;
     peek.style.top = `${Math.round(y)}px`;
   };
-  // 옆 패널이 들어오거나 나가 표가 옮겨 가는 동안(overlay.js `layout:change`, 0.25-0.4초) 표에 transform이 있어, 화면에 고정해 그리는 창의
+  // 옆 패널이 들어오거나 나가 표가 옮겨 가는 동안(overlay.js `layout:change`, 0.25-0.4초) 표에 CSS `transform`이 있어, 화면에 고정해 그리는 창의
   // 자리가 어긋난다. 그동안은 열지 않고, 열려 있던 창은 `layout:change`에 닫는다
   const sliding = () => !!root.closest("main#app")?.getAnimations?.().some((a) => a.playState === "running");
   const hide = () => {
