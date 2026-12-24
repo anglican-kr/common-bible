@@ -38,7 +38,7 @@ title: "feat: 홈의 인사말을 「주님께서 ○○님과 함께」로"
 ## 검증
 
 - `node --test tests/unit/*.test.js`(3513개)와 `npm run typecheck` 통과. `greetingOf`의 유닛은 받침이 없는 이름, 로마자 이름, 앞뒤 공백을 본다.
-- e2e: 인사말을 보는 파일(`test_home.py`, `test_profile_menu.py`, `test_drive_sync.py`의 프로필 시험)을 고쳤다. `test_home.py`에 비둘기가 있는 한 줄, 숨겨 한 줄, 두 줄, 세 줄의 줄과 비둘기와 프로필 원의 가운데를 보는 시험, 글자 크기를 바꾸면 비둘기를 다시 판정하는 시험을 더했다. 실행 결과는 아래 「리뷰 반영」에 적는다.
+- e2e: 인사말을 보는 파일(`test_home.py`, `test_profile_menu.py`, `test_drive_sync.py`의 프로필 시험)을 고쳤다. `test_home.py`에 비둘기가 있는 한 줄, 숨겨 한 줄, 두 줄, 세 줄의 줄과 비둘기와 프로필 원의 가운데를 보는 시험, 글자 크기를 바꾸면 비둘기를 다시 판정하는 시험을 더했다. `test_home.py`와 `test_profile_menu.py` 전체, `test_drive_sync.py`의 프로필 시험 넷이 통과했다(97개).
 
 ## 갱신한 문서
 
@@ -50,3 +50,4 @@ title: "feat: 홈의 인사말을 「주님께서 ○○님과 함께」로"
 ## 리뷰 반영
 
 - PR 뒤 `/code-review high --fix --include-pre-existing` 1회차(받침 규칙일 때)에서 고칠 것이 나오지 않았다.
+- 2회차(「님과」와 비둘기 숨김)에서도 고칠 것이 나오지 않았다. 관찰 콜백 안에서 비둘기를 숨겨 글 상자의 크기가 바뀌어도 브라우저 오류(`ResizeObserver` 반복 경고)가 나지 않음을 따로 확인했다.
