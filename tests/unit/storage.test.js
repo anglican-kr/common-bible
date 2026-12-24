@@ -340,6 +340,37 @@ test("keyShortcutAllowed: 설정이 켬이고 수식 키 없이 누른 키만 �
   assert.equal(h.appStorage.keyShortcutAllowed(key()), false);
 });
 
+test("KEY_SHORTCUT_LIST: keyShortcutAllowed를 거치는 키가 목록의 gated 키와 같다(#1122)", () => {
+  // 단축키를 더하는 사람이 설정 ⓘ의 목록도 고치게 한다. keyShortcutAllowed를 부르는 줄과 그 앞 두 줄에서 비교하는 e.key를 모은다
+  const root = path.resolve(__dirname, "../../js");
+  const files = [];
+  const walk = (dir) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, ent.name);
+      if (ent.isDirectory()) { if (ent.name !== "vendor") walk(p); } else if (p.endsWith(".js") && !p.endsWith("storage.js")) files.push(p);
+    }
+  };
+  walk(root);
+  const found = new Set();
+  let calls = 0;
+  for (const file of files) {
+    const lines = fs.readFileSync(file, "utf8").split("\n");
+    lines.forEach((line, i) => {
+      if (!/keyShortcutAllowed\(e\)/.test(line)) return;
+      calls++;
+      const near = lines.slice(Math.max(0, i - 2), i + 1).join("\n");
+      for (const m of near.matchAll(/e\.key\s*[!=]==\s*"([^"]+)"/g)) found.add(m[1]);
+    });
+  }
+  const list = loadStorage().appStorage.KEY_SHORTCUT_LIST;
+  assert.ok(calls >= 2, `keyShortcutAllowed 호출 ${calls}곳`);
+  assert.deepEqual([...found].sort(), [...list.filter((k) => k.gated).map((k) => k.key)].sort());
+  // 스위치와 상관없는 키도 코드에 있다: Delete는 search.js `deleteClearsAll`
+  const search = fs.readFileSync(path.join(root, "app/search.js"), "utf8");
+  for (const k of list.filter((x) => !x.gated)) assert.match(search, new RegExp(`e\\.key !== "${k.key}"`), k.key);
+  for (const k of list) assert.ok(k.label && k.action, JSON.stringify(k));
+});
+
 test("saveKeyShortcuts: 기기마다 따로라 동기화를 부르지 않는다(사용자 결정 2026-12-23)", () => {
   const h = loadStorage();
   h.appStorage.saveKeyShortcuts(false);

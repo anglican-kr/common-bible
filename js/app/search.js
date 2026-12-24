@@ -2602,6 +2602,22 @@ function kbd(key, shortcut = false) {
   return el("kbd", { className: shortcut ? "search-kbd key-shortcut-hint" : "search-kbd", "aria-hidden": "true" }, key);
 }
 
+// 검색 방법의 끝에 두는 단축키 목록 줄(#1122, PM의 기본값, 사용자 확인 대기). 설정까지 세 번 들어가야 하는 목록을 한 번에 연다
+const SEARCH_GUIDE_KEYS = "키보드 단축키 목록";
+
+/**
+ * The line at the end of the 검색 방법 that opens the shortcut list in the settings (#1122,
+ * `window.openKeyShortcutList`). Keyboard devices only, as the key caps (CSS `.search-guide-keys`). Focus goes back to
+ * `input` when the large layout's settings panel closes.
+ * @param {HTMLInputElement | null} input
+ * @returns {HTMLElement}
+ */
+function buildGuideKeysLine(input) {
+  const btn = el("button", { type: "button", className: "search-guide-keys", "data-panel-key": "keys" }, SEARCH_GUIDE_KEYS);
+  btn.addEventListener("click", () => window.openKeyShortcutList?.(input));
+  return btn;
+}
+
 /**
  * The 「책 선택」 row at the top of the panel (ADR-091 §2): opens the book sheet for `field`'s search.
  * @param {() => SearchField | null} fieldOf
@@ -2858,6 +2874,7 @@ function createSearchPanel({ input, host, container, popover, results = false, f
       if (!popover) parent.appendChild(buildSearchEmptyState("검색해 보세요", SEARCH_INTRO_HELP));
       parent.appendChild(buildSearchExamples(false, currentSearchState().filterBooks.length > 0));
       parent.appendChild(el("p", { className: "search-guide-note" }, SEARCH_GUIDE_NOTE));
+      parent.appendChild(buildGuideKeysLine(input));
       return;
     }
     const wrap = el("section", { className: "search-recents", "aria-label": "최근 검색" });
@@ -2922,6 +2939,7 @@ function createSearchPanel({ input, host, container, popover, results = false, f
     parent.appendChild(head);
     parent.appendChild(buildSearchExamples(false, currentSearchState().filterBooks.length > 0, false));
     parent.appendChild(el("p", { className: "search-guide-note" }, SEARCH_GUIDE_NOTE));
+    parent.appendChild(buildGuideKeysLine(input));
   }
 
   /** @param {HTMLElement} parent @param {string} q */

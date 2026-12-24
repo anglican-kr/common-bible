@@ -2037,6 +2037,8 @@ export interface AppStorage {
   saveKeyShortcuts: (on: boolean) => void;
   /** 글자 키 하나로 된 단축키를 실행해도 되는 keydown인가(ADR-091 §8): 설정이 켬이고, Ctrl, Alt, Meta 없이, 한글 조합 중이 아니며, 다른 처리기가 받지 않았다. */
   keyShortcutAllowed: (e: KeyboardEvent) => boolean;
+  /** 설정 「‘/’와 ‘?’로 검색, 스페이스 재생」 줄의 ⓘ가 보이는 단축키 목록(#1122). `gated`는 스위치가 끄는 글자 키다. */
+  KEY_SHORTCUT_LIST: ReadonlyArray<Readonly<{ key: string; label: string; action: string; gated: boolean }>>;
   /** 설정 「디버그 모드」(ADR-077 §1). 저장값이 없으면 dev 호스트는 켬, 운영은 끔이고, 기기마다 따로라 동기화하지 않는다. */
   loadDebug: () => boolean;
   saveDebug: (on: boolean) => void;
@@ -2473,6 +2475,8 @@ declare global {
     closeSettings?: () => void;
     /** 큰 화면의 설정 팝오버를 프로필 단추 아래에 연다(settings-ui.js, ADR-092 §3). 프로필 메뉴의 「설정」과 `/settings` 주소, 전례독서 ⓘ 설명의 링크가 부른다. */
     openSettings?: (focusFirst?: boolean, returnTo?: HTMLElement | null) => void;
+    /** 설정을 열어 단축키 줄의 ⓘ 목록을 펼친다(#1122). 검색 방법 패널의 「키보드 단축키 목록」 줄이 부른다 */
+    openKeyShortcutList?: (returnTo?: HTMLElement | null) => void;
     /** 프로필 메뉴를 닫는다(profile-menu.js, ADR-092 §2). 열려 있지 않으면 false. app.js의 Esc가 부른다. */
     closeProfileMenu?: () => boolean;
     /** ‹ 단추가 있는 화면을 들어온 곳의 표시와 함께 연다(profile-menu.js `enterScreen`, ADR-092 §3). */

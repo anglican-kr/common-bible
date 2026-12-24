@@ -3047,6 +3047,73 @@ def test_key_shortcuts_off_hides_the_inpage_slash_hint(mobile_context):
     page.wait_for_selector("#search-inpage-bar .search-key-hint", state="attached", timeout=10_000)
     assert page.evaluate(hint) == "none"
 
+def _key_list_landing(page, root_sel):
+    """설정에서 단축키 줄의 ⓘ가 펼쳐졌고, 포커스가 그 ⓘ에 있으며, 그 줄이 스크롤되는 곳의 위쪽에 보이는가."""
+    return page.evaluate("""(sel) => { const root = document.querySelector(sel);
+        const info = root.querySelector('[aria-label="단축키 목록"]'), row = info.closest('.settings-row');
+        const desc = document.getElementById(info.getAttribute('aria-controls'));
+        const body = row.closest('.side-panel-body'), bar = document.getElementById('app-header');
+        const top = body ? body.getBoundingClientRect().top : bar.getBoundingClientRect().bottom;
+        const rt = row.getBoundingClientRect().top;
+        return { expanded: info.getAttribute('aria-expanded'), shown: !desc.hidden, focused: document.activeElement === info,
+                 gap: rt - top, path: location.pathname }; }""", root_sel)
+
+
+def test_search_guide_line_opens_the_key_list_in_settings(desktop_context):
+    """큰 화면에서 「?」로 연 검색 방법의 끝에 「키보드 단축키 목록」 줄이 있다(#1122, PM의 기본값). 누르면 설정 패널이 열리고 「‘/’와 ‘?’로
+    검색, 스페이스 재생」의 ⓘ 목록이 펼쳐지며, 포커스는 그 ⓘ에 있고 그 줄이 패널의 위쪽에 보인다. 패널을 닫으면 포커스는 검색 창으로
+    돌아간다. 최근 검색이 없어 예시를 바로 보이는 패널에도 같은 줄이 있다."""
+    page = desktop_context.new_page()
+    page.goto(f"{BASE_URL}/gen/1")
+    page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
+    page.locator("#search-input").click()
+    page.wait_for_selector("#search-panel:not([hidden]) .search-guide-keys", timeout=5_000)   # 최근 검색이 없을 때
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#search-panel", state="hidden", timeout=5_000)
+    page.evaluate("localStorage.setItem('bible-search-history', JSON.stringify([{ q: '사랑', ts: Date.now() }])); document.activeElement.blur()")
+    page.locator("body").press("?")
+    line = page.locator("#search-panel .search-guide-keys")
+    line.wait_for(state="visible", timeout=5_000)
+    assert line.inner_text() == "키보드 단축키 목록"
+    line.click()
+    page.locator(".settings-popover:not(.profile-edit-popover)").wait_for(state="visible")
+    page.wait_for_function("() => document.activeElement?.getAttribute('aria-label') === '단축키 목록'", timeout=5_000)
+    facts = _key_list_landing(page, ".settings-popover:not(.profile-edit-popover)")
+    assert facts["expanded"] == "true" and facts["shown"] and facts["focused"], facts
+    assert 0 <= facts["gap"] <= 2, facts   # 패널 몸통의 맨 위
+    # 패널이 잘리지 않는다: 패널 자체는 스크롤되지 않고 몸통만 스크롤된다
+    assert page.evaluate("document.querySelector('.settings-popover:not(.profile-edit-popover)').scrollTop") == 0
+    page.keyboard.press("Escape")
+    page.locator(".settings-popover:not(.profile-edit-popover)").wait_for(state="hidden")
+    assert page.evaluate("document.activeElement.id") == "search-input"
+
+
+def test_search_guide_line_opens_the_settings_screen_on_a_small_layout(mobile_context, browser):
+    """작은 화면에서 키보드를 쓰는 기기(정밀한 포인터)는 검색 화면의 검색 방법에도 이 줄이 있고, 누르면 설정 화면으로 가서 ⓘ 목록을
+    펼치고 그 줄을 제목 표시줄 바로 아래에 보인다. ‹ 단추는 검색 화면으로 돌아간다. 손가락으로 쓰는 기기에는 키 표시처럼 줄을 숨긴다(#1122)."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE_URL}/search")
+    page.wait_for_selector("#search-inpage-panel .search-guide-keys", timeout=20_000)
+    page.locator("#search-inpage-panel .search-guide-keys").click()
+    page.wait_for_url("**/settings", timeout=10_000)
+    page.wait_for_function("() => document.activeElement?.getAttribute('aria-label') === '단축키 목록'", timeout=5_000)
+    facts = _key_list_landing(page, ".settings-view")
+    assert facts["expanded"] == "true" and facts["shown"] and facts["focused"], facts
+    assert 0 <= facts["gap"] <= 2, facts   # 제목 표시줄 바로 아래
+    page.locator("#page-title .title-back-btn").click()
+    page.wait_for_url("**/search", timeout=10_000)
+    # 손가락으로 쓰는 기기
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA, is_mobile=True, has_touch=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    try:
+        touch = ctx.new_page()
+        touch.goto(f"{BASE_URL}/search")
+        touch.wait_for_selector("#search-inpage-panel .search-guide-keys", state="attached", timeout=20_000)
+        assert touch.locator("#search-inpage-panel .search-guide-keys").is_hidden()
+    finally:
+        ctx.close()
+
+
 def test_pagination_shows_page_numbers_and_jumps(desktop_context):
     """쪽 넘기기는 「이전」, 쪽 번호, 「다음」이다. 첫 쪽, 마지막 쪽, 지금 쪽의 앞뒤 두 쪽(큰 화면)을 보이고 사이는 「…」로 줄인다. 번호를
     누르면 그 쪽으로 건너뛴다. 큰 화면에서는 화면 아래쪽에 붙는다(ADR-091 §4)."""

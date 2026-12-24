@@ -978,7 +978,8 @@ def test_long_switch_names_wrap_between_words_beside_a_centred_switch(browser):
                   const lh = parseFloat(getComputedStyle(label).lineHeight);
                   const words = name.split(' ');
                   // 줄마다 첫 글자의 자리: 낱말 가운데서 감기면 낱말의 첫 글자가 아닌 글자가 줄의 맨 앞이다
-                  const text = label.firstChild, range = document.createRange();
+                  // 「‘/’와 ‘?’로 검색, 스페이스 재생」은 이름(<label>) 뒤에 ⓘ 단추가 있다(#1122): 이름의 글을 잰다
+                  const text = (label.querySelector('label') ?? label).firstChild, range = document.createRange();
                   const starts = [];
                   let top = null;
                   for (let i = 0; i < text.length; i++) {
@@ -987,12 +988,12 @@ def test_long_switch_names_wrap_between_words_beside_a_centred_switch(browser):
                     if (r.width && (top === null || r.top > top + 2)) { starts.push(i); top = r.top; }
                   }
                   return { lines: Math.round(lb.height / lh), mid: (sb.top + sb.bottom) / 2 - (lb.top + lb.bottom) / 2, apart: sb.left - lb.right,
-                           over: row.scrollWidth - row.clientWidth, midWord: starts.some((i) => i > 0 && name[i - 1] !== ' ') };
+                           over: row.scrollWidth - row.clientWidth, midWord: starts.some((i) => i > 0 && name[i - 1] !== ' '), measured: starts.length };
                 }""", [root, name])
                 where = (root, options.get("viewport"), font, name)
                 if one_line:
                     assert facts["lines"] == 1, (where, facts)
-                assert not facts["midWord"], (where, facts)
+                assert facts["measured"] >= 1 and not facts["midWord"], (where, facts)
                 assert facts["apart"] > 0 and facts["over"] <= 0, (where, facts)
                 assert abs(facts["mid"]) <= 1, (where, facts)
         finally:
@@ -2331,8 +2332,9 @@ def test_debug_send_leaves_the_text_to_select_when_copying_is_refused(browser):
 @pytest.mark.parametrize("width", [320, 390])
 def test_key_shortcuts_switch_is_right_under_app_install(browser, width):
     """「‘/’와 ‘?’로 검색, 스페이스 재생」(2026-12-23 전에는 「키보드 단축키」) 스위치는 「시스템」의 「앱 설치」 바로 아래에 있고 처음에는
-    켜져 있다. 이름이 하는 일을 말해 설명 글은 없다(사용자 결정 2026-12-23, #1048). 키보드를 붙였는지 가려낼 수 없어 모든 기기에 둔다
-    (ADR-091 §8, ADR-092 §5). 폭 320px에서는 이름이 낱말 사이에서 두 줄로 감기고, 스위치는 오른쪽 가운데이며 줄이 넘치지 않는다."""
+    켜져 있다. 이름이 하는 일을 말해 이름 아래의 설명 글은 없고, 이름 뒤의 ⓘ가 단축키 목록을 연다(사용자 결정 2026-12-23, #1048, #1122).
+    키보드를 붙였는지 가려낼 수 없어 모든 기기에 둔다(ADR-091 §8, ADR-092 §5). 폭 320px에서는 이름이 낱말 사이에서 두 줄로 감기고,
+    스위치는 오른쪽 가운데이며 줄이 넘치지 않는다."""
     ctx = browser.new_context(viewport={"width": width, "height": 700}, user_agent=IPHONE_UA, is_mobile=True, has_touch=True)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -2345,8 +2347,9 @@ def test_key_shortcuts_switch_is_right_under_app_install(browser, width):
         assert labels[:2] == ["앱 설치", "‘/’와 ‘?’로 검색, 스페이스 재생"], labels
         switch = system.get_by_role("switch", name="‘/’와 ‘?’로 검색, 스페이스 재생")
         assert switch.is_checked() is True
-        row = switch.locator("xpath=ancestor::div[contains(@class, 'settings-toggle-row')]")
+        row = switch.locator("xpath=ancestor::div[contains(@class, 'settings-row')]")
         assert row.locator(".settings-toggle-caption").count() == 0
+        assert row.get_by_role("button", name="단축키 목록").get_attribute("aria-expanded") == "false"
         assert switch.get_attribute("aria-describedby") is None
         facts = row.evaluate("""(r) => { const l = r.querySelector('.settings-label'), s = r.querySelector('.switch');
             const lb = l.getBoundingClientRect(), sb = s.getBoundingClientRect();
@@ -2361,6 +2364,60 @@ def test_key_shortcuts_switch_is_right_under_app_install(browser, width):
         assert _ls(page, "bible-key-shortcuts") == "0"
         assert page.evaluate("document.documentElement.classList.contains('key-shortcuts-off')")
         page.wait_for_function("() => window.__said.includes('‘/’와 ‘?’로 검색, 스페이스 재생 끄기')")
+    finally:
+        ctx.close()
+
+
+_KEY_LIST = {
+    "스위치로 끄는 키": ["/ 검색 창으로 가기", "? 검색 방법 보기", "스페이스 오디오 재생과 멈춤"],
+    "늘 동작하는 키": ["Del 검색 창의 검색어 모두 지우기"],
+}
+
+
+def _key_lists(root):
+    """ⓘ 목록을 화면 읽기 프로그램이 읽는 대로: 이름이 붙은 목록마다 항목의 글."""
+    return {name: [t.replace("\n", " ").strip() for t in root.get_by_role("list", name=name).get_by_role("listitem").all_inner_texts()] for name in _KEY_LIST}
+
+
+@pytest.mark.parametrize("where", ["popover", "320-24"])
+def test_key_shortcuts_info_lists_every_shortcut(browser, where):
+    """「‘/’와 ‘?’로 검색, 스페이스 재생」의 ⓘ는 앱의 단축키를 모두 보인다(#1122). 스위치로 끄는 키(「/」, 「?」, 스페이스)와 늘 동작하는 키(Del)의
+    두 목록이고, 화면 읽기 프로그램에는 이름이 붙은 목록으로 읽힌다. 스위치를 꺼도 목록은 그대로 볼 수 있다. 폭 320px과 가장 큰 글자에서도
+    넘치지 않는다."""
+    if where == "popover":
+        ctx = browser.new_context()
+    else:
+        ctx = browser.new_context(viewport={"width": 320, "height": 640}, user_agent=IPHONE_UA, is_mobile=True, has_touch=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE + ("" if where == "popover" else "localStorage.setItem('bible-font-size', '24');"))
+    page = ctx.new_page()
+    try:
+        if where == "popover":
+            _open(page)
+            root = open_settings(page)
+        else:
+            page.goto(f"{BASE}/settings")
+            page.wait_for_selector(".settings-view .settings-section")
+            root = page.locator(".settings-view")
+        info = root.get_by_role("button", name="단축키 목록")
+        switch = root.get_by_role("switch", name="‘/’와 ‘?’로 검색, 스페이스 재생")
+        # 스위치를 꺼도 목록은 볼 수 있다
+        switch.click()
+        assert switch.is_checked() is False
+        info.click()
+        assert info.get_attribute("aria-expanded") == "true"
+        desc = root.locator(f"#{info.get_attribute('aria-controls')}")
+        desc.wait_for(state="visible")
+        assert _key_lists(desc) == _KEY_LIST
+        # 목록은 앱의 단축키 자료(storage.js)에서 만든다
+        assert page.evaluate("window.appStorage.KEY_SHORTCUT_LIST.map((k) => k.label)") == ["/", "?", "스페이스", "Del"]
+        facts = desc.evaluate("""(d) => { const host = d.closest('.settings-view, .side-panel-body');
+            return { over: host.scrollWidth - host.clientWidth,
+                     out: [...d.querySelectorAll('.key-list-item')].some((li) => li.getBoundingClientRect().right > d.getBoundingClientRect().right + 0.5) }; }""")
+        assert facts["over"] <= 0 and not facts["out"], facts
+        # ⓘ를 다시 누르면 닫히고 포커스는 그 단추에 남는다(ADR-041 §7)
+        info.click()
+        desc.wait_for(state="hidden")
+        assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "단축키 목록"
     finally:
         ctx.close()
 
