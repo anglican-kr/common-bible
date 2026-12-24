@@ -71,6 +71,7 @@ import {
 import { eveningStartOf, officeTabAt } from "./sunset.js";
 import { buildTypeButton } from "./type-panel.js";
 import { settleBodyFont } from "./fonts.js";
+import { noteLectionaryDrawn } from "./reading-progress.js";
 
 const {
   _$, el, clearNode, emptyState, isModifiedClick, headerIcon, HEADER_ICON_PATHS, isFormerNorthChurch,
@@ -3150,6 +3151,30 @@ function breakRank(n) {
 }
 
 /**
+ * 읽은 것을 세는 표지(ADR-078 §5, 설계 verse-reading-progress §8). 글에 책의 식별자(`data-book-id`)와 그 장 파일의 단위 수(`data-units`)를,
+ * 줄마다 그 장 파일의 단위 번호(`data-unit`, `verses`의 차례)를 단다. 단위 번호는 장 전체의 인스턴스 키(`verseInstanceKeys`)로 찾는다.
+ * 발췌의 키로 찾으면 같은 번호의 절이 여럿인 장에서 차례가 어긋난다. 전례시편이면 시편의 단위로 바꾸는 대조표도 단다(데이터 ADR-039 v2.2).
+ * 반절 자르기(`trimHalfVerses`)와 화자 줄 지우기 앞에 돌아, 남은 줄이 제 단위를 지닌다. 화면에 실린 반쪽의 줄이 모두 읽히면 그 단위를
+ * 센다(사용자 결정 2026-12-24).
+ * @param {HTMLElement} article @param {string} bookId @param {BibleChapter} data
+ */
+function markReadingUnits(article, bookId, data) {
+  const verses = data.verses || [];
+  article.setAttribute("data-book-id", bookId);
+  article.setAttribute("data-units", String(verses.length));
+  if (bookId === "lps" && Array.isArray(data.psalm_units) && Number.isSafeInteger(data.psalm_unit_count)) {
+    article.setAttribute("data-psalm-units", JSON.stringify(data.psalm_units));
+    article.setAttribute("data-psalm-unit-count", String(data.psalm_unit_count));
+  }
+  const index = new Map(verseInstanceKeys(verses).map((key, i) => [key, i]));
+  for (const line of article.querySelectorAll(".verse[data-vkey]")) {
+    const vkey = line.getAttribute("data-vkey") || "";
+    const unit = index.get(vkey.slice(0, vkey.indexOf("/")));
+    if (unit !== undefined && vkey.includes("/")) line.setAttribute("data-unit", String(unit));
+  }
+}
+
+/**
  * 봉독면에서 장 본문의 읽기 표지를 뺀다(사용자 결정 2026-11-08). 긴 시편의 부(部) 소제목 「(N)」(`.psalm-section`)과
  * 아가의 화자 줄이다. 둘 다 장 본문(/lps, /song)에는 그대로 있다. 반절 자르기(`trimHalfVerses`)가 데이터의 줄 수를
  * 세므로 그 뒤에, 선택 구절 괄호(`markOptionalVerses`)가 이웃 줄을 보므로 그 앞에 돈다. 화자 줄이 절의 첫 줄이면
@@ -3444,6 +3469,7 @@ function buildReadingSection(slot, chapters, o = {}) {
     appendVersesWithAids(article, run.verses, run.data, {
       instanceKeys: run.keys, idPrefix: `${o.idTag || slot.slot}-${slot.bookId}-${run.chapter}-`,
     });
+    markReadingUnits(article, slot.bookId, run.data);
     trimHalfVerses(article, run.spec, slot.bookId, run.chapter);
     dropReadingMarks(article, slot.bookId);
     drawn.push({ article, run });
@@ -4364,6 +4390,7 @@ async function renderFixedRite(id, resolved, date, base, parsed, riteReady, isSt
   // 아침기도와 저녁기도 탭은 설정의 형식으로 연다. 낮기도와 밤기도에는 이어 갈 형식이 없다(ADR-068 §1)
   commitOffice(tab, lectionaryTabs(base, id, address, settingForm(), showsFixed(id), loadEucharistBodyOn(date)), chapters, { blocks, collects, pickHref });
   noteSlotReading(date, resolved, id, null);
+  noteDrawnTab(date, id);
   return `${shortName(tab.dayName)} ${OFFICE_NAME[id]}`;
 }
 
@@ -4389,6 +4416,15 @@ function noteSlotReading(date, resolved, tab, obs, eucharist = null) {
 }
 
 /**
+ * 그리기를 마친 탭의 날짜와 탭, 그때 기기의 날짜를 읽기 기록의 추적기에 남긴다(ADR-078 §5, ADR-103 설계 §5 「재는 방문」). 라우터가 그린 뒤
+ * 추적기를 시작하고, 전례독서 탭의 건은 이 날짜를 여덟째 값으로 적는다. 그리기를 시작할 때 비우므로 실패 화면에는 남지 않는다.
+ * @param {string} date  그린 날 @param {LectionaryTabKey} tab
+ */
+function noteDrawnTab(date, tab) {
+  noteLectionaryDrawn({ date, tab, openedDay: todayKey(new Date()) });
+}
+
+/**
  * Full-screen lectionary view for /lectionary[/<date>] (ADR-038 §3). Returns the
  * page title for the router's page meta. Data-first: nothing touches #app until
  * every load finished and the route is still the current one (ADR-031 guard).
@@ -4401,6 +4437,7 @@ async function renderLectionaryView(parsed) {
   const isStale = () => entrySeq !== null && typeof routeSeq === "function" && routeSeq() !== entrySeq;
 
   openingFrom = null;
+  noteLectionaryDrawn(null);
   if (parsed.slug != null) return openNextReading(parsed.slug, isStale, parsed.from ?? null);
   const date = parsed.date || todayKey(new Date());
   if (!parseDate(date)) return pickAnotherDate("잘못된 날짜입니다");
@@ -4552,6 +4589,7 @@ async function renderLectionaryView(parsed) {
     commitOffice(tab, lectionaryTabs(base, office, address, body.form, showsFixed(office), loadEucharistBodyOn(date)), officeChapters,
       { blocks, collects, pickHref, picks });
     noteSlotReading(date, resolved, office, null);
+    noteDrawnTab(date, office);
     return `${shortName(tab.dayName)} ${OFFICE_NAME[office]}`;
   }
   // 형식(ADR-086 §1). 주소가 정하고, 설정을 따라 연 기록은 설정이 바뀌었으면 새 설정을 따른다(`eucharistBodyOf`). 시각으로 고른 감사성찬례 탭(「오늘」,
@@ -4638,6 +4676,7 @@ async function renderLectionaryView(parsed) {
   window.tabHistory?.rememberReadingDate(model.date);
   noteSlotReading(model.date, resolved, "eucharist", model.selected.observance.id,
     /** @type {EucharistBody | null} */ (euBody.state.eucharistBody ?? null));
+  noteDrawnTab(model.date, "eucharist");
   // 문서 제목도 머리처럼 고른 전례일의 이름이다(2026-11-04, buildHeader). 다만 소속교회의 축성일과 세례명 줄이면 「전례독서」뿐이다(ADR-041 §8).
   // 방문 기록의 제목은 그날을 소속교회와 세례명 없이 열 때의 제목이라, 이 화면의 방문은 그날 다른 사람의 방문과 같다(ADR-041 §8)
   if (model.privateSelection) {

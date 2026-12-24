@@ -1095,6 +1095,10 @@ export interface BibleChapter {
   // 시편(`ps`)만 — 표제(「아들 압살롬에게 쫓길 때에 읊은 다윗의 노래」). 절이 아니다. 표제가 없는 편에는 키가 없다
   // (데이터 ADR-006 v2.5).
   superscription?: string;
+  // 전례시편(`lps`)만 — 전례시편 단위(`verses`의 차례)마다 대응하는 시편 단위 번호의 목록과 그 편의 시편 단위 수(데이터 ADR-039 v2.2,
+  // 앱 ADR-078 §5). 전례시편에서 읽은 것을 시편의 단위로 바꿔 센다.
+  psalm_units?: number[][];
+  psalm_unit_count?: number;
   has_dual_numbering?: boolean;
   has_lxx_only?: boolean;
   verses: BibleVerse[];
@@ -2263,7 +2267,8 @@ export type ReadingProgressFacade = {
   setPartial: (reading: ReadingRecord, bookId: string, chapter: number, n: number, v: number, d?: number, u?: number, units?: number) => void;
   // 읽은 때와 걸린 시간(ADR-069 §2)
   partialSeconds: (reading: ReadingRecord, bookId: string, chapter: number) => number;
-  addReadLog: (reading: ReadingRecord, bookId: string, chapter: number, t: number, d: number, place: number, units?: string, n?: number) => ReadingLogEntry | null;
+  // 전례독서 탭(곳 2-6)의 건은 화면의 날짜를 여덟째 값으로 적는다(ADR-103 설계 §4)
+  addReadLog: (reading: ReadingRecord, bookId: string, chapter: number, t: number, d: number, place: number, units?: string, n?: number, date?: string) => ReadingLogEntry | null;
   placeRecord: (reading: ReadingRecord) => ReadingRecord;
   wholeSeconds: (ms: number) => number;
   // 장 읽기 재기(ADR-078 §2, 설계 verse-reading-progress §5). 측정값만 받는 규칙과, 뒤의 셋이 장 화면의 추적기다.
@@ -2280,6 +2285,19 @@ export type ReadingProgressFacade = {
   stopReadingTracker: () => void;
   /** The chapter's audio was heard to the end: counts it unless this visit already did or another screen is tracked. */
   chapterHeard: (bookId: string, chapter: number, heardSec?: number) => boolean;
+  // 전례독서 화면과 전례시편의 장 화면에서 재기(ADR-078 §5, 설계 verse-reading-progress §8). 라우터가 그린 뒤 시작한다
+  startLectionaryTracker: () => void;
+  startPsalterTracker: (chapter: number, data: BibleChapter) => void;
+  /** lectionary.js가 그리기를 마친 화면의 날짜와 탭(그리기를 시작하거나 실패하면 null, ADR-103 설계 §5 「재는 방문」). */
+  noteLectionaryDrawn: (info: { date: string; tab: string; openedDay: string } | null) => void;
+  /** 재고 있는 전례독서 방문: 화면의 날짜와 탭, 줄마다 이번 방문에서 읽었는지. 이번 주 줄의 판정이 읽는다. */
+  lectionaryVisit: () => ({ date: string; tab: string; openedDay: string; lines: Element[]; read: boolean[] }) | null;
+  groupedUnitsRead: (read: ReadonlyArray<boolean>, keyOf: ReadonlyArray<string | null>, unitOf: ReadonlyArray<number>, groupOf: ReadonlyArray<number>) => Map<string, Set<number>>;
+  validPsalmMap: (units: unknown, lpsCount: number, psalmCount: unknown) => boolean;
+  psalmUnitsRead: (lpsRead: ReadonlySet<number>, units: ReadonlyArray<ReadonlyArray<number>>, psalmCount: number) => number[];
+  secondsByKey: (filled: ReadonlyArray<number>, keyOf: ReadonlyArray<string | null>, rate: number) => Map<string, number>;
+  LECTIONARY_PLACES: Readonly<{ eucharist: number; morning: number; midday: number; evening: number; compline: number }>;
+  PSALTER_PLACE: number;
   unionRanges: (a: HeardRanges, b: HeardRanges) => HeardRanges;
   recordHeard: (store: HeardStore, key: string, duration: number, ranges: HeardRanges) => HeardStore;
   heardEnough: (entry: { d: number; r: HeardRanges } | undefined) => boolean;

@@ -3211,3 +3211,46 @@ def test_verse_reads_sync_with_a_device_of_the_old_format(browser, fake_drive, f
         assert "verses" not in _own_data(fake_drive, page, "progress")
     finally:
         page.context.close()
+
+
+def test_lectionary_reads_reach_the_other_device(browser, fake_drive, fake_oauth):
+    """전례독서 화면에서 읽은 단위와 그 건(곳과 화면의 날짜를 적은 여덟 값, ADR-103 설계 §4)이 다른 기기에 그대로 간다(ADR-078 §5,
+    설계 verse-reading-progress §11의 동기화 두 기기). 다른 기기는 그 건을 사용자 자료 DB에 넣고, 이 기기의 더 읽은 횟수를 셈에 넣는다.
+    저장하는 길은 전례독서 화면의 추적기가 방문을 끝낼 때와 같다(더 읽은 횟수와 건을 한 저장에, 그 뒤 건을 DB로)."""
+    fake_drive.reset()
+    page_a = _make_page(browser, fake_drive, fake_oauth)
+    page_b = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _load(page_a)
+        _enable_sync(page_a)
+        _wait_idle(page_a)
+        a = _device_id(page_a)
+        # 아침기도(곳 3)에서 묵시 22:12-17, 21과 시편 23편 전체(대조표로 바꾼 시편의 모든 단위)를 읽었다
+        entries = page_a.evaluate("""async () => {
+            const s = window.syncStoreV2, rp = window.readingProgress, r = s.loadReading(), dev = s.getDeviceId();
+            rp.addUnitReads(r, dev, 'rev', 22, 21, [11, 12, 13, 14, 15, 16, 20]);
+            rp.addUnitReads(r, dev, 'ps', 23, 6, [0, 1, 2, 3, 4, 5]);
+            const e1 = rp.addReadLog(r, 'rev', 22, 1798102800, 40, 3, '11-16,20', 21, '2026-12-24');
+            const e2 = rp.addReadLog(r, 'ps', 23, 1798102800, 12, 3, '0-5', 6, '2026-12-24');
+            s.saveReading(r);
+            await window.readingLog.moveEntry(e1);
+            await window.readingLog.moveEntry(e2);
+            return [e1, e2];
+        }""")
+        assert all(len(e) == 8 and e[7] == "2026-12-24" for e in entries)
+        _wait_moved(page_a, entries)
+        _sync_now(page_a)
+        assert _own_data(fake_drive, page_a, "progress")["verses"] == {a: {"rev": {"22": [21, 0, 11, 16, 1, 20, 20, 1]}}}
+
+        _load(page_b)
+        _enable_sync(page_b)
+        _wait_idle(page_b)
+        _wait_moved(page_b, entries, timeout_ms=10_000)
+        reading_b = page_b.evaluate("() => window.syncStoreV2.loadReading()")
+        assert reading_b["verses"] == {a: {"rev": {"22": [21, 0, 11, 16, 1, 20, 20, 1]}}}
+        assert reading_b["counts"][a]["ps"][22] == 1, "시편 23편을 다 읽어 장 횟수로 올렸다"
+        counts = page_b.evaluate("() => window.readingProgress.unitReadCounts(window.syncStoreV2.loadReading(), 'rev', 22, 21)")
+        assert [i for i, c in enumerate(counts) if c] == [11, 12, 13, 14, 15, 16, 20]
+    finally:
+        page_a.context.close()
+        page_b.context.close()
