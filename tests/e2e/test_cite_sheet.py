@@ -175,6 +175,384 @@ def test_back_to_the_list_restores_its_place_and_focus(browser):
             ctx.close()
 
 
+# ── 시트가 누른 칩을 가리지 않는다(ADR-022 §6, #1168) ──
+
+_REVEAL_STATE = """() => { const c = document.querySelector('.cite-chip').getBoundingClientRect(); const s = document.getElementById('cite-sheet');
+  return { chipBottom: c.bottom, sheetTop: s.offsetTop, sheetH: s.offsetHeight, roomWant: innerHeight - s.offsetTop, scrollY: scrollY,
+           room: parseFloat(getComputedStyle(document.getElementById('app')).marginBottom), mode: s.dataset.sideMode || null }; }"""
+
+
+def _ctx_at(browser, width, height, *, touch=False, reduced=False):
+    ctx = browser.new_context(viewport={"width": width, "height": height}, has_touch=touch, is_mobile=touch,
+                              reduced_motion="reduce" if reduced else "no-preference")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_COACHMARK_SEEN)
+    page = ctx.new_page()
+    return ctx, page
+
+
+def _scroll_to(page, top):
+    page.evaluate("(t) => window.scrollTo({ top: t, behavior: 'instant' })", top)
+    page.wait_for_timeout(200)
+
+
+
+def test_a_chip_on_the_last_lines_comes_up_above_the_sheet(browser):
+    """휴대폰에서 장의 끝(마태 16장의 칩은 끝 가까이)까지 내려 칩을 누르면, 본문 아래에 시트 높이만큼 여백이 생기고 칩이 시트 위 끝의
+    12px 위로 올라온다. 스크롤만으로는 문서가 더 내려갈 곳이 없어 올라오지 않는 자리다(휴대폰만, 사용자 결정 2026-12-24)."""
+    ctx, page = _ctx_at(browser, 390, 844, touch=True)
+    try:
+        page.goto(f"{BASE}/matt/16")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _scroll_to(page, 10**6)
+        page.click(".cite-chip")
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(1200)
+        st = page.evaluate(_REVEAL_STATE)
+        assert st["mode"] is None
+        assert abs(st["room"] - st["roomWant"]) <= 1, st
+        assert abs(st["chipBottom"] - (st["sheetTop"] - 12)) <= 2, st
+    finally:
+        ctx.close()
+
+
+def test_a_chip_already_in_view_does_not_move(browser):
+    """휴대폰에서 시트 위에 이미 보이는 칩을 누르면 창은 스크롤하지 않는다."""
+    ctx, page = _ctx_at(browser, 390, 844, touch=True)
+    try:
+        page.goto(f"{BASE}/matt/21")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        top = page.evaluate("() => document.querySelector('.cite-chip').getBoundingClientRect().top + scrollY - 160")
+        _scroll_to(page, top)
+        before = page.evaluate("() => scrollY")
+        page.click(".cite-chip")
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(1000)
+        assert page.evaluate("() => scrollY") == before
+    finally:
+        ctx.close()
+
+
+def test_closing_takes_the_room_away_with_the_sheet(browser):
+    """닫으면 여백은 시트가 내려가는 동안 함께 줄어 0이 된다. 장의 끝에서 본문이 한 번에 튀지 않는다."""
+    ctx, page = _ctx_at(browser, 390, 844, touch=True)
+    try:
+        page.goto(f"{BASE}/matt/16")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _scroll_to(page, 10**6)
+        page.click(".cite-chip")
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(1200)
+        assert page.evaluate(_REVEAL_STATE)["room"] > 0
+        # The first frames after the close: the room shrinks over the sheet's exit instead of vanishing at once
+        frames = page.evaluate("""() => new Promise((done) => {
+            const app = document.getElementById('app'); const seen = [];
+            document.getElementById('cite-sheet-close').click();
+            const tick = () => { seen.push(parseFloat(getComputedStyle(app).marginBottom)); seen.length < 6 ? requestAnimationFrame(tick) : done(seen); };
+            requestAnimationFrame(tick);
+        })""")
+        assert any(v > 0 for v in frames), frames
+        page.locator("#cite-sheet").wait_for(state="hidden")
+        page.wait_for_timeout(300)
+        assert page.evaluate(_REVEAL_STATE)["room"] == 0
+    finally:
+        ctx.close()
+
+
+def test_the_room_follows_a_drag_of_the_sheet(browser):
+    """휴대폰에서 시트를 끌어 높이를 바꾸면 여백도 같은 높이로 따라간다. 끌어 올려 칩을 다시 가려도 창은 스크롤하지 않는다."""
+    ctx, page = _ctx_at(browser, 390, 844)
+    try:
+        page.goto(f"{BASE}/matt/16")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _scroll_to(page, 10**6)
+        page.click(".cite-chip")
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(1200)
+        before = page.evaluate(_REVEAL_STATE)
+        box = page.locator("#cite-sheet-handle").bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x, y - 120, steps=8)
+        page.mouse.up()
+        page.wait_for_timeout(400)
+        after = page.evaluate(_REVEAL_STATE)
+        assert after["sheetH"] > before["sheetH"] + 60, (before, after)
+        assert abs(after["room"] - after["roomWant"]) <= 1, after
+        assert after["scrollY"] == before["scrollY"]
+    finally:
+        ctx.close()
+
+
+def test_a_chip_opened_from_the_keyboard_comes_up_at_once_with_reduced_motion(browser):
+    """휴대폰에서 키보드로 연 칩(포커스가 든 칩)도 같고, 움직임 줄이기에서는 스크롤이 바로 옮겨진다."""
+    ctx, page = _ctx_at(browser, 390, 844, touch=True, reduced=True)
+    try:
+        page.goto(f"{BASE}/matt/16")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _scroll_to(page, 10**6)
+        page.locator(".cite-chip").first.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(60)
+        st = page.evaluate(_REVEAL_STATE)
+        assert abs(st["chipBottom"] - (st["sheetTop"] - 12)) <= 2, st
+    finally:
+        ctx.close()
+
+
+def test_the_panel_beside_the_text_has_no_room_and_no_scroll(browser):
+    """두 열(1180px 이상)에서 인용된 구절은 본문 옆의 패널이라 여백도 스크롤도 없다."""
+    ctx, page = _ctx_at(browser, 1280, 800)
+    try:
+        page.goto(f"{BASE}/matt/16")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _scroll_to(page, 10**6)
+        before = page.evaluate("() => scrollY")
+        page.click(".cite-chip")
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(800)
+        st = page.evaluate(_REVEAL_STATE)
+        assert st["mode"] == "dock" and st["room"] == 0 and st["scrollY"] == before, st
+    finally:
+        ctx.close()
+
+
+def test_turning_the_chapter_closes_the_sheet_and_its_room(browser):
+    """시트가 열린 채 장을 넘기면 시트가 닫히고 여백도 없어진다."""
+    ctx, page = _ctx_at(browser, 390, 844, touch=True)
+    try:
+        page.goto(f"{BASE}/matt/16")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _scroll_to(page, 10**6)
+        page.click(".cite-chip")
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(800)
+        page.evaluate("() => window.navigate ? window.navigate('/matt/17') : (location.href = '/matt/17')")
+        page.wait_for_function("() => location.pathname === '/matt/17'")
+        page.locator("#cite-sheet").wait_for(state="hidden")
+        page.wait_for_timeout(600)
+        assert page.evaluate(_REVEAL_STATE)["room"] == 0
+        assert page.evaluate("() => scrollY") == 0, "the new chapter starts at its top"
+    finally:
+        ctx.close()
+
+
+def test_another_chip_pressed_while_open(browser):
+    """시트가 열린 채 다른 칩을 누르면 끌어 바꾼 높이는 처음으로 돌아가고 여백도 그 높이로 맞춘다. 시트 위에 보이는 칩이면 창은
+    스크롤하지 않고, 시트에 가린 칩(키보드로 연다)이면 시트 위로 올라온다(마태 21장에 칩이 여럿 있다)."""
+    ctx, page = _ctx_at(browser, 390, 844)
+    try:
+        page.goto(f"{BASE}/matt/21")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        chips = page.locator(".cite-chip")
+        assert chips.count() >= 3
+        top = page.evaluate("() => document.querySelectorAll('.cite-chip')[0].getBoundingClientRect().top + scrollY - 120")
+        _scroll_to(page, top)
+        chips.nth(0).click()
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(1000)
+        first = page.evaluate(_REVEAL_STATE)
+        box = page.locator("#cite-sheet-handle").bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x, y + 100, steps=8)   # lower it so a chip above shows
+        page.mouse.up()
+        page.wait_for_timeout(400)
+        assert page.evaluate(_REVEAL_STATE)["sheetH"] < first["sheetH"] - 50
+        before = page.evaluate("() => scrollY")
+        chips.nth(0).click()   # in view above the lowered sheet
+        page.wait_for_timeout(800)
+        again = page.evaluate(_REVEAL_STATE)
+        assert abs(again["sheetH"] - first["sheetH"]) <= 1, (first, again)
+        assert abs(again["room"] - again["roomWant"]) <= 1, again
+        assert again["scrollY"] == before
+        # A chip further down, under the sheet: opened from the keyboard, it comes up above the sheet
+        page.evaluate("() => document.querySelectorAll('.cite-chip')[2].focus({ preventScroll: true })")
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(1200)
+        st = page.evaluate("""() => { const c = document.querySelectorAll('.cite-chip')[2].getBoundingClientRect(); const s = document.getElementById('cite-sheet');
+            return { bottom: c.bottom, sheetTop: s.offsetTop }; }""")
+        assert st["bottom"] <= st["sheetTop"] - 10, st
+    finally:
+        ctx.close()
+
+
+
+# ── 큰 화면의 1180px 아래: 아래에 떠 있는 패널의 자리(ADR-105 §5, #1169) ──
+
+_FLOAT_STATE = """() => { const c = document.querySelector('.cite-chip').getBoundingClientRect(); const s = document.getElementById('cite-sheet');
+  const r = s.getBoundingClientRect();
+  return { at: s.dataset.at || null, chipTop: c.top, chipBottom: c.bottom, top: s.offsetTop, bottom: s.offsetTop + s.offsetHeight,
+           boxTop: r.top, room: parseFloat(getComputedStyle(document.getElementById('app')).marginBottom), scrollY: scrollY,
+           title: document.querySelector('.title-bar, #page-title')?.getBoundingClientRect().bottom ?? 0 }; }"""
+
+
+def _put_chip_at(page, y, index=0):
+    """Scroll so the chip's top stands y px from the window's top."""
+    page.evaluate("([y, i]) => { const c = document.querySelectorAll('.cite-chip')[i]; window.scrollBy({ top: c.getBoundingClientRect().top - y, behavior: 'instant' }); }", [y, index])
+    page.wait_for_timeout(200)
+
+
+@pytest.mark.parametrize("width, height, touch", [(1133, 744, True), (1000, 800, False)], ids=["ipad-mini", "pc-narrow"])
+def test_the_floating_panel_opens_over_the_text_when_it_would_cover_the_chip(browser, width, height, touch):
+    """큰 화면의 1180px 아래에서 장 끝의 칩을 누르면 패널이 아래에 서면 칩을 가리므로 처음부터 제목 줄 아래에 뜬다. 본문 아래의 여백도
+    스크롤도 없다(사용자 결정 2026-12-24, #1169)."""
+    ctx, page = _ctx_at(browser, width, height, touch=touch)
+    try:
+        page.goto(f"{BASE}/matt/16")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _scroll_to(page, 10**6)
+        before = page.evaluate("() => scrollY")
+        page.click(".cite-chip")
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(800)
+        st = page.evaluate(_FLOAT_STATE)
+        assert st["at"] == "top", st
+        assert st["bottom"] + 12 <= st["chipTop"], st
+        assert st["room"] == 0 and st["scrollY"] == before, st
+        assert page.locator("#cite-sheet-move").is_visible()
+    finally:
+        ctx.close()
+
+
+def test_a_chip_the_bottom_panel_leaves_in_view_opens_it_at_the_bottom_and_the_place_is_not_kept(browser):
+    """칩이 위쪽에 있으면 패널은 아래에 선다. 위로 옮긴 뒤 닫고 다시 열면 칩의 자리로 다시 정해 아래다(PM의 기본값, #1169)."""
+    ctx, page = _ctx_at(browser, 1133, 744, touch=True)
+    try:
+        page.goto(f"{BASE}/matt/21")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _put_chip_at(page, 160)
+        page.locator(".cite-chip").first.click()
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(800)
+        assert page.evaluate(_FLOAT_STATE)["at"] is None
+        page.click("#cite-sheet-move")   # a press sends it across
+        page.wait_for_timeout(300)
+        assert page.evaluate(_FLOAT_STATE)["at"] == "top"
+        assert page.evaluate("() => document.getElementById('a11y-announce')?.textContent") == "인용된 구절을 위로 옮겼습니다."
+        page.click("#cite-sheet-close")
+        page.locator("#cite-sheet").wait_for(state="hidden")
+        page.wait_for_timeout(300)
+        page.locator(".cite-chip").first.click()
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(800)
+        assert page.evaluate(_FLOAT_STATE)["at"] is None
+    finally:
+        ctx.close()
+
+
+def test_the_floating_panel_moves_by_drag_and_by_the_arrow_keys(browser):
+    """머리의 손잡이를 끌어 창의 위 절반에 놓으면 위에, 아래 절반이면 아래에 선다. 위아래 화살표 키로도 옮긴다."""
+    ctx, page = _ctx_at(browser, 1000, 800)
+    try:
+        page.goto(f"{BASE}/matt/21")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _put_chip_at(page, 160)
+        page.locator(".cite-chip").first.click()
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(800)
+        box = page.locator("#cite-sheet-move").bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x, 150, steps=10)
+        page.mouse.up()
+        page.wait_for_timeout(300)
+        st = page.evaluate(_FLOAT_STATE)
+        assert st["at"] == "top" and abs(st["boxTop"] - st["top"]) <= 1, st   # no leftover drag offset
+        page.locator("#cite-sheet-move").focus()
+        page.keyboard.press("ArrowDown")
+        page.wait_for_timeout(200)
+        assert page.evaluate(_FLOAT_STATE)["at"] is None
+        page.keyboard.press("ArrowUp")
+        page.wait_for_timeout(200)
+        assert page.evaluate(_FLOAT_STATE)["at"] == "top"
+    finally:
+        ctx.close()
+
+
+def test_a_chip_pressed_while_open_that_the_panel_covers_sends_it_across(browser):
+    """열린 채 다른 칩을 눌렀는데 지금 자리의 패널이 그 칩을 가리면 반대쪽으로 옮긴다(PM의 기본값, #1169). 키보드로 열어도 같다."""
+    ctx, page = _ctx_at(browser, 1133, 744, touch=True)
+    try:
+        page.goto(f"{BASE}/matt/21")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _put_chip_at(page, 160)
+        page.locator(".cite-chip").first.click()
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(800)
+        assert page.evaluate(_FLOAT_STATE)["at"] is None
+        # Another chip down under the bottom panel, opened from the keyboard
+        idx = page.evaluate("""() => { const s = document.getElementById('cite-sheet'); const top = s.offsetTop;
+            return [...document.querySelectorAll('.cite-chip')].findIndex((c) => { const r = c.getBoundingClientRect(); return r.top > top + 10 && r.bottom < innerHeight - 10; }); }""")
+        if idx < 0:
+            pytest.skip("no chip under the panel in this window")
+        page.evaluate("(i) => document.querySelectorAll('.cite-chip')[i].focus({ preventScroll: true })", idx)
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(600)
+        st = page.evaluate("""(i) => { const c = document.querySelectorAll('.cite-chip')[i].getBoundingClientRect(); const s = document.getElementById('cite-sheet');
+            return { at: s.dataset.at || null, chipTop: c.top, bottom: s.offsetTop + s.offsetHeight }; }""", idx)
+        assert st["at"] == "top" and st["bottom"] <= st["chipTop"], st
+    finally:
+        ctx.close()
+
+
+def test_reopening_while_it_closes_keeps_the_place_the_chip_gave(browser):
+    """닫히는 움직임(0.4초) 도중에 화면 아래쪽의 칩을 누르면 패널은 위에 뜨고, 앞의 닫기가 끝나는 때가 와도 그 자리를 지킨다(#1169)."""
+    ctx, page = _ctx_at(browser, 1000, 800)
+    try:
+        page.goto(f"{BASE}/matt/16")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _scroll_to(page, 10**6)
+        page.click(".cite-chip")
+        page.wait_for_selector("#cite-sheet[data-at='top']:not([hidden])")
+        page.wait_for_timeout(600)
+        page.click("#cite-sheet-close")
+        page.wait_for_timeout(100)
+        page.evaluate("() => document.querySelector('.cite-chip').click()")
+        page.wait_for_timeout(1000)   # past both the cancelled exit and the new entry
+        assert page.evaluate(_FLOAT_STATE)["at"] == "top"
+    finally:
+        ctx.close()
+
+
+def test_close_reopen_close_in_quick_succession_hides_the_panel(browser):
+    """닫고, 닫히는 도중에 다시 열고, 들어오는 도중에 다시 닫아도 패널은 끝내 숨는다(휴대폰과 큰 화면이 같은 닫기를 쓴다)."""
+    ctx, page = _ctx_at(browser, 1000, 800)
+    try:
+        page.goto(f"{BASE}/matt/21")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _put_chip_at(page, 160)
+        page.locator(".cite-chip").first.click()
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(600)
+        page.evaluate("""() => new Promise((done) => {
+            document.getElementById('cite-sheet-close').click();
+            setTimeout(() => { document.querySelector('.cite-chip').click();
+              setTimeout(() => { document.getElementById('cite-sheet-close').click(); done(); }, 80); }, 120);
+        })""")
+        page.locator("#cite-sheet").wait_for(state="hidden", timeout=3000)
+    finally:
+        ctx.close()
+
+
 # ── 병행 본문 ※에서 연 시트의 제목(ADR-027, #1170) ──
 
 
@@ -227,5 +605,29 @@ def test_the_sheet_from_a_parallel_mark_is_titled_parallel_passage(browser, widt
         page.wait_for_function("() => document.getElementById('cite-sheet-title').textContent === '인용된 구절'")
         if width >= 1180:
             assert _title_state(page)["handle"] == "인용된 구절 패널 자리"
+    finally:
+        ctx.close()
+
+
+def test_the_late_click_after_a_short_drag_does_not_send_the_panel_across(browser):
+    """손잡이를 조금(8px) 끌다 놓으면 패널은 그 쪽에 남는다. 터치가 그 뒤에 늦게 보내는 click도 누르기로 치지 않는다(#1169)."""
+    ctx, page = _ctx_at(browser, 1000, 800)
+    try:
+        page.goto(f"{BASE}/matt/21")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _put_chip_at(page, 160)
+        page.locator(".cite-chip").first.click()
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(800)
+        box = page.locator("#cite-sheet-move").bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x, y - 8, steps=2)
+        page.mouse.up()
+        page.evaluate("() => new Promise((r) => setTimeout(() => { document.getElementById('cite-sheet-move').click(); r(); }, 60))")
+        page.wait_for_timeout(200)
+        assert page.evaluate(_FLOAT_STATE)["at"] is None
     finally:
         ctx.close()

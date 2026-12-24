@@ -493,6 +493,8 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   html.vv-shifted #audio-bar { translate: -50% var(--vv-bottom-shift); }
   html.vv-shifted #audio-sheet[data-place="float"]:not([data-at]) { translate: -50% var(--vv-bottom-shift); }
   html.vv-shifted #audio-sheet[data-place="float"][data-at="top"] { translate: -50% var(--vv-shift); }
+  html.vv-shifted #cite-sheet:not([data-side-mode]):not([data-at]) { translate: 0 var(--vv-bottom-shift); }
+  html.vv-shifted #cite-sheet:not([data-side-mode])[data-at="top"] { translate: 0 var(--vv-shift); }
   html.vv-shifted #audio-sheet[data-place="float"][data-at="free"],
   html.vv-shifted #audio-sheet[data-place="dock"] { translate: 0 var(--vv-shift); }
 }
@@ -2343,7 +2345,8 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   pointer-events: none;
 }
 /* 큰 화면에서는 화면을 밀어 내는 패널이 없다. 달력과 장 고르기 패널은 팝오버라 밀지 않는다(calendar.js, views.js, ADR-099 §3) */
-main#app,
+/* main#app's margin-bottom: the room under the citations sheet (below, #1168) */
+main#app { transition: transform var(--duration-base) ease-in, margin-bottom var(--duration-base) ease-in; }
 .drop-backing { transition: transform var(--duration-base) ease-in; }
 #lect-tabs-slot { transition: transform var(--duration-base) ease-in, box-shadow var(--duration-fast) ease; }
 html.drop-push main#app,
@@ -5780,6 +5783,19 @@ a.search-page:active,
   padding: var(--space-8) var(--space-4) var(--space-4);
 }
 
+/* While the citations stand as the phone's bottom sheet, the chapter has room below it as tall as the sheet (citations.js
+   `--cite-sheet-room`), so a chip pressed under the sheet, even on the last line, can come up above it (ADR-022 §6,
+   #1168). The phone only (사용자 결정 2026-12-24): the large layout's floating panel opens over the text instead (#1169). It follows a drag at once; on a close it shrinks while the sheet slides down,
+   so near the chapter's end the text comes down with the sheet instead of jumping (the transition is main#app's, with
+   the drop-down calendar's push above; reduced motion turns both off there). A margin, not padding: #app's bottom padding already makes room for the tab bar
+   and the audio bar. */
+@media not all and (min-width: 700px) and (min-height: 600px) {
+  html.cite-sheet-open:has(#cite-sheet:not([data-side-mode])) main#app {
+    margin-bottom: var(--cite-sheet-room, 0px);
+    transition-property: transform;
+  }
+}
+
 /* ── 홈 (ADR-090 §5, ADR-088 §2) ──────────────────────────────────────────────
    인사말, 히어로, 읽던 위치, 최근 북마크. 값은 docs/design/seasonal-visual-system.md다(히어로의 색, 모서리, 카드의 그림자는 제안한 값).
    라우터가 홈을 그리는 동안 <html>에 .home-view를 붙인다(routing.js). */
@@ -6999,13 +7015,68 @@ body.cites-shown .note-anchor--variant:focus-visible {
   height: 65vh;
   max-height: 85vh;
 }
-/* On the large layout below two columns the citations open as this sheet (ADR-105 §5), lower than the phone's: 45% of the
-   window shows a little more of the chapter than of the sheet, and a 700px-high window still holds about seven lines of the
-   cited verses (the lowest large window, 600px high, five and a half) (사용자 결정 2026-12-24, #1166). The sheet has no handle there, so this is its height. */
+/* On the large layout below two columns the citations open at the bottom, not as the phone's sheet but as a floating panel
+   (ADR-105 §5, 사용자 결정 2026-12-24, #1169; its values are the PM's default): 12px from the window's bottom edge, the
+   reading column's width kept 12px from the sides, rounded on all four corners with the right panels' border and shadow
+   (ADR-097 §3). Its top stays where #1166's 45% sheet had it: 45% of the window less the bottom gap, so the chapter shows a
+   little more than the panel and a 700px-high window still holds about seven lines of the cited verses (600px, the lowest
+   large window, five and a half). No handle: it has nowhere to move, and no drag on the large layout. Over the floating
+   player bar at the bottom it stands 12px above the bar (`--cite-float-lift`, the bar's height from citations.js). It comes
+   and goes as the floating player does (DESIGN.md §9). */
 @media (min-width: 700px) and (min-height: 600px) {
   #cite-sheet:not([data-side-mode]) {
-    height: 45vh;
+    bottom: calc(var(--side-panel-gap) + env(safe-area-inset-bottom) + var(--cite-float-lift, 0px));
+    width: min(var(--max-width), calc(100% - 2 * var(--side-panel-gap)));
+    max-width: none;
+    height: calc(45vh - var(--side-panel-gap));
+    max-height: none;
+    padding-bottom: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-modal);
+    box-shadow: var(--shadow-drawer);
+    overflow: hidden;
+    --player-enter: translateY(var(--space-3));
   }
+  [data-theme="dark"] #cite-sheet:not([data-side-mode]) {
+    background: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
+    --bg: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
+  }
+  html:has(#audio-sheet[data-place="float"]:not([hidden]):not([data-at])) #cite-sheet:not([data-side-mode]):not([data-at]) {
+    --cite-float-lift: calc(var(--player-float-h, 0px) + var(--side-panel-gap));
+  }
+  /* Over the chip it was opened from, or moved there (citations.js `_placeFloat`): under the title row, where the floating
+     player bar stands when put at the top, and under that bar when it is there (사용자 결정 2026-12-24, #1169). */
+  #cite-sheet:not([data-side-mode])[data-at="top"] {
+    --cite-float-top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap) + var(--cite-float-drop, 0px));
+    top: var(--cite-float-top);
+    bottom: auto;
+    /* Under a bar or a docked player it is shorter where the window would end below it */
+    height: min(calc(45vh - var(--side-panel-gap)), calc(100dvh - var(--cite-float-top) - var(--side-panel-gap) - env(safe-area-inset-bottom)));
+    --player-enter: translateY(calc(-1 * var(--space-3)));
+  }
+  html:has(#audio-sheet[data-place="float"][data-at="top"]:not([hidden])) #cite-sheet:not([data-side-mode])[data-at="top"] {
+    --cite-float-drop: calc(var(--player-float-h, 0px) + var(--side-panel-gap));
+  }
+  /* Under the PC's docked player too (it stands under the title row on the right below two columns, ADR-100 §6): the panel
+     at the top starts below it, so it covers none of its controls, as the bookmark popover does (#1147) */
+  html.player-docked #cite-sheet:not([data-side-mode])[data-at="top"] {
+    /* The player's box, not its content: a low window holds it under its content height (its max-height below) */
+    --cite-float-drop: calc(min(var(--player-dock-h, 0px), 100dvh - var(--top-bar-h, 0px) - 2 * var(--side-panel-gap) - env(safe-area-inset-bottom)) + var(--side-panel-gap));
+  }
+  /* The handle moves it up and down: shown only on the floating panel (the panel's own handle is overlay.js's) */
+  #cite-sheet:not([data-side-mode]) #cite-sheet-move { display: flex; cursor: grab; touch-action: none; }
+  #cite-sheet.cite-sheet-dragging #cite-sheet-move { cursor: grabbing; }
+  #cite-sheet:not([data-side-mode]):not([hidden]):not(.cite-sheet-closing) {
+    animation: player-float-in var(--duration-base) var(--ease-out) both;
+  }
+  #cite-sheet:not([data-side-mode]).cite-sheet-closing {
+    animation: player-out var(--duration-slow) ease-in both;
+  }
+}
+/* Reduced motion: no motion here either (the phone's sheet has none there already) */
+@media (prefers-reduced-motion: reduce) {
+  #cite-sheet:not([data-side-mode]):not([hidden]):not(.cite-sheet-closing),
+  #cite-sheet:not([data-side-mode]).cite-sheet-closing { animation: none; }
 }
 
 /* As tall as its content, up to where a drag can pull it. */
@@ -11257,7 +11328,8 @@ html.player-docked.player-dock-right #bookmark-drawer.side-panel[data-side-mode=
 .side-panel-close { min-height: var(--icon-btn-touch); }
 /* The handle at the head's start of a panel that can stand on either side (overlay.js `makeDockHandle`, ADR-104 §4): the
    large player's handle (#audio-sheet-move), six dots. A press opens the side menu; dragging comes in stage 3. */
-.dock-handle {
+.dock-handle,
+#cite-sheet-move {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -11274,11 +11346,16 @@ html.player-docked.player-dock-right #bookmark-drawer.side-panel[data-side-mode=
   cursor: pointer;
 }
 .dock-handle[hidden] { display: none; }
-.dock-handle svg { width: 1.25rem; height: 1.25rem; }
+/* The citations' own handle shows only on the large layout's floating panel (#1169, `#cite-sheet:not([data-side-mode]) #cite-sheet-move` above) */
+#cite-sheet-move { display: none; }
+.dock-handle svg,
+#cite-sheet-move svg { width: 1.25rem; height: 1.25rem; }
 @media (hover: hover) {
-  .dock-handle:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+  .dock-handle:hover,
+  #cite-sheet-move:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 }
-.dock-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.dock-handle:focus-visible,
+#cite-sheet-move:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* The side menu: the bookmark list's 「더 보기」 menu (.title-action-menu), hung under the handle (its place set in script). */
 .title-action-menu.dock-menu {
   position: fixed;

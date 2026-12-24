@@ -66,6 +66,23 @@ def _open_list(page):
     page.wait_for_timeout(400)
 
 
+def _large(width, height):
+    """The large layout (ADR-050 §2): at least 700 × 600."""
+    return width >= 700 and height >= 600
+
+
+def _citations_bottom(width, height):
+    """Below two columns the citations stand at the bottom: the phone's sheet on the window's bottom edge, the large layout's
+    floating panel 12px above it (ADR-105 §5, #1169)."""
+    return height - 12 if _large(width, height) else height
+
+
+def _chip_near_top(page):
+    """Scroll the first chip to 150px from the top: a chip the bottom panel leaves in view."""
+    page.evaluate("() => { const c = document.querySelector('.cite-chip'); window.scrollBy({ top: c.getBoundingClientRect().top - 150, behavior: 'instant' }); }")
+    page.wait_for_timeout(200)
+
+
 def _mode(page, selector):
     return page.evaluate("(s) => document.querySelector(s)?.dataset.sideMode ?? null", selector)
 
@@ -361,15 +378,16 @@ def test_citations_open_as_sheet_below_two_columns_and_as_panel_otherwise(browse
     """⑦ 두 열이 아닌 창(1180px 아래)은 방향에 상관없이 아래의 시트, 두 열에서는 덮지 않는 패널."""
     ctx = _ctx(browser, width, height)
     page = ctx.new_page()
-    page.goto(f"{BASE}/matt/16")
+    page.goto(f"{BASE}/matt/21")   # its first chip can scroll to the top (#1169)
     page.wait_for_selector(".cite-chip", timeout=10_000)
+    _chip_near_top(page)   # the floating panel then stands at the bottom (#1169)
     page.click(".cite-chip")
     page.wait_for_selector(f"{CITE}:not([hidden])")
     page.wait_for_timeout(400)
     assert _mode(page, CITE) == mode
     box = _box(page, CITE)
     if mode is None:
-        assert abs(box["bottom"] - height) <= 1, "the bottom sheet sits on the window's bottom edge"
+        assert abs(box["bottom"] - _citations_bottom(width, height)) <= 1, "the sheet on the bottom edge, the floating panel 12px above it"
         assert page.get_attribute(CITE, "role") == "dialog"
     else:
         # Docked, the panel and the column stand in the middle as one (§4); with no room to spare ("beside", 1180px) the panel
@@ -410,13 +428,21 @@ def test_the_citations_sheet_is_lower_on_the_large_layout(browser, width, height
     page = ctx.new_page()
     page.goto(f"{BASE}/matt/21")
     page.wait_for_selector(".cite-chip", timeout=10_000)
+    _chip_near_top(page)   # the floating panel then stands at the bottom (#1169)
     page.click(".cite-chip")
     page.wait_for_selector(f"{CITE}:not([hidden])")
     page.wait_for_timeout(500)
     assert _mode(page, CITE) is None
     box = _box(page, CITE)
-    assert abs((box["bottom"] - box["top"]) - height * share) <= 2, (box, height * share)
-    assert abs(box["bottom"] - height) <= 1
+    # The large layout's floating panel: 45% less the bottom gap, the reading column's width, rounded (#1169)
+    want = height * share - (12 if _large(width, height) else 0)
+    assert abs((box["bottom"] - box["top"]) - want) <= 2, (box, want)
+    assert abs(box["bottom"] - _citations_bottom(width, height)) <= 1
+    if _large(width, height):
+        look = page.evaluate("""() => { const s = getComputedStyle(document.getElementById('cite-sheet'));
+            return { radius: s.borderBottomLeftRadius, shadow: s.boxShadow !== 'none' }; }""")
+        assert look == {"radius": "20px", "shadow": True}, look
+        assert abs((box["right"] - box["left"]) - min(792, width - 24)) <= 1, box
     body = page.evaluate("""() => { const b = document.getElementById('cite-sheet-body');
         const tall = b.scrollHeight > b.clientHeight; b.scrollTop = 120; return { tall, moved: b.scrollTop > 0 }; }""")
     assert body == {"tall": True, "moved": True}, body
@@ -428,8 +454,9 @@ def test_open_citations_turn_into_the_sheet_below_two_columns_and_back(browser):
     그대로이고 폭만 바뀐다(ADR-105 §5, 2026-12-24부터)."""
     ctx = _ctx(browser, 1280, 800)
     page = ctx.new_page()
-    page.goto(f"{BASE}/matt/16")
+    page.goto(f"{BASE}/matt/21")   # its first chip can scroll to the top (#1169)
     page.wait_for_selector(".cite-chip", timeout=10_000)
+    _chip_near_top(page)   # the floating panel then stands at the bottom (#1169)
     page.click(".cite-chip")
     page.wait_for_selector(f"{CITE}:not([hidden])")
     page.wait_for_timeout(400)
@@ -441,7 +468,7 @@ def test_open_citations_turn_into_the_sheet_below_two_columns_and_back(browser):
     assert page.is_visible(CITE), "the citations stay open"
     assert _mode(page, CITE) is None
     assert page.get_attribute(CITE, "role") == "dialog"
-    assert abs(_box(page, CITE)["bottom"] - 800) <= 1, "the bottom sheet sits on the window's bottom edge"
+    assert abs(_box(page, CITE)["bottom"] - (800 - 12)) <= 1, "the floating panel 12px above the window's bottom edge"
     assert page.inner_text(CITE) == text, "with what is in them"
 
     page.set_viewport_size({"width": 1280, "height": 800})
