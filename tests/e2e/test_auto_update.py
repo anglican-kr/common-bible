@@ -980,7 +980,7 @@ def test_auto_update_search_typed_then_searched_does_not_wait(browser):
 
 def test_auto_update_closed_settings_popover_does_not_wait(browser):
     """큰 화면의 설정 팝오버에서 ⓘ 설명을 펼친 채 Esc로 팝오버를 닫으면, 그 설명은 다음에 열 때까지 문서에 남지만 보이지 않으므로
-    막지 않는다. 보이는 것만 막는다(팝오버의 머리에는 「닫기」가 없다, ADR-092 §3)."""
+    막지 않는다. 보이는 것만 막는다(ADR-092 §3)."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE + _VISIBILITY_STUB + _SW_WAITING_STUB)
     page = ctx.new_page()
