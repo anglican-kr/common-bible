@@ -3450,6 +3450,9 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   margin-top: calc((var(--toggle-first-line) - var(--switch-h)) / 2);
 }
 .offline-caption { line-height: var(--leading-normal); }
+/* 「해 질 때 저녁기도」의 ⓘ 안내 안, 글 아래의 「위치 다시 확인」(ADR-074 §3, #1118). 켜 둔 동안만 보인다 */
+.sunset-refresh-row { display: flex; }
+.sunset-refresh-row[hidden] { display: none; }
 .offline-caption--warn { color: var(--danger-text); }
 
 .offline-progress {

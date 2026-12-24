@@ -823,6 +823,153 @@ def test_다른_창이_열려_있으면_덮어쓰지_않는다(browser):
         ctx.close()
 
 
+# ── 위치 다시 확인 (ADR-074 §3, 사용자 결정 2026-12-24, #1118) ──
+
+REFRESH = "위치 다시 확인"
+# 부산시청. 저장할 때 소수 첫째 자리로 줄인다. 2026-12-10 일몰은 서울(17시 14분)보다 늦다
+BUSAN_CITY_HALL = {"latitude": 35.1798, "longitude": 129.0750}
+KEPT = "앞서 확인한 위치를 그대로 씁니다."
+
+
+def _open_info(page):
+    page.get_by_role("button", name="해 질 때 저녁기도 안내").click()
+
+
+def _refresh_btn(page):
+    return page.locator(".settings-view .sunset-row + .settings-drive-info-row").get_by_role("button", name=REFRESH)
+
+
+def test_위치_다시_확인은_켜_둔_동안만_안내에_있다(browser):
+    """「위치 다시 확인」은 켜 둔 동안 ⓘ 안내의 글 아래에 있고, 꺼져 있으면 없다(#1118)."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        _open_settings(page)
+        _open_info(page)
+        info = page.locator(".settings-view .sunset-row + .settings-drive-info-row")
+        assert info.get_by_role("button").count() == 0 or info.locator(".sunset-refresh").is_hidden()
+        _toggle(page)
+        page.wait_for_function(f"() => document.querySelector(\"{CAPTION}\").textContent === '오후 5시 14분부터'", timeout=20_000)
+        assert _refresh_btn(page).is_visible()
+        box = info.locator(".settings-drive-info-desc").bounding_box()
+        assert _refresh_btn(page).bounding_box()["y"] > box["y"] + box["height"] - 1
+        _toggle(page)
+        assert info.locator(".sunset-refresh").is_hidden()
+    finally:
+        ctx.close()
+
+
+def test_위치_다시_확인은_새_위치로_바꾸고_끝났다고_알린다(browser):
+    """누르면 위치를 한 번 받아 저장한 위치를 바꾸고 시각을 새로 계산한다. 받는 동안은 「위치를 확인하는 중…」이고 단추를 누를 수 없다.
+    받으면 단추의 글이 잠시 「확인했습니다」가 되고 「위치를 새로 확인했습니다」와 시각을 알린다. 같은 곳이어도 끝났다는 것이 보인다(#1118)."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        _set_place(page)
+        _open_settings(page)
+        assert page.locator(SWITCH).is_checked() is True
+        _open_info(page)
+        page.evaluate("""() => {
+          const real = navigator.geolocation.getCurrentPosition.bind(navigator.geolocation);
+          navigator.geolocation.getCurrentPosition = (ok, fail, opts) => {
+            window.__geoOpts = opts;
+            window.__releaseGeo = () => real(ok, fail, opts);
+          };
+        }""")
+        ctx.set_geolocation(BUSAN_CITY_HALL)
+        _refresh_btn(page).click()
+        assert _caption(page) == "위치를 확인하는 중…"
+        assert _refresh_btn(page).is_disabled()
+        # 다시 확인할 때는 기기에 남은 앞의 위치를 쓰지 않는다
+        assert page.evaluate("() => window.__geoOpts.maximumAge") == 0
+        page.evaluate("() => window.__releaseGeo()")
+        page.wait_for_function(f"() => localStorage.getItem('{PLACE_KEY}')?.includes('35.2')", timeout=20_000)
+        assert json.loads(_stored(page)) == {"lat": 35.2, "lon": 129.1, "zone": "Asia/Seoul"}
+        busan = _caption(page)
+        assert busan.startswith("오후 5시") and busan != "오후 5시 14분부터", busan
+        assert _refresh_btn(page).count() == 0 or page.locator(".sunset-refresh").inner_text() == "확인했습니다"
+        _said(page, f"위치를 새로 확인했습니다. {busan}")
+        page.wait_for_function("() => document.querySelector('.settings-view .sunset-refresh').textContent === '위치 다시 확인'", timeout=5_000)
+        assert page.locator(SWITCH).is_checked() is True
+
+        # 같은 곳을 다시 확인해도 시각은 그대로이고, 끝났다는 것이 보인다
+        page.evaluate("() => { window.__said = []; }")
+        _refresh_btn(page).click()
+        page.evaluate("() => window.__releaseGeo()")
+        page.wait_for_function("() => document.querySelector('.settings-view .sunset-refresh').textContent === '확인했습니다'", timeout=20_000)
+        _said(page, f"위치를 새로 확인했습니다. {busan}")
+        assert _caption(page) == busan
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize(("code", "message"), [
+    (1, "기기의 설정에서 위치 서비스가 켜져 있는지, Safari(또는 쓰는 브라우저)와 이 사이트에 위치 접근이 허용되어 있는지 확인한 뒤 다시 확인해 주세요. " + KEPT),
+    (3, "잠시 뒤 다시 확인해 주세요. " + KEPT),
+], ids=["denied", "timeout"])
+def test_위치_다시_확인에서_받지_못하면_앞의_위치를_그대로_두고_알린다(browser, code, message):
+    """다시 받지 못하면 저장해 둔 앞의 위치와 켜진 스위치를 그대로 두고, 알림 창으로 까닭을 알린다. 글의 끝은 「앞서 확인한 위치를 그대로
+    씁니다」다. 닫으면 포커스가 「위치 다시 확인」으로 돌아온다(#1118)."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        _set_place(page)
+        _open_settings(page)
+        _open_info(page)
+        page.evaluate(f"() => {{ {_fail_with(code)} }}")
+        before = _stored(page)
+        _refresh_btn(page).click()
+        page.locator(NOTICE).wait_for(state="visible", timeout=20_000)
+        assert page.locator("#bm-confirm-title").inner_text() == (DENIED[0] if code == 1 else UNAVAILABLE[0])
+        assert page.locator("#bm-confirm-body").inner_text() == message
+        assert page.locator(SWITCH).is_checked() is True
+        assert _stored(page) == before
+        assert _caption(page) == "오후 5시 14분부터"
+        page.locator("#bm-confirm-ok").click()
+        page.locator(NOTICE).wait_for(state="hidden")
+        page.wait_for_function("() => document.activeElement === document.querySelector('.settings-view .sunset-refresh')")
+    finally:
+        ctx.close()
+
+
+def test_위치를_다시_확인하는_동안_끄면_늦게_온_위치를_버린다(browser):
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        _set_place(page)
+        _open_settings(page)
+        _open_info(page)
+        page.evaluate("""() => { navigator.geolocation.getCurrentPosition = (ok) => {
+            window.__releaseGeo = () => ok({ coords: { latitude: 35.1798, longitude: 129.075 } }); }; }""")
+        _refresh_btn(page).click()
+        _toggle(page)
+        page.evaluate("() => window.__releaseGeo()")
+        page.wait_for_timeout(300)
+        assert _stored(page) is None
+        assert page.locator(SWITCH).is_checked() is False
+        assert _caption(page) == "오후 5시부터"
+        assert page.locator(NOTICE).is_hidden()
+    finally:
+        ctx.close()
+
+
+def test_시간대가_바뀌었으면_위치_다시_확인으로_지금_시간대가_된다(browser):
+    """시간대가 바뀌어 「오후 5시부터. 시간대가 바뀌었습니다」가 보일 때 「위치 다시 확인」을 누르면 지금 시간대로 저장해 그날의 시각이
+    된다(ADR-074 §2, #1118)."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        _set_place(page, {**SEOUL_PLACE, "zone": "Asia/Tokyo"})
+        _open_settings(page)
+        assert _caption(page) == "오후 5시부터. 시간대가 바뀌었습니다"
+        _open_info(page)
+        _refresh_btn(page).click()
+        page.wait_for_function(f"() => document.querySelector(\"{CAPTION}\").textContent === '오후 5시 14분부터'", timeout=20_000)
+        assert json.loads(_stored(page))["zone"] == "Asia/Seoul"
+    finally:
+        ctx.close()
+
+
 def test_시간대가_다르면_까닭을_보인다(browser):
     ctx = _place_context(browser)
     try:
