@@ -2453,15 +2453,16 @@ def test_psalter_verse_reference_and_book_name(page):
     assert page.inner_text("h2.search-count") == lps_days
     assert page.inner_text(".search-result-ref-title") == "시편 23편"
 
+    # 송가의 책 바로가기는 송가 목록이다(ADR-091 §5, #1130)
     _goto_search(page, "송가")
-    assert page.inner_text(".search-result-ref-title") == "성모 마리아 송가"
-    assert page.locator(".search-result-ref-card").get_attribute("href") == "/cant/12"
+    assert page.inner_text(".search-result-ref-title") == "성무일과 송가 목록"
+    assert page.locator(".search-result-ref-card").get_attribute("href") == "/cant"
     assert page.inner_text("h2.search-count") == "성서 본문 2건 (1/1쪽)"
 
     _goto_search(page, "성무일과 송가")
-    assert page.inner_text(".search-result-ref-title") == "성모 마리아 송가"
+    assert page.inner_text(".search-result-ref-title") == "성무일과 송가 목록"
     assert page.inner_text(".search-note") == (
-        "‘성무일과 송가’가 들어간 성서 본문, 성시, 전례일은 없습니다. 검색창에서 Enter를 누르면 성모 마리아 송가를 바로 엽니다."
+        "‘성무일과 송가’가 들어간 성서 본문, 성시, 전례일은 없습니다. 검색창에서 Enter를 누르면 성무일과 송가 목록을 바로 엽니다."
     )
 
 
@@ -2734,15 +2735,15 @@ def test_go_lines_for_a_book_name_are_the_books_it_names(mobile_context):
 
 
 
-def test_go_line_for_the_canticles_opens_the_first_listed_canticle(mobile_context):
-    """「성무일과」를 치면 「성무일과 송가」 책 줄은 책 바로가기 카드와 같이 목록에 보이는 차례의 첫 송가(성모 마리아 송가)로 가고,
-    줄 끝에 그 송가의 이름을 적는다(ADR-047 §6)."""
+def test_go_line_for_the_canticles_opens_the_list(mobile_context):
+    """「성무일과」를 치면 「성무일과 송가」의 책 줄은 「성무일과 송가 목록」이고 송가 목록으로 간다(ADR-091 §5, #1130 사용자 결정)."""
     page = mobile_context.new_page()
     _type_in_page(page, "성무일과")
     page.wait_for_function("""() => [...document.querySelectorAll('#search-inpage-panel a.search-go-row .search-go-label')]
-      .some((n) => n.textContent === '성무일과 송가')""", timeout=20_000)
-    lines = [l for l in _go_lines(page, "#search-inpage-panel") if l["label"] == "성무일과 송가"]
-    assert lines == [{"label": "성무일과 송가", "end": "성모 마리아 송가", "href": "/cant/12"}], lines
+      .some((n) => n.textContent === '성무일과 송가 목록')""", timeout=20_000)
+    lines = [l for l in _go_lines(page, "#search-inpage-panel") if l["href"] == "/cant"]
+    assert lines == [{"label": "성무일과 송가 목록", "end": "13개", "href": "/cant"}], lines
+
 
 def test_go_line_for_a_chapter_opens_it_without_the_results(mobile_context):
     """「창세 12」는 「창세기 12장」 줄이고, 누르면 결과 화면을 거치지 않고 그 장을 연다(ADR-091 §5)."""

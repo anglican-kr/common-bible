@@ -1564,12 +1564,13 @@ function buildAnswer(result, screen) {
   if (result.bookOnly) {
     const { bookId, bookNameKo } = result.bookOnly;
     const first = firstListedChapter(bookId);
-    // 송가는 목록에 보이는 차례의 첫 송가 이름이다(「성모 마리아 송가」, ADR-046 §4, ADR-047 §6)
-    const title = first.title || result.bookOnly.title || `${bookNameKo} 1${chUnit(bookId)}`;
+    // 송가는 송가 목록이다(「성무일과 송가 목록」, ADR-091 §5, #1130). 다른 책은 목록에 보이는 차례의 첫 장이다
+    const title = bookId === "cant" ? `${bookNameKo} 목록`
+      : first.title || result.bookOnly.title || `${bookNameKo} 1${chUnit(bookId)}`;
     const wrap = el("div", { className: "search-answer" });
     const list = el("ul", { className: "search-results", role: "list" });
     const li = el("li", { className: "search-result-item ref-match-item" });
-    const link = el("a", { href: `/${bookId}/${first.chapter}`, className: "search-result-ref-card" });
+    const link = el("a", { href: bookShortcutHref(bookId), className: "search-result-ref-card" });
     link.appendChild(el("span", { className: "search-result-ref-label" }, "책 바로가기"));
     link.appendChild(el("span", { className: "search-result-ref-title" }, title));
     li.appendChild(link);
@@ -2667,7 +2668,7 @@ function goDayText(date, today) {
 /**
  * Where a book's 「바로 가기」 line goes: where its card in the book list goes (`bookListHref`, ADR-069 §4), and what the
  * line's end says — 「1장」 for a book with no record, else 「읽던 곳 3장」. A book with no record opens the first chapter its
- * list shows, and the canticles' line ends with that canticle's name (성모 마리아 송가, ADR-047 §6), as the book shortcut card does.
+ * list shows (ADR-047 §6). Not used for the canticles, whose line goes to their list (`canticleListLine`, #1130).
  * @param {(reading: any, book: BookEntry, lastRead: any) => string} bookListHref  reading-progress.js
  * @param {BookEntry} book @param {any} reading @param {any} lastRead
  * @returns {{ href: string, end: string }}
@@ -2753,8 +2754,11 @@ async function goLinesFor(query) {
     const all = await window.loadBooks().catch(() => /** @type {BooksData} */ ([]));
     const cant = all.find((b) => b.id === "cant");
     if (cant) {
+      // 송가 줄은 송가 목록에 보이는 차례다(성모 마리아 송가가 맨 앞, ADR-047 §6, `chapterOrder`)
+      const order = chapterOrder(cant);
       const found = goCanticles(query, cant.titles, cant.titles_la)
-        .filter((chapter) => !!cant.titles?.[String(chapter)] && !(chapter > cant.chapter_count));
+        .filter((chapter) => !!cant.titles?.[String(chapter)] && !(chapter > cant.chapter_count))
+        .sort((a, b) => order.indexOf(a) - order.indexOf(b));
       // 넘치는 송가는 송가 목록 줄로 보인다(#1130). 책 줄이 이미 그 줄이면 더 두지 않는다. 남은 줄은 앞의 날짜, 구절, 책 줄을 뺀 수다
       const listed = books.some((l) => l.kind === "list");
       const room = GO_LIMIT - dates.length - refs.length - books.length;
@@ -4296,6 +4300,16 @@ function firstListedChapter(bookId) {
 }
 
 /**
+ * Where the book shortcut goes (the results' card, Enter with no results): the 송가 list for the canticles (ADR-091 §5,
+ * #1130 사용자 결정), the first chapter the list shows for any other book.
+ * @param {string} bookId
+ * @returns {string}
+ */
+function bookShortcutHref(bookId) {
+  return bookId === "cant" ? "/cant" : `/${bookId}/${firstListedChapter(bookId).chapter}`;
+}
+
+/**
  * Where Enter goes without showing the results (ADR-044 §1, §2), or null to show them.
  * @param {any} result
  * @param {SearchScreen} screen
@@ -4309,7 +4323,7 @@ function autoNavigateTarget(result, screen) {
     const count = screen.chapterCount(result.refMatch.bookId);
     return count !== null && targets[0].chapter > count ? null : targets[0].path;
   }
-  if (result.bookOnly && result.total === 0 && !shownPsalter(result)) return `/${result.bookOnly.bookId}/${firstListedChapter(result.bookOnly.bookId).chapter}`;
+  if (result.bookOnly && result.total === 0 && !shownPsalter(result)) return bookShortcutHref(result.bookOnly.bookId);
   return null;
 }
 
