@@ -410,52 +410,76 @@ def test_켜면_그날_해_지는_시각을_보인다(browser):
         ctx.close()
 
 
-# 받지 못한 까닭마다 이름 옆에 보이고 알리는 글(ADR-074 §3, 사용자 결정 2026-12-24, #1088)
-# 이름 옆의 다른 글처럼 끝에 마침표가 없다. 거부는 허용하는 곳이 운영체제마다 다르다(아이폰은 기기의 설정, Android와 PC는 브라우저)
-DENIED = "위치가 허용되지 않아 오후 5시부터 엽니다. 기기의 설정에서 위치를 허용해 주세요"
-DENIED_BROWSER = "위치가 허용되지 않아 오후 5시부터 엽니다. 브라우저의 설정에서 이 사이트의 위치를 허용해 주세요"
-UNAVAILABLE = "위치를 확인하지 못해 오후 5시부터 엽니다. 잠시 뒤 다시 켜 주세요"
-UNSUPPORTED = "이 기기에서는 위치를 받을 수 없어 오후 5시부터 엽니다"
+# 받지 못한 까닭마다의 알림 창(ADR-074 §3, 사용자 결정 2026-12-24, #1105). 확인 창의 「하나뿐인 알림」이다(ADR-095 §1)
+NOTICE = "#bm-confirm-modal"
+UNTIL = "그때까지 저녁기도는 오후 5시부터 엽니다."
+DENIED = ("위치가 허용되지 않았습니다",
+          "기기의 설정에서 위치 서비스가 켜져 있는지, Safari(또는 쓰는 브라우저)와 이 사이트에 위치 접근이 허용되어 있는지 확인한 뒤 다시 켜 주세요. " + UNTIL)
+DENIED_ANDROID = ("위치가 허용되지 않았습니다",
+                  "기기의 설정에서 위치가 켜져 있는지, 브라우저의 사이트 설정에서 이 사이트의 위치가 허용되어 있는지 확인한 뒤 다시 켜 주세요. " + UNTIL)
+DENIED_PC = ("위치가 허용되지 않았습니다",
+             "브라우저의 사이트 설정에서 이 사이트의 위치를 허용하고 컴퓨터의 위치 서비스가 켜져 있는지 확인한 뒤 다시 켜 주세요. " + UNTIL)
+UNAVAILABLE = ("위치를 확인하지 못했습니다", "잠시 뒤 다시 켜 주세요. " + UNTIL)
+UNSUPPORTED = ("위치를 받을 수 없습니다", "이 기기에서는 위치를 받을 수 없어 저녁기도를 오후 5시부터 엽니다.")
 
 
-def _fail_with(code):
+def _fail_with(code, delay=100):
     """위치를 받는 함수가 브라우저의 오류(`GeolocationPositionError`의 번호)로 끝나게 바꿔 끼운다."""
     return f"""navigator.geolocation.getCurrentPosition = (ok, fail) => {{
-      setTimeout(() => fail({{ code: {code}, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3, message: '' }}), 100);
+      setTimeout(() => fail({{ code: {code}, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3, message: '' }}), {delay});
     }};"""
 
 
-def _assert_failed(page, text):
-    """스위치를 끈 채로 두고, 까닭을 먼저 알리고, 다음에 바꿀 때까지 이름 옆에 보인다(ADR-074 §3, pitfalls §29)."""
-    _said(page, text)
+def _assert_notice(page, notice):
+    """스위치는 끈 채이고 이름 옆의 글은 꺼진 때의 글로 돌아간다. 까닭은 알림 창(「확인」 하나, 포커스가 「확인」)이 알린다(ADR-074 §3)."""
+    title, message = notice
+    page.locator(NOTICE).wait_for(state="visible", timeout=20_000)
+    assert page.locator("#bm-confirm-title").inner_text() == title
+    assert page.locator("#bm-confirm-body").inner_text() == message
+    assert page.locator(NOTICE).get_attribute("role") == "alertdialog"
+    buttons = page.locator(f"{NOTICE} button:visible")
+    assert buttons.all_inner_texts() == ["확인"]
+    page.wait_for_function("() => document.activeElement?.id === 'bm-confirm-ok'")
     assert page.locator(SWITCH).is_checked() is False
-    # 스위치만 다시 꺼지면 왜 꺼졌는지 보이지 않는다. 눈으로도 결과를 읽게 이름 옆의 글에 보인다
-    assert _caption(page) == text
+    assert _caption(page) == "오후 5시부터"
     assert _stored(page) is None
 
 
+def _close_notice(page):
+    """「확인」을 누르면 창이 닫히고 포커스가 그 스위치로 돌아온다."""
+    page.locator("#bm-confirm-ok").click()
+    page.locator(NOTICE).wait_for(state="hidden")
+    page.wait_for_function(f"() => document.activeElement === document.querySelector(\"{SWITCH}\")")
+
+
 def test_허용하지_않으면_꺼진_채로_기기의_설정을_알린다(browser):
-    """권한 창에서 허용하지 않거나 기기가 묻지 않고 거부하면, 기기의 설정에서 위치를 허용해야 한다고 알린다(#1088)."""
+    """권한 창에서 허용하지 않거나 기기가 묻지 않고 거부하면, 알림 창이 기기의 설정에서 위치를 허용하는 방법을 알린다(#1105)."""
     ctx = _place_context(browser, allow=False)
     try:
         page = ctx.new_page()
         _open_settings(page)
         _toggle(page)
-        _assert_failed(page, DENIED)
+        _assert_notice(page, DENIED)
+        _close_notice(page)
+        assert _caption(page) == "오후 5시부터"
     finally:
         ctx.close()
 
 
 @pytest.mark.parametrize("code", [2, 3], ids=["unavailable", "timeout"])
-def test_위치를_확인하지_못하면_다시_켜_달라고_알린다(browser, code):
-    """위치를 알 수 없거나(`POSITION_UNAVAILABLE`) 15초 안에 받지 못하면(`TIMEOUT`) 잠시 뒤 다시 켜 달라고 알린다(#1088)."""
+def test_위치를_확인하지_못하면_다시_켜_달라고_알리고_다시_실패하면_다시_알린다(browser, code):
+    """위치를 알 수 없거나(`POSITION_UNAVAILABLE`) 15초 안에 받지 못하면(`TIMEOUT`) 잠시 뒤 다시 켜 달라고 알린다. 다시 켜서 또
+    받지 못하면 창이 다시 뜬다. 받는 동안은 「위치를 확인하는 중…」이다(#1105)."""
     ctx = _place_context(browser)
     try:
         page = ctx.new_page()
-        page.add_init_script(_fail_with(code))
+        page.add_init_script(_fail_with(code, delay=400))
         _open_settings(page)
-        _toggle(page)
-        _assert_failed(page, UNAVAILABLE)
+        for _ in range(2):
+            _toggle(page)
+            assert _caption(page) == "위치를 확인하는 중…"
+            _assert_notice(page, UNAVAILABLE)
+            _close_notice(page)
     finally:
         ctx.close()
 
@@ -467,7 +491,7 @@ def test_위치_기능이_없는_기기는_받을_수_없다고_알린다(browse
         page.add_init_script("Object.defineProperty(Navigator.prototype, 'geolocation', { get: () => undefined, configurable: true });")
         _open_settings(page)
         _toggle(page)
-        _assert_failed(page, UNSUPPORTED)
+        _assert_notice(page, UNSUPPORTED)
     finally:
         ctx.close()
 
@@ -479,7 +503,8 @@ def test_거부한_뒤에_허용하고_다시_켜면_켜진다(browser):
         page = ctx.new_page()
         _open_settings(page)
         _toggle(page)
-        _assert_failed(page, DENIED)
+        _assert_notice(page, DENIED)
+        _close_notice(page)
         ctx.grant_permissions(["geolocation"], origin=BASE)
         ctx.set_geolocation(SEOUL_CITY_HALL)
         for _ in range(2):
@@ -487,37 +512,10 @@ def test_거부한_뒤에_허용하고_다시_켜면_켜진다(browser):
             page.wait_for_function(f"() => document.querySelector(\"{CAPTION}\").textContent === '오후 5시 14분부터'", timeout=20_000)
             assert page.locator(SWITCH).is_checked() is True
             assert json.loads(_stored(page)) == {"lat": 37.6, "lon": 127, "zone": "Asia/Seoul"}
+            assert page.locator(NOTICE).is_hidden()
             _toggle(page)
             assert page.locator(SWITCH).is_checked() is False
             assert _stored(page) is None
-    finally:
-        ctx.close()
-
-
-def test_받지_못한_뒤에_다시_켜면_위치를_받는다(browser):
-    """시간 초과로 꺼진 뒤 다시 켜서 위치를 받으면 켜진다. 허용한 뒤에는 끄고 다시 켜도 된다(2026-12-24 보고, #1088)."""
-    ctx = _place_context(browser)
-    try:
-        page = ctx.new_page()
-        page.add_init_script("""
-          const real = navigator.geolocation.getCurrentPosition.bind(navigator.geolocation);
-          window.__geoCalls = 0;
-          navigator.geolocation.getCurrentPosition = (ok, fail, opts) => {
-            if (++window.__geoCalls === 1) setTimeout(() => fail({ code: 3, message: '' }), 100);
-            else real(ok, fail, opts);
-          };""")
-        _open_settings(page)
-        _toggle(page)
-        _assert_failed(page, UNAVAILABLE)
-        for _ in range(2):
-            _toggle(page)
-            page.wait_for_function(f"() => document.querySelector(\"{CAPTION}\").textContent === '오후 5시 14분부터'", timeout=20_000)
-            assert page.locator(SWITCH).is_checked() is True
-            assert json.loads(_stored(page)) == {"lat": 37.6, "lon": 127, "zone": "Asia/Seoul"}
-            _toggle(page)
-            assert page.locator(SWITCH).is_checked() is False
-            assert _stored(page) is None
-            assert _caption(page) == "오후 5시부터"
     finally:
         ctx.close()
 
@@ -526,53 +524,76 @@ ANDROID_UA = ("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTM
               "Chrome/131.0.0.0 Mobile Safari/537.36")
 
 
-@pytest.mark.parametrize(("options", "denied", "how"), [
-    pytest.param({"has_touch": True, "is_mobile": True}, DENIED,
-                 "기기의 설정에서 위치 서비스가 켜져 있는지, Safari(또는 쓰는 브라우저)와 이 사이트에", id="ios"),
-    pytest.param({"user_agent": ANDROID_UA, "has_touch": True, "is_mobile": True}, DENIED_BROWSER,
-                 "기기의 설정에서 위치가 켜져 있는지, 브라우저의 사이트 설정에서", id="android"),
+@pytest.mark.parametrize(("options", "notice"), [
+    pytest.param({"has_touch": True, "is_mobile": True}, DENIED, id="ios"),
+    pytest.param({"user_agent": ANDROID_UA, "has_touch": True, "is_mobile": True}, DENIED_ANDROID, id="android"),
     pytest.param({"user_agent": ANDROID_UA.replace("Linux; Android 14; Pixel 8", "Windows NT 10.0; Win64; x64").replace(" Mobile", "")},
-                 DENIED_BROWSER, "브라우저의 사이트 설정에서 이 사이트의 위치를 허용하고 컴퓨터의 위치 서비스가", id="desktop"),
+                 DENIED_PC, id="desktop"),
 ])
-def test_거부의_글과_허용하는_방법이_운영체제에_맞다(browser, options, denied, how):
-    """거부의 글은 허용하는 곳을 운영체제에 맞게 알린다(아이폰은 기기의 설정, Android와 PC는 브라우저). ⓘ 안내의 둘째 문단은 앱이 판별한
-    운영체제에 맞는 허용 방법이다. 메뉴 이름은 확인할 수 있는 것만 쓴다(ADR-074 §3, #1088)."""
+def test_거부의_글은_허용하는_방법을_운영체제에_맞게_알린다(browser, options, notice):
+    """거부의 알림은 허용하는 곳을 앱이 판별한 운영체제에 맞게 알린다(아이폰은 기기의 설정, Android와 PC는 브라우저의 사이트 설정).
+    ⓘ 안내에는 허용하는 방법을 두지 않는다(#1105가 #1088의 둘째 문단을 뺐다)."""
     ctx = _place_context(browser, allow=False, **options)
     try:
         page = ctx.new_page()
         _open_settings(page)
         _toggle(page)
-        _assert_failed(page, denied)
+        _assert_notice(page, notice)
+        _close_notice(page)
         page.get_by_role("button", name="해 질 때 저녁기도 안내").click()
         paragraphs = page.locator(".settings-view .sunset-row + .settings-drive-info-row .settings-drive-info-desc").all_inner_texts()
-        assert len(paragraphs) == 2, paragraphs
-        assert paragraphs[0].startswith("켜면 이 기기의 위치로"), paragraphs
-        assert paragraphs[1].startswith("켜지지 않고 위치를 묻는 창도 뜨지 않으면, "), paragraphs
-        assert how in paragraphs[1], paragraphs
+        assert len(paragraphs) == 1 and paragraphs[0].startswith("켜면 이 기기의 위치로"), paragraphs
     finally:
         ctx.close()
 
 
 @pytest.mark.parametrize("font", [16, 24])
-def test_까닭의_글은_가장_좁은_폭과_큰_글자에서도_넘치지_않는다(browser, font):
-    """가장 긴 글(거부)이 폭 320px에서도 줄과 화면을 넘지 않고, 스위치는 이름 줄에 있다. ⓘ 안내도 넘치지 않는다(#1088)."""
-    ctx = _place_context(browser, allow=False, viewport={"width": 320, "height": 700})
+def test_알림_창은_가장_좁은_폭과_큰_글자에서도_화면_안에_있다(browser, font):
+    """폭 320px, 높이 568px에서 가장 긴 알림(거부)이 화면 안에 있고, 글이 넘치면 창 안에서 스크롤해 「확인」까지 닿는다(#1105)."""
+    ctx = _place_context(browser, allow=False, viewport={"width": 320, "height": 568})
     try:
         page = ctx.new_page()
         page.add_init_script(f"try {{ localStorage.setItem('bible-font-size', '{font}') }} catch (e) {{}}")
         _open_settings(page)
         _toggle(page)
-        _assert_failed(page, DENIED)
-        page.get_by_role("button", name="해 질 때 저녁기도 안내").click()
-        facts = page.evaluate("""() => { const row = document.querySelector('.settings-view .sunset-row');
-            const card = row.closest('.settings-card').getBoundingClientRect();
-            const label = row.querySelector('label').getBoundingClientRect(), sw = row.querySelector('.switch').getBoundingClientRect();
-            const parts = [row, ...row.querySelectorAll('*'), ...row.nextElementSibling.querySelectorAll('*')].map((e) => e.getBoundingClientRect());
-            return { inside: parts.every((r) => r.left >= card.left - 0.5 && r.right <= card.right + 0.5),
-                     page: document.documentElement.scrollWidth <= innerWidth,
-                     mid: (sw.top + sw.bottom) / 2 - (label.top + label.bottom) / 2 }; }""")
-        assert facts["inside"] and facts["page"], facts
-        assert abs(facts["mid"]) <= 2, facts
+        _assert_notice(page, DENIED)
+        facts = page.evaluate(f"""() => {{ const m = document.querySelector('{NOTICE}').getBoundingClientRect();
+            const s = getComputedStyle(document.querySelector('{NOTICE}'));
+            return {{ inside: m.top >= 0 && m.left >= 0 && m.bottom <= innerHeight && m.right <= innerWidth,
+                     scrolls: document.querySelector('{NOTICE}').scrollHeight <= document.querySelector('{NOTICE}').clientHeight
+                              || ['auto', 'scroll'].includes(s.overflowY) }}; }}""")
+        assert facts["inside"] and facts["scrolls"], facts
+        page.locator("#bm-confirm-ok").scroll_into_view_if_needed()
+        _close_notice(page)
+    finally:
+        ctx.close()
+
+
+def test_큰_화면의_설정_패널에서도_알림_창이_뜬다(browser):
+    """큰 화면의 설정 패널(오른쪽 패널) 위에도 같은 알림 창이 뜨고, 닫으면 패널의 스위치로 돌아온다(ADR-097 §9, #1105)."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, timezone_id="Asia/Seoul")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    try:
+        page = ctx.new_page()
+        page.add_init_script(_fail_with(3))
+        _at(page, 2026, 12, 10, 12, 0)
+        page.goto(f"{BASE}/")
+        page.wait_for_selector("#settings-anchor .profile-btn")
+        page.locator("#settings-anchor .profile-btn").click()
+        page.locator("#profile-menu .profile-menu-item[href='/settings']").click()
+        panel = page.locator(".settings-popover:not(.profile-edit-popover)")
+        panel.wait_for(state="visible")
+        panel.get_by_role("switch", name="전례/예식문 보기").click()
+        switch = panel.locator("input[data-setting='sunset']")
+        panel.locator(".sunset-row").wait_for(state="visible")
+        panel.locator(".sunset-row .switch").click()
+        page.locator(NOTICE).wait_for(state="visible", timeout=20_000)
+        assert page.locator("#bm-confirm-title").inner_text() == UNAVAILABLE[0]
+        assert panel.is_visible()
+        page.locator("#bm-confirm-ok").click()
+        page.locator(NOTICE).wait_for(state="hidden")
+        assert switch.evaluate("(e) => e === document.activeElement")
+        assert switch.is_checked() is False
     finally:
         ctx.close()
 
@@ -638,33 +659,29 @@ def test_위치를_받는_동안_설정_화면을_다시_열어도_맞게_보인
         ctx.close()
 
 
-def test_위치를_받는_동안_설정_화면을_다시_열면_실패의_글도_새_줄에_보인다(browser):
-    """받는 동안 설정 화면을 떠났다 돌아온 뒤 받지 못하면, 지금 보이는 줄에도 까닭의 글이 보인다. 옛 줄에만 쓰면 새 줄은 「오후 5시부터」만
-    보여 왜 꺼졌는지 알 수 없다(#1088 리뷰)."""
+def test_위치를_받는_동안_설정_화면을_다시_열면_새_줄에서_알린다(browser):
+    """받는 동안 설정 화면을 떠났다 돌아온 뒤 받지 못하면, 지금 보이는 줄에서 알림 창이 뜨고 닫으면 그 줄의 스위치로 돌아온다(#1105)."""
     ctx = _place_context(browser)
     try:
         page = ctx.new_page()
         page.add_init_script("""
-          navigator.geolocation.getCurrentPosition = (ok, fail) => {
-            setTimeout(() => fail({ code: 3, message: '' }), 1500);
-          };""")
+          navigator.geolocation.getCurrentPosition = (ok, fail) => { window.__failGeo = () => fail({ code: 3, message: '' }); };""")
         _open_settings(page)
         _toggle(page)
         page.locator("#tab-bar [data-tab='home']").click()
         page.wait_for_function("() => location.pathname === '/'")
         open_settings_view(page)
         page.wait_for_selector(SWITCH, state="attached")
-        page.evaluate(RECORD_ANNOUNCEMENTS)
-        _said(page, UNAVAILABLE)
-        assert page.locator(SWITCH).is_checked() is False
-        assert _caption(page) == UNAVAILABLE
-        assert _stored(page) is None
+        page.evaluate("() => window.__failGeo()")
+        _assert_notice(page, UNAVAILABLE)
+        _close_notice(page)
     finally:
         ctx.close()
 
 
-def test_설정_화면을_떠난_동안_받지_못해도_돌아오면_까닭이_보인다(browser):
-    """받는 동안 설정 화면을 떠나 그사이에 받지 못하면, 돌아와 새로 그린 줄에도 까닭의 글이 보인다. 다시 바꾸면 사라진다(#1088 리뷰)."""
+def test_설정_화면을_떠난_뒤에_받지_못하면_창을_띄우지_않는다(browser):
+    """위치를 받는 데 15초까지 걸린다. 그사이 설정 화면을 떠났으면 창을 띄우지 않고 제목만 알린다. 돌아오면 스위치가 꺼져 있고
+    이름 옆은 「오후 5시부터」다(ADR-074 §3, #1105)."""
     ctx = _place_context(browser)
     try:
         page = ctx.new_page()
@@ -675,16 +692,65 @@ def test_설정_화면을_떠난_동안_받지_못해도_돌아오면_까닭이_
         page.locator("#tab-bar [data-tab='home']").click()
         page.wait_for_function("() => location.pathname === '/'")
         page.evaluate("() => window.__failGeo()")
-        _said(page, UNAVAILABLE)
+        _said(page, UNAVAILABLE[0])
+        page.wait_for_timeout(300)
+        assert page.locator(NOTICE).is_hidden()
         open_settings_view(page)
         page.wait_for_selector(SWITCH, state="attached")
         assert page.locator(SWITCH).is_checked() is False
-        assert _caption(page) == UNAVAILABLE
-        # 다시 켜면(받는 중) 그리고 끄면 까닭의 글은 사라진다
-        _toggle(page)
-        assert _caption(page) == "위치를 확인하는 중…"
-        _toggle(page)
         assert _caption(page) == "오후 5시부터"
+        assert page.locator(NOTICE).is_hidden()
+    finally:
+        ctx.close()
+
+
+def test_큰_화면에서_설정_패널을_닫은_뒤에_받지_못하면_창을_띄우지_않는다(browser):
+    """큰 화면의 설정 패널은 닫아도 문서에 남는다. 닫은 뒤에 받지 못하면 그 줄이 화면에 없으므로 창을 띄우지 않는다(#1105)."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, timezone_id="Asia/Seoul")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    try:
+        page = ctx.new_page()
+        page.add_init_script("""
+          navigator.geolocation.getCurrentPosition = (ok, fail) => { window.__failGeo = () => fail({ code: 3, message: '' }); };""")
+        _at(page, 2026, 12, 10, 12, 0)
+        page.goto(f"{BASE}/")
+        page.wait_for_selector("#settings-anchor .profile-btn")
+        page.evaluate(RECORD_ANNOUNCEMENTS)
+        page.locator("#settings-anchor .profile-btn").click()
+        page.locator("#profile-menu .profile-menu-item[href='/settings']").click()
+        panel = page.locator(".settings-popover:not(.profile-edit-popover)")
+        panel.wait_for(state="visible")
+        panel.get_by_role("switch", name="전례/예식문 보기").click()
+        panel.locator(".sunset-row").wait_for(state="visible")
+        panel.locator(".sunset-row .switch").click()
+        page.keyboard.press("Escape")
+        panel.wait_for(state="hidden")
+        assert page.locator(".settings-popover .sunset-row").count() == 1
+        page.evaluate("() => window.__failGeo()")
+        _said(page, UNAVAILABLE[0])
+        page.wait_for_timeout(300)
+        assert page.locator(NOTICE).is_hidden()
+    finally:
+        ctx.close()
+
+
+def test_다른_창이_열려_있으면_덮어쓰지_않는다(browser):
+    """받는 동안 같은 확인 창을 쓰는 다른 창(캐시 초기화 확인)을 열었으면, 그 창의 글을 바꾸지 않고 제목만 알린다(#1105)."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        page.add_init_script("""
+          navigator.geolocation.getCurrentPosition = (ok, fail) => { window.__failGeo = () => fail({ code: 3, message: '' }); };""")
+        _open_settings(page)
+        _toggle(page)
+        page.locator(".settings-view").get_by_role("button", name="캐시 초기화").click()
+        page.locator(NOTICE).wait_for(state="visible")
+        title = page.locator("#bm-confirm-title").inner_text()
+        page.evaluate("() => window.__failGeo()")
+        _said(page, UNAVAILABLE[0])
+        assert page.locator("#bm-confirm-title").inner_text() == title
+        assert page.locator("#bm-confirm-cancel").is_visible()
+        assert page.locator(SWITCH).is_checked() is False
     finally:
         ctx.close()
 

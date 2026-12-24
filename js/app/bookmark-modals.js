@@ -127,17 +127,19 @@ function openConfirmModal({ title, message, confirmLabel = "삭제", onConfirm }
 
 /**
  * One-button notice built on the confirm dialog: no cancel button, neutral OK button, focus on OK.
- * OK and Escape (the router calls closeConfirmModal) both close it. 통독 축하가 쓴다(설계 reading-progress §6).
- * @param {{ title: string, message: string, label?: string }} opts
+ * OK and Escape (the router calls closeConfirmModal) both close it. 통독 축하와 「해 질 때 저녁기도」의 위치 알림이 쓴다(설계
+ * reading-progress §6, ADR-074 §3). `returnTo`: where focus goes on close, for a notice that opens later than the press that
+ * caused it (else the element focused just before open).
+ * @param {{ title: string, message: string, label?: string, returnTo?: HTMLElement }} opts
  */
-function openNoticeModal({ title, message, label = "확인" }) {
+function openNoticeModal({ title, message, label = "확인", returnTo }) {
   $bmConfirmTitle.textContent = title;
   $bmConfirmBody.textContent = message;
   $bmConfirmOk.textContent = label;
   $bmConfirmOk.onclick = closeConfirmModal;
   $bmConfirmCancel.hidden = true;
   $bmConfirmModal.classList.add("bm-notice");
-  confirmOverlay.open();
+  confirmOverlay.open(returnTo);
 }
 
 function closeConfirmModal() {
