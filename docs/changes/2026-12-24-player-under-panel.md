@@ -2,6 +2,7 @@
 date: 2026-12-24
 branch: fix/player-under-panel-1144
 title: "fix: 떠 있는 플레이어가 옆 패널 밑으로 들어가지 않게"
+pr: 1148
 ---
 
 ## 요약
