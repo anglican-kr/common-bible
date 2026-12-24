@@ -19,7 +19,7 @@
 // of parsePath.
 
 import { getBooksCache } from "./data-fetch.js";
-import { mp3Path, attach, detach, element, spot, chapterName, toggle, advancing, playAsked, sleepTimerLeftSec, pausedByTimer } from "./audio-engine.js";
+import { mp3Path, attach, detach, element, spot, chapterName, toggle, advancing, playAsked, audioKeys, knownAudioKeys, sleepTimerLeftSec, pausedByTimer } from "./audio-engine.js";
 import { openPlayerSheet, closePlayerSheet, drawPlayerSheet, drawSheetTimer, openLabel, toggleLargePlayer, syncLargePlayer } from "./audio-sheet.js";
 import { timerMinutes } from "./audio-timer.js";
 
@@ -146,7 +146,7 @@ async function _fetchWithin(url, init, signal, read) {
  * Does the audio manifest list this mp3? sw.js keeps a copy of the manifest in its manifest cache and refreshes it on
  * every online start (manifest-sync fetches it at boot), so Cache Storage is read first and the answer never waits on
  * the network. The network is asked only when no cache holds it (first visit, or no service worker). Unreadable → false
- * (the 「준비 중」 notice).
+ * (the bar goes, no notice).
  * @param {string} key @param {AbortSignal} signal @returns {Promise<boolean>}
  */
 async function audioListed(key, signal) {
@@ -301,9 +301,40 @@ function hideAudioBar(why) {
   _dropHeadphone();
 }
 
+/**
+ * Does keyboard focus sit on the player: the bar, the sheet (the large layout's player) or the headphone button?
+ * @returns {boolean}
+ */
+function playerHasFocus() {
+  const active = document.activeElement;
+  return !!active && active !== document.body
+    && (!!active.closest("#audio-bar, #audio-sheet") || active.classList.contains("title-audio-btn"));
+}
+
+/**
+ * Focus the main content, the skip link's target: where focus goes when the player it was on goes with no notice in its
+ * place (WCAG 2.4.3, known-issues §117).
+ */
+function focusMain() {
+  const main = document.getElementById("app");
+  if (!main) return;
+  if (!main.hasAttribute("tabindex")) main.tabIndex = -1;
+  main.focus({ preventScroll: true });
+}
+
 /** @param {string} bookId @param {number} chapter */
 function showAudioPlayer(bookId, chapter) {
   if (!loadAudioShow() || !bookHasAudio(bookId, getBooksCache())) { hideAudioBar(); return; }
+  // 오디오 목록을 이미 읽었으면 목록에 없는 장(토비트, 느헤미야 6장)은 바를 그리지 않는다. 그려 두고 mp3 오류를 기다리면 바와
+  // 헤드폰 단추가 잠깐 보였다가 사라진다(구현하며 정함 2026-12-24, ADR-016 D4). 읽기 전이면 지금처럼 그리고 오류가 숨긴다.
+  audioKeys();
+  const keys = knownAudioKeys();
+  if (keys && !keys.has(audioManifestKey(bookId, chapter))) {
+    const hadFocus = playerHasFocus();
+    hideAudioBar("녹음이 없는 장");
+    if (hadFocus) focusMain();
+    return;
+  }
   // Off first: letting go of another chapter pauses it, and this bar must not announce that pause.
   _unbindBar();
   attach(bookId, chapter);
@@ -462,33 +493,27 @@ function showAudioUnavailable(notice, stoppedPlay = false, name = null) {
   const text = noticeText(notice, name);
   // Keyboard focus on the controls this removes goes to the notice, or to the main content when no notice shows, not to
   // the start of the page (WCAG 2.4.3, known-issues §117).
-  const active = document.activeElement;
-  const hadFocus = !!active && active !== document.body
-    && (!!active.closest("#audio-bar, #audio-sheet") || active.classList.contains("title-audio-btn"));
+  const hadFocus = playerHasFocus();
   // Nothing is left to play: the sheet (the large layout's player) and the headphone button go before the bar becomes the
   // notice, which the large layout shows in the player's first place (ADR-100 §2).
   closePlayerSheet();
   _dropHeadphone();
   clearNode($audioBar);
-  /** @type {HTMLElement | null} */
-  let focusTo = null;
   if (notice === "offline") {
     const msg = el("p", { className: "audio-unavailable" });
     msg.appendChild(el("span", { className: "audio-unavailable-icon", "aria-hidden": "true" }));
     msg.appendChild(document.createTextNode(` ${text}`));
     $audioBar.appendChild(msg);
     $audioBar.hidden = false;
-    focusTo = msg;
+    if (hadFocus) {
+      msg.tabIndex = -1;
+      msg.focus({ preventScroll: true });
+    }
   } else {
     // 「오디오 파일을 준비 중입니다.」는 보이지 않고 바를 숨긴다(사용자 결정 2026-12-24, 이슈 #1180). 전례시편과 송가처럼
     // 헤드폰 단추도 바도 없는 장이 된다.
     $audioBar.hidden = true;
-    // The skip link's target: the chapter this bar served.
-    focusTo = document.getElementById("app");
-  }
-  if (hadFocus && focusTo) {
-    if (!focusTo.hasAttribute("tabindex")) focusTo.tabIndex = -1;
-    focusTo.focus({ preventScroll: true });
+    if (hadFocus) focusMain();
   }
   // 듣던 소리나 기다리던 소리(누른 재생, 다음 장으로 넘어간 재생)가 이 오류로 멈췄으면 화면 읽기 프로그램에도 알린다(WCAG
   // 4.1.3). 연속 재생으로 넘어간 장이면 아무것도 누르지 않았는데 소리가 멈춘다. 바를 숨기는 경우에도 알린다. 컨트롤과 헤드폰

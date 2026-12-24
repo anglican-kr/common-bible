@@ -22,6 +22,7 @@ from .conftest import (
     ADD_STYLE_RULE, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, RECORD_ANNOUNCEMENTS, assert_sheet_close_button, emulate_status_bar,
     open_settings, pseudo_session, style_in_state, wait_app_ready,
 )
+from .test_audio import _KEEP_AUDIO_BAR
 
 BASE_URL = "http://localhost:8080"
 SEARCH_URL = f"{BASE_URL}/search?q=%EC%B0%BD%EC%84%B8%201%3A1"
@@ -679,6 +680,8 @@ def _search_failure_context(browser, mobile=False, viewport=None):
         options.update(viewport=viewport)
     ctx = browser.new_context(**options)
     ctx.add_init_script(CLEAR_APP_STORAGE)
+    # The local server has no mp3: a 404 would take the bar away (ADR-016 D4) before the check that it goes down.
+    ctx.add_init_script(_KEEP_AUDIO_BAR)
     return ctx
 
 
@@ -726,7 +729,7 @@ def test_search_failure_is_the_full_screen_failure(browser, mobile):
     try:
         page.goto(f"{BASE_URL}/john/3")
         page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
-        page.wait_for_function("() => document.getElementById('audio-bar').hidden === false")
+        page.wait_for_selector("#audio-bar:not([hidden]) .audio-player", state="attached")
         if mobile:
             page.locator("#tab-search").click()
             page.wait_for_selector("#search-inpage-input")

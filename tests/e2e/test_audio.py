@@ -140,8 +140,9 @@ def test_audio_bar_replaced_on_chapter_nav_link(browser):
 
 
 def test_rapid_chapter_changes_no_errors(browser):
-    """Rapidly switching chapters doesn't throw JS errors (teardown + init cycle)."""
-    ctx, page = _open_chapter(browser, "gen/1")
+    """Rapidly switching chapters doesn't throw JS errors (teardown + init cycle). Every mp3 404s, so each chapter's
+    check of why is cut short by the next one."""
+    ctx, page = _open_chapter(browser, "gen/1", keep_bar=False)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
 
@@ -180,8 +181,10 @@ def test_liturgical_books_show_no_audio_bar(browser):
     assert not _is_visible(page, "#audio-bar"), "turning the player on must not bring the bar to a 송가 chapter"
     assert audio_requests == [], f"no mp3 may be requested for 전례시편 or 송가: {audio_requests}"
 
+    page.evaluate(_KEEP_AUDIO_BAR)   # Genesis 1's mp3 404s too: the bar must stay for this check
     page.evaluate("() => navigate('/gen/1')")
-    page.wait_for_function("() => document.getElementById('audio-bar')?.hidden === false")
+    # The default window is the large layout, whose CSS keeps the bar out of sight (the player does its work).
+    page.wait_for_selector("#audio-bar:not([hidden]) .audio-player", state="attached")
     ctx.close()
 
 
@@ -207,6 +210,32 @@ def test_mp3를_받지_못하면_안내_없이_오디오_바와_헤드폰_단추
     ctx.close()
 
 
+def test_녹음이_없는_장은_오디오_목록을_읽었으면_바를_그리지_않는다(browser):
+    """오디오 목록을 이미 읽었으면 목록에 없는 장(토비트 1장)은 바와 헤드폰 단추를 처음부터 그리지 않고 mp3도 요청하지 않는다. 그려
+    두고 mp3 오류를 기다리면 바가 잠깐 보였다가 사라진다(ADR-016 D4, 2026-12-24). 바에 있던 키보드 포커스는 본문으로 간다."""
+    ctx, page = _open_chapter(browser, "gen/1")
+    page.wait_for_function("() => window.getCurrentAudio() !== null")
+    page.wait_for_timeout(500)   # the chapter's bar reads the manifest's keys
+    requests = []
+    page.on("request", lambda r: requests.append(r.url) if "/data/audio/tob-" in r.url else None)
+    page.evaluate("""() => {
+      window.__barShown = false;
+      const bar = document.getElementById('audio-bar');
+      new MutationObserver(() => { if (!bar.hidden && location.pathname === '/tob/1') window.__barShown = true; })
+        .observe(bar, { attributes: true, childList: true });
+    }""")
+    page.locator("#audio-bar .audio-play-btn").focus()
+    page.evaluate("() => navigate('/tob/1')")
+    page.wait_for_function("() => location.pathname === '/tob/1'")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.wait_for_function(BAR_GONE)
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => window.__barShown") is False, "the bar must not show on a chapter with no recording"
+    assert requests == [], requests
+    assert page.evaluate("() => document.activeElement.matches('main#app')")
+    ctx.close()
+
+
 def test_error_state_then_chapter_change_no_errors(browser):
     """After unavailable state, navigating to another chapter shows a fresh player."""
     init = (
@@ -218,12 +247,15 @@ def test_error_state_then_chapter_change_no_errors(browser):
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.wait_for_function(BAR_GONE)
 
-    # Navigate to another chapter — teardown must work even from error state
+    # Navigate to another chapter — teardown must work even from error state. 2장's mp3 404s too: from here the player
+    # does not hear its error, so the bar the new chapter draws stays.
+    page.evaluate(_KEEP_AUDIO_BAR)
     page.evaluate("() => navigate('/gen/2')")
     page.wait_for_selector("article.chapter-text .verse")
     page.wait_for_timeout(300)
 
     assert _is_visible(page, "#audio-bar"), "#audio-bar must be visible after recovery nav"
+    expect(page.locator("#audio-bar .audio-player")).to_have_count(1)
     assert not errors, f"JS errors after navigating from error state: {errors}"
     ctx.close()
 
