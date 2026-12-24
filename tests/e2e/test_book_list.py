@@ -1,8 +1,8 @@
-"""E2E: 성서 목록의 줄 모양, 구획 단추, 제목 「성서 & 성시」, 읽던 장, 큰 화면의 배치 (ADR-099 §5, 이슈 #1087).
+"""E2E: 성서 목록의 줄 모양, 구분 탭, 제목 「성서 & 성시」, 읽던 장, 큰 화면의 배치 (ADR-099 §5, 이슈 #1087).
 
   ① 휴대폰: 제목 「성서 & 성시」, 두 열의 줄(아래 1px 선, 왼쪽 정렬, 48px), 읽던 책의 줄 끝에 읽던 장, 신약의 짧은 이름
-  ② 휴대폰의 「성시」: 두 열을 차지하는 전례시편 한 줄(편 수와 ›), 「성무일과 송가」 머리 아래 두 열
-  ③ PC: 1040px의 두 열(구약 네 칸과 성시 세 칸 / 신약 두 칸), 줄 40px, 「외경 7권 포함」
+  ② 휴대폰의 「성시」: 큰 화면처럼 전례시편이 첫 칸인 한 목록(두 열)
+  ③ PC: 1040px의 두 열(구약 네 칸과 성시 세 칸 / 신약 두 칸), 줄 40px, 「구약 46권 (외경 7권 포함)」
   ④ 태블릿: 720px 한 열(구약 다섯 칸, 신약 세 칸, 성시 다섯 칸), 터치라 줄 44px
   ⑤ 배치는 화면의 폭으로 고른다: 오른쪽 패널이 화면을 좁히면 태블릿의 배치
   ⑥ 폭 320px에 가장 큰 글자, 외경을 따로 보이는 외경 탭
@@ -90,6 +90,23 @@ def test_휴대폰의_성서_목록은_제목이_성서_성시이고_책은_두_
     page.wait_for_url(f"{BASE}/gen/12")
 
 
+def test_휴대폰의_구분은_밑줄_탭이고_탭_아래의_선과_첫_줄_사이는_8px이다(open_list):
+    """구획 단추로 바꿨다가 사용자가 실제 기기에서 보고 예전의 밑줄 탭으로 되돌렸다(ADR-099 §5, 이슈 #1106). 탭 아래의 선, 첫 줄의 선이
+    겹치지 않고 줄 모양의 목록에 맞춰 8px 아래에서 줄이 시작한다."""
+    page = open_list("/old_testament", PHONE, touch=True)
+    page.wait_for_timeout(300)
+    look = page.evaluate("""() => {
+      const slot = document.getElementById('division-tabs-slot'), on = slot.querySelector('.top-tab.is-active');
+      const first = document.querySelector('.book-list a.book-row'), cs = (n, p) => getComputedStyle(n, p);
+      const line = slot.getBoundingClientRect().bottom, row = first.getBoundingClientRect();
+      return { tabs: slot.querySelectorAll('nav.top-tabs > a.top-tab').length, current: on.getAttribute('aria-current'),
+               underline: cs(on, '::after').height, slotLine: cs(slot).borderBottomWidth,
+               gap: Math.round(row.top - line), rowLine: cs(first).borderBottomWidth, rowH: Math.round(row.height) };
+    }""")
+    assert look["tabs"] == 3 and look["current"] == "page" and look["underline"] == "2px" and look["slotLine"] == "1px", look
+    assert look["gap"] == 8 and look["rowLine"] == "1px" and look["rowH"] >= 48, look
+
+
 def test_휴대폰의_신약은_짧은_이름이고_읽던_장은_스크린_리더가_정식_이름과_함께_읽는다(open_list):
     page = open_list("/new_testament", PHONE, touch=True, init=SEED_READING)
     shown = page.evaluate("""() => [...document.querySelectorAll('.book-list a .book-row-name')].slice(0, 2)
@@ -101,14 +118,14 @@ def test_휴대폰의_신약은_짧은_이름이고_읽던_장은_스크린_리�
 
 
 def test_마우스를_올린_모습은_hover_미디어_쿼리_안에만_있다(open_list):
-    """터치 기기에서 누른 뒤 남는 모습이 없게, 줄과 구획 단추의 :hover 규칙은 `@media (hover: hover)` 안에만 둔다(DESIGN.md)."""
+    """터치 기기에서 누른 뒤 남는 모습이 없게, 줄의 :hover 규칙은 `@media (hover: hover)` 안에만 둔다(DESIGN.md)."""
     page = open_list("/old_testament", PHONE, touch=True)
     outside = page.evaluate("""() => {
       const bad = [];
       const walk = (rules, inHover) => { for (const r of rules) {
         if (r.cssRules && r.media) walk(r.cssRules, inHover || r.media.mediaText.includes('hover: hover'));
         else if (r.cssRules && !r.selectorText) walk(r.cssRules, inHover);
-        else if (r.selectorText && /(book-row|seg-tab)[^,]*:hover/.test(r.selectorText) && !inHover) bad.push(r.selectorText);
+        else if (r.selectorText && /book-row[^,]*:hover/.test(r.selectorText) && !inHover) bad.push(r.selectorText);
       } };
       for (const s of document.styleSheets) { try { walk(s.cssRules, false); } catch (_) {} }
       return bad;
@@ -118,22 +135,24 @@ def test_마우스를_올린_모습은_hover_미디어_쿼리_안에만_있다(o
 
 # ── ② 휴대폰의 「성시」 ───────────────────────────────────────────────────────
 
-def test_휴대폰의_성시는_전례시편_한_줄과_송가의_두_열이다(open_list):
+def test_휴대폰의_성시는_큰_화면처럼_전례시편이_첫_칸인_한_목록이다(open_list):
+    """전례시편을 화면 폭의 한 줄로 따로 두었다가 큰 화면처럼 한 목록으로 바꿨다(ADR-099 §5, 이슈 #1106). 「성무일과 송가」 머리, 편 수,
+    ›는 없고, 두 열의 첫 칸이 전례시편이다."""
     page = open_list("/liturgical", PHONE, touch=True)
-    lps = page.evaluate(ROW, "lps")
-    list_width = page.evaluate("() => Math.round(document.querySelector('.book-group[data-div=liturgical] .book-list').getBoundingClientRect().width)")
-    assert lps["width"] == list_width, (lps, list_width)   # 두 열을 모두 차지한다
-    assert page.inner_text('.book-list a[data-book-id="lps"] .book-row-total').split()[-1] == "150편"
-    assert page.locator('.book-list a[data-book-id="lps"] .book-row-more').is_visible()
-    assert _name(page, "lps") == "전례시편, 150편"
-    assert page.locator('.book-group[data-div="liturgical"] .book-sub-head').is_visible()
-    assert page.evaluate("""() => { const rows = [...document.querySelectorAll('.book-list-named a.book-row')];
-      return rows.filter((a) => Math.abs(a.getBoundingClientRect().top - rows[0].getBoundingClientRect().top) < 1).length; }""") == 2
+    group = '.book-group[data-div="liturgical"]'
+    assert page.locator(f"{group} ul.book-list").count() == 1
+    assert page.locator(f"{group} ul.book-list > li").count() == 14
+    assert page.locator(f"{group} .book-row-name").first.inner_text() == "전례시편"
+    assert page.locator(f"{group} :is(.book-sub-head, .book-row-total, .book-row-more)").count() == 0
+    assert page.evaluate(COLUMNS, "liturgical") == 2
+    lps, first_song = page.evaluate(ROW, "lps"), page.evaluate("""() => {
+      const a = document.querySelector('.book-group[data-div=liturgical] a[data-book-id="cant"]'); return Math.round(a.getBoundingClientRect().width); }""")
+    assert lps["width"] == first_song and lps["place"] is None, (lps, first_song)   # 다른 칸과 같은 폭, 1편으로 가면 아무것도 적지 않는다
+    assert _name(page, "lps") == "전례시편"
 
 
-def test_전례시편을_읽던_중이면_편_수_대신_읽던_편을_적는다(open_list):
+def test_전례시편을_읽던_중이면_다른_책처럼_읽던_편만_적는다(open_list):
     page = open_list("/liturgical", PHONE, touch=True, init=SEED_READING)
-    assert page.locator('.book-list a[data-book-id="lps"] .book-row-total').count() == 0
     assert page.evaluate(ROW, "lps")["place"] == "23편"
     assert _name(page, "lps") == "전례시편, 읽던 곳 23편"
 
@@ -150,13 +169,18 @@ def test_PC의_성서_목록은_1040px의_두_열이다(open_list):
     assert [page.evaluate(COLUMNS, d) for d in ("old_testament", "new_testament", "liturgical")] == [4, 2, 3]
     gen = page.evaluate(ROW, "gen")
     assert gen["height"] == 40 and gen["line"] == "1px solid" and gen["place"] == "12장", gen
-    assert page.inner_text('.book-group[data-div="old_testament"] .book-group-note') == "외경 7권 포함"
+    # 외경의 권수는 권수 뒤 괄호에 적어 한 줄이다. 괄호도 권수와 같은 보조 글자 색이다(ADR-099 §5, 이슈 #1106)
+    head = page.evaluate("""() => { const h = document.querySelector('.book-group[data-div="old_testament"] .book-group-head');
+      const c = h.querySelector('.book-group-count'), n = h.querySelector('.book-group-name');
+      return { text: h.textContent, count: c.textContent, lines: c.getClientRects().length === 1 && h.getBoundingClientRect().height < 1.6 * n.getBoundingClientRect().height ? 1 : 2,
+               color: getComputedStyle(c).color === getComputedStyle(document.querySelector('.book-group[data-div="new_testament"] .book-group-count')).color }; }""")
+    assert head == {"text": "구약 46권 (외경 7권 포함)", "count": "46권 (외경 7권 포함)", "lines": 1, "color": True}, head
+    assert page.locator(".book-group-note").count() == 0
     assert page.inner_text('.book-group[data-div="liturgical"] .book-group-count') == "전례시편과 성무일과 송가 13"
     # 성시는 전례시편과 송가 열셋이 한 목록이다(옛 WebKit에서도 목록으로 읽힌다). 송가의 머리와 편 수, ›는 없다
     assert page.locator('.book-group[data-div="liturgical"] ul.book-list').count() == 1
     assert page.locator('.book-group[data-div="liturgical"] ul.book-list > li').count() == 14
-    assert page.locator('.book-group[data-div="liturgical"] .book-sub-head').count() == 0
-    assert not page.locator('.book-list a[data-book-id="lps"] .book-row-more').is_visible()
+    assert page.locator('.book-group[data-div="liturgical"] :is(.book-sub-head, .book-row-more)').count() == 0
     assert page.evaluate(ROW, "lps")["place"] == "23편"
     # 넘치는 이름은 없다(긴 신약 이름은 그 칸에 들어간다)
     assert page.evaluate("() => [...document.querySelectorAll('.book-row-name')].filter((n) => n.scrollWidth > n.clientWidth + 0.5).length") == 0
@@ -198,12 +222,12 @@ def test_오른쪽_패널이_화면을_좁히면_PC에서도_태블릿의_배치
 
 # ── ⑥ 좁은 폭과 큰 글자, 외경 탭 ────────────────────────────────────────────
 
-def test_폭_320px에_가장_큰_글자에서도_제목과_줄과_구획_단추가_넘치지_않는다(open_list):
+def test_폭_320px에_가장_큰_글자에서도_제목과_줄과_구분_탭이_넘치지_않는다(open_list):
     page = open_list("/new_testament", {"width": 320, "height": 700}, touch=True, init="localStorage.setItem('bible-font-size', '24');")
     page.wait_for_timeout(300)
     over = page.evaluate("""() => ({
       doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      tabs: [...document.querySelectorAll('.seg-tab')].filter((t) => t.scrollWidth > t.clientWidth).length,
+      tabs: [...document.querySelectorAll('#division-tabs-slot .top-tab')].filter((t) => t.scrollWidth > t.clientWidth).length,
       cut: [...document.querySelectorAll('.book-row-name')].filter((n) => n.scrollWidth > n.clientWidth + 0.5).map((n) => n.innerText),
     })""")
     assert over == {"doc": 0, "tabs": 0, "cut": []}, over
@@ -229,6 +253,23 @@ def test_폭_320px에_가장_큰_글자에서_이름과_읽던_장이_한_줄에
     for row in rows[:2]:
         assert row == {"cut": False, "below": True, "end": 0, "inside": True}, rows
     assert rows[2]["below"] is False, rows   # 들어가면 한 줄이다
+
+
+@pytest.mark.parametrize("viewport,font", [(TABLET, None), ({"width": 700, "height": 900}, "24")], ids=["tablet", "700-font24"])
+def test_구약_머리는_태블릿과_좁은_폭에서도_한_줄이다(open_list, viewport, font):
+    init = f"localStorage.setItem('bible-font-size', '{font}');" if font else ""
+    page = open_list("/old_testament", viewport, touch=viewport is TABLET, init=init)
+    # 권수 글이 한 상자이고, 머리의 높이가 이름 한 줄의 높이를 넘지 않는다
+    lines = page.evaluate("""() => { const h = document.querySelector('.book-group[data-div="old_testament"] .book-group-head');
+      const c = h.querySelector('.book-group-count'), n = h.querySelector('.book-group-name');
+      return c.getClientRects().length === 1 && h.getBoundingClientRect().height < 1.6 * n.getBoundingClientRect().height ? 1 : 2; }""")
+    assert lines == 1
+
+
+def test_외경을_따로_보이면_구약_머리에_괄호가_없다(open_list):
+    page = open_list("/old_testament", PC, init="localStorage.setItem('bible-book-order', 'canonical');")
+    heads = page.evaluate("() => [...document.querySelectorAll('.book-group-head')].map((h) => h.textContent)")
+    assert heads[:2] == ["구약 39권", "외경 7권"], heads
 
 
 def test_외경을_따로_보이면_외경_탭의_책도_같은_줄이다(open_list):

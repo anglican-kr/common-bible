@@ -283,6 +283,49 @@ test("없앤 설정 colorScheme은 문서에 그대로 남고, 기기의 옛 값
   assert.equal(localStorage.getItem("bible-color-scheme"), "red");
 });
 
+test("두 글꼴은 동기화하지 않는다 — 옛 키를 문서로 옮기지 않고, 받은 값은 기기의 키에 쓰지 않는다(ADR-101 §8)", () => {
+  const { store, localStorage } = load({ "bible-ui-font": "suit", "bible-body-font": "gowun-batang", "bible-font-size": "20" });
+  store.migrateLegacyIfNeeded();
+  const moved = storedDoc(localStorage).settings;
+  assert.equal("uiFont" in moved, false);
+  assert.equal("bodyFont" in moved, false);
+  assert.deepEqual(moved.fontSize, { v: 20, _u: 0 });   // 글자 크기는 그대로 옮긴다
+  // 이 결정 전의 3.0 빌드를 쓰는 기기가 올린 설정 파일
+  const merged = store.mergeDocs(store.loadLocal(), doc({ settings: {
+    uiFont: { v: "pretendard", _u: 5 }, bodyFont: { v: "maruburi", _u: 5 },
+    fontSize: { v: 22, _u: 5 }, theme: { v: "dark", _u: 5 },
+  } }));
+  assert.deepEqual(plain(store.applyToLegacyKeys(merged)), []);
+  assert.equal(localStorage.getItem("bible-ui-font"), "suit");
+  assert.equal(localStorage.getItem("bible-body-font"), "gowun-batang");
+  assert.equal(localStorage.getItem("bible-font-size"), "22");   // 글자 크기와 테마는 받는다
+  assert.equal(localStorage.getItem("bible-theme"), "dark");
+});
+
+test("3.0 빌드가 쓴 두 글꼴은 문서에 그대로 남아 다음 파일로 옮겨 가고, 정리에도 지워지지 않는다(ADR-101 §8)", () => {
+  // 이 기기가 업데이트 전에 쓴 값(3)과, 아직 업데이트하지 않은 기기가 나중에 바꾼 값(9)
+  const { store, localStorage } = load();
+  const here = doc({ settings: { uiFont: { v: "suit", _u: 3 }, theme: { v: "light", _u: 3 } } });
+  const old = doc({ settings: { uiFont: { v: "maruburi", _u: 9 }, bodyFont: { v: "noto-sans", _u: 9 }, theme: { v: "dark", _u: 9 } } });
+  const third = doc({ settings: { fontSize: { v: 24, _u: 7 } } });
+  const merged = store.mergeAll(here, [old, third]);
+  assert.deepEqual(plain(merged.settings.uiFont), { v: "maruburi", _u: 9 });   // 모르는 설정 항목처럼 늦은 쪽이 남는다
+  assert.deepEqual(plain(merged.settings.bodyFont), { v: "noto-sans", _u: 9 });
+  assert.deepEqual(plain(merged.settings.theme), { v: "dark", _u: 9 });   // 다른 설정의 병합은 그대로다
+  assert.deepEqual(plain(merged.settings.fontSize), { v: 24, _u: 7 });
+  // 합치는 차례가 달라도 같다
+  assert.equal(store.dataHash(store.mergeAll(here, [third, old])), store.dataHash(merged));
+  assert.equal(store.saveLocal(merged), "saved");
+  store.sweepRetiredSettings(0);   // 값이 있는 항목은 정리하지 않는다
+  assert.deepEqual(plain(store.loadLocal().settings.uiFont), { v: "maruburi", _u: 9 });
+  assert.equal(localStorage.getItem("bible-ui-font"), null);
+  // 이 기기가 올리는 설정 파일에도 그대로 실린다(ADR-081 §7의 정리가 옮겨 담는 것도 이 파일이다)
+  const { files } = loadDriveFiles();
+  const settingsFile = files.ownFiles(store.loadLocal(), "A").find((f) => f.kind === "settings").data;
+  assert.deepEqual(plain(settingsFile.uiFont), { v: "maruburi", _u: 9 });
+  assert.deepEqual(plain(settingsFile.bodyFont), { v: "noto-sans", _u: 9 });
+});
+
 test("세례명은 동기화하는 설정이다 — 옛 키를 옮기고, 받은 식별자와 해제(빈 문자열)를 기기에 쓴다(ADR-041 §5, §8)", () => {
   const { store, localStorage } = load({ "bible-baptismal-saint": "2345e6" });
   store.migrateLegacyIfNeeded();

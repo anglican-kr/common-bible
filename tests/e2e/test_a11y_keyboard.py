@@ -173,16 +173,16 @@ def test_division_tab_redraw_keeps_keyboard_focus_on_the_pressed_tab(browser):
     구분 탭은 휴대폰에만 있다(큰 화면은 탭 없이 모든 묶음, ADR-099 §5). 키보드를 붙인 휴대폰 폭의 창이다."""
     ctx, page = _open(browser, "old_testament", viewport={"width": 390, "height": 844})
     try:
-        page.wait_for_selector("#division-tabs-slot .seg-tab.is-active", timeout=20_000)
-        page.locator("#division-tabs-slot .seg-tab", has_text="신약").focus()
+        page.wait_for_selector("#division-tabs-slot .top-tab.is-active", timeout=20_000)
+        page.locator("#division-tabs-slot .top-tab", has_text="신약").focus()
         page.keyboard.press("Enter")
         page.wait_for_url("**/new_testament")
-        page.wait_for_selector("#division-tabs-slot .seg-tab.is-active:has-text('신약')")
+        page.wait_for_selector("#division-tabs-slot .top-tab.is-active:has-text('신약')")
         assert _focus_key(page) == {"key": "div:new_testament", "visible": True}
         _mark_focused_for_redraw(page)
         page.keyboard.press("Enter")   # 지금 탭 — 같은 주소라 route() 만 다시 돈다
         page.wait_for_function("() => !document.querySelector('[data-probe=old]')")
-        page.wait_for_selector("#division-tabs-slot .seg-tab.is-active:has-text('신약')")
+        page.wait_for_selector("#division-tabs-slot .top-tab.is-active:has-text('신약')")
         assert _focus_key(page) == {"key": "div:new_testament", "visible": True}
     finally:
         ctx.close()

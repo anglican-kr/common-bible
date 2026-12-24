@@ -2766,6 +2766,103 @@ def test_go_line_for_a_date_opens_its_lectionary(desktop_context):
     page.wait_for_url("**/lectionary/2026-12-25**", timeout=10_000)
 
 
+def test_go_lines_for_a_canticle_name_come_after_the_book(mobile_context):
+    """「이사야」는 이사야서 다음에 이사야의 세 송가 줄이다. 송가 줄 끝은 「성시」이고 누르면 그 송가를 연다(ADR-091 §5, #1116)."""
+    page = mobile_context.new_page()
+    _type_in_page(page, "이사야")
+    page.wait_for_function("() => document.querySelectorAll('#search-inpage-panel a.search-go-row').length === 4", timeout=20_000)
+    lines = _go_lines(page, "#search-inpage-panel")
+    assert [l["label"] for l in lines] == ["이사야", "이사야 첫째 송가", "이사야 둘째 송가", "이사야 셋째 송가"], lines
+    assert [l["end"] for l in lines] == ["1장", "성시", "성시", "성시"], lines
+    assert [l["href"] for l in lines[1:]] == ["/cant/4", "/cant/5", "/cant/6"], lines
+    page.locator("#search-inpage-panel a.search-go-row", has_text="이사야 셋째 송가").click()
+    page.wait_for_url("**/cant/6", timeout=10_000)
+    page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
+
+
+def test_go_line_for_a_canticle_takes_other_spacings_and_names(mobile_context):
+    """띄어쓰기가 달라도(「즈가리야송가」), 옛 이름과 새 이름(「성모송가」, 「성모마리아송가」)으로도 그 송가 한 줄이다(ADR-091 §5)."""
+    page = mobile_context.new_page()
+    _type_in_page(page, "즈가리야송가")
+    row = page.locator('#search-inpage-panel a.search-go-row[href="/cant/11"]')
+    row.wait_for(timeout=20_000)
+    assert row.locator(".search-go-label").inner_text() == "즈가리야 송가"
+    for q in ("성모송가", "성모마리아송가"):
+        field = page.locator("#search-inpage-input")
+        field.fill("")
+        field.click()
+        page.keyboard.type(q)
+        page.wait_for_function(
+            "() => [...document.querySelectorAll('#search-inpage-panel a.search-go-row')].map((a) => a.getAttribute('href')).join() === '/cant/12'",
+            timeout=20_000)
+
+
+def test_go_lines_for_the_psalter_and_a_latin_name_in_the_popover(desktop_context):
+    """큰 화면의 팝오버에서 「전례시편 23편」은 「전례시편 23편」 줄이고 화살표와 Enter로 연다. 「Magnificat」은 12장의 송가 줄이다
+    (ADR-091 §5, #1116)."""
+    page = desktop_context.new_page()
+    page.goto(f"{BASE_URL}/")
+    wait_app_ready(page)
+    page.locator("#search-input").click()
+    page.wait_for_selector("#search-panel:not([hidden]) .search-book-row", timeout=10_000)
+    page.keyboard.type("Magnificat")
+    page.wait_for_function(
+        "() => [...document.querySelectorAll('#search-panel a.search-go-row')].map((a) => a.getAttribute('href')).join() === '/cant/12'",
+        timeout=20_000)
+    page.locator("#search-input").fill("")
+    page.keyboard.type("전례시편")
+    page.wait_for_function("() => document.querySelector('#search-panel a.search-go-row')?.getAttribute('href')?.startsWith('/lps/')", timeout=20_000)
+    first = _go_lines(page, "#search-panel")[0]
+    assert first["label"] == "전례시편" and first["href"] == "/lps/1" and first["end"] == "1편", first
+    page.locator("#search-input").fill("")
+    page.keyboard.type("전례시편 23편")
+    page.wait_for_function("() => document.querySelector('#search-panel a.search-go-row')?.getAttribute('href') === '/lps/23'", timeout=20_000)
+    assert _go_lines(page, "#search-panel")[0] == {"label": "전례시편 23편", "end": "성시", "href": "/lps/23"}
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    page.wait_for_url("**/lps/23", timeout=10_000)
+
+
+def test_delete_at_the_end_clears_the_header_field(desktop_context):
+    """큰 화면의 검색 창에서 커서가 글 끝에 있을 때 Delete를 누르면 검색어를 모두 지운다. 포커스는 검색 창에 남고 팝오버는 빈 입력의
+    모습이다. 커서가 가운데면 원래대로 한 글자만 지운다(ADR-091 §9, 사용자 결정 2026-12-24)."""
+    page = desktop_context.new_page()
+    page.goto(f"{BASE_URL}/")
+    wait_app_ready(page)
+    field = page.locator("#search-input")
+    field.click()
+    page.keyboard.type("이사야")
+    page.wait_for_selector("#search-panel a.search-go-row", timeout=20_000)
+    assert "Del" in page.locator("#search-panel .search-keys").inner_text()
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("Delete")
+    assert field.input_value() == "이사"
+    page.keyboard.press("End")
+    page.keyboard.press("Delete")
+    assert field.input_value() == ""
+    assert page.evaluate("document.activeElement.id") == "search-input"
+    page.wait_for_function("() => !document.querySelector('#search-panel a.search-go-row')", timeout=10_000)
+    assert page.locator("#search-panel:not([hidden]) .search-book-row").count() == 1
+    assert page.locator("#search-clear").is_hidden()
+
+
+def test_delete_at_the_end_clears_the_results_field_and_keeps_focus(mobile_context):
+    """휴대폰의 결과 화면에서 Delete(바깥 키보드)는 검색어를 지우고 최근 검색 화면으로 돌아가되, ⊗와 달리 포커스는 입력창에 남는다."""
+    page = mobile_context.new_page()
+    _type_in_page(page, "사랑")
+    page.keyboard.press("Enter")
+    page.wait_for_function("() => new URLSearchParams(location.search).get('q') === '사랑'", timeout=10_000)
+    page.wait_for_selector(".search-pick-btn", timeout=20_000)
+    page.locator("#search-inpage-input").click()
+    page.keyboard.press("End")
+    page.keyboard.press("Delete")
+    page.wait_for_function("() => !new URLSearchParams(location.search).get('q')", timeout=10_000)
+    page.wait_for_selector("#search-inpage-panel .search-book-row", timeout=10_000)
+    page.wait_for_function("() => document.activeElement?.id === 'search-inpage-input'", timeout=10_000)
+    assert page.locator("#search-inpage-input").input_value() == ""
+
+
 def test_go_lines_leave_out_a_date_that_does_not_exist(mobile_context):
     """없는 날짜(「2월 30일」)는 줄을 두지 않는다(ADR-091 §6)."""
     page = mobile_context.new_page()
