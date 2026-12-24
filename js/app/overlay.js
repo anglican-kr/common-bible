@@ -81,6 +81,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    *   named region, and a press outside it closes it. Asked at each open and when the mode is set again.
    * @property {(() => (HTMLElement | null)) | null} [anchor]  The popover hangs under this element (its right edge on the
    *   element's); without one, or when it is not on screen, where a floating panel's top stands.
+   * @property {import("../types.js").SidePanelDock | null} [dock]  The panel can stand on the left too (ADR-104): registered by
+   *   this, it gets its side (remembered on the device), the handle and its menu in its head, its opening buttons' side and
+   *   the width rules. Without it a right panel stays on the right.
    * @property {boolean} [overOthers]  As a popover it opens over an open right panel and leaves it open, instead of closing
    *   it as a right panel does (the 글자 popover, ADR-101 §6). Opening a right panel still closes it.
    * @property {(() => void) | null} [onLayoutChange]  Runs after the mode was set again on a crossing of either width, with
@@ -111,7 +114,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * `relayout` is set for a side panel (ADR-097): it sets the mode again when the window crosses a width.
    * `staysOnNavigate` keeps an open panel over the new screen when it says so (closeAllOverlays).
    * `place` puts an open popover under its anchor again (a resize). `overOthers` marks the 글자 popover (`sidePanel.overOthers`).
-   * @type {{ panel: HTMLElement, controller: { close: (opts?: { fromOutside?: boolean }) => void, readonly isOpen: boolean, readonly sideMode: SidePanelMode | null }, onNavigateAway: (() => void) | null, blocking: () => boolean, followsAudio: boolean, relayout: (() => void) | null, staysOnNavigate: (() => boolean) | null, place: (() => void) | null, overOthers: boolean }[]}
+   * `dock`, `side` and `openSeq` are a panel's registration to stand left too, the side it stands on, and when it was opened (ADR-104).
+   * @type {{ panel: HTMLElement, controller: { close: (opts?: { fromOutside?: boolean }) => void, readonly isOpen: boolean, readonly sideMode: SidePanelMode | null }, onNavigateAway: (() => void) | null, blocking: () => boolean, followsAudio: boolean, relayout: ((opts?: { animate?: boolean }) => void) | null, staysOnNavigate: (() => boolean) | null, place: (() => void) | null, overOthers: boolean, dock: import("../types.js").SidePanelDock | null, side: () => "left" | "right", openSeq: () => number }[]}
    */
   const _overlayRegistry = [];
 
@@ -184,6 +188,300 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     flushWhenClear();
   }
 
+  // ── Panels on the left and the right (ADR-104) ──
+  // A panel registered with `sidePanel.dock` stands where the reader put it, left or right, on a window two columns wide;
+  // one panel a side, both only where both fit beside the screen without moving it. The side is kept on the device.
+
+  /** @type {Record<string, "left" | "right"> | null} */
+  let _sides = null;
+  /** The sides the reader chose, read once from the device (`bible-panel-sides`); kept here too when storage is blocked. */
+  function sides() {
+    if (!_sides) _sides = window.appStorage?.loadPanelSides?.() ?? {};
+    return _sides;
+  }
+  let _openCounter = 0;
+
+  /** @param {SidePanelMode | null} mode  whether a panel in that mode stands in a column (not the tablet's popover) */
+  function takesColumn(mode) {
+    return !!mode && mode !== "popover";
+  }
+
+  /**
+   * The side a registered panel stands on now (ADR-104 §5, design §5 `sideOf`): left where the reader put it there, the
+   * window is two columns wide, and the PC's docked player does not hold the right column of a window too narrow for both.
+   * @param {string} id @returns {"left" | "right"}
+   */
+  function sideOf(id) {
+    if (!isLargeLayout() || !isTwoColumn()) return "right";
+    if (sides()[id] !== "left") return "right";
+    if (_playerDocked && !bothFit()) return "right";
+    return "left";
+  }
+
+  /** The open panels that stand in a column, first opened first. */
+  function columnEntries() {
+    return _overlayRegistry
+      .filter(({ panel, controller, relayout }) => relayout && panel.isConnected && controller.isOpen && takesColumn(controller.sideMode))
+      .sort((a, b) => a.openSeq() - b.openSeq());
+  }
+
+  /** Two panels that no longer fit wait for a dialog over them to close. */
+  let _fitPending = false;
+  /**
+   * Two panels on one side, or one a side where both no longer fit (a narrower window, a larger font, a wider screen): the
+   * one focus is in stays, else the one opened last, and the other closes without moving focus (ADR-104 §2). A dialog open
+   * over them holds the close back until it closes.
+   */
+  function enforceFit() {
+    const cols = columnEntries();
+    if (cols.length < 2) return;
+    if (cols[0].side() !== cols[1].side() && bothFit()) return;
+    if (_overlayRegistry.some((e) => e.panel.isConnected && e.controller.isOpen && e.blocking() && !cols.includes(e))) {
+      _fitPending = true;
+      return;
+    }
+    const active = document.activeElement;
+    const keep = cols.find((e) => active instanceof Node && e.panel.contains(active)) ?? cols[cols.length - 1];
+    for (const e of cols) if (e !== keep) e.controller.close({ fromOutside: true });
+  }
+  function retryFit() {
+    if (!_fitPending) return;
+    _fitPending = false;
+    refit();
+  }
+
+  /** Set every open panel's mode and side again, close one of two that no longer fit, and place the columns. */
+  function refit(animate = false) {
+    for (const entry of [..._overlayRegistry]) if (entry.relayout && entry.controller.isOpen && entry.panel.isConnected) entry.relayout();
+    enforceFit();
+    for (const entry of [..._overlayRegistry]) if (entry.dock && entry.controller.isOpen && entry.panel.isConnected) entry.relayout?.();
+    syncDockedRoot(animate);
+    updateDockRoot();
+  }
+
+  /** @type {string | null} */
+  let _dockLeftKey = null;
+  /**
+   * The root's `data-dock-left`: the registered panels that stand left now, so CSS puts their opening buttons on the left
+   * (ADR-104 §5). `panel-side:change` tells the title row to measure its ends again.
+   */
+  function updateDockRoot() {
+    const root = document.documentElement;
+    if (!root?.dataset) return;
+    const ids = [...new Set(_overlayRegistry.filter((e) => e.dock && e.panel.isConnected).map((e) => /** @type {import("../types.js").SidePanelDock} */ (e.dock).id))]
+      .filter((id) => sideOf(id) === "left");
+    const key = ids.join(" ");
+    if (key) root.dataset.dockLeft = key;
+    else delete root.dataset.dockLeft;
+    if (key === _dockLeftKey) return;
+    const first = _dockLeftKey === null;
+    _dockLeftKey = key;
+    if (!first) window.dispatchEvent?.(new CustomEvent("panel-side:change"));
+  }
+
+  /**
+   * The reader put a panel on a side (its menu, ADR-104 §4): kept on the device, the open panel moves there and closes the
+   * one standing there (and the other side's where both do not fit), and its buttons go to that side.
+   * @param {string} id @param {"left" | "right"} side
+   */
+  function setDockSide(id, side) {
+    const s = sides();
+    if ((s[id] ?? "right") === side) return;
+    s[id] = side;
+    window.appStorage?.savePanelSide?.(id, side);
+    // The buttons first: the tablet's popover hangs from the list button where it now stands.
+    updateDockRoot();
+    const entry = _overlayRegistry.find((e) => e.dock?.id === id && e.panel.isConnected && e.controller.isOpen);
+    if (!entry) return;
+    if (takesColumn(entry.controller.sideMode)) {
+      const next = sideOf(id);
+      const fit = bothFit();
+      for (const e of columnEntries()) if (e !== entry && (e.side() === next || !fit)) e.controller.close({ fromOutside: true });
+    }
+    entry.relayout?.({ animate: true });
+  }
+
+  /** @param {"left" | "right"} side @returns {string[]} the opening buttons' selectors that stand on that side */
+  function dockButtons(side) {
+    /** @type {string[]} */
+    const out = [];
+    for (const e of _overlayRegistry) {
+      const sel = e.dock?.buttons;
+      if (!sel || !e.panel.isConnected || out.includes(sel)) continue;
+      if (sideOf(/** @type {import("../types.js").SidePanelDock} */ (e.dock).id) === side) out.push(sel);
+    }
+    return out;
+  }
+
+  // ── Escape with two panels open (ADR-104 §10) ──
+  // Each panel's own Escape handler closes it while it is open; with one a side open, one Escape closes one: the one focus
+  // is in, else the one opened last. Chosen once at the start of the key (window, capture), before any handler closes one.
+  /** @type {HTMLElement | null} */
+  let _escChoice = null;
+  window.addEventListener?.("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const cols = columnEntries();
+    if (cols.length < 2) { _escChoice = null; return; }
+    const active = document.activeElement;
+    _escChoice = (cols.find((c) => active instanceof Node && c.panel.contains(active)) ?? cols[cols.length - 1]).panel;
+  }, true);
+  /** @param {HTMLElement} panel  whether this Escape is that panel's to close */
+  function escClaims(panel) {
+    return !_escChoice || _escChoice === panel;
+  }
+
+  // ── The handle and its menu (ADR-104 §4) ──
+  /** The menu open now and the panel its handle is in. @type {{ handle: HTMLButtonElement, panel: HTMLElement, dock: import("../types.js").SidePanelDock } | null} */
+  let _menuFor = null;
+  /** @type {HTMLElement | null} */
+  let _menu = null;
+  /** @type {((e: Event) => void) | null} */
+  let _menuOutside = null;
+
+  /** @param {import("../types.js").SidePanelDock} d @returns {HTMLButtonElement} */
+  function makeDockHandle(d) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "dock-handle";
+    btn.setAttribute("aria-label", `${d.name} 패널 자리`);
+    btn.setAttribute("aria-haspopup", "menu");
+    btn.setAttribute("aria-expanded", "false");
+    btn.hidden = true;
+    // The large player's handle (index.html #audio-sheet-move): six dots. Dragging it comes in stage 3.
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "2.6");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("fill", "none");
+    svg.appendChild(path);
+    btn.appendChild(svg);
+    btn.addEventListener("click", () => {
+      const panel = btn.closest?.(".side-panel");
+      if (!(panel instanceof HTMLElement)) return;
+      if (_menuFor?.handle === btn) closeDockMenu({ focusHandle: true });
+      else openDockMenu(btn, panel, d);
+    });
+    return btn;
+  }
+
+  /** The one side menu, made the first time. */
+  function dockMenu() {
+    if (_menu) return _menu;
+    const menu = document.createElement("div");
+    menu.setAttribute("role", "menu");
+    menu.hidden = true;
+    // The bookmark list's 「더 보기」 menu's look (title-action-menu): a check before the side it stands on now.
+    menu.className = "title-action-menu dock-menu";
+    for (const [side, label] of /** @type {const} */ ([["left", "왼쪽에 두기"], ["right", "오른쪽에 두기"]])) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "title-action-menu-item title-action-menu-item--sort dock-menu-item";
+      item.setAttribute("role", "menuitemradio");
+      item.dataset.side = side;
+      item.tabIndex = -1;
+      const ns = "http://www.w3.org/2000/svg";
+      const check = document.createElement("span");
+      check.className = "title-action-menu-check";
+      check.setAttribute("aria-hidden", "true");
+      const svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("fill", "none");
+      const path = document.createElementNS(ns, "path");
+      path.setAttribute("d", "M5 12.5 10 17.5 19 7");
+      path.setAttribute("stroke", "currentColor");
+      path.setAttribute("stroke-width", "1.7");
+      path.setAttribute("stroke-linecap", "round");
+      path.setAttribute("stroke-linejoin", "round");
+      svg.appendChild(path);
+      check.appendChild(svg);
+      item.appendChild(check);
+      const text = document.createElement("span");
+      text.className = "title-action-menu-label";
+      text.textContent = label;
+      item.appendChild(text);
+      item.addEventListener("click", () => pickDockSide(/** @type {"left" | "right"} */ (side)));
+      menu.appendChild(item);
+    }
+    menu.addEventListener("keydown", (e) => {
+      const items = /** @type {HTMLElement[]} */ ([...menu.querySelectorAll(".dock-menu-item")]);
+      const at = items.indexOf(/** @type {HTMLElement} */ (document.activeElement));
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        items[(at + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+      } else if (e.key === "Home" || e.key === "End") {
+        e.preventDefault();
+        items[e.key === "Home" ? 0 : items.length - 1]?.focus();
+      } else if (e.key === "Escape") {
+        // The menu only: the panel under it stays open (the handlers that close it listen on the document).
+        e.preventDefault();
+        e.stopPropagation();
+        closeDockMenu({ focusHandle: true });
+      } else if (e.key === "Tab") {
+        closeDockMenu();
+      }
+    });
+    document.body.appendChild(menu);
+    _menu = menu;
+    return menu;
+  }
+
+  /** @param {HTMLButtonElement} handle @param {HTMLElement} panel @param {import("../types.js").SidePanelDock} d */
+  function openDockMenu(handle, panel, d) {
+    closeDockMenu();
+    const menu = dockMenu();
+    const current = sideOf(d.id);
+    for (const item of menu.querySelectorAll(".dock-menu-item")) {
+      item.setAttribute("aria-checked", String(/** @type {HTMLElement} */ (item).dataset.side === current));
+    }
+    menu.setAttribute("aria-label", `${d.name} 패널 자리`);
+    const r = handle.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    menu.hidden = false;
+    const w = menu.offsetWidth;
+    menu.style.top = `${Math.round(r.bottom + 4)}px`;
+    menu.style.left = `${Math.round(Math.max(POPOVER_EDGE, Math.min(r.left, vw - POPOVER_EDGE - w)))}px`;
+    _menuFor = { handle, panel, dock: d };
+    handle.setAttribute("aria-expanded", "true");
+    /** @type {HTMLElement | null} */ (menu.querySelector(`.dock-menu-item[data-side="${current}"]`))?.focus();
+    // A press outside closes it; focus goes back to the handle only when it was in the menu (ADR-097 §9).
+    _menuOutside = (e) => {
+      const t = e.target;
+      if (t instanceof Node && (menu.contains(t) || handle.contains(t))) return;
+      const hadFocus = menu.contains(document.activeElement);
+      closeDockMenu();
+      if (hadFocus) requestAnimationFrame(() => { if (document.activeElement === document.body) handle.focus(); });
+    };
+    document.addEventListener("pointerdown", _menuOutside, true);
+  }
+
+  /** @param {{ focusHandle?: boolean }} [opts] */
+  function closeDockMenu({ focusHandle = false } = {}) {
+    if (!_menuFor) return;
+    const { handle } = _menuFor;
+    _menuFor = null;
+    if (_menu) _menu.hidden = true;
+    handle.setAttribute("aria-expanded", "false");
+    if (_menuOutside) { document.removeEventListener("pointerdown", _menuOutside, true); _menuOutside = null; }
+    if (focusHandle && !handle.hidden) handle.focus();
+  }
+
+  /** @param {"left" | "right"} side */
+  function pickDockSide(side) {
+    const at = _menuFor;
+    if (!at) return;
+    closeDockMenu({ focusHandle: true });
+    if (sideOf(at.dock.id) === side) return;
+    setDockSide(at.dock.id, side);
+    // Focus stays on the handle: the panel is the same element, moved (ADR-104 §10).
+    if (!at.handle.hidden) at.handle.focus();
+    window.announce?.(`${at.dock.name} 패널을 ${side === "left" ? "왼쪽" : "오른쪽"}에 두었습니다`);
+  }
+
   /**
    * Build a controller for a single overlay. Returns stable `open`/`close`
    * handles plus an `isOpen` getter; both are idempotent (re-`open` while open
@@ -220,6 +518,16 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     const _sheetAriaModal = panel.getAttribute("aria-modal");
     /** @type {SidePanelMode | null} */
     let _sideMode = null;
+    const dock = sidePanel?.dock ?? null;
+    /** The side it stands on while it has a mode (ADR-104 §2): "left" only docked, or as the tablet's popover of a panel
+     * placed left (then the side its button is on). @type {"left" | "right"} */
+    let _side = "right";
+    /** When it was opened, against the other panels: where two no longer fit, the one opened first closes (ADR-104 §2). */
+    let _openSeq = 0;
+    /** The handle in its head that opens the side menu (ADR-104 §4), made at its first open. @type {HTMLButtonElement | null} */
+    let _handle = null;
+    /** The side the panel stands on for its mode now (ADR-104 §5). */
+    const sideNow = () => (dock && (_sideMode === "dock" || _sideMode === "popover") ? sideOf(dock.id) : "right");
 
     // A swipe on the scrim never scrolls the page behind it (_containTouchScroll).
     if (scrim) _containTouchScroll(scrim);
@@ -274,6 +582,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       const clear = () => {
         panel.style.removeProperty("--popover-top");
         panel.style.removeProperty("--popover-right");
+        panel.style.removeProperty("--popover-left");
       };
       if (_sideMode !== "popover") { clear(); return; }
       const anchor = sidePanel?.anchor?.() ?? null;
@@ -293,7 +602,14 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       top = Math.max(barH, top);
       const vw = document.documentElement.clientWidth || window.innerWidth;
       panel.style.setProperty("--popover-top", `${Math.round(top)}px`);
-      panel.style.setProperty("--popover-right", `${Math.max(POPOVER_EDGE, Math.round(vw - r.right))}px`);
+      // A panel placed left hangs from the left end of its button there (ADR-104 §5), the right one from the right end.
+      if (_side === "left") {
+        panel.style.removeProperty("--popover-right");
+        panel.style.setProperty("--popover-left", `${Math.max(POPOVER_EDGE, Math.round(r.left))}px`);
+      } else {
+        panel.style.removeProperty("--popover-left");
+        panel.style.setProperty("--popover-right", `${Math.max(POPOVER_EDGE, Math.round(vw - r.right))}px`);
+      }
     }
 
     /** The background a blocking open makes inert: the caller's, or for a covering right panel the sheets' list. */
@@ -320,6 +636,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       if (!sidePanel) return;
       if (_sideMode) {
         panel.dataset.sideMode = _sideMode;
+        panel.dataset.sideAt = _side;
         if (_sideMode === "cover") {
           panel.setAttribute("role", "dialog");
           panel.setAttribute("aria-modal", "true");
@@ -329,10 +646,45 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
         }
       } else {
         delete panel.dataset.sideMode;
+        delete panel.dataset.sideAt;
         if (_sheetRole) panel.setAttribute("role", _sheetRole); else panel.removeAttribute("role");
         if (_sheetAriaModal) panel.setAttribute("aria-modal", _sheetAriaModal); else panel.removeAttribute("aria-modal");
       }
       syncDockedRoot(animate);
+      syncHandle();
+    }
+
+    /**
+     * The handle in the head (ADR-104 §4): made at the first open, shown only where the panel can stand on either side — two
+     * columns, docked or the tablet's popover, and not while the PC's docked player holds the right column of a window too
+     * narrow for both (§8).
+     */
+    function syncHandle() {
+      if (!dock?.head) return;
+      if (!_handle) {
+        const head = dock.head();
+        if (!head) return;
+        _handle = makeDockHandle(dock);
+        head.prepend(_handle);
+      }
+      const can = _open && (_sideMode === "dock" || _sideMode === "popover") && isTwoColumn() && !(_playerDocked && !bothFit());
+      _handle.hidden = !can;
+      if (!can && _menuFor?.handle === _handle) closeDockMenu();
+    }
+
+    /** A docked panel sliding out keeps the place it stood at (ADR-104 §10): the column's variables go as it leaves. */
+    function pinLeavingPlace() {
+      if (_sideMode !== "dock" || typeof panel.style?.setProperty !== "function") return;
+      const r = panel.getBoundingClientRect();
+      const off = _side === "left" ? r.left : (document.documentElement.clientWidth || window.innerWidth) - r.right;
+      panel.style.setProperty(_side === "left" ? "left" : "right", `${off}px`);
+      panel.style.setProperty("--side-panel-off", `${off}px`);
+    }
+    function unpinPlace() {
+      if (typeof panel.style?.removeProperty !== "function") return;
+      panel.style.removeProperty("left");
+      panel.style.removeProperty("right");
+      panel.style.removeProperty("--side-panel-off");
     }
 
     /**
@@ -351,21 +703,32 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       if (sidePanel) {
         panel.classList?.remove(SIDE_CLOSING, SIDE_INSTANT);
         panel.inert = false;
+        unpinPlace();
       }
       _sideMode = sidePanel ? sidePanelMode(sidePanel) : null;
+      _side = sideNow();
+      _openSeq = ++_openCounter;
       _modal = _sideMode ? _sideMode === "cover" : typeof modal === "function" ? modal() : modal;
+
       // One right panel at a time (ADR-097 §3): opening one closes another that is open, a docked one too. The large
       // layout's player is not one of them: it floats over the screen, or on the PC stands above the panel on the same
       // right edge (ADR-100 §6), so neither closes the other.
       // The 글자 popover opens over it instead (`overOthers`, ADR-101 §6), closing only another popover: two would hang from
       // neighbouring buttons of the title row (one opened from the keyboard, with no press outside the other).
+      // One panel a side (ADR-104 §2): a panel that takes a column closes the one on its side, and the other side's too where
+      // the window does not hold both. Popovers and panels close each other as before.
       if (_sideMode) {
         const over = _sideMode === "popover" && !!sidePanel?.overOthers;
+        const column = takesColumn(_sideMode);
+        const fit = column && bothFit();
         for (const entry of _overlayRegistry) {
+          if (entry.controller === controller || !entry.controller.isOpen || !entry.relayout) continue;
+          const other = entry.controller.sideMode;
+          const shut = over ? other === "popover" : !column || other === "popover" || entry.side() === _side || !fit;
           // The 글자 popover closes as a press outside would: focus already on what opened this one (a chip pressed from
-          // the keyboard) stays there, so this one does not take the 글자 button as where focus returns.
-          if (entry.controller !== controller && entry.controller.isOpen && entry.relayout
-            && (!over || entry.controller.sideMode === "popover")) entry.controller.close(entry.overOthers ? { fromOutside: true } : undefined);
+          // the keyboard) stays there, so this one does not take the 글자 button as where focus returns. A panel this one
+          // replaces leaves focus where it is too: this one takes it next frame.
+          if (shut) entry.controller.close(entry.overOthers || (column && takesColumn(other)) ? { fromOutside: true } : undefined);
         }
       }
       // One layer at a time: a blocking overlay closes any open non-blocking one first. The small layout's drop-down
@@ -386,6 +749,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
         }
       }
 
+      // After the layers above closed (the small layout's calendar hands focus to what this one returns to). A panel this one
+      // replaced on its side closed without moving focus (`fromOutside`), so focus is still on what opened this one.
       _returnTarget =
         explicitReturn !== undefined
           ? explicitReturn
@@ -497,7 +862,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       // Several queries change at one resize (and a turn changes the orientation alone): only a new mode does anything.
       // Becoming the small layout the panel is its sheet again first (no mode, the markup's role, `modal`); the caller's
       // hook then decides whether it stays as the sheet, closes or becomes a screen.
-      if (next === _sideMode) { placePopover(); return; }
+      // A panel placed left changes its side alone when the window comes to hold both sides or no longer does, or the player
+      // docks or leaves (ADR-104 §8), or the reader picks the other side (`animate`, its menu, §4).
+      const nextSide = dock && (next === "dock" || next === "popover") ? sideOf(dock.id) : "right";
+      if (next === _sideMode && nextSide === _side) { placePopover(); syncHandle(); return; }
+      const sideOnly = next === _sideMode;
       const wasModal = _modal;
       // A popover comes in its own way (it grows where it hangs): the new mode's entry would play on a change of
       // `animation-name`, which a resize must not show (ADR-097 §11). Cleared by the next open or close.
@@ -505,11 +874,13 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       else if (animate) panel.classList?.remove(SIDE_INSTANT);
       // Pinned, the popover becomes the panel where it stands (ADR-097 §11): it moves from its place to the panel's instead
       // of the panel sliding in from the window's edge as another window would.
-      const pinnedFrom = animate && _sideMode === "popover" && (next === "dock" || next === "float") && !reducedMotion()
-        && typeof panel.animate === "function" ? panel.getBoundingClientRect() : null;
+      // Moved to the other side from its menu, it goes from where it stood to its new place the same way (ADR-104 §11).
+      const pinnedFrom = animate && ((_sideMode === "popover" && (next === "dock" || next === "float")) || (sideOnly && next === "dock"))
+        && !reducedMotion() && typeof panel.animate === "function" ? panel.getBoundingClientRect() : null;
       // Free what the old mode blocked before the mode (and with it the inert list) changes.
       if (wasModal) setBlocking(false);
       _sideMode = next;
+      _side = nextSide;
       _modal = next ? next === "cover" : typeof modal === "function" ? modal() : modal;
       markSideMode(animate);
       placePopover();
@@ -528,7 +899,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
         const target = resolveInitialFocus() ?? panel;
         if (typeof target.focus === "function") target.focus();
       }
-      sidePanel.onLayoutChange?.();
+      if (!sideOnly) sidePanel.onLayoutChange?.();
     }
 
     /**
@@ -554,7 +925,10 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       detachOutside();
       // A close plays the mode's own exit: a resize's instant switch is over.
       if (sidePanel) panel.classList?.remove(SIDE_INSTANT);
-      // The panel leaves the second column now, so the screen moves back to the whole width while the panel slides out.
+      // The panel leaves the second column now, so the screen moves back to the whole width while the panel slides out. It
+      // slides out from where it stood, though another panel keeps the second column and its places change (ADR-104 §10).
+      if (leavingSide) pinLeavingPlace();
+      if (_menuFor?.panel === panel) closeDockMenu();
       if (sidePanel) syncDockedRoot(true);
 
       if (onClose) onClose();
@@ -581,7 +955,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       const finalizeHide = () => {
         if (mySeq !== _seq) return;
         panel.hidden = true;
-        if (sidePanel) panel.inert = false;
+        if (sidePanel) { panel.inert = false; unpinPlace(); }
       };
       if (closeTransition) {
         closeTransition(panel, finalizeHide);
@@ -597,6 +971,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       }
       // 기다리는 일이 있으면 이 닫기가 끝난 뒤에 본다. 같은 누름으로 다른 창을 바로 열었으면 그 창이 닫힐 때까지 기다린다
       if (_whenClear.length) Promise.resolve().then(flushWhenClear);
+      // Two panels that no longer fit waited for a dialog over them to close (ADR-104 §2): one of them closes now.
+      if (_fitPending) Promise.resolve().then(retryFit);
     }
 
     const controller = {
@@ -610,9 +986,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     // Per-open-rebuilt overlays push a fresh instance each time; closeAllOverlays
     // prunes detached panels (ADR-034 PR5b).
     _overlayRegistry.push({
-      panel, controller, onNavigateAway, blocking: () => _modal, followsAudio, relayout: sidePanel ? () => relayout() : null, staysOnNavigate,
+      panel, controller, onNavigateAway, blocking: () => _modal, followsAudio, relayout: sidePanel ? (o) => relayout(o) : null, staysOnNavigate,
       place: sidePanel ? placePopover : null, overOthers: !!sidePanel?.overOthers,
+      dock, side: () => _side, openSeq: () => _openSeq,
     });
+    if (dock) updateDockRoot();
     return controller;
   }
 
@@ -664,12 +1042,15 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   /** @type {Animation[]} */
   let _asideAnims = [];
 
-  /** Whether something stands in the right column now. */
-  function asideNow() {
-    return _overlayRegistry.some(({ panel, controller, relayout }) => {
-      const mode = controller.sideMode;
-      return relayout && panel.isConnected && !!mode && mode !== "popover";
-    }) || (_playerDocked && isTwoColumn());
+  /** Whether something stands in the left and the right column now (ADR-104 §9). */
+  function asideSides() {
+    let left = false;
+    let right = _playerDocked && isTwoColumn();
+    for (const entry of columnEntries()) {
+      if (entry.side() === "left") left = true;
+      else right = true;
+    }
+    return { left, right };
   }
 
   /**
@@ -692,33 +1073,44 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   /** @param {boolean} [animate] */
   function syncDockedRoot(animate = false) {
     const root = document.documentElement;
-    const aside = asideNow();
-    const asideChanged = root.classList.contains("side-aside") !== aside;
+    const { left: asideLeft, right: aside } = asideSides();
+    const asideChanged = root.classList.contains("side-aside") !== aside || root.classList.contains("side-aside-left") !== asideLeft;
     const narrowing = asideChanged && animate && !reducedMotion() && typeof Element.prototype.animate === "function"
       ? /** @type {HTMLElement[]} */ ([...document.querySelectorAll(NARROWED)]).filter((el) => el.getClientRects().length > 0)
       : [];
-    // Where each right end is seen now, partway through the last move when the panel was reopened or swapped during it.
-    const rightFrom = narrowing.map((el) => getComputedStyle(el).right);
+    // Where each end is seen now, partway through the last move when the panel was reopened or swapped during it.
+    const endsFrom = narrowing.map((el) => { const cs = getComputedStyle(el); return { right: cs.right, left: cs.left }; });
     if (asideChanged || !animate) {
       for (const a of _asideAnims) a.cancel();
       _asideAnims = [];
     }
     syncDockedColumns(animate);
-    // After the two columns' places: the picker's right end reads the docked panel's left edge from them.
+    // After the two columns' places: the picker's ends read the docked panels' edges from them.
     root.classList.toggle("side-aside", aside);
-    const { duration, easing } = sideMotion(aside ? "in" : "out");
+    root.classList.toggle("side-aside-left", asideLeft);
+    const any = aside || asideLeft;
+    const { duration, easing } = sideMotion(any ? "in" : "out");
     const moves = narrowing.map((el, i) => {
-      const to = getComputedStyle(el).right;
-      return Math.abs(parseFloat(rightFrom[i]) - parseFloat(to)) < 1 ? null : { el, from: rightFrom[i], to };
+      const cs = getComputedStyle(el);
+      const from = endsFrom[i];
+      const dr = Math.abs(parseFloat(from.right) - parseFloat(cs.right)) >= 1;
+      const dl = Math.abs(parseFloat(from.left) - parseFloat(cs.left)) >= 1;
+      if (!dr && !dl) return null;
+      /** @type {Keyframe} */ const a = {};
+      /** @type {Keyframe} */ const b = {};
+      if (dr) { a.right = from.right; b.right = cs.right; }
+      if (dl) { a.left = from.left; b.left = cs.left; }
+      return { el, a, b, widens: parseFloat(cs.right) + parseFloat(cs.left) < parseFloat(from.right) + parseFloat(from.left) };
     }).filter((m) => m !== null);
-    const widening = !aside && moves.length > 0;
+    // Widening, the wide count would squeeze the cells at the start: counted at the end.
+    const widening = moves.some((m) => m.widens);
     // Narrowing, the new count fits at once; nothing to say when the picker stays as wide as it was.
-    if (asideChanged || aside) announceAside(widening);
-    for (const { el, from, to } of moves) {
-      const anim = el.animate([{ right: from }, { right: to }], { duration, easing });
+    if (asideChanged || any) announceAside(widening);
+    for (const { el, a, b } of moves) {
+      const anim = el.animate([a, b], { duration, easing });
       _asideAnims.push(anim);
       anim.addEventListener("finish", () => {
-        _asideAnims = _asideAnims.filter((a) => a !== anim);
+        _asideAnims = _asideAnims.filter((x) => x !== anim);
         if (widening && !_asideAnims.length) announceAside();
       });
     }
@@ -733,16 +1125,20 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     // at the top where it was (routing.js `holdReadingPlace`). Their move is horizontal only, so this works under it.
     const wraps = root.classList.contains("side-docked") !== docked;
     if (wraps) window.dispatchEvent?.(new Event("layout:before-change"));
-    if (root.classList.contains("side-docked") === docked) {
-      // Already beside the screen: a resize or another panel only places the two again, without a move.
-      if (docked) placeTwoColumns();
-      return;
-    }
     const moving = animate && !reducedMotion() && typeof Element.prototype.animate === "function"
       ? /** @type {HTMLElement[]} */ ([...document.querySelectorAll(SHIFTED)]).filter((el) => el.getClientRects().length > 0)
       : [];
     // Where each is seen now, partway through the last move when the panel was reopened or swapped during it.
     const from = moving.map((el) => el.getBoundingClientRect().left);
+    if (root.classList.contains("side-docked") === docked) {
+      // Already beside the screen: a resize or another panel on the same side only places the two again, without a move. A
+      // panel on the other side, where both sides do not fit, or one moved there from its menu, moves the screen across in
+      // the panel's time and curve (ADR-104 §11).
+      if (!docked) return;
+      placeTwoColumns();
+      if (moving.length) shiftFrom(moving, from, "in");
+      return;
+    }
     for (const a of _shiftAnims) a.cancel();
     _shiftAnims = [];
     // Placed before the class goes on. Going off on a close, the places stay: the panel slides out from where it stood. Going
@@ -755,10 +1151,21 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     else _clearPlacesTimer = setTimeout(() => { if (!root.classList.contains("side-docked")) clearTwoColumnPlaces(); }, sideMotion("out").duration + 100);
     root.classList.toggle("side-docked", docked);
     window.dispatchEvent?.(new Event("layout:change"));
-    if (!moving.length) return;
-    const { duration, easing } = sideMotion(docked ? "in" : "out");
+    if (moving.length) shiftFrom(moving, from, docked ? "in" : "out");
+  }
+
+  /**
+   * Move the screen from where each element was seen to where it stands now (FLIP). Elements that did not move are left.
+   * @param {HTMLElement[]} moving @param {number[]} from @param {"in" | "out"} dir
+   */
+  function shiftFrom(moving, from, dir) {
+    const dxs = moving.map((el, i) => from[i] - el.getBoundingClientRect().left);
+    if (dxs.every((dx) => Math.abs(dx) < 1)) return;
+    for (const a of _shiftAnims) a.cancel();
+    _shiftAnims = [];
+    const { duration, easing } = sideMotion(dir);
     moving.forEach((el, i) => {
-      const dx = from[i] - el.getBoundingClientRect().left;
+      const dx = dxs[i];
       if (Math.abs(dx) < 1) return;
       // None of them has a transform of its own on the large layout (the small layout's drop-down pushes the screen down
       // with one), so the move replaces nothing; a replacing transform also runs on the compositor.
@@ -768,9 +1175,10 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     });
   }
 
-  /** The least space between the screen's column and the panel beside it (ADR-097 §4). */
-  const TWO_COLUMN_GAP = 40;
-  const TWO_COLUMN_VARS = ["--two-col-left", "--two-col-right", "--two-col-panel-right", "--two-col-panel-edge"];
+  /** The space between the screen's column and the panel beside it (ADR-104 §3, `--space-4`). */
+  const TWO_COLUMN_GAP = 16;
+  const TWO_COLUMN_VARS = ["--two-col-left", "--two-col-right", "--two-col-panel-right", "--two-col-panel-edge", "--two-col-panel-left",
+    "--two-col-panel-left-edge"];
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let _clearPlacesTimer;
   function clearTwoColumnPlaces() {
@@ -778,52 +1186,98 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   }
 
   /**
-   * Where the screen and the docked panel stand (ADR-097 §4), set as the root's `--two-col-*` (css/style.css). The screen's
-   * own width (its `max-width`: the 44rem reading column, the home's or the month table's) decides, with the window's:
-   * - "still": the margin beside the centred screen holds the panel, its 12px from the window's edge and the least gap. The
-   *   screen does not move; the panel stands at the window's right edge.
-   * - "bundle": it does not, but the screen, the gap and the panel together fit the window with the panel's 12px on both
-   *   sides: the three stand in the middle as one, the screen's left margin as wide as the panel's right one.
-   * - "beside": not even those fit (a wide screen, a large font): the screen fills what is left beside the panel at the
-   *   window's edge, in its middle.
+   * Where the screen and the docked panels stand (ADR-097 §4, ADR-104 §3), from the window's width, the screen's own width
+   * (its `max-width`: the 44rem reading column, the home's or the month table's), the panel's width, its gap from the
+   * window's edge and its gap from the screen. Each panel stands that gap beside the screen:
+   * - "still": the margin beside the centred screen holds the panel and both gaps. The screen does not move. Both sides fit
+   *   only here.
+   * - "bundle": it does not, but the screen, the gap and one panel fit the window with the edge's gap on both sides: the three
+   *   stand in the middle as one, the screen's margin as wide as the panel's on the other side.
+   * - "beside": not even those fit (a wide screen, a large font): the panel stands at the window's edge and the screen fills
+   *   what is left beside it, in its middle.
+   * Both sides asked where they do not fit (a dialog holds back the close, ADR-104 §2) stand as "still" would, over the screen.
+   * Distances of the panels are from their window edge.
+   * @param {{ vw: number, width: number, panelW: number, edge: number, gap: number, left: boolean, right: boolean }} o
+   * @returns {import("../types.js").TwoColumnPlaces | null}
    */
-  function placeTwoColumns() {
+  function twoColumnPlaces({ vw, width, panelW, edge, gap, left, right }) {
+    if (!left && !right) return null;
+    const centred = (vw - width) / 2;
+    if (centred >= panelW + gap + edge || (left && right)) {
+      const off = Math.max(edge, centred - gap - panelW);
+      return { mode: "still", colLeft: centred, colWidth: width, leftPanel: left ? off : null, rightPanel: right ? off : null };
+    }
+    const m = (vw - width - gap - panelW) / 2;
+    if (m >= edge) {
+      return right ? { mode: "bundle", colLeft: m, colWidth: width, leftPanel: null, rightPanel: m }
+        : { mode: "bundle", colLeft: m + panelW + gap, colWidth: width, leftPanel: m, rightPanel: null };
+    }
+    const room = vw - panelW - edge - gap;
+    const w = Math.min(width, room);
+    const inRoom = Math.max(0, (room - w) / 2);
+    return right ? { mode: "beside", colLeft: inRoom, colWidth: w, leftPanel: null, rightPanel: edge }
+      : { mode: "beside", colLeft: panelW + edge + gap + inRoom, colWidth: w, leftPanel: edge, rightPanel: null };
+  }
+
+  /** The widths the two columns are placed from, or null without the screen. */
+  function columnMetrics() {
     const root = document.documentElement;
     const app = typeof document.getElementById === "function" ? document.getElementById("app") : null;
-    const entry = _overlayRegistry.find(({ panel, controller, relayout }) =>
-      relayout && controller.isOpen && panel.isConnected && panel.dataset.sideMode === "dock");
-    // The PC's docked player stands where a right panel does, with or without one under it (ADR-100 §6): the same width.
-    if (!app || (!entry && !_playerDocked) || typeof root.style?.setProperty !== "function") return;
-    const vw = root.clientWidth;
+    if (!app || typeof getComputedStyle !== "function") return null;
+    const vw = root.clientWidth || window.innerWidth;
     const rootStyle = getComputedStyle(root);
-    const edge = parseFloat(rootStyle.getPropertyValue("--side-panel-gap")) || 12;
+    const read = (/** @type {string} */ n) => (typeof rootStyle.getPropertyValue === "function" ? rootStyle.getPropertyValue(n).trim() : "");
+    const edge = parseFloat(read("--side-panel-gap")) || 12;
     // The panel's width in CSS (rem, so it follows the font size), as wide as the window allows. Always this, not the shown
     // panel's box: the panel is placed before it shows, and its rounded `offsetWidth` (401 for 400.5px) placed again a frame
     // later narrowed the screen by half a pixel, enough to wrap a line anew under the reader.
-    const raw = rootStyle.getPropertyValue("--side-panel-w").trim();
+    const raw = read("--side-panel-w");
     const fromCss = raw.endsWith("rem") ? parseFloat(raw) * (parseFloat(rootStyle.fontSize) || 16) : parseFloat(raw);
     const panelW = Math.min(Number.isFinite(fromCss) ? fromCss : 400, vw - 2 * edge);
     const maxW = parseFloat(getComputedStyle(app).maxWidth);
     const width = Number.isFinite(maxW) ? Math.min(maxW, vw) : vw;
-    const centred = (vw - width) / 2;
-    const bundle = (vw - width - TWO_COLUMN_GAP - panelW) / 2;
-    let mode, left, panelRight;
-    if (centred >= panelW + edge + TWO_COLUMN_GAP) {
-      mode = "still"; left = centred; panelRight = edge;
-    } else if (bundle >= edge) {
-      mode = "bundle"; left = bundle; panelRight = bundle;
-    } else {
-      // The old second column: the panel's space (its width, the edge and 16px to the screen) is taken off the window.
-      const room = vw - panelW - edge - 16;
-      mode = "beside"; left = Math.max(0, (room - width) / 2); panelRight = edge;
+    return { vw, width, panelW, edge };
+  }
+
+  /** Whether a panel on each side fits beside the screen without moving it (ADR-104 §3). */
+  function bothFit() {
+    if (!isLargeLayout() || !isTwoColumn()) return false;
+    const m = columnMetrics();
+    return !!m && (m.vw - m.width) / 2 >= m.panelW + TWO_COLUMN_GAP + m.edge;
+  }
+
+  /** Set the places as the root's `--two-col-*` (css/style.css) and `data-two-col`. */
+  function placeTwoColumns() {
+    const root = document.documentElement;
+    if (typeof root.style?.setProperty !== "function") return;
+    let left = false;
+    let right = _playerDocked && isTwoColumn();
+    for (const entry of columnEntries()) {
+      if (entry.controller.sideMode !== "dock") continue;
+      if (entry.side() === "left") left = true;
+      else right = true;
     }
-    const shown = Math.min(width, vw - left - (mode === "beside" ? panelW + edge + 16 : 0));
+    const m = columnMetrics();
+    const p = m && twoColumnPlaces({ ...m, gap: TWO_COLUMN_GAP, left, right });
+    if (!m || !p) return;
     const set = (/** @type {string} */ name, /** @type {number} */ v) => root.style.setProperty(name, `${Math.round(v * 100) / 100}px`);
-    set("--two-col-left", left);
-    set("--two-col-right", vw - left - shown);
-    set("--two-col-panel-right", panelRight);
-    set("--two-col-panel-edge", panelRight + panelW);
-    root.dataset.twoCol = mode;
+    set("--two-col-left", p.colLeft);
+    set("--two-col-right", m.vw - p.colLeft - p.colWidth);
+    if (p.rightPanel !== null) {
+      set("--two-col-panel-right", p.rightPanel);
+      set("--two-col-panel-edge", p.rightPanel + m.panelW);
+    } else {
+      root.style.removeProperty("--two-col-panel-right");
+      root.style.removeProperty("--two-col-panel-edge");
+    }
+    if (p.leftPanel !== null) {
+      set("--two-col-panel-left", p.leftPanel);
+      set("--two-col-panel-left-edge", p.leftPanel + m.panelW);
+    } else {
+      root.style.removeProperty("--two-col-panel-left");
+      root.style.removeProperty("--two-col-panel-left-edge");
+    }
+    root.dataset.twoCol = p.mode;
   }
 
   function reducedMotion() {
@@ -896,26 +1350,32 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   function setPlayerDocked(on) {
     if (_playerDocked === on) return;
     _playerDocked = on;
+    // A panel placed left goes under the player on a window too narrow for both, and back when it leaves (ADR-104 §8).
+    for (const entry of [..._overlayRegistry]) if (entry.dock && entry.controller.isOpen && entry.panel.isConnected) entry.relayout?.();
+    enforceFit();
     syncDockedRoot(true);
+    updateDockRoot();
   }
 
   // Crossing either width sets the open right panel's mode again (ADR-097 §6): rotating an iPad (820 ↔ 1180px) or resizing
   // a window keeps the panel open with what is in it.
   if (typeof window.matchMedia === "function") {
     // At once: the screen changed its width already (ADR-097 §11).
-    const relayoutAll = () => {
-      for (const entry of [..._overlayRegistry]) if (entry.relayout && entry.controller.isOpen) entry.relayout();
-      syncDockedRoot(false);
-    };
+    // Two panels that no longer fit close one (ADR-104 §2); a panel placed left goes right below two columns and back.
+    const relayoutAll = () => refit(false);
     // Between those widths the window, the screen's own width (another screen drawn under a panel kept open, its `max-width`
     // set by what it holds) and the font size still move the two columns' places, at once. Not a ResizeObserver: with both
     // margins fixed a wider `max-width` leaves the screen's box as it was, and it would see nothing.
     // The chapter picker beside the right column counts its columns again for the new width (ADR-099 §3).
+    // A narrower window, a larger font or a wider screen may no longer hold a panel on each side, or a panel placed left
+    // beside the PC's docked player (ADR-104 §2, §8).
     const replace = () => {
       const classes = document.documentElement.classList;
-      if (classes?.contains("side-docked")) placeTwoColumns();
+      if (columnEntries().length > 1 || (_playerDocked && _overlayRegistry.some((e) => e.dock && e.controller.isOpen))) refit(false);
+      else if (classes?.contains("side-docked")) placeTwoColumns();
+      updateDockRoot();
       cancelAsideMove();
-      if (classes?.contains("side-aside")) announceAside();
+      if (classes?.contains("side-aside") || classes?.contains("side-aside-left")) announceAside();
     };
     window.addEventListener?.("resize", replace);
     window.addEventListener?.("font-size:change", replace);
@@ -1130,7 +1590,10 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     confirmRow.addEventListener?.("change", (e) => orderConfirmButtons(e.matches));
   }
 
-  return { createOverlay, closeAllOverlays, whenNoOverlayOpen, anyOverlayOpen, anyOverlayShown, attachSheetDrag, attachSheetResize, setPlayerDocked };
+  return {
+    createOverlay, closeAllOverlays, whenNoOverlayOpen, anyOverlayOpen, anyOverlayShown, attachSheetDrag, attachSheetResize, setPlayerDocked,
+    dockSide: sideOf, setDockSide, dockButtons, escClaims, twoColumnPlaces,
+  };
 })();
 
 // ESM module marker (ADR-019). No runtime effect; signals TypeScript that

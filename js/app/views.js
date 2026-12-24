@@ -329,7 +329,8 @@ function syncPickerChips(picker) {
 }
 
 /**
- * 오른쪽 열이 열린 동안(뿌리의 `side-aside`, overlay.js) 큰 화면의 격자 칸 수를 좁아진 폭에 들어가는 만큼으로 적는다(ADR-099 §3, 이슈 #1078).
+ * 오른쪽 열이나 왼쪽 열이 열린 동안(뿌리의 `side-aside`, `side-aside-left`, overlay.js) 큰 화면의 격자 칸 수를 좁아진 폭에 들어가는 만큼으로
+ * 적는다(ADR-099 §3, 이슈 #1078, ADR-104 §9).
  * 칸(`--pick-cell`)과 틈으로 몇 칸이 들어가는지 세어 6칸부터 그 창의 칸 수(CSS의 12칸이나 20칸)까지로 둔다. 패널의 폭은 이미 새 폭이어야 한다
  * (overlay.js가 오른쪽 끝을 옮기기 전에 알린다). 칸이 바뀌는 것은 그 한 번이고, 오른쪽 끝이 옮겨 가는 동안에는 바뀌지 않는다.
  * 오른쪽 열이 닫혀 있거나 휴대폰이면 적은 값을 지워 CSS의 칸 수로 돌아간다.
@@ -337,7 +338,8 @@ function syncPickerChips(picker) {
  */
 function fitPickerColumns(panel, large) {
   panel.style?.removeProperty?.("--pick-cols");
-  if (!large || !document.documentElement?.classList?.contains("side-aside")) return;
+  const rootClasses = document.documentElement?.classList;
+  if (!large || !(rootClasses?.contains("side-aside") || rootClasses?.contains("side-aside-left"))) return;
   const style = getComputedStyle(panel);
   const most = parseInt(style.getPropertyValue("--pick-cols"), 10);
   const cellRaw = style.getPropertyValue("--pick-cell").trim();
@@ -934,7 +936,7 @@ function applyTitleCompactness() {
     _titleResizeObs.observe($title.parentElement ?? $title);
     // The cells themselves change width without the window changing: a web font arriving after the first
     // measure, the font-size setting, a tab's weight when the destination changes.
-    for (const cell of [$title, document.getElementById("header-nav"), document.getElementById("header-end")]) {
+    for (const cell of [$title, document.getElementById("header-start"), document.getElementById("header-end")]) {
       if (cell) _titleResizeObs.observe(cell);
     }
     // On a phone the title row keeps its size when a web font arrives late, so the observer above does not see it — and
@@ -1227,8 +1229,17 @@ function pickerNaturalWidth(picker) {
 }
 
 /** The title row's ends (ADR-097 §2): what stands at its left and right edges, out of the middle's flow. */
-const TITLE_START = ":scope > :is(.title-back-btn, .title-start)";
-const TITLE_END = ":scope > :is(.title-type-btn, .title-bookmark-btn, .title-actions, .lect-bar-end, .bm-select-allbtn, .title-end)";
+const TITLE_START_BASE = [".title-back-btn", ".title-start"];
+const TITLE_END_BASE = [".title-type-btn", ".title-bookmark-btn", ".title-actions", ".lect-bar-end", ".bm-select-allbtn", ".title-end"];
+/**
+ * The title row's two ends. A panel placed on the left takes its opening button to the left end (ADR-104 §5,
+ * `appOverlay.dockButtons`). @param {"start" | "end"} end @returns {string}
+ */
+function titleEndSelector(end) {
+  const left = window.appOverlay?.dockButtons?.("left") ?? [];
+  const list = end === "start" ? [...TITLE_START_BASE, ...left] : TITLE_END_BASE.filter((s) => !left.includes(s));
+  return `:scope > :is(${list.join(", ")})`;
+}
 
 /**
  * Fit the large layout's top bar and title row (ADR-097 §1, §2, ADR-043 §8).
@@ -1247,7 +1258,7 @@ function fitTopBar(bar, barStyle) {
   // The top bar: each side cell gets half of what the search field leaves.
   bar.classList.remove("tight");
   const side = () => (bar.clientWidth - widthOf("search-bar")) / 2 - gap;
-  if (Math.max(widthOf("header-nav"), widthOf("header-end")) > side() + 0.5) bar.classList.add("tight");
+  if (Math.max(widthOf("header-start"), widthOf("header-end")) > side() + 0.5) bar.classList.add("tight");
   syncTabTitles(bar);
   $title.classList.remove("compact");
   // The home and the book list have no title row (ADR-097 §2): their heading is only for screen readers, not fitted.
@@ -1269,6 +1280,8 @@ function fitTopBar(bar, barStyle) {
     return far ? far - near : 0;
   };
   // A hidden 「오늘」 (ADR-084 §1) is counted as drawn, so the middle keeps its room and length on every day.
+  const TITLE_START = titleEndSelector("start");
+  const TITLE_END = titleEndSelector("end");
   const titleSide = Math.max(endWidth(TITLE_START, false), endWidth(TITLE_END, true) + hiddenTodayWidth());
   const sideGap = titleSide ? parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.5 : 0;
   $title.style.setProperty("--title-side", `${Math.ceil(titleSide + sideGap)}px`);
@@ -1366,6 +1379,8 @@ function commitBookListTitle() {
   // 상단 바의 것과 `book-list-view`를 거둔다(routing.js)
   $title.appendChild(buildBookmarkHeaderBtn());
   document.getElementById("header-list-slot")?.replaceChildren(buildBookmarkHeaderBtn());
+  // 북마크 패널을 왼쪽에 두면 상단 바 왼쪽 칸(주 내비게이션 뒤)의 것이 보인다(ADR-104 §5). CSS가 둘 가운데 하나를 감춘다
+  document.getElementById("header-list-slot-start")?.replaceChildren(buildBookmarkHeaderBtn());
   document.documentElement.classList.add("book-list-view");
   hideAudioBar();
 }
@@ -2856,6 +2871,15 @@ const appViewsRouting = {
 window.appViewsRouting = appViewsRouting;
 
 window.setTitle = setTitle;
+// A panel placed on the other side takes its opening button there (ADR-104 §5): the title row measures its ends again, and
+// focus on the book list's button that just hid goes to the one now shown.
+window.addEventListener("panel-side:change", () => {
+  applyTitleCompactness();
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active.classList.contains("title-bookmark-btn") && !active.getClientRects().length) {
+    window.visibleBookmarkListBtn?.()?.focus();
+  }
+});
 window.applyTitleCompactness = applyTitleCompactness;   // audio-player.js — the headphone button joins the title row's left end
 window.setTitleWithChapterPicker = setTitleWithChapterPicker;
 window.refreshChapterSteps = refreshChapterSteps;   // routing.js — a synced 외경 setting changes the ‹ › targets (ADR-099 §2)

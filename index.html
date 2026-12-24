@@ -132,21 +132,26 @@
            남는다. 코드의 차례는 상단 바, 제목 줄이다(스크린 리더와 Tab). 탭의 동작은 탭 바와 같다. tabbar.js가 같은 클릭 처리기를 단다(성서는
            enterHomeTab, 캘린더는 enterCalendarTab). 아이콘은 탭 바의 글리프를 가리킨다(<use>, 그림은 #tab-bar에 한 벌만 있다).
            글자가 숨는 좁은 폭에서는 views.js의 fitTopBar가 탭에 title을 단다. -->
-      <nav id="header-nav" aria-label="주 내비게이션">
-        <!-- ADR-090 §1, ADR-096 §6: 홈, 성서, 캘린더 -->
-        <a id="header-home" class="header-nav-link" href="/" data-nav="home">
-          <svg viewBox="3.55 3.80 16.91 16.91" fill="none" stroke="currentColor" stroke-width="1.27" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#tab-glyph-home"/></svg>
-          <span class="header-nav-label">홈</span>
-        </a>
-        <a id="header-bible" class="header-nav-link" href="/old_testament" data-nav="bible">
-          <svg viewBox="2.73 2.98 18.55 18.55" fill="none" stroke="currentColor" stroke-width="1.39" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#tab-glyph-bible"/></svg>
-          <span class="header-nav-label">성서</span>
-        </a>
-        <a id="header-calendar" class="header-nav-link" href="/calendar" data-nav="calendar">
-          <svg viewBox="3.00 2.75 18.00 18.00" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#tab-glyph-calendar"/></svg>
-          <span class="header-nav-label">캘린더</span>
-        </a>
-      </nav>
+      <!-- ADR-104 §5: 북마크 패널을 왼쪽에 두면 성서 목록의 북마크 목록 단추가 주 내비게이션 뒤(#header-list-slot-start)로 온다.
+           내비게이션 영역 밖이라 묶는 칸을 따로 둔다. 휴대폰에서는 칸이 없는 것처럼 보인다(display: contents) -->
+      <div id="header-start">
+        <nav id="header-nav" aria-label="주 내비게이션">
+          <!-- ADR-090 §1, ADR-096 §6: 홈, 성서, 캘린더 -->
+          <a id="header-home" class="header-nav-link" href="/" data-nav="home">
+            <svg viewBox="3.55 3.80 16.91 16.91" fill="none" stroke="currentColor" stroke-width="1.27" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#tab-glyph-home"/></svg>
+            <span class="header-nav-label">홈</span>
+          </a>
+          <a id="header-bible" class="header-nav-link" href="/old_testament" data-nav="bible">
+            <svg viewBox="2.73 2.98 18.55 18.55" fill="none" stroke="currentColor" stroke-width="1.39" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#tab-glyph-bible"/></svg>
+            <span class="header-nav-label">성서</span>
+          </a>
+          <a id="header-calendar" class="header-nav-link" href="/calendar" data-nav="calendar">
+            <svg viewBox="3.00 2.75 18.00 18.00" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#tab-glyph-calendar"/></svg>
+            <span class="header-nav-label">캘린더</span>
+          </a>
+        </nav>
+        <span id="header-list-slot-start"></span>
+      </div>
       <div id="header-actions">
           <!-- ADR-091 §1: 검색 창 안에는 돋보기, 입력 칸, 지우기만 둔다. 아래의 패널(#search-panel)은 포커스가 있는 동안 열린다(search.js) -->
           <div id="search-bar" role="search" data-clear-hidden="true">
