@@ -396,6 +396,46 @@ def test_시각은_이름_옆에_있고_스위치는_이름_줄에_있다(browse
         ctx.close()
 
 
+# 스위치가 있는 줄마다 스위치의 세로 가운데와 이름(글자)의 세로 가운데의 차이, 줄의 높이
+_SWITCH_ROWS = """() => [...document.querySelectorAll('.settings-view .settings-row')].filter((r) => r.querySelector('.switch') && r.getClientRects().length)
+  .map((r) => { const sw = r.querySelector('.switch').getBoundingClientRect();
+    const name = r.querySelector('.settings-label label') || r.querySelector('.settings-label');
+    const range = document.createRange(); range.selectNodeContents(name); const t = range.getClientRects()[0];
+    return { name: name.textContent.trim(), sunset: r.matches('.sunset-row'), offline: r.matches('.offline-row'),
+             caption: r.querySelector('.settings-toggle-caption')?.textContent ?? '', h: r.getBoundingClientRect().height,
+             off: (sw.top + sw.bottom) / 2 - (t.top + t.bottom) / 2 }; })"""
+
+
+@pytest.mark.parametrize(("width", "font", "on"), [
+    (402, 16, True), (402, 16, False), (402, 24, True), (402, 24, False),
+    (320, 16, True), (320, 16, False), (320, 24, True), (320, 24, False),
+], ids=lambda v: str(v))
+def test_저녁기도_줄의_스위치는_다른_줄처럼_이름과_세로_가운데가_맞다(browser, width, font, on):
+    """「해 질 때 저녁기도」와 「오프라인 저장」 줄(이름 옆의 글이 이름 아래로 내려갈 수 있는 줄)의 스위치는 다른 스위치 줄과 같이 이름의
+    세로 가운데에 있다. 시각이 이름 아래로 내려가도 스위치는 이름 줄에 있다. 한 줄일 때 줄의 높이는 다른 줄과 같다(2026-12-24 아이폰 보고, #1105)."""
+    ctx = _place_context(browser, viewport={"width": width, "height": 900})
+    try:
+        page = ctx.new_page()
+        page.add_init_script(f"try {{ localStorage.setItem('bible-font-size', '{font}') }} catch (e) {{}}")
+        if on:
+            _set_place(page)
+        _open_settings(page)
+        assert page.locator(SWITCH).is_checked() is on
+        rows = page.evaluate(_SWITCH_ROWS)
+        sunset = next(r for r in rows if r["sunset"])
+        offline = next(r for r in rows if r["offline"])
+        plain = [r for r in rows if not r["sunset"] and not r["offline"]]
+        reference = sorted(r["off"] for r in plain)[len(plain) // 2]
+        for row in (sunset, offline):
+            assert abs(row["off"] - reference) <= 0.6, (row, reference)
+        # 시각이 이름 옆 한 줄이면 줄의 높이도 같은 글자 크기의 다른 한 줄짜리 줄과 같다
+        single = [r["h"] for r in plain if r["h"] <= min(p["h"] for p in plain) + 1]
+        if sunset["h"] <= max(single) + 1:
+            assert abs(sunset["h"] - min(single)) <= 1, (sunset, single)
+    finally:
+        ctx.close()
+
+
 def test_켜면_그날_해_지는_시각을_보인다(browser):
     ctx = _place_context(browser)
     try:
@@ -594,6 +634,14 @@ def test_큰_화면의_설정_패널에서도_알림_창이_뜬다(browser):
         page.locator(NOTICE).wait_for(state="hidden")
         assert switch.evaluate("(e) => e === document.activeElement")
         assert switch.is_checked() is False
+        # Esc 한 번은 알림 창만 닫는다. 설정 패널은 열린 채이고 포커스는 스위치로 돌아온다
+        panel.locator(".sunset-row .switch").click()
+        page.locator(NOTICE).wait_for(state="visible", timeout=20_000)
+        page.keyboard.press("Escape")
+        page.locator(NOTICE).wait_for(state="hidden")
+        page.wait_for_timeout(300)
+        assert panel.is_visible()
+        assert switch.evaluate("(e) => e === document.activeElement")
     finally:
         ctx.close()
 
@@ -675,6 +723,26 @@ def test_위치를_받는_동안_설정_화면을_다시_열면_새_줄에서_�
         page.evaluate("() => window.__failGeo()")
         _assert_notice(page, UNAVAILABLE)
         _close_notice(page)
+    finally:
+        ctx.close()
+
+
+def test_알림_창이_열린_동안_줄을_다시_그려도_닫으면_새_스위치로_돌아온다(browser):
+    """알림 창이 열린 동안 설정을 다시 그리면(동기화가 바꾼 설정) 창을 연 스위치는 문서에서 빠진다. 닫으면 지금 보이는 줄의 스위치로
+    포커스가 간다(#1105 리뷰)."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        page.add_init_script(_fail_with(3))
+        _open_settings(page)
+        _toggle(page)
+        _assert_notice(page, UNAVAILABLE)
+        old = page.locator(SWITCH).evaluate_handle("(e) => e")
+        page.evaluate("() => window.rebuildDriveSyncSection()")
+        page.wait_for_function("(e) => !e.isConnected", arg=old, timeout=5_000)
+        page.locator("#bm-confirm-ok").click()
+        page.locator(NOTICE).wait_for(state="hidden")
+        page.wait_for_function(f"() => document.activeElement === document.querySelector(\"{SWITCH}\")")
     finally:
         ctx.close()
 

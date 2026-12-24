@@ -820,7 +820,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
   /**
    * The 「해 질 때 저녁기도」 switch row and its ⓘ description (ADR-074 §3). Turning it on asks for the location once and
-   * keeps it on this device only (§4); turning it off removes it. The caption under the row tells when today's evening
+   * keeps it on this device only (§4); turning it off removes it. The caption beside the name tells when today's evening
    * prayer opens. An open lectionary screen is not redrawn: the time only picks the tab a screen opens with (ADR-066 §3).
    * @returns {HTMLElement[]}
    */
@@ -879,11 +879,13 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         show();
         showSunsetRows();
         const notice = sunsetFailNotice(err);
-        const shown = [..._sunsetRows].find((r) => r.row.isConnected && r.row.getClientRects().length > 0);
+        const onScreen = () => [..._sunsetRows].find((r) => r.row.isConnected && r.row.getClientRects().length > 0);
+        const shown = onScreen();
         const otherDialog = [...document.querySelectorAll("[aria-modal='true']")].some((d) =>
           d instanceof HTMLElement && !d.hidden && d.getClientRects().length > 0 && !(shown && d.contains(shown.row)));
         if (shown && !otherDialog && window.appBookmark?.openNoticeModal) {
-          window.appBookmark.openNoticeModal({ ...notice, returnTo: shown.input });
+          // Focus goes back to the switch of the row on screen at close: a sync change may redraw the rows meanwhile
+          window.appBookmark.openNoticeModal({ ...notice, returnTo: () => onScreen()?.input ?? null });
         } else {
           announce(notice.title);
         }
