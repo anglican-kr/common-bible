@@ -543,7 +543,9 @@ const REF_POINT = `(?:${REF_NUM}\\s*:\\s*)?${REF_VERSE}`;
 const REF_RANGE = `${REF_POINT}(?:${REF_DASH}${REF_POINT})?`;
 const REF_VERSES = `${REF_NUM}\\s*:\\s*${REF_VERSE}(?:${REF_DASH}${REF_POINT})?(?:\\s*,\\s*${REF_RANGE})*`;
 const REF_CHAPTERS = `${REF_NUM}(?:\\s*,\\s*${REF_NUM})*`;
-const REF_RE = new RegExp(`^([가-힣a-zA-Z0-9\\s]+?)\\s*(${REF_VERSES}|${REF_CHAPTERS})\\s*$`);
+// A chapter-only reference may end with 「장」 or 「편」 (「전례시편 23편」, 「창세 12장」, ADR-091 §5): match[2] is the
+// verses form, match[3] the chapters form.
+const REF_RE = new RegExp(`^([가-힣a-zA-Z0-9\\s]+?)\\s*(?:(${REF_VERSES})|(${REF_CHAPTERS})\\s*[장편]?)\\s*$`);
 // The end of a range that runs to the end of its chapter: the largest number an address takes (the highest verse
 // number is 176). The chapter view clips it to the chapter's last verse. js/app/search.js verseRefTargets reads it too.
 const REF_CHAPTER_END = 999;
@@ -726,7 +728,7 @@ function tryVerseRef(query) {
   const bookId = lookupBook(match[1]);
   if (!bookId) return null;
 
-  const parts = refParts(match[2]);
+  const parts = refParts(match[2] ?? match[3]);
   const m = /** @type {SearchMeta} */ (meta);
   return parts && { bookId, bookNameKo: m.books[bookId].ko, parts: parts.map((p) => withChapterTitle(bookId, p)) };
 }

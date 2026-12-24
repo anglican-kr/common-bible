@@ -1017,6 +1017,8 @@ export interface BookEntry {
   has_prologue: boolean;
   /** 송가(`cant`)만: 장 번호마다 송가 이름(「6」: 「이사야 셋째 송가」). 데이터 ADR-039 「`books.json` · 송가」, ADR-047 §5. */
   titles?: { [chapter: string]: string };
+  /** 송가(`cant`)만: 장 번호마다 라틴어 이름(「12」: 「Magnificat」). 검색의 「바로 가기」가 읽는다(ADR-091 §5). */
+  titles_la?: { [chapter: string]: string };
 }
 
 export type BooksData = ReadonlyArray<BookEntry>;

@@ -1341,6 +1341,45 @@ function pageWindow(current, total, span) {
   }
   return out;
 }
+
+/**
+ * 송가의 다른 이름, 장 번호마다(ADR-091 §5). 장 번호는 송가의 주소라, 데이터에서 이름이나 보이는 차례가 바뀌어도 그대로다.
+ * 12장은 #1108이 「성모송가」를 「성모 마리아 송가」로 바꾼다. 두 이름을 모두 두어 데이터가 어느 쪽이든 둘 다로 찾는다.
+ * @type {{ [chapter: string]: string[] }}
+ */
+const CANTICLE_ALIASES = { 12: ["성모송가", "성모 마리아 송가"] };
+
+/** @param {string} s */
+const goFlat = (s) => s.replace(/\s/g, "");
+/** Latin names compared without case, spaces or punctuation: "Te Deum" ≡ "tedeum". @param {string} s */
+const goLatin = (s) => s.toLowerCase().replace(/[^a-z]/g, "");
+
+/**
+ * 검색어가 이름을 가리키는 송가의 장 번호, 장 번호 차례(ADR-091 §5). 한국어 이름과 다른 이름은 공백을 빼고 검색어가 들어 있으면,
+ * 라틴어 이름은 대소문자, 공백, 쉼표를 가리지 않고 앞부분이 같으면 맞는다. 두 글자보다 짧으면 찾지 않는다.
+ * @param {string} query
+ * @param {{ [chapter: string]: string } | undefined} titles  books.json `cant.titles`
+ * @param {{ [chapter: string]: string } | undefined} titlesLa  books.json `cant.titles_la`
+ * @returns {number[]}
+ */
+function goCanticles(query, titles, titlesLa) {
+  const flat = goFlat(query);
+  if (Array.from(flat).length < 2) return [];
+  const latin = /^[a-z\s,.'-]+$/i.test(query.trim()) ? goLatin(query) : "";
+  /** @type {Set<string>} */
+  const chapters = new Set(Object.keys(titles || {}));
+  for (const k of Object.keys(titlesLa || {})) chapters.add(k);
+  return [...chapters]
+    .filter((ch) => {
+      const names = [titles?.[ch], ...(Object.hasOwn(CANTICLE_ALIASES, ch) ? CANTICLE_ALIASES[ch] : [])];
+      if (names.some((n) => typeof n === "string" && goFlat(n).includes(flat))) return true;
+      const la = titlesLa?.[ch];
+      return latin.length >= 2 && typeof la === "string" && goLatin(la).startsWith(latin);
+    })
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0)
+    .sort((a, b) => a - b);
+}
 // ── END SEARCH_GO ──
 
 /**
@@ -2594,7 +2633,7 @@ function bookGoOf(bookListHref, book, reading, lastRead) {
 }
 
 /**
- * The 「바로 가기」 lines of `query` (ADR-091 §5): dates, then chapters and verses, then books, then lectionary days, five
+ * The 「바로 가기」 lines of `query` (ADR-091 §5): dates, then chapters and verses, then books, then 송가, then lectionary days, five
  * at most. The dates are read here (§6); the rest comes from the worker (`suggestFor`). Ends that need the liturgical
  * engine are filled later (`fillGoLines`).
  * @param {string} query
@@ -2643,6 +2682,21 @@ async function goLinesFor(query) {
       books.push({ kind: "book", label: book.name_ko, ...bookGoOf(bookListHref, book, reading, lastRead) });
     }
   }
+  /** @type {GoLine[]} */
+  const canticles = [];
+  // 송가의 이름(ADR-091 §5). 구절 표기이면 두지 않는다. 메타 파일을 받지 못해 워커의 답이 없어도 이름은 앱의 책 목록에서 찾는다
+  if (!(sug && sug.refMatch)) {
+    /** @type {BooksData} */
+    const all = await window.loadBooks().catch(() => /** @type {BooksData} */ ([]));
+    const cant = all.find((b) => b.id === "cant");
+    if (cant) {
+      for (const chapter of goCanticles(query, cant.titles, cant.titles_la)) {
+        const label = cant.titles?.[String(chapter)];
+        if (!label || chapter > cant.chapter_count) continue;
+        canticles.push({ kind: "book", label, href: `/cant/${chapter}`, end: "성시" });
+      }
+    }
+  }
   const items = sug && sug.lectionary && Array.isArray(sug.lectionary.items) ? sug.lectionary.items : [];
   for (const item of items.slice(0, GO_LIMIT)) {
     lect.push({
@@ -2650,7 +2704,7 @@ async function goLinesFor(query) {
       end: fixedDateText(item.obs.date) || "", item,
     });
   }
-  return [...dates, ...refs, ...books, ...lect].slice(0, GO_LIMIT);
+  return [...dates, ...refs, ...books, ...canticles, ...lect].slice(0, GO_LIMIT);
 }
 
 /**
