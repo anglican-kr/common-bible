@@ -8901,12 +8901,19 @@ body.bm-select-active .bm-select-allbtn { display: inline-flex; }
   opacity: 0.4;
   cursor: not-allowed;
 }
+/* The side menu's row for the side the panel stands on (ADR-104 §4): it stays in place, dimmed as a disabled row is, and takes
+   focus (WAI-ARIA APG) but no press. Only its words are dimmed: dimming the row would dim the focus background with it, and
+   the focused row could not be seen (WCAG 2.4.7). */
+.title-action-menu-item[aria-disabled="true"] { cursor: not-allowed; }
+.title-action-menu-item[aria-disabled="true"] .title-action-menu-label { opacity: 0.4; }
 
+.title-action-menu-item[aria-disabled="true"]:not(:focus-visible):active,
 .title-action-menu-item:disabled:active {
   background: none;
 }
 
 @media (hover: hover) {
+  .title-action-menu-item[aria-disabled="true"]:not(:focus-visible):hover,
   .title-action-menu-item:disabled:hover {
     background: none;
   }
@@ -11124,6 +11131,8 @@ body.bm-select-active .bm-reading-folder a {
 /* The side menu: the bookmark list's 「더 보기」 menu (.title-action-menu), hung under the handle (its place set in script). */
 .title-action-menu.dock-menu {
   position: fixed;
+  /* It hangs at the body's end, whose font is the text's (`--font-body`): a menu is the interface's (DESIGN.md §3). */
+  font-family: var(--font-ui);
   right: auto;
   min-width: 11rem;
   z-index: 30;
