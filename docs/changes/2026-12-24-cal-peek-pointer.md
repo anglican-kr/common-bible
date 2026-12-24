@@ -1,7 +1,7 @@
 ---
 date: 2026-12-24
 branch: fix/cal-peek-1129
-pr:
+pr: 1132
 title: "fix: 월간 표의 미리 보기 창이 덮은 옆 칸으로 옮길 수 있게"
 ---
 
