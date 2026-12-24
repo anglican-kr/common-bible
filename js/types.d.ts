@@ -1912,6 +1912,9 @@ export interface AppDropPanel {
 
 // 왼쪽에도 둘 수 있는 큰 화면의 패널(ADR-104 §12). `id`는 자리를 기억하는 키, `name`은 손잡이와 알림의 이름, `buttons`는 여는 단추의 선택자,
 // `head`는 손잡이를 맨 앞에 넣을 패널의 머리다.
+// 큰 화면 패널의 기억한 자리(ADR-106 §8). 쪽만이거나 그 쪽의 위나 아래 칸이다.
+export type PanelPlace = "left" | "right" | "left-top" | "left-bottom" | "right-top" | "right-bottom";
+
 export interface SidePanelDock {
   id: string;
   name: string;
@@ -2039,8 +2042,8 @@ export interface AppStorage {
   // 태블릿의 북마크 목록을 핀으로 고정했는지(`bible-bookmark-pinned`, ADR-097 §7). 기기마다, 동기화하지 않는다.
   loadBookmarkPinned: () => boolean;
   // 큰 화면의 패널마다 왼쪽에 둘지 오른쪽에 둘지(`bible-panel-sides`, ADR-104 §6). 기기마다, 동기화하지 않는다.
-  loadPanelSides: () => Record<string, "left" | "right">;
-  savePanelSide: (id: string, side: "left" | "right") => void;
+  loadPanelSides: () => Record<string, PanelPlace>;
+  savePanelSide: (id: string, side: PanelPlace) => void;
   saveBookmarkPinned: (on: boolean) => void;
 
   // Search history

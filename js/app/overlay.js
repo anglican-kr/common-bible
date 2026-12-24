@@ -193,6 +193,275 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     flushWhenClear();
   }
 
+  // ── Two panels a side, in a top and a bottom cell (ADR-106) ──
+  // Which open panel stands in which cell and which closes is decided here alone, from what stands where now and what
+  // happened (an open, a close, a move from the menu, a change of the window). Pure: no DOM, so the unit tests run it.
+
+  /** @typedef {"left" | "right"} DockSide */
+  /** @typedef {"top" | "bottom"} DockPos */
+  /** @typedef {"full" | "top" | "bottom"} DockCell */
+  /**
+   * @typedef {Object} DockItem  What stands in a column, or is about to.
+   * @property {string} id
+   * @property {string} place  what the device remembers: "left" | "right" (a side only) | "left-top" | … (a cell)
+   * @property {number} seq  when it was opened (`openSeq`)
+   * @property {boolean} [pinned]  the PC's docked player: never closed by these rules, and it decides the gathered column
+   * @property {boolean} [rightOnly]  a column panel without `dock` (the search's book choice): the right side only
+   * @property {DockSide | null} [side]  where it stands now (null for the one being opened)
+   * @property {DockCell | null} [cell]
+   */
+  /**
+   * @typedef {Object} DockState
+   * @property {DockItem[]} items  everything standing in a column, with the one an "open" event names among them
+   * @property {0 | 1 | 2} columns  the columns shown: none (under two columns), one (both sides do not fit), two
+   * @property {DockSide | null} [gather]  the side the one column stands on, as last decided
+   * @property {string | null} [focusId]  the item focus is in
+   * @property {{ type: "open" | "close" | "move" | "refit", id?: string, to?: string }} event
+   */
+  /**
+   * @typedef {Object} DockResult
+   * @property {{ id: string, side: DockSide, cell: DockCell }[]} items  where each item left open stands
+   * @property {string[]} close  the items to close
+   * @property {DockSide | null} gather
+   * @property {Record<string, string>} places  what the device remembers anew
+   */
+
+  /** @param {string | undefined} place @returns {{ side: DockSide, pos: DockPos | null }} */
+  function parsePlace(place) {
+    const [side, pos] = String(place ?? "right").split("-");
+    return { side: side === "left" ? "left" : "right", pos: pos === "top" || pos === "bottom" ? pos : null };
+  }
+  /** @param {DockItem} it @returns {DockSide} the side it is remembered on (the book choice: the right) */
+  const memSideOf = (it) => (it.rightOnly ? "right" : parsePlace(it.place).side);
+  /** @param {DockPos} p @returns {DockPos} */
+  const otherPos = (p) => (p === "top" ? "bottom" : "top");
+
+  /**
+   * Two meeting in one column (ADR-106 §2): a remembered cell first; the same cell wanted, the one remembered on that side,
+   * then the one opened first; neither with a cell, the player on top, else the one opened first.
+   * @param {DockItem} a @param {DockItem} b @param {DockSide} side @returns {[DockItem, DockItem]} top, bottom
+   */
+  function pairCells(a, b, side) {
+    const pa = parsePlace(a.place).pos;
+    const pb = parsePlace(b.place).pos;
+    const first = a.seq <= b.seq ? a : b;
+    if (pa && pb && pa === pb) {
+      const homeA = memSideOf(a) === side;
+      const homeB = memSideOf(b) === side;
+      const win = homeA !== homeB ? (homeA ? a : b) : first;
+      const lose = win === a ? b : a;
+      return pa === "top" ? [win, lose] : [lose, win];
+    }
+    if (pa) return pa === "top" ? [a, b] : [b, a];
+    if (pb) return pb === "top" ? [b, a] : [a, b];
+    if (a.pinned !== b.pinned) return a.pinned ? [a, b] : [b, a];
+    return first === a ? [a, b] : [b, a];
+  }
+
+  /**
+   * The cell a panel opened into a full column takes, and so closes the one in it (ADR-106 §4): its remembered cell, or the
+   * cell of the column's first-opened panel; the player's cell never.
+   * @param {DockItem} incoming @param {DockItem[]} col  the two standing there @returns {DockItem} the one to close
+   */
+  function displaced(incoming, col) {
+    const want = parsePlace(incoming.place).pos;
+    const closable = col.filter((c) => !c.pinned);
+    if (want) {
+      const at = col.find((c) => c.cell === want);
+      if (at && !at.pinned) return at;
+    }
+    return [...closable].sort((a, b) => a.seq - b.seq)[0];
+  }
+
+  /**
+   * Where everything stands after `state.event` (ADR-106 §2-§6, design §15.4).
+   * @param {DockState} state @returns {DockResult}
+   */
+  function arrangeDock(state) {
+    const { columns, event } = state;
+    /** @type {string[]} */
+    const close = [];
+    /** @type {Record<string, string>} */
+    const places = {};
+    /** @type {DockItem[]} */
+    let items = state.items.map((it) => ({ ...it }));
+    const target = items.find((it) => it.id === event.id) ?? null;
+    if (event.type === "close") items = items.filter((it) => it.id !== event.id);
+    const opening = event.type === "open" ? target : null;
+    const shut = (/** @type {DockItem} */ it) => { close.push(it.id); items = items.filter((x) => x !== it); };
+    const put = (/** @type {DockItem} */ it, /** @type {DockSide} */ side, /** @type {DockCell} */ cell) => { it.side = side; it.cell = cell; };
+    /** Two standing in one column, in distinct cells. */
+    const together = (/** @type {DockItem} */ a, /** @type {DockItem} */ b) =>
+      !!a.side && a.side === b.side && (a.cell === "top" || a.cell === "bottom") && (b.cell === "top" || b.cell === "bottom") && a.cell !== b.cell;
+    /** Lay a column of up to two: alone the whole column; a pair already together keeps its cells, else meets by §2. */
+    const layColumn = (/** @type {DockItem[]} */ col, /** @type {DockSide} */ side) => {
+      if (col.length === 1) put(col[0], side, "full");
+      else if (col.length === 2) {
+        const [a, b] = col;
+        if (together(a, b)) { put(a, side, /** @type {DockCell} */ (a.cell)); put(b, side, /** @type {DockCell} */ (b.cell)); }
+        else { const [top, bottom] = pairCells(a, b, side); put(top, side, "top"); put(bottom, side, "bottom"); }
+      }
+    };
+    /** The side the one column must stand on: the right while the book choice is open, else the docked player's. */
+    const forced = () => {
+      if (items.some((it) => it.rightOnly)) return /** @type {DockSide} */ ("right");
+      const pinned = items.find((it) => it.pinned);
+      return pinned ? memSideOf(pinned) : null;
+    };
+    const firstOf = (/** @type {DockItem[]} */ list) => [...list].sort((a, b) => a.seq - b.seq)[0];
+    /** @type {DockSide | null} */
+    let gather = null;
+
+    if (columns === 0) {
+      // Under two columns (ADR-104 §7): one panel, and the PC's docked player above it on the right (ADR-100 §6).
+      const rest = items.filter((it) => !it.pinned);
+      if (rest.length > 1) {
+        const keep = opening && !opening.pinned ? opening
+          : rest.find((it) => it.id === state.focusId) ?? [...rest].sort((a, b) => b.seq - a.seq)[0];
+        for (const it of rest) if (it !== keep) shut(it);
+      }
+      const col = [...items.filter((it) => it.pinned).slice(0, 1), ...items.filter((it) => !it.pinned)];
+      if (col.length === 1) put(col[0], "right", "full");
+      else if (col.length === 2) { put(col[0], "right", "top"); put(col[1], "right", "bottom"); }
+    } else if (columns === 2) {
+      if (opening) {
+        const side = memSideOf(opening);
+        const col = items.filter((it) => it !== opening && it.side === side);
+        if (col.length >= 2) {
+          const out = displaced(opening, col);
+          const cell = /** @type {DockCell} */ (out.cell);
+          shut(out);
+          put(opening, side, cell);
+        } else if (col.length === 1) {
+          const [top, bottom] = pairCells(opening, col[0], side);
+          put(top, side, "top"); put(bottom, side, "bottom");
+        } else put(opening, side, "full");
+      } else if (event.type === "move" && target && event.to) {
+        const { side, pos } = parsePlace(event.to);
+        const want = /** @type {DockPos} */ (pos ?? "top");
+        const fromSide = /** @type {DockSide} */ (target.side);
+        const fromCell = /** @type {DockCell} */ (target.cell);
+        target.place = event.to;
+        places[target.id] = event.to;
+        const col = items.filter((it) => it !== target && it.side === side);
+        let swapped = false;
+        if (col.length >= 2) {
+          // A full column: the one in the chosen cell takes this one's place, and remembers it (ADR-106 §6).
+          const other = col.find((c) => c.cell === want) ?? col[0];
+          places[other.id] = fromCell === "full" ? fromSide : `${fromSide}-${fromCell}`;
+          other.place = places[other.id];
+          put(other, fromSide, fromCell);
+          swapped = true;
+          put(target, side, want);
+        } else if (col.length === 1) {
+          put(target, side, want);
+          put(col[0], side, otherPos(want));
+        } else put(target, side, "full");
+        if (fromSide !== side && !swapped) {
+          const stay = items.filter((it) => it !== target && it.side === fromSide);
+          if (stay.length === 1) put(stay[0], fromSide, "full");
+        }
+      } else if (event.type === "close") {
+        for (const side of /** @type {DockSide[]} */ (["left", "right"])) {
+          const col = items.filter((it) => it.side === side);
+          if (col.length === 1) put(col[0], side, "full");
+        }
+      } else {
+        // A window that holds both sides: each goes to the side it is remembered on (ADR-106 §5).
+        for (const side of /** @type {DockSide[]} */ (["left", "right"])) {
+          const col = items.filter((it) => memSideOf(it) === side);
+          while (col.length > 2) {
+            const out = displaced(col[col.length - 1], col.slice(0, -1));
+            shut(out);
+            col.splice(col.indexOf(out), 1);
+          }
+          layColumn(col, side);
+        }
+      }
+    } else if (opening) {
+      // One column (ADR-106 §5): what opens joins it.
+      const before = items.filter((it) => it !== opening);
+      if (!before.length) {
+        gather = forced() ?? memSideOf(opening);
+        put(opening, gather, "full");
+      } else if (before.length === 1) {
+        const [y] = before;
+        gather = forced() ?? /** @type {DockSide} */ (y.side ?? memSideOf(y));
+        const [top, bottom] = pairCells(opening, y, gather);
+        put(top, gather, "top"); put(bottom, gather, "bottom");
+      } else {
+        gather = forced() ?? /** @type {DockSide} */ (before[0].side ?? memSideOf(before[0]));
+        const out = displaced(opening, before);
+        const cell = /** @type {DockCell} */ (out.cell === "top" || out.cell === "bottom" ? out.cell : "top");
+        shut(out);
+        const [rest] = items.filter((it) => it !== opening);
+        put(opening, gather, cell);
+        if (rest) put(rest, gather, otherPos(/** @type {DockPos} */ (cell)));
+        // The side was the closed one's and neither left remembers it: the first opened of the two decides it again.
+        if (!forced() && !items.some((it) => memSideOf(it) === gather)) {
+          gather = memSideOf(firstOf(items));
+          for (const it of items) it.side = gather;
+        }
+      }
+    } else if (event.type === "move" && target && event.to) {
+      const { side, pos } = parsePlace(event.to);
+      const want = /** @type {DockPos} */ (pos ?? "top");
+      target.place = event.to;
+      places[target.id] = event.to;
+      const other = items.find((it) => it !== target);
+      gather = side;
+      if (other) { put(target, side, want); put(other, side, otherPos(want)); } else put(target, side, "full");
+    } else {
+      // A close, or the window came to show one column (or a font size or the screen changed): keep up to two, gathered.
+      if (items.length > 2) {
+        const rank = (/** @type {DockItem} */ it) => (it.pinned ? 0 : it.id === state.focusId ? 1 : it.rightOnly ? 2 : 3);
+        const order = [...items].sort((a, b) => rank(a) - rank(b) || b.seq - a.seq);
+        for (const it of order.slice(2)) shut(it);
+      }
+      if (items.length === 1) {
+        // Alone it goes back to the side it is remembered on: there is nothing to gather it with.
+        gather = forced() ?? memSideOf(items[0]);
+        put(items[0], gather, "full");
+      } else if (items.length === 2) {
+        const [a, b] = items;
+        gather = forced() ?? (together(a, b) ? /** @type {DockSide} */ (a.side) : memSideOf(firstOf(items)));
+        layColumn(items, gather);
+      }
+    }
+    return {
+      items: items.filter((it) => it.side && it.cell).map((it) => ({ id: it.id, side: /** @type {DockSide} */ (it.side), cell: /** @type {DockCell} */ (it.cell) })),
+      close, gather, places,
+    };
+  }
+
+  /**
+   * The side menu's four rows for an item (ADR-106 §6, design §15.5): each says whether pressing it would do something.
+   * @param {DockState} state  (its event is ignored) @param {string} id
+   * @returns {{ place: string, side: DockSide, pos: DockPos, disabled: boolean }[]}
+   */
+  function dockMenuRows(state, id) {
+    const me = state.items.find((it) => it.id === id);
+    /** @type {{ place: string, side: DockSide, pos: DockPos, disabled: boolean }[]} */
+    const rows = [];
+    for (const side of /** @type {DockSide[]} */ (["left", "right"])) {
+      for (const pos of /** @type {DockPos[]} */ (["top", "bottom"])) {
+        let disabled = !me || !me.side || state.columns === 0 || !!me.rightOnly;
+        if (!disabled && me) {
+          const col = state.items.filter((it) => it !== me && it.side === side);
+          if (side === me.side) disabled = me.cell === "full" || me.cell === pos;
+          else if (state.columns === 1) {
+            disabled = (state.items.some((it) => it.pinned && it !== me)) || (side === "left" && state.items.some((it) => it.rightOnly));
+          } else if (col.length >= 2) {
+            const occupant = col.find((c) => c.cell === pos);
+            disabled = !!occupant?.rightOnly && me.side === "left";
+          }
+        }
+        rows.push({ place: `${side}-${pos}`, side, pos, disabled });
+      }
+    }
+    return rows;
+  }
+
   // ── Panels on the left and the right (ADR-104) ──
   // A panel registered with `sidePanel.dock` stands where the reader put it, left or right, on a window two columns wide;
   // one panel a side, both only where both fit beside the screen without moving it. The side is kept on the device.
@@ -1633,7 +1902,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   return {
     createOverlay, closeAllOverlays, whenNoOverlayOpen, anyOverlayOpen, anyOverlayShown, attachSheetDrag, attachSheetResize, setPlayerDocked,
     playerSide, playerCanLeft, setPlayerSide, toggleSideMenu, closeSideMenu,
-    dockSide: sideOf, setDockSide, dockButtons, escClaims, twoColumnPlaces,
+    dockSide: sideOf, setDockSide, dockButtons, escClaims, twoColumnPlaces, arrangeDock, dockMenuRows,
   };
 })();
 
