@@ -170,9 +170,36 @@ test("readingLine: 성서(연속 재생의 차례, 머리말 포함) 뒤에 성�
   assert.deepStrictEqual(line.slice(bible - 1, bible + 1), [{ bookId: "rev", chapter: 22 }, { bookId: "lps", chapter: 1 }]);
   assert.deepStrictEqual(line.slice(-3), [{ bookId: "cant", chapter: 1 }, { bookId: "cant", chapter: 2 }, { bookId: "cant", chapter: 3 }]);
 });
-test("chapterOrder: 목록에 보이는 장의 차례(지금은 1장부터), 장 수가 이상하면 빈 차례", () => {
+test("chapterOrder: 보이는 차례가 없으면 1장부터이고, 장 수가 이상하면 빈 차례", () => {
   const order = (b) => local(ctx.module.exports.chapterOrder(b));
   assert.deepStrictEqual(order({ chapter_count: 3 }), [1, 2, 3]);
   assert.deepStrictEqual(order({ chapter_count: 0 }), []);
   assert.deepStrictEqual(order({ chapter_count: "x" }), []);
+});
+const chapterOrder = (book) => local(ctx.module.exports.chapterOrder(book));
+const CANT_ORDER = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13];
+test("chapterOrder: books.json의 보이는 차례이고, 없거나 장을 빠뜨리거나 되풀이하면 번호 차례다(ADR-047 §6)", () => {
+  const plain = Array.from({ length: 13 }, (_, i) => i + 1);
+  assert.deepStrictEqual(chapterOrder({ chapter_count: 13, chapter_order: CANT_ORDER }), CANT_ORDER);
+  assert.deepStrictEqual(chapterOrder({ chapter_count: 13 }), plain);
+  assert.deepStrictEqual(chapterOrder({ chapter_count: 13, chapter_order: [12, 1, 2] }), plain);
+  assert.deepStrictEqual(chapterOrder({ chapter_count: 13, chapter_order: [12, 12, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13] }), plain);
+  assert.deepStrictEqual(chapterOrder({ chapter_count: 13, chapter_order: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }), plain);
+  assert.deepStrictEqual(chapterOrder({ chapter_count: 13, chapter_order: "12,1" }), plain);
+  assert.deepStrictEqual(chapterOrder({ chapter_count: 0 }), []);
+  // 돌려준 목록을 고쳐도 books.json의 칸은 그대로다
+  const book = { chapter_count: 13, chapter_order: CANT_ORDER.slice() };
+  ctx.module.exports.chapterOrder(book).reverse();
+  assert.deepStrictEqual(book.chapter_order, CANT_ORDER);
+});
+test("readingStep: 송가는 보이는 차례로 옮긴다. 전례시편 150편 다음이 성모 마리아 송가이고 시므온 송가에서 줄이 끝난다(ADR-047 §6, ADR-099 §2)", () => {
+  const books = [...BOOKS, { id: "cant", division: "liturgical", chapter_count: 13, has_prologue: false, chapter_order: CANT_ORDER }];
+  assert.deepStrictEqual(readingStep(books, "vulgate", { bookId: "lps", chapter: 150 }, 1), { bookId: "cant", chapter: 12 });
+  assert.deepStrictEqual(readingStep(books, "vulgate", { bookId: "cant", chapter: 12 }, -1), { bookId: "lps", chapter: 150 });
+  assert.deepStrictEqual(readingStep(books, "vulgate", { bookId: "cant", chapter: 12 }, 1), { bookId: "cant", chapter: 1 });
+  assert.deepStrictEqual(readingStep(books, "vulgate", { bookId: "cant", chapter: 1 }, -1), { bookId: "cant", chapter: 12 });
+  assert.deepStrictEqual(readingStep(books, "vulgate", { bookId: "cant", chapter: 11 }, 1), { bookId: "cant", chapter: 13 });
+  assert.deepStrictEqual(readingStep(books, "vulgate", { bookId: "cant", chapter: 13 }, -1), { bookId: "cant", chapter: 11 });
+  assert.equal(readingStep(books, "vulgate", { bookId: "cant", chapter: 13 }, 1), null);
+  assert.equal(readingStep(books, "vulgate", { bookId: "cant", chapter: 14 }, 1), null);
 });

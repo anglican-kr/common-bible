@@ -1460,3 +1460,52 @@ test("sidePanel popover: one right panel at a time holds for the popover too", (
   assert.equal(settings.isOpen, false);
   assert.equal(pop.sideMode, "popover");
 });
+
+test("sidePanel popover overOthers: opens over an open right panel and leaves it open; opening a right panel closes it (ADR-101 §6)", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  const type = env.createOverlay({ panel: popoverPanel(env).panel, sidePanel: { popover: () => true, overOthers: true } });
+  const bookmark = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false } });
+  bookmark.open();
+  assert.equal(bookmark.sideMode, "dock");
+  type.open();
+  assert.equal(type.sideMode, "popover");
+  assert.equal(bookmark.isOpen, true, "the docked panel stays under the 글자 popover");
+  assert.ok(env.classes.has("side-docked"), "and the screen keeps its two columns");
+  bookmark.close();
+  bookmark.open();
+  assert.equal(type.isOpen, false, "a right panel opened over it closes it");
+});
+
+test("sidePanel popover overOthers: closes another popover, and a blocking overlay opened over it closes it (ADR-101 §6)", () => {
+  const env = makeEnv();
+  env.setViewport(1133, 744);
+  const type = env.createOverlay({ panel: popoverPanel(env).panel, sidePanel: { popover: () => true, overOthers: true } });
+  const list = env.createOverlay({ panel: popoverPanel(env).panel, sidePanel: { cover: false, popover: () => true } });
+  const picker = env.createOverlay({ panel: new env.StubEl(), modal: true });
+  const bookmark = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false } });
+  list.open();
+  type.open();
+  assert.equal(list.isOpen, false, "two popovers would hang from neighbouring buttons");
+  bookmark.open();
+  type.open();
+  picker.open();
+  assert.equal(type.isOpen, false, "the date picker over it closes it");
+  assert.equal(bookmark.isOpen, true, "a right panel stays under a dialog (ADR-097 §9)");
+});
+
+test("sidePanel popover overOthers: a right panel opened from the keyboard keeps focus where it was (ADR-101 §6)", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  const typeBtn = new env.StubEl("button");
+  const chip = new env.StubEl("button");
+  const type = env.createOverlay({ panel: popoverPanel(env).panel, sidePanel: { popover: () => true, overOthers: true } });
+  const cite = env.createOverlay({ panel: new env.StubEl(), returnFocus: true, sidePanel: { cover: false } });
+  type.open(typeBtn);
+  env.setActive(chip);   // Tab to a citation chip in the text, then Enter
+  cite.open();
+  assert.equal(type.isOpen, false);
+  assert.equal(env.getActive(), chip, "focus is not pulled back to the 글자 button");
+  cite.close();
+  assert.equal(env.getActive(), chip, "and closing the panel returns it to the chip");
+});

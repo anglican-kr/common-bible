@@ -124,6 +124,20 @@ test("chapterTitle: books.json의 송가 이름을 읽고, 다른 책이나 없�
   assert.equal(chapterTitle({ id: "cant", titles: { 6: "" } }, 6), null);
 });
 
+test("chapterSource: books.json의 송가 출처를 읽고, 출처가 없는 송가나 다른 책은 null이다(ADR-047 §6)", () => {
+  const h = loadHelpers();
+  const { chapterSource } = h.helpers;
+  const book = { id: "cant", sources: { 3: "다니 3:57-90 비교", 12: "루가 1:46-55" } };
+  assert.equal(chapterSource(book, 12), "루가 1:46-55");
+  assert.equal(chapterSource(book, "3"), "다니 3:57-90 비교");
+  assert.equal(chapterSource(book, 2), null);   // 하느님 찬미송가에는 기도서가 출처를 인쇄하지 않았다
+  assert.equal(chapterSource(book, "toString"), null);
+  assert.equal(chapterSource(book, null), null);
+  assert.equal(chapterSource(CANTICLES, 6), null);   // 그 칸이 없는 옛 books.json
+  assert.equal(chapterSource({ id: "cant", sources: { 6: "" } }, 6), null);
+  assert.equal(chapterSource(null, 1), null);
+});
+
 test("chapterLabel: 「책 N장」, 「시편 N편」이고 송가는 책 이름 없이 송가 이름이다", () => {
   const h = loadHelpers();
   const { chapterLabel } = h.helpers;

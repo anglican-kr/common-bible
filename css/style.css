@@ -1953,7 +1953,8 @@ a.cal-cell:focus-visible { background: var(--bg-card); }
 .cal-week-row > .cal-cell--out .cal-readings,
 .cal-week-row > .cal-cell--out .cal-others { color: var(--text-tertiary); }
 .cal-week-row > .cal-cell--out .cal-dots { opacity: 0.5; }
-/* 미리 보기(ADR-093 §3): 칸 옆에 목록의 그 줄을 작은 창으로 보인다. 줄의 모양은 목록과 같다(:is(.cal-list, .cal-peek)) */
+/* 미리 보기(ADR-093 §3): 칸 옆에 목록의 그 줄을 작은 창으로 보인다. 줄의 모양은 목록과 같다(:is(.cal-list, .cal-peek)).
+   창은 마우스를 받지 않는다. 덮은 옆 칸에도 마우스가 닿아 옆 날로 옮기고 누를 수 있다(#1129) */
 .cal-peek {
   position: fixed;
   z-index: 5;
@@ -1963,7 +1964,7 @@ a.cal-cell:focus-visible { background: var(--bg-card); }
   border-radius: var(--radius-lg);
   background: var(--bg);
   box-shadow: var(--shadow-3);
-  cursor: pointer;
+  pointer-events: none;
 }
 .cal-peek[hidden] { display: none; }
 
@@ -6359,6 +6360,17 @@ html.home-view #app-header { background: var(--home-top); }
   overflow-wrap: anywhere;
 }
 
+/* 송가의 출처(데이터 ADR-039, ADR-047 §6)는 제목 아래, 1절 위의 작은 글이다. 기도서가 송가 제목 옆에 인쇄한 글이다(「루가 1:46-55」).
+   예식문 소제목 줄의 출처(`.rite-source`)와 같은 색이고, 시편 표제처럼 고딕이다(장 화면에서 본문이 아닌 글). */
+.canticle-source {
+  margin: 0 0 var(--space-4);
+  font-family: var(--font-ui);
+  font-size: var(--font-sm);
+  line-height: var(--leading-normal);
+  color: var(--text-tertiary);
+  word-break: keep-all;
+}
+
 /* Dual numbering (alt_ref) note */
 .dual-numbering-note {
   font-family: var(--font-ui);
@@ -6925,7 +6937,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 
 /* ── 글자 패널의 몸(ADR-101 §6) ──
-   휴대폰에서는 내용만큼의 시트(드래그로 늘이고 줄인다), 큰 화면에서는 떠 있는 오른쪽 패널이다. 설정 「모양」 카드의 앞 네 줄을 같은 카드로
+   휴대폰에서는 내용만큼의 시트(드래그로 늘이고 줄인다), 큰 화면에서는 글자 단추 아래의 팝오버다(아래 `#type-sheet.side-panel[data-side-mode="popover"]`). 설정 「모양」 카드의 앞 네 줄을 같은 카드로
    둔다(#1080). 줄의 모양은 설정의 규칙(`.settings-card`, `.settings-row`)이 정한다. */
 /* 휴대폰에서는 화면의 위쪽 글이 보이게 높이를 70%까지로 두고 안을 스크롤한다 */
 #type-sheet { max-height: 70vh; font-family: var(--font-ui); }
@@ -10683,6 +10695,9 @@ body.bm-select-active .bm-reading-folder a {
    (`--top-bar-h`) 아래에서 시작하고, 덮는 패널은 상단 바까지 덮는다. 아이디 선택자로 쓴 각 패널의 시트 규칙보다 앞서도록 `:is()`에 아이디를 둔다. */
 :root {
   --side-panel-w: 22.25rem;   /* 400px at the default 18px root (ADR-097 §3) */
+  /* The 글자 popover (ADR-101 §6): a row's name (at least 5em, `.settings-label`) and control (11rem), the 12px between them, the
+     card's and the body's padding (16px each side) and the border: 368px at the default 18px root, one line at every size. */
+  --type-popover-w: calc(16rem + 80px);
   --side-panel-gap: var(--space-3);   /* from the window's edges */
   /* The panel, its gap and 16px to the screen: what the panel takes off the window when the screen is too wide to stand
      beside it otherwise (overlay.js `placeTwoColumns`, "beside"). */
@@ -10795,13 +10810,38 @@ body.bm-select-active .bm-reading-folder a {
 @keyframes bm-popover-out {
   to { opacity: 0; scale: 0.97; }
 }
+/* The 글자 popover (ADR-101 §6, issue #1110): on the large layout, at every width, the panel hangs under the 글자 button as the
+   tablet's bookmark popover does (the same placement, the same tokens in and out). As wide as its four rows need: the names,
+   the 11rem controls and the card's and body's padding (`--type-popover-w`), and as tall as they are. Over an open right panel
+   (19) and level with the top bar (20), after it in the page: it hangs under the bar, so it never covers the bar itself, and
+   focus moving into the bar closes it (type-panel.js), so it never covers the search helper or the profile menu either. */
+#type-sheet.side-panel[data-side-mode="popover"] {
+  --popover-at: var(--popover-top, calc(var(--top-bar-h, 0px) + var(--side-panel-gap)));
+  top: var(--popover-at);
+  right: var(--popover-right, calc(var(--side-panel-gap) + env(safe-area-inset-right)));
+  bottom: auto;
+  width: var(--type-popover-w);
+  height: auto;
+  max-height: calc(100dvh - var(--popover-at) - var(--side-panel-gap) - env(safe-area-inset-bottom));
+  transform-origin: top right;
+  z-index: 20;
+}
+#type-sheet.side-panel[data-side-mode="popover"] > #type-sheet-body { flex: 0 1 auto; }
+#type-sheet.side-panel[data-side-mode="popover"]:not([hidden]) {
+  animation: popover-in var(--popover-in-duration) var(--popover-in-ease) both;
+}
+#type-sheet.side-panel[data-side-mode="popover"].type-sheet-closing {
+  animation: bm-popover-out var(--side-panel-out-duration) var(--popover-out-ease) both;
+  pointer-events: none;
+}
 /* A resize switched the panel to or from the popover: neither one's entry plays (overlay.js `side-panel-instant`). */
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel.side-panel-instant[data-side-mode]:not([hidden]) {
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel.side-panel-instant[data-side-mode]:not([hidden]) {
   animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  #bookmark-drawer.side-panel[data-side-mode="popover"]:not([hidden]) { animation: none; }
+  :is(#bookmark-drawer, #type-sheet).side-panel[data-side-mode="popover"]:not([hidden]) { animation: none; }
   #bookmark-drawer.side-panel[data-side-mode="popover"].drawer-closing { animation: bm-popover-out 1ms linear both; }
+  #type-sheet.side-panel[data-side-mode="popover"].type-sheet-closing { animation: bm-popover-out 1ms linear both; }
 }
 /* The head of a panel built in script (helpers.js `buildSidePanel`: the settings, the profile editor), as the sheets' heads
    (#cite-sheet-header). */

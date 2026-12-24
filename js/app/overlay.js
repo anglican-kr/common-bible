@@ -81,6 +81,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    *   named region, and a press outside it closes it. Asked at each open and when the mode is set again.
    * @property {(() => (HTMLElement | null)) | null} [anchor]  The popover hangs under this element (its right edge on the
    *   element's); without one, or when it is not on screen, where a floating panel's top stands.
+   * @property {boolean} [overOthers]  As a popover it opens over an open right panel and leaves it open, instead of closing
+   *   it as a right panel does (the 글자 popover, ADR-101 §6). Opening a right panel still closes it.
    * @property {(() => void) | null} [onLayoutChange]  Runs after the mode was set again on a crossing of either width, with
    *   the panel still open. When the window became the small layout the panel is its sheet again by then (no mode); the
    *   hook decides whether it goes on as the sheet, is closed, or becomes a screen.
@@ -108,8 +110,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * `followsAudio` marks a sheet that stays open while the audio engine moves the screen along (ADR-073 §3).
    * `relayout` is set for a side panel (ADR-097): it sets the mode again when the window crosses a width.
    * `staysOnNavigate` keeps an open panel over the new screen when it says so (closeAllOverlays).
-   * `place` puts an open popover under its anchor again (a resize).
-   * @type {{ panel: HTMLElement, controller: { close: () => void, readonly isOpen: boolean, readonly sideMode: SidePanelMode | null }, onNavigateAway: (() => void) | null, blocking: () => boolean, followsAudio: boolean, relayout: (() => void) | null, staysOnNavigate: (() => boolean) | null, place: (() => void) | null }[]}
+   * `place` puts an open popover under its anchor again (a resize). `overOthers` marks the 글자 popover (`sidePanel.overOthers`).
+   * @type {{ panel: HTMLElement, controller: { close: (opts?: { fromOutside?: boolean }) => void, readonly isOpen: boolean, readonly sideMode: SidePanelMode | null }, onNavigateAway: (() => void) | null, blocking: () => boolean, followsAudio: boolean, relayout: (() => void) | null, staysOnNavigate: (() => boolean) | null, place: (() => void) | null, overOthers: boolean }[]}
    */
   const _overlayRegistry = [];
 
@@ -355,9 +357,15 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       // One right panel at a time (ADR-097 §3): opening one closes another that is open, a docked one too. The large
       // layout's player is not one of them: it floats over the screen, or on the PC stands above the panel on the same
       // right edge (ADR-100 §6), so neither closes the other.
+      // The 글자 popover opens over it instead (`overOthers`, ADR-101 §6), closing only another popover: two would hang from
+      // neighbouring buttons of the title row (one opened from the keyboard, with no press outside the other).
       if (_sideMode) {
+        const over = _sideMode === "popover" && !!sidePanel?.overOthers;
         for (const entry of _overlayRegistry) {
-          if (entry.controller !== controller && entry.controller.isOpen && entry.relayout) entry.controller.close();
+          // The 글자 popover closes as a press outside would: focus already on what opened this one (a chip pressed from
+          // the keyboard) stays there, so this one does not take the 글자 button as where focus returns.
+          if (entry.controller !== controller && entry.controller.isOpen && entry.relayout
+            && (!over || entry.controller.sideMode === "popover")) entry.controller.close(entry.overOthers ? { fromOutside: true } : undefined);
         }
       }
       // One layer at a time: a blocking overlay closes any open non-blocking one first. The small layout's drop-down
@@ -369,9 +377,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       if (_modal) {
         for (const entry of _overlayRegistry) {
           // The large layout's player stays as well (ADR-100 §7): it is kept over every screen it plays on (staysOnNavigate).
-          if (entry.controller !== controller && entry.controller.isOpen && !entry.blocking() && !entry.controller.sideMode
-            && !(entry.staysOnNavigate?.())) {
-            entry.controller.close();
+          // The 글자 popover (`overOthers`) opens no dialog of its own: a blocking one opened over it (the lectionary's date
+          // picker from the keyboard) closes it, or it would hang under that layer (ADR-101 §6).
+          if (entry.controller !== controller && entry.controller.isOpen && !entry.blocking()
+            && (!entry.controller.sideMode || entry.overOthers) && !(entry.staysOnNavigate?.())) {
+            entry.controller.close(entry.overOthers ? { fromOutside: true } : undefined);
           }
         }
       }
@@ -591,7 +601,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
     const controller = {
       open,
-      close: () => close(),
+      /** @param {{ fromOutside?: boolean }} [opts] */
+      close: (opts) => close(opts),
       relayout,
       get isOpen() { return _open; },
       get sideMode() { return _open ? _sideMode : null; },
@@ -600,7 +611,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     // prunes detached panels (ADR-034 PR5b).
     _overlayRegistry.push({
       panel, controller, onNavigateAway, blocking: () => _modal, followsAudio, relayout: sidePanel ? () => relayout() : null, staysOnNavigate,
-      place: sidePanel ? placePopover : null,
+      place: sidePanel ? placePopover : null, overOthers: !!sidePanel?.overOthers,
     });
     return controller;
   }

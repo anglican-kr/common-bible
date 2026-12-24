@@ -104,15 +104,21 @@ function bibleLine(books, bookOrder) {
 }
 
 /**
- * A book's chapters in the order its list shows them (1..chapter_count). The reading line takes the liturgical books'
- * order from here, so this is where it is decided which canticle follows 전례시편 150편 and which one ends the line
- * (ADR-099 §2). The prologue is not in it.
- * @param {{ chapter_count: number }} book
+ * A book's chapters in the order its list shows them. books.json's `chapter_order` (the canticles: 성모 마리아 송가 first, 사용자
+ * 결정 2026-12-24, ADR-047 §6) when it holds every chapter 1..chapter_count once; otherwise 1..chapter_count, so data an
+ * old or broken build wrote never hides or repeats a chapter. The reading line takes the liturgical books' order from
+ * here, so this is where it is decided which canticle follows 전례시편 150편 and which one ends the line (ADR-099 §2).
+ * The prologue is not in it.
+ * @param {{ chapter_count: number, chapter_order?: unknown }} book
  * @returns {number[]}
  */
 function chapterOrder(book) {
   const count = Number.isSafeInteger(book.chapter_count) && book.chapter_count > 0 ? book.chapter_count : 0;
-  return Array.from({ length: count }, (_, i) => i + 1);
+  const plain = Array.from({ length: count }, (_, i) => i + 1);
+  const order = book.chapter_order;
+  if (!Array.isArray(order) || order.length !== count) return plain;
+  const seen = new Set(order);
+  return seen.size === count && plain.every((n) => seen.has(n)) ? order.slice() : plain;
 }
 
 /**
@@ -1160,6 +1166,6 @@ function setRate(rate) {
   audio.playbackRate = rate;
 }
 
-export { readingStep, spotPath };
+export { readingStep, spotPath, chapterOrder };
 export { mp3Path, attach, detach, element, spot, chapterName, toggle, seek, setRate, savePosition, go, audioKeys, advancing, playAsked };
 export { setSleepTimer, sleepTimerLeftSec, pausedByTimer };

@@ -23,7 +23,7 @@
 // (settings-ui / state-machine read it) so it is not imported here.
 import { showAudioPlayer, hideAudioBar } from "./audio-player.js";
 // The chapter screen's ‹ › step through the reading line: the Bible in continuous playback's order, then the psalter and the canticles (ADR-099 §2).
-import { readingStep, spotPath } from "./audio-engine.js";
+import { readingStep, spotPath, chapterOrder } from "./audio-engine.js";
 import { getBooksCache } from "./data-fetch.js";
 // The book list links each book to its reading place (ADR-069 §4).
 import { bookListHref } from "./reading-progress.js";
@@ -34,7 +34,7 @@ import { settleBodyFont } from "./fonts.js";
 import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, verseInstanceKeys } from "./verse-spec.js";
 
 const {
-  _$, el, clearNode, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, hangingQuoteClass,
+  _$, el, clearNode, chUnit, chUnitNoun, chapterTitle, chapterSource, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, hangingQuoteClass,
   emptyState, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline, APP_NAME,
   headerIcon, HEADER_ICON_PATHS,
 } = window.appHelpers;
@@ -144,7 +144,8 @@ function fillChapterPicker(panel, book, currentCh) {
     if (isCurrent) item.setAttribute("aria-current", "true");
     grid.appendChild(item);
   }
-  for (let i = 1; i <= book.chapter_count; i++) {
+  // 장은 목록에 보이는 차례다(송가는 성모 마리아 송가가 맨 앞, ADR-047 §6)
+  for (const i of chapterOrder(book)) {
     const isCurrent = i === currentCh;
     const item = el(
       "a",
@@ -421,6 +422,8 @@ function ensureChapterPicker() {
     onOpen: () => {
       cancelFold?.();
       cancelFold = null;
+      // 큰 화면에서는 글자 팝오버와 함께 열리지 않는다. 둘 다 제목 줄에 매달리고, 이 패널이 팝오버를 덮는다(ADR-101 §6)
+      if (large.matches) window.closeTypePanel?.();
       const t = picker.target;
       picker.tab = null;
       picker.shown = t?.book ?? null;
@@ -1426,7 +1429,8 @@ function renderBookList(books, activeDivision) {
         ul.appendChild(buildBookListItem(b, reading, lastRead));
         continue;
       }
-      for (let ch = 1; ch <= b.chapter_count; ch++) {
+      // 송가는 목록에 보이는 차례다(성모 마리아 송가가 맨 앞, ADR-047 §6)
+      for (const ch of chapterOrder(b)) {
         ul.appendChild(el("li", null, el("a", { className: "book-row", href: `/${b.id}/${ch}`, "data-book-id": b.id },
           el("span", { className: "book-row-main" }, el("span", { className: "book-row-name" }, chapterLabel(b, ch))))));
       }
@@ -1507,7 +1511,7 @@ function renderChapterList(book, books) {
 
   // 송가는 숫자 격자 대신 송가 이름의 목록이다(ADR-047 §2). 고르기 목록(setTitleWithChapterPicker)과 같은 조건이다.
   if (Object.keys(book.titles ?? {}).length > 0) grid.classList.add("chapter-names");
-  for (let i = 1; i <= book.chapter_count; i++) {
+  for (const i of chapterOrder(book)) {
     const title = chapterTitle(book, i);
     grid.appendChild(
       title
@@ -2246,6 +2250,14 @@ function renderChapter(data, book, opts) {
     : null;
   if (superscription) $app.appendChild(superscription);
 
+  // 송가의 출처(기도서가 제목 옆에 인쇄한 「루가 1:46-55」)는 제목 아래, 1절 위의 작은 글이다(사용자 결정 2026-12-24, ADR-047 §6).
+  // 표제처럼 장 본문(article) 밖이라 절 고르기, 복사한 글과 출처, 읽은 위치에서 빠진다. 성서의 장으로 가는 링크는 두지 않는다
+  const source = chapterSource(book, ch);
+  const canticleSource = source
+    ? el("p", { className: "canticle-source", lang: "ko" }, el("span", { className: "sr-only" }, "출처 "), source)
+    : null;
+  if (canticleSource) $app.appendChild(canticleSource);
+
   const article = el("article", { className: "chapter-text", lang: "ko" });
   // 이 번역에 없는 절 번호 — 복사 출처가 그 자리에서 구간을 끊지 않게(사용자 결정 2026-10-14, bindCopyAttribution)
   const absent = absentVerseNumbers(data.verses);
@@ -2484,7 +2496,7 @@ function renderChapter(data, book, opts) {
   bindCopyAttribution(article, (_unit, runs) =>
     `${verseRefLabel(book, runs[0].chapterRef ?? ch, formatVerseRanges(runs[0].ranges), book.name_ko)} ${citationSource(book.division === "liturgical")}`,
     // 괄호 번호 안내나 표제부터 끌어 고른 복사도 1절부터 고른 것과 같다 — 안내와 표제는 빼고 절과 출처(사용자 결정 2026-12-07)
-    { alsoFrom: [dualNote, superscription].filter((n) => n !== null) });
+    { alsoFrom: [dualNote, superscription, canticleSource].filter((n) => n !== null) });
 
   $app.appendChild(article);
   $app.appendChild(buildLastRead(book.id, ch, opts?.redraw === true));
