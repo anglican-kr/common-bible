@@ -1331,17 +1331,20 @@ function initScrollElevation() {
 /** @type {string | null} */
 let _pendingBookFocus = null;
 
+/** 성서 목록의 제목(사용자 결정 2026-12-24, ADR-099 §5). 탭의 이름 「성서」와 실패 화면의 링크 「성서 목록」은 따로다. */
+const BOOK_LIST_TITLE = "성서 & 성시";
+
 /** @param {string} bookId */
 function setPendingBookFocus(bookId) {
   _pendingBookFocus = bookId;
 }
 
 /**
- * 성서 목록의 머리를 그린다. 제목 「성서」(ADR-099 §5)를 두고 오디오 바는 내린다. 성서 목록과, 책을 모르는 성서 화면의
+ * 성서 목록의 머리를 그린다. 제목 「성서 & 성시」(ADR-099 §5)를 두고 오디오 바는 내린다. 성서 목록과, 책을 모르는 성서 화면의
  * 실패 화면이 같이 쓴다(ADR-024 §6).
  */
 function commitBookListTitle() {
-  setTitle("성서");
+  setTitle(BOOK_LIST_TITLE);
   // 북마크 목록 단추는 성서 탭의 모든 화면에 둔다(ADR-096 §5). 큰 화면의 성서 목록에는 제목 줄이 없어 상단 바의 프로필 단추 왼쪽에 둔다
   // (ADR-097 §2). 두 자리에 하나씩 그리고, 보이지 않는 쪽은 CSS가 감춘다(창의 크기가 바뀌어도 다시 그리지 않는다). 라우터가 화면을 옮길 때
   // 상단 바의 것과 `book-list-view`를 거둔다(routing.js)
@@ -2724,7 +2727,7 @@ function commitFailure(title, { message, subtitle, action, panel, target = $app 
 function renderBibleFailure(kind, book, chapter) {
   const { message, subtitle, link } = bibleFailureText(kind, book, chapter);
   if (book) commitBookTitle(book); else commitBookListTitle();
-  commitFailure(book ? book.name_ko : "성서", {
+  commitFailure(book ? book.name_ko : BOOK_LIST_TITLE, {
     message, subtitle,
     action: link ? el("a", { href: link.href }, link.label) : buildReloadButton(),
   });

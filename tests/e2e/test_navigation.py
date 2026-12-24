@@ -603,7 +603,7 @@ def test_missing_psalm_says_pyeon(browser):
 
 
 def test_unknown_path_shows_the_book_list_head(browser):
-    """없는 경로(/xyz)는 성서 목록의 머리(「성서」, ADR-099 §5)에 「없는 주소입니다」다. 문서 제목은 앱 이름(ADR-090 §9)이다.
+    """없는 경로(/xyz)는 성서 목록의 머리(「성서 & 성시」, ADR-099 §5)에 「없는 주소입니다」다. 문서 제목은 앱 이름(ADR-090 §9)이다.
     「성서 목록」을 누르면 성서 목록이다."""
     ctx = _failure_context(browser)
     page = ctx.new_page()
@@ -616,11 +616,11 @@ def test_unknown_path_shows_the_book_list_head(browser):
             "action": "성서 목록",
             "href": "/old_testament",   # 「/」는 홈이라 성서 목록의 첫 구분이다(ADR-090 §2)
         }
-        assert page.evaluate("() => document.getElementById('page-title').textContent") == "성서"
+        assert page.evaluate("() => document.getElementById('page-title').textContent") == "성서 & 성시"
         assert page.locator("#page-title .title-home-btn").count() == 0
         assert page.evaluate(AUDIO_BAR_HIDDEN) is True
         assert page.evaluate("() => document.title") == "Via Media"
-        page.wait_for_function(ANNOUNCED, arg="성서 — 없는 주소입니다")
+        page.wait_for_function(ANNOUNCED, arg="성서 & 성시 — 없는 주소입니다")
         assert page.evaluate(LAST_READ)["chapter"] == 3
         page.locator("#app .state-action a").click()
         page.wait_for_selector(".book-list", timeout=5_000)
@@ -692,7 +692,7 @@ def test_book_list_not_received_shows_the_book_list_head(browser):
         page.route("**/data/books.json", lambda route: route.abort())
         page.goto(f"{BASE}/john/3")
         assert _failure(page)["title"] == "성서 자료를 불러오지 못했습니다"
-        assert page.evaluate("() => document.getElementById('page-title').textContent") == "성서"
+        assert page.evaluate("() => document.getElementById('page-title').textContent") == "성서 & 성시"
         assert page.locator("#app .state-action button").inner_text() == "다시 불러오기"
     finally:
         ctx.close()

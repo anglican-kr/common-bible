@@ -16,7 +16,7 @@
   - 탭 기억(`tab-history.js`의 `tabOf`)은 홈(`/`, `/settings`, `/profile`), 성서(구분, 책, 장, 머리말, `/read`), 검색, 캘린더다(`/bookmarks`는 성서다, ADR-096 §6). 홈 탭은 어디서 누르든 `/`이고, 홈에서 누르면 맨 위로 올린다. 성서 탭은 전의 홈 탭이 하던 일을 한다. 다른 탭에서 누르면 마지막 성서 화면과 그 스크롤로, 장에서 누르면 그 책의 구분 탭으로, 성서 목록에서 누르면 맨 위로 간다(`tabbar.js`의 `enterBibleTab`). 업데이트로 다시 불러올 때 옛 버전이 적은 설정 탭의 기억은 읽지 않는다.
   - 장에서 스크롤해 탭 바가 접히면 성서 탭 하나가 원으로 남는다. 누르면 탭 바를 편다.
   - 성서 목록과 장 목록의 이어 읽기 알약과 배너를 없앴다(ADR-090 §7). `?resume=1` 주소는 그대로 받는다.
-  - 앱 안의 이름은 Via Media다(`helpers.js`의 `APP_NAME`). 브라우저 탭의 제목(「창세기 1장 — Via Media」), 공유 미리보기, 프로필 메뉴의 버전 줄(ADR-092 §4), 잠금 화면의 오디오 정보에 쓴다. 홈 화면 아이콘 아래의 이름은 「비아 메디아」다(매니페스트 `short_name`, `apple-mobile-web-app-title`). 인용의 출처 「공동번역성서」는 그대로다. 성서 목록의 제목은 「성서」다(2026-12-24, ADR-099 §5).
+  - 앱 안의 이름은 Via Media다(`helpers.js`의 `APP_NAME`). 브라우저 탭의 제목(「창세기 1장 — Via Media」), 공유 미리보기, 프로필 메뉴의 버전 줄(ADR-092 §4), 잠금 화면의 오디오 정보에 쓴다. 홈 화면 아이콘 아래의 이름은 「비아 메디아」다(매니페스트 `short_name`, `apple-mobile-web-app-title`). 인용의 출처 「공동번역성서」는 그대로다. 성서 목록의 제목은 「성서 & 성시」다(2026-12-24, ADR-099 §5). 탭의 이름 「성서」는 그대로다.
   - 테스트: 유닛(`home.test.js`, `sunset.test.js`의 `officeTabAt`과 `homePrayersAt`, `routing.test.js`의 `parsePath`, `tab-history.test.js`의 `tabOf`, `tabbar.test.js`의 `syncHeaderNav`), e2e(`test_home.py`).
 
 - **장 화면의 이전 장과 다음 장, 장 고르기의 책** (2026-12-23, ADR-099 §1-§3, 이슈 #1011).

@@ -1,6 +1,6 @@
-"""E2E: 성서 목록의 줄 모양, 구획 단추, 제목 「성서」, 읽던 장, 큰 화면의 배치 (ADR-099 §5, 이슈 #1087).
+"""E2E: 성서 목록의 줄 모양, 구획 단추, 제목 「성서 & 성시」, 읽던 장, 큰 화면의 배치 (ADR-099 §5, 이슈 #1087).
 
-  ① 휴대폰: 제목 「성서」, 두 열의 줄(아래 1px 선, 왼쪽 정렬, 48px), 읽던 책의 줄 끝에 읽던 장, 신약의 짧은 이름
+  ① 휴대폰: 제목 「성서 & 성시」, 두 열의 줄(아래 1px 선, 왼쪽 정렬, 48px), 읽던 책의 줄 끝에 읽던 장, 신약의 짧은 이름
   ② 휴대폰의 「성시」: 두 열을 차지하는 전례시편 한 줄(편 수와 ›), 「성무일과 송가」 머리 아래 두 열
   ③ PC: 1040px의 두 열(구약 네 칸과 성시 세 칸 / 신약 두 칸), 줄 40px, 「외경 7권 포함」
   ④ 태블릿: 720px 한 열(구약 다섯 칸, 신약 세 칸, 성시 다섯 칸), 터치라 줄 44px
@@ -72,9 +72,9 @@ def _name(page, book_id):
 
 # ── ① 휴대폰의 줄 ────────────────────────────────────────────────────────────
 
-def test_휴대폰의_성서_목록은_제목이_성서이고_책은_두_열의_줄이며_읽던_책에_읽던_장을_적는다(open_list):
+def test_휴대폰의_성서_목록은_제목이_성서_성시이고_책은_두_열의_줄이며_읽던_책에_읽던_장을_적는다(open_list):
     page = open_list("/old_testament", PHONE, touch=True, init=SEED_READING)
-    assert page.evaluate("() => document.getElementById('page-title').firstChild.textContent") == "성서"
+    assert page.evaluate("() => document.getElementById('page-title').firstChild.textContent") == "성서 & 성시"
     assert page.evaluate(COLUMNS, "old_testament") == 2
     gen, exod = page.evaluate(ROW, "gen"), page.evaluate(ROW, "exod")
     assert gen["left"] == 0 and gen["height"] >= 48 and gen["line"] == "1px solid", gen
@@ -197,7 +197,7 @@ def test_오른쪽_패널이_화면을_좁히면_PC에서도_태블릿의_배치
 
 # ── ⑥ 좁은 폭과 큰 글자, 외경 탭 ────────────────────────────────────────────
 
-def test_폭_320px에_가장_큰_글자에서도_줄과_구획_단추가_넘치지_않는다(open_list):
+def test_폭_320px에_가장_큰_글자에서도_제목과_줄과_구획_단추가_넘치지_않는다(open_list):
     page = open_list("/new_testament", {"width": 320, "height": 700}, touch=True, init="localStorage.setItem('bible-font-size', '24');")
     page.wait_for_timeout(300)
     over = page.evaluate("""() => ({
@@ -206,6 +206,12 @@ def test_폭_320px에_가장_큰_글자에서도_줄과_구획_단추가_넘치�
       cut: [...document.querySelectorAll('.book-row-name')].filter((n) => n.scrollWidth > n.clientWidth + 0.5).map((n) => n.innerText),
     })""")
     assert over == {"doc": 0, "tabs": 0, "cut": []}, over
+    # 제목 「성서 & 성시」는 한 줄로 다 보이고 북마크 목록 단추와 겹치지 않는다
+    title = page.evaluate("""() => { const t = document.getElementById('page-title'), r = document.createRange();
+      r.selectNodeContents(t.firstChild); const text = r.getBoundingClientRect();
+      const btn = t.querySelector('.title-bookmark-btn').getBoundingClientRect();
+      return { gap: Math.round(btn.left - text.right), lines: r.getClientRects().length, size: parseFloat(getComputedStyle(t).fontSize) }; }""")
+    assert title["gap"] >= 0 and title["lines"] == 1, title
 
 
 def test_외경을_따로_보이면_외경_탭의_책도_같은_줄이다(open_list):
