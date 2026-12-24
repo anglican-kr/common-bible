@@ -11298,7 +11298,8 @@ a.title-step:focus-visible { background: var(--bg-card); }
   #page-title:has(> .title-picker-btn[aria-expanded="true"]) > :is(.title-picker-btn, .title-step) { display: none; }
   #page-title:has(> .title-picker-btn[aria-expanded="true"]) > .title-pick-chips { display: inline-flex; }
 }
-/* 큰 화면의 팝오버의 머리: 책과 장의 두 단추가 왼쪽부터 선다. 닫기 단추는 없다(글자 팝오버, 설정 팝오버와 같다). 휴대폰에서는 숨긴다 */
+/* 큰 화면의 팝오버의 머리: 책과 장의 두 단추가 왼쪽부터 서고, 오른쪽 끝에 「닫기」(.sheet-close)가 선다(머리가 있는 팝오버의 규칙,
+   사용자 결정 2026-12-24). 휴대폰에서는 숨긴다 */
 .picker-head { display: none; }
 @media (min-width: 700px) and (min-height: 600px) {
   .picker-head {
@@ -11311,6 +11312,7 @@ a.title-step:focus-visible { background: var(--bg-card); }
     font-size: var(--font-base);
   }
   .picker-head > .title-pick-chip { margin-block: 0; }
+  .picker-head > .picker-close { margin-inline-start: auto; }
 }
 /* 두 단추는 날짜 고르기의 해와 달 단추(.cal-picker-chip, ADR-093 §5)와 같은 모양이다. 보이는 격자의 단추가 채워진다 */
 .title-pick-chip {

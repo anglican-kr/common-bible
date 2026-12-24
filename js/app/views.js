@@ -98,7 +98,7 @@ function setTitle(text, mobileText) {
 // 장 고르기 패널(ADR-099 §3, ADR-062 §6을 대체한다). 휴대폰은 제목 표시줄 아래로 창 전체 폭의 패널이 내려오고 본문을 패널의 아래 끝까지
 // 밀어 낸다. 내려오는 달력과 같이 뒤를 막지 않고, 제목을 다시 누르거나 Esc를 누르면 접혀 올라간다(drop-panel.js). 열린 동안 제목은 책과 장의
 // 두 단추가 된다. 큰 화면(태블릿과 PC)은 제목 단추 아래에 떠 있는 팝오버다(이슈 #1142). 날짜 고르기의 팝오버와 같은 자리(drop-panel.js `place`)와
-// 종이 면이고, 본문을 밀지 않으며, 두 단추는 팝오버의 머리에 선다. 바깥을 누르면 닫히고, 장을 고르면 움직임 없이 바로 닫힌다. 두 화면 모두 책의
+// 종이 면이고, 본문을 밀지 않으며, 두 단추와 「닫기」는 팝오버의 머리에 선다. 바깥을 누르면 닫히고, 장을 고르면 움직임 없이 바로 닫힌다. 두 화면 모두 책의
 // 격자에서 다른 책도 고른다. 패널은 제목 칸 밖에 둔다. 제목 칸은 고정 위치(position: fixed)의 기준이 되고(drop-panel.js 머리 주석), 장을
 // 옮겨 제목을 다시 그려도 패널이 새 화면 위에서 닫혀야 한다.
 
@@ -496,8 +496,11 @@ function ensureChapterPicker() {
   /** @type {ChapterPicker} */
   const picker = { panel, overlay, target: null, mode: "chapter", shown: null, tab: null, show };
   chapterPicker = picker;
-  // 큰 화면의 팝오버의 머리: 책과 장의 두 단추. 닫기 단추는 없다(글자 팝오버, 설정 팝오버와 같다). 휴대폰에서는 CSS가 숨긴다
-  panel.prepend(el("div", { className: "picker-head" }, ...buildPickChipPair(picker)));
+  // 큰 화면의 팝오버의 머리: 왼쪽에 책과 장의 두 단추, 오른쪽 끝에 「닫기」(머리가 있는 팝오버의 규칙, 사용자 결정 2026-12-24). 휴대폰에서는
+  // CSS가 숨긴다(휴대폰의 두 단추와 닫기 단추는 제목 줄에 있다)
+  const headClose = el("button", { type: "button", className: "sheet-close picker-close" }, "닫기");
+  headClose.addEventListener("click", () => overlay.close());
+  panel.prepend(el("div", { className: "picker-head" }, ...buildPickChipPair(picker), headClose));
   // Exposed for app.js's Escape coordinator + route() nav dismissal (ADR-032).
   window.closeChapterPopover = () => overlay.close();
   return picker;

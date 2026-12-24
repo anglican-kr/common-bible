@@ -1424,11 +1424,15 @@ test("setTitleWithChapterPicker: 큰 화면의 팝오버는 밀지 않고, 바�
   const btn = h.btn();
   const panel = h.open();
   assert.equal(h.dropCalls.find(([c]) => c === "push"), undefined);
-  // 머리의 두 단추: 닫기 단추는 없다
+  // 머리: 두 단추와 오른쪽 끝의 「닫기」(사용자 결정 2026-12-24)
   const head = panel.children[0];
   assert.equal(head.className, "picker-head");
-  assert.deepEqual(head.children.map((c) => c.getAttribute("data-pick")), ["book", "chapter"]);
+  assert.deepEqual(head.children.map((c) => c.getAttribute("data-pick")), ["book", "chapter", null]);
   assert.equal(head.children[1].textContent, "1장");
+  assert.equal(head.children[2].textContent, "닫기");
+  head.children[2]._dispatch("click", {});
+  assert.equal(panel.hidden, true);
+  h.open();
   // 바깥(본문)을 눌렀다 떼면 닫히고, 포커스는 누른 곳에 둔다
   const verse = new h.dom.RichElement("span");
   h.dom.document._dispatch("pointerdown", { target: verse, composedPath: () => [verse] });

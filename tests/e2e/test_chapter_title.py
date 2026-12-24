@@ -223,7 +223,7 @@ def _assert_floats(m, cols=10):
                                              ({"width": 1180, "height": 820}, True)], ids=["tablet-820", "pc-1280", "pc-1440", "tablet-1180"])
 def test_큰_화면의_장_고르기는_제목_단추_아래에_떠_있는_10칸의_팝오버다(open_page, viewport, touch):
     """제목 단추 아래 8px, 가운데에 서고 창 밖으로 나가지 않는다. 본문을 밀지 않고, 종이 면이며, 제목 단추와 ‹ ›는 그대로 보인다. 두 단추는
-    팝오버의 머리에 있고 닫기 단추는 없다(이슈 #1142)."""
+    팝오버의 머리에 있고, 머리의 오른쪽 끝에 「닫기」가 있다(이슈 #1142, 사용자 결정 2026-12-24)."""
     page = open_page("/gen/12", viewport, touch=touch)
     page.click("#page-title .title-picker-btn")
     page.wait_for_selector(".chapter-popover:not([hidden]) .popover-item.current")
@@ -239,6 +239,13 @@ def test_큰_화면의_장_고르기는_제목_단추_아래에_떠_있는_10칸
     assert page.locator(".chapter-popover .title-pick-close").count() == 0
     assert not page.locator("#page-title .title-pick-chips").is_visible()
     assert page.locator('#page-title .title-step[data-dir="next"]').is_visible()
+    close = page.evaluate("""() => { const p = document.querySelector('.chapter-popover').getBoundingClientRect();
+      const c = document.querySelector('.chapter-popover .picker-head .picker-close'); const r = c.getBoundingClientRect();
+      return { text: c.textContent, rightGap: p.right - r.right, top: r.top - p.top }; }""")
+    assert close["text"] == "닫기" and close["rightGap"] < 20 and close["top"] < 20, close
+    page.click(".chapter-popover .picker-head .picker-close")
+    assert not _picker_open(page)
+    assert page.evaluate("() => document.activeElement?.matches('#page-title .title-picker-btn')")
 
 
 @pytest.mark.parametrize("path, viewport", [("/ps/150", {"width": 1280, "height": 800}), ("/ps/150", TABLET)], ids=["pc", "tablet"])
