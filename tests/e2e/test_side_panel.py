@@ -20,6 +20,7 @@
 from urllib.parse import quote
 
 import pytest
+from playwright.sync_api import expect
 
 from .conftest import CLEAR_APP_STORAGE
 from .test_search import _show_book_tab
@@ -1013,4 +1014,36 @@ def test_keys_do_nothing_while_a_covering_panel_is_open(browser):
     assert page.evaluate("document.activeElement.id") != "search-input"
     assert page.locator("#search-panel").is_hidden()
     assert page.evaluate("() => window.__audio.paused") is True
+    ctx.close()
+
+
+_RIBBON = """() => { const b = document.getElementById('chapter-ribbon').getBoundingClientRect();
+    const s = document.querySelector('#chapter-ribbon svg').getBoundingClientRect();
+    const a = document.querySelector('main#app').getBoundingClientRect();
+    return { svgLeft: s.left, svgRight: s.right, btnLeft: b.left, btnRight: b.right, btnTop: b.top, appRight: a.right }; }"""
+
+
+@pytest.mark.parametrize("width", [1180, 1330, 1720, 1920])
+def test_the_ribbon_stays_where_it_was_and_only_its_target_keeps_off_the_panel(browser, width):
+    """ADR-096 §1, ADR-104 §8: 오른쪽 패널이 열려도 리본 그림은 패널이 없을 때의 자리(읽기 칸의 바깥 끝에서 6px 바깥)에 있다. 가운데에 두면
+    패널에 5px 걸치는 44px의 누르는 영역만 패널의 왼쪽 끝에서 멈추고, 그림은 영역 안에서 오른쪽으로 치우친다(사용자 지적 2026-12-24). 화면이
+    그 자리에 있는 창(1720px부터)에서는 그림의 화면상 자리가 그대로다. 리본을 누르면 북마크가 되고, 패널의 왼쪽 끝 바로 안쪽은 패널이 받는다."""
+    ctx = _ctx(browser, width, 820)
+    page = ctx.new_page()
+    _open_chapter(page, "mark/3")
+    before = page.evaluate(_RIBBON)
+    assert abs((before["btnLeft"] + before["btnRight"]) / 2 - (before["svgLeft"] + before["svgRight"]) / 2) < 0.5, "centred with no panel"
+    _open_list(page)
+    after = page.evaluate(_RIBBON)
+    panel = _box(page, DRAWER)
+    assert abs((after["svgRight"] - after["appRight"]) - (before["svgRight"] - before["appRight"])) < 0.5, (before, after)
+    if width >= 1720:
+        assert abs(after["svgLeft"] - before["svgLeft"]) < 0.5, (before, after)
+    assert abs(after["btnRight"] - panel["left"]) < 0.5 and abs(after["btnRight"] - after["btnLeft"] - 44) < 0.5, (after, panel)
+    assert after["svgRight"] < panel["left"], (after, panel)
+    hit = page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.closest('#bookmark-drawer, #chapter-ribbon')?.id ?? null",
+                        [panel["left"] + 2, max(after["btnTop"], panel["top"]) + 10])
+    assert hit == "bookmark-drawer", hit
+    page.mouse.click((after["svgLeft"] + after["svgRight"]) / 2, after["btnTop"] + 10)
+    expect(page.locator("#chapter-ribbon")).to_have_attribute("aria-pressed", "true")
     ctx.close()
