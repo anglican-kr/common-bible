@@ -2,6 +2,7 @@
 date: 2026-12-24
 branch: feat/verse-progress-stage2-1092
 title: "feat: 글자 수로 재고 일부만 읽은 절을 센다(ADR-078 2단계)"
+pr: 1102
 ---
 
 ## 요약
