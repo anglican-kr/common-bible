@@ -1493,3 +1493,19 @@ test("sidePanel popover overOthers: closes another popover, and a blocking overl
   assert.equal(type.isOpen, false, "the date picker over it closes it");
   assert.equal(bookmark.isOpen, true, "a right panel stays under a dialog (ADR-097 §9)");
 });
+
+test("sidePanel popover overOthers: a right panel opened from the keyboard keeps focus where it was (ADR-101 §6)", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  const typeBtn = new env.StubEl("button");
+  const chip = new env.StubEl("button");
+  const type = env.createOverlay({ panel: popoverPanel(env).panel, sidePanel: { popover: () => true, overOthers: true } });
+  const cite = env.createOverlay({ panel: new env.StubEl(), returnFocus: true, sidePanel: { cover: false } });
+  type.open(typeBtn);
+  env.setActive(chip);   // Tab to a citation chip in the text, then Enter
+  cite.open();
+  assert.equal(type.isOpen, false);
+  assert.equal(env.getActive(), chip, "focus is not pulled back to the 글자 button");
+  cite.close();
+  assert.equal(env.getActive(), chip, "and closing the panel returns it to the chip");
+});

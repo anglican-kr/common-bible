@@ -111,7 +111,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * `relayout` is set for a side panel (ADR-097): it sets the mode again when the window crosses a width.
    * `staysOnNavigate` keeps an open panel over the new screen when it says so (closeAllOverlays).
    * `place` puts an open popover under its anchor again (a resize). `overOthers` marks the 글자 popover (`sidePanel.overOthers`).
-   * @type {{ panel: HTMLElement, controller: { close: () => void, readonly isOpen: boolean, readonly sideMode: SidePanelMode | null }, onNavigateAway: (() => void) | null, blocking: () => boolean, followsAudio: boolean, relayout: (() => void) | null, staysOnNavigate: (() => boolean) | null, place: (() => void) | null, overOthers: boolean }[]}
+   * @type {{ panel: HTMLElement, controller: { close: (opts?: { fromOutside?: boolean }) => void, readonly isOpen: boolean, readonly sideMode: SidePanelMode | null }, onNavigateAway: (() => void) | null, blocking: () => boolean, followsAudio: boolean, relayout: (() => void) | null, staysOnNavigate: (() => boolean) | null, place: (() => void) | null, overOthers: boolean }[]}
    */
   const _overlayRegistry = [];
 
@@ -362,8 +362,10 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       if (_sideMode) {
         const over = _sideMode === "popover" && !!sidePanel?.overOthers;
         for (const entry of _overlayRegistry) {
+          // The 글자 popover closes as a press outside would: focus already on what opened this one (a chip pressed from
+          // the keyboard) stays there, so this one does not take the 글자 button as where focus returns.
           if (entry.controller !== controller && entry.controller.isOpen && entry.relayout
-            && (!over || entry.controller.sideMode === "popover")) entry.controller.close();
+            && (!over || entry.controller.sideMode === "popover")) entry.controller.close(entry.overOthers ? { fromOutside: true } : undefined);
         }
       }
       // One layer at a time: a blocking overlay closes any open non-blocking one first. The small layout's drop-down
@@ -379,7 +381,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
           // picker from the keyboard) closes it, or it would hang under that layer (ADR-101 §6).
           if (entry.controller !== controller && entry.controller.isOpen && !entry.blocking()
             && (!entry.controller.sideMode || entry.overOthers) && !(entry.staysOnNavigate?.())) {
-            entry.controller.close();
+            entry.controller.close(entry.overOthers ? { fromOutside: true } : undefined);
           }
         }
       }
