@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/popover-season-surface-1159
+pr: 1162
 title: "style: 큰 화면의 팝오버 바탕을 패널과 같은 절기색으로"
 ---
 
