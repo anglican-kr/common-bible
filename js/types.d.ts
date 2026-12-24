@@ -1842,8 +1842,9 @@ export type SidePanelMode = "dock" | "float" | "cover" | "popover";
 export interface OverlayController {
   open: (returnFocusEl?: HTMLElement | null) => void;
   // `fromOutside`: 바깥 누르기처럼 닫는다. 초점이 이미 다른 곳으로 갔으면 여는 단추로 돌려주지 않는다(ADR-097 §9).
-  close: (opts?: { fromOutside?: boolean }) => void;
-  // 열린 오른쪽 패널의 방식을 지금의 조건으로 다시 정한다. `animate`는 사용자가 바꾼 때(북마크 목록의 핀, ADR-097 §7)라 화면과 패널이 움직인다.
+  // `keepFocus`: 초점을 여는 단추로 돌려주지 않는다(창이 더는 담지 못해 닫는 패널, ADR-104 §2).
+  close: (opts?: { fromOutside?: boolean, keepFocus?: boolean }) => void;
+  // 열린 오른쪽 패널의 방식을 지금의 조건으로 다시 정한다. `animate`는 사용자가 바꾼 때(손잡이 메뉴로 다른 쪽에 둘 때, ADR-104 §4)라 화면과 패널이 움직인다.
   relayout: (opts?: { animate?: boolean }) => void;
   readonly isOpen: boolean;
   // 떠 있는 오른쪽 패널의 지금 방식. 작은 화면이거나 패널이 아니면 null이다(ADR-097 §4, §5).
@@ -2071,12 +2072,9 @@ export interface AppStorage {
   saveAudioContinuous: (v: boolean) => void;
   loadAudioPlayerPrefs: () => AudioPlayerPrefs;
   saveAudioPlayerPrefs: (prefs: AudioPlayerPrefs) => void;
-  // 태블릿의 북마크 목록을 핀으로 고정했는지(`bible-bookmark-pinned`, ADR-097 §7). 기기마다, 동기화하지 않는다.
-  loadBookmarkPinned: () => boolean;
   // 큰 화면의 패널마다 왼쪽에 둘지 오른쪽에 둘지(`bible-panel-sides`, ADR-104 §6). 기기마다, 동기화하지 않는다.
   loadPanelSides: () => Record<string, PanelPlace>;
   savePanelSide: (id: string, side: PanelPlace) => void;
-  saveBookmarkPinned: (on: boolean) => void;
 
   // Search history
   normalizeSearchQuery: (q: unknown) => string;

@@ -699,7 +699,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
 
   // A window placed beside what it explains (the note tooltip, citations.js; the month table's preview, calendar.js) stays out
   // of an open side panel that leaves the screen usable (ADR-104, #1143, #1153). Under two columns (700-1179px) a floating
-  // panel or the tablet's popover stands over the screen, whose box is then the window's width (ADR-097 §5). A covering one
+  // panel or the bookmark popover stands over the screen, whose box is then the window's width (ADR-097 §5). A covering one
   // blocks the screen, so nothing there can be hovered or pressed.
   // The PC's docked player stands in a panel's column too (ADR-100 §6), on the left or the right (#1158).
   const OPEN_SIDE_PANELS = ":is([data-side-mode='dock'], [data-side-mode='float'], [data-side-mode='popover'], #audio-sheet[data-place='dock']):not([hidden])";

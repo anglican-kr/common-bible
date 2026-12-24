@@ -48,10 +48,10 @@
 - **패널의 문서 안 자리.** `index.html`에서 `main#app`(177줄) 뒤에 `#bookmark-drawer`(271줄), `#cite-sheet`(484줄), `#propers-sheet`(496줄)가 있고, 설정과 프로필 편집 패널은 `helpers.js` `buildSidePanel`로 만들어 `body` 끝에 넣는다.
 - **제목 줄의 단추.** `#page-title`의 양 끝 단추는 CSS로 줄의 가장자리에 선다(`position: absolute`). 왼쪽은 `.title-back-btn`, `.title-start`(헤드폰 `.title-audio-btn`), 오른쪽은 `.title-bookmark-btn`(`right: var(--space-6)`), `.title-type-btn`(그 왼쪽)이다. `views.js` `fitTopBar`가 양 끝을 선택자 `TITLE_START`, `TITLE_END`로 재서 가운데의 여백(`--title-side`)을 정한다.
 - **성서 목록의 목록 단추.** `views.js`가 상단 바의 `#header-list-slot`(`#header-end` 안)에 목록 단추를 넣는다. 탭은 `#header-nav`에 있다.
-- **태블릿 팝오버.** `placePopover`가 연 단추 아래 8px, 단추의 오른쪽 끝에 맞춰 `--popover-top`, `--popover-right`를 적는다.
+- **북마크 팝오버.** `placePopover`가 연 단추 아래 8px, 단추의 오른쪽 끝에 맞춰 `--popover-top`, `--popover-right`를 적는다.
 - **붙인 플레이어.** `audio-sheet.js`가 `setPlayerDocked`를 부르고, 플레이어는 `--two-col-panel-right`로 오른쪽 열에 선다. 오른쪽 패널은 `--player-dock-stack`만큼 아래에서 시작한다.
 - **메뉴.** 북마크의 「더 보기」 메뉴(`bookmark-menu.js`)의 모양(`title-action-menu`)을 쓴다. 그 메뉴는 목록의 머리 안에 있어 화면 글꼴을 물려받지만, 문서의 `body`는 본문 글꼴(`--font-body`)이라 `body` 끝에 붙는 메뉴에는 화면 글꼴을 따로 준다. 알림은 `window.announce`다.
-- **저장.** 북마크의 고정은 `appStorage.loadBookmarkPinned`, `saveBookmarkPinned`(`bible-bookmark-pinned`)다. 같은 방식으로 더한다(§6).
+- **저장.** 기기에만 두는 값은 `storage.js`에 읽기와 쓰기 함수 한 쌍을 두고 `appStorage`로 내보낸다(§6).
 
 ## 4. 창 폭마다의 배치
 

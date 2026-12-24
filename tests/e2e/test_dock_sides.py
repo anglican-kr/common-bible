@@ -7,9 +7,10 @@
   ④ 1180px: 묶음도 들어가지 않으면 왼쪽 패널은 창 가장자리 12px, 읽기 칸은 남는 폭
   ⑤ 양쪽에 하나씩 열린 채 창이 좁아지면 둘 다 남아 먼저 연 패널의 열에 모인다(45). 셋일 때 닫히는 것은 test_dock_cells.py
   ⑥ 패널이 둘이면 Esc 한 번은 하나만 닫는다
-  ⑦ 1180px 아래에서는 모두 오른쪽, 넓어지면 다시 왼쪽
+  ⑦ 1180px 아래에서는 모두 오른쪽(북마크는 오른쪽 목록 단추 아래의 팝오버), 넓어지면 다시 왼쪽
   ⑧ 손잡이 메뉴는 키보드로 쓴다. 메뉴의 Esc는 메뉴만 닫는다
-  ⑨ 태블릿의 북마크 팝오버는 왼쪽 목록 단추의 왼쪽 끝에 맞추고, 핀을 누르면 왼쪽 열의 패널이 된다
+  ⑨ 태블릿도 창의 폭으로 나뉜다: 1180px 이상은 왼쪽 열의 패널이고 손잡이 메뉴로 옮긴다. 그 아래의 팝오버는 왼쪽에 두었어도 오른쪽 목록
+     단추 아래에 뜨고 손잡이가 없다(ADR-105 §5, #1147)
   ⑩ PC에 붙인 플레이어가 있고 양쪽이 들어가지 않으면 왼쪽에 둔 북마크도 플레이어 아래 오른쪽이다. 손잡이는 보이고 왼쪽 줄은 흐리다
   ⑪ 성서 목록에서는 상단 바의 목록 단추가 주 내비게이션 뒤로 간다
   ⑫ 「절기에 맞는 다른 글」도 같은 틀로 왼쪽에 선다
@@ -218,15 +219,16 @@ def test_패널이_둘이면_Esc는_하나만_닫는다(browser):
 
 
 def test_1180px_아래에서는_오른쪽이고_넓어지면_다시_왼쪽이다(browser):
-    """⑦ 1000px에서는 떠 있는 오른쪽 패널이고 목록 단추도 오른쪽. 1920px로 돌아오면 패널과 단추가 왼쪽이다."""
+    """⑦ 1000px에서는 오른쪽 목록 단추 아래의 팝오버다. 1920px로 돌아오면 열린 채 패널과 단추가 왼쪽이다."""
     ctx = _ctx(browser, 1920, sides={"bookmarks": "left"})
     page = _page(ctx)
     _open_list(page)
     page.set_viewport_size({"width": 1000, "height": 1000})
     page.wait_for_timeout(300)
-    assert page.evaluate("() => document.querySelector('#bookmark-drawer').dataset.sideMode") == "float"
-    assert _box(page, DRAWER)["right"] > 980
-    assert _box(page, LIST_BTN)["left"] > 900
+    assert page.evaluate("() => document.querySelector('#bookmark-drawer').dataset.sideMode") == "popover"
+    btn = _box(page, LIST_BTN)
+    assert btn["left"] > 900
+    assert abs(_box(page, DRAWER)["right"] - btn["right"]) < 1.5
     assert page.locator(HANDLE).is_hidden()
     page.set_viewport_size({"width": 1920, "height": 1000})
     page.wait_for_timeout(300)
@@ -274,22 +276,25 @@ def test_손잡이_메뉴는_키보드로_쓰고_Esc는_메뉴만_닫는다(brow
     ctx.close()
 
 
-def test_태블릿의_팝오버는_왼쪽_단추에_맞추고_핀은_왼쪽_열이다(browser):
-    """⑨ 1366px 터치 기기: 북마크를 왼쪽에 두면 팝오버의 왼쪽 끝이 목록 단추의 왼쪽 끝이다. 핀을 누르면 왼쪽 열의 패널이 된다."""
-    ctx = _ctx(browser, 1366, 1024, touch=True, sides={"bookmarks": "left"})
+@pytest.mark.parametrize("width,height,mode", [(1366, 1024, "dock"), (1133, 744, "popover")])
+def test_태블릿은_두_열이면_왼쪽_열의_패널이고_그_아래의_팝오버는_오른쪽_단추에_맞춘다(browser, width, height, mode):
+    """⑨ 북마크를 왼쪽에 둔 터치 기기: 1366px이면 왼쪽 열의 패널이다. 1133px이면 팝오버이고 목록 단추와 함께 오른쪽이며 손잡이가 없다."""
+    ctx = _ctx(browser, width, height, touch=True, sides={"bookmarks": "left"})
     page = _page(ctx)
     if not page.evaluate("() => window.appHelpers.isTouchInput()"):
         ctx.close()
         pytest.skip("this Chromium does not report a coarse, non-hovering pointer")
     _open_list(page)
-    assert page.evaluate("() => document.querySelector('#bookmark-drawer').dataset.sideMode") == "popover"
-    btn = _box(page, LIST_BTN)
-    pop = _box(page, DRAWER)
-    assert abs(pop["left"] - max(12, btn["left"])) < 1.5, (btn, pop)
-    page.click("#bm-pin-btn")
-    page.wait_for_timeout(600)
-    assert page.evaluate("() => document.querySelector('#bookmark-drawer').dataset.sideMode") == "dock"
-    assert abs(_box(page, DRAWER)["left"] - 78.75) < 1
+    assert page.evaluate("() => document.querySelector('#bookmark-drawer').dataset.sideMode") == mode
+    assert page.locator("#bm-pin-btn").count() == 0, "the pin is gone (#1147)"
+    if mode == "dock":
+        assert abs(_box(page, DRAWER)["left"] - 78.75) < 1
+        assert page.locator(HANDLE).is_visible()
+    else:
+        btn = _box(page, LIST_BTN)
+        assert btn["left"] > width / 2
+        assert abs(_box(page, DRAWER)["right"] - btn["right"]) < 1.5
+        assert page.locator(HANDLE).is_hidden()
     ctx.close()
 
 
@@ -360,25 +365,25 @@ def test_절기에_맞는_다른_글도_같은_틀로_왼쪽에_선다(browser):
     ctx.close()
 
 
-def test_태블릿의_팝오버에서_손잡이_메뉴로_왼쪽에_둔다(browser):
-    """⑨-2 1366px 터치 기기: 팝오버 머리의 손잡이 메뉴는 팝오버 밖에 뜨지만, 그 메뉴를 누른 것은 바깥 누름이 아니다. 고르면 팝오버가
-    열린 채 왼쪽 목록 단추 아래로 가고 고른 칸을 기억한다(팝오버는 열에 서지 않으므로 지금 쪽의 두 줄만 흐리다)."""
+def test_태블릿의_패널에서_손잡이_메뉴로_왼쪽에_둔다(browser):
+    """⑨-2 1366px 터치 기기: 북마크는 두 열의 패널이다. 머리의 손잡이 메뉴를 눌러 왼쪽을 고르면 패널이 열린 채 왼쪽 열로 가고, 목록 단추도
+    왼쪽으로 가며, 기기에 기억한다."""
     ctx = _ctx(browser, 1366, 1024, touch=True)
     page = _page(ctx)
     if not page.evaluate("() => window.appHelpers.isTouchInput()"):
         ctx.close()
         pytest.skip("this Chromium does not report a coarse, non-hovering pointer")
     _open_list(page)
-    assert page.evaluate("() => document.querySelector('#bookmark-drawer').dataset.sideMode") == "popover"
+    assert page.evaluate("() => document.querySelector('#bookmark-drawer').dataset.sideMode") == "dock"
     page.tap(HANDLE)
     page.wait_for_selector(f"{MENU}:not([hidden])")
     assert [r[2] for r in _menu_rows(page)] == [False, False, True, True], _menu_rows(page)
     page.tap(".dock-menu-item[data-row='left-top']")
     page.wait_for_timeout(450)
-    assert _open_now(page, DRAWER), "picking a side is not a press outside the popover"
+    assert _open_now(page, DRAWER)
     assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-panel-sides'))") == {"bookmarks": "left-top"}
-    btn = _box(page, LIST_BTN)
-    assert btn["left"] < 100 and abs(_box(page, DRAWER)["left"] - max(12, btn["left"])) < 1.5
+    assert abs(_box(page, DRAWER)["left"] - 78.75) < 1
+    assert _box(page, LIST_BTN)["left"] < 100
     ctx.close()
 
 
@@ -469,4 +474,134 @@ def test_손잡이_메뉴의_글자는_화면_글꼴이다(browser):
         head: getComputedStyle(document.getElementById('bookmark-drawer-title')).fontFamily,
         body: getComputedStyle(document.body).fontFamily })""")
     assert fonts["item"] == fonts["head"] and fonts["item"] != fonts["body"], fonts
+    ctx.close()
+
+
+def test_양쪽의_패널을_연_채_1180px_아래로_줄이면_인용_시트가_북마크_팝오버를_닫는다(browser):
+    """북마크를 왼쪽, 인용된 구절을 오른쪽에 연 채 창을 1000px로 줄이면 북마크는 팝오버, 인용된 구절은 뒤를 막는 시트가 된다. 열 때와
+    같이 시트가 팝오버를 닫는다. 남으면 바깥 누르기도 Tab도 닿지 않는다(ADR-105 §5, #1147)."""
+    ctx = _ctx(browser, 1920, sides={"bookmarks": "left"})
+    page = _page(ctx)
+    _open_list(page)
+    _open_cite(page)
+    assert _open_now(page, DRAWER) and _open_now(page, CITE)
+    page.set_viewport_size({"width": 1000, "height": 1000})
+    page.wait_for_timeout(450)
+    assert _open_now(page, CITE)
+    assert page.get_attribute(CITE, "role") == "dialog"
+    page.locator(DRAWER).wait_for(state="hidden")
+    ctx.close()
+
+
+def test_절기에_맞는_다른_글과_인용된_구절을_연_채_1180px_아래로_줄이면_하나만_남는다(browser):
+    """「절기에 맞는 다른 글」을 왼쪽, 인용된 구절을 오른쪽에 연 채 창을 1000px로 줄이면 앞의 것은 떠 있는 패널, 뒤의 것은 뒤를 막는
+    시트가 된다. 열 때처럼 나중에 연 인용된 구절이 남고 앞의 것은 닫힌다. 남으면 시트에 가려 Tab도 바깥 누르기도 닿지 않는다(#1147)."""
+    from .test_eucharist_rite import SHEET, _open_sheet
+    ctx = _ctx(browser, 1920, sides={"propers": "left"})
+    page = ctx.new_page()
+    page.goto(f"{BASE}/lectionary/2026-11-29?rite=1")   # 대림 1주일: 복음에 인용 칩이 있다(test_lectionary_cites.py)
+    page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
+    _open_sheet(page, "절기에 맞는 다른 축복문")
+    page.wait_for_timeout(450)
+    if page.locator(".cite-chip").count() == 0:
+        pytest.skip("이 날의 예식문에는 인용 칩이 없다")
+    page.locator(".cite-chip").first.scroll_into_view_if_needed()
+    page.locator(".cite-chip").first.click()
+    page.wait_for_selector(f"{CITE}:not([hidden])")
+    page.wait_for_timeout(450)
+    assert _open_now(page, SHEET) and _open_now(page, CITE)
+    page.set_viewport_size({"width": 1000, "height": 1000})
+    page.wait_for_timeout(450)
+    assert _open_now(page, CITE)
+    assert page.get_attribute(CITE, "role") == "dialog"
+    page.locator(SHEET).wait_for(state="hidden")
+    ctx.close()
+
+
+def test_1180px_아래로_줄이면_포커스가_든_북마크가_남고_포커스는_그대로다(browser):
+    """인용된 구절을 오른쪽에 먼저, 북마크를 왼쪽에 나중에 열고 포커스를 북마크 목록에 둔 채 창을 1000px로 줄이면, 포커스가 든 북마크가
+    팝오버로 남고 인용된 구절이 닫힌다. 시트가 되며 가져간 포커스는 북마크로 돌아온다(ADR-104 §2, #1147)."""
+    ctx = _ctx(browser, 1920, sides={"bookmarks": "left"})
+    page = _page(ctx)
+    _open_cite(page)
+    _open_list(page)
+    assert _open_now(page, DRAWER) and _open_now(page, CITE)
+    page.locator(f"{DRAWER} #bookmark-drawer-close").focus()
+    page.evaluate("() => window.scrollTo(0, 0)")   # the chip (near the chapter's end) is out of view below
+    page.wait_for_timeout(200)
+    page.set_viewport_size({"width": 1000, "height": 1000})
+    page.wait_for_timeout(450)
+    page.locator(CITE).wait_for(state="hidden")
+    assert page.get_attribute(DRAWER, "data-side-mode") == "popover"
+    assert page.evaluate("() => document.activeElement && document.activeElement.id") == "bookmark-drawer-close"
+    # The closing citations do not hand focus to their chip, so the page does not scroll down to it.
+    assert page.evaluate("() => document.querySelector('.cite-chip').getBoundingClientRect().top > innerHeight")
+    ctx.close()
+
+
+def test_포커스가_본문에_있어도_1180px_아래로_줄이면_화면이_인용_칩으로_가지_않는다(browser):
+    """본문을 눌러 포커스가 어느 패널에도 없을 때 줄이면 나중에 연 북마크가 남고, 시트가 되며 포커스를 가져간 인용된 구절은 포커스를
+    인용 칩으로 돌려주지 않고 닫힌다. 화면은 칩으로 스크롤되지 않는다(ADR-104 §2, #1147)."""
+    ctx = _ctx(browser, 1920, sides={"bookmarks": "left"})
+    page = _page(ctx)
+    _open_cite(page)
+    _open_list(page)
+    page.evaluate("() => { document.activeElement?.blur(); window.scrollTo(0, 0); }")   # the chip is out of view below
+    page.wait_for_timeout(200)
+    page.set_viewport_size({"width": 1000, "height": 1000})
+    page.wait_for_timeout(450)
+    page.locator(CITE).wait_for(state="hidden")
+    assert page.get_attribute(DRAWER, "data-side-mode") == "popover"
+    assert page.evaluate("() => !document.activeElement?.closest('.cite-chip')")
+    assert page.evaluate("() => document.querySelector('.cite-chip').getBoundingClientRect().top > innerHeight")
+    ctx.close()
+
+
+def test_북마크_패널_위에_글자_팝오버를_연_채_1180px_아래로_줄이면_팝오버_둘이_함께_뜨지_않는다(browser):
+    """두 열에서 북마크 패널 위에 글자 팝오버를 연 채 창을 1000px로 줄이면 북마크는 팝오버가 된다. 이웃한 단추의 팝오버 둘은 함께
+    뜨지 않으므로 글자 팝오버가 닫힌다(ADR-101 §6, #1147)."""
+    ctx = _ctx(browser, 1920)
+    page = _page(ctx)
+    _open_list(page)
+    page.click("#page-title .title-type-btn")
+    page.wait_for_selector("#type-sheet:not([hidden])")
+    page.wait_for_timeout(450)
+    assert _open_now(page, DRAWER) and _open_now(page, "#type-sheet")
+    page.set_viewport_size({"width": 1000, "height": 1000})
+    page.wait_for_timeout(450)
+    assert page.get_attribute(DRAWER, "data-side-mode") == "popover"
+    page.locator("#type-sheet").wait_for(state="hidden")
+    ctx.close()
+
+
+def test_글자_팝오버에_포커스가_있을_때_1180px_아래로_줄이면_포커스는_글자_단추로_간다(browser):
+    """두 열에서 북마크 패널 위의 글자 팝오버 안에 포커스를 둔 채 창을 1000px로 줄이면, 글자 팝오버는 닫히며 포커스를 글자 단추로
+    돌려준다. 포커스가 문서 몸체로 떨어지지 않는다(ADR-097 §9, #1147)."""
+    ctx = _ctx(browser, 1920)
+    page = _page(ctx)
+    _open_list(page)
+    page.click("#page-title .title-type-btn")
+    page.wait_for_selector("#type-sheet:not([hidden])")
+    page.wait_for_timeout(450)
+    page.locator("#type-sheet button:visible").first.focus()
+    page.set_viewport_size({"width": 1000, "height": 1000})
+    page.wait_for_timeout(450)
+    page.locator("#type-sheet").wait_for(state="hidden")
+    assert page.evaluate("() => !!document.activeElement?.closest('.title-type-btn')")
+    ctx.close()
+
+
+def test_인용_시트_위에_연_글자_팝오버는_바깥을_누르면_닫힌다(browser):
+    """1180px 아래의 가로 창에서 인용된 구절은 아래의 시트다. 그 위에 연 글자 팝오버도 바깥을 누르면 닫힌다. 시트는 팝오버에서 연
+    막는 창이 아니다(ADR-101 §6, #1147)."""
+    ctx = _ctx(browser, 1000, 800)
+    page = _page(ctx)
+    _open_cite(page)
+    assert page.get_attribute(CITE, "role") == "dialog"
+    page.click("#page-title .title-type-btn")
+    page.wait_for_selector("#type-sheet:not([hidden])")
+    page.wait_for_timeout(450)
+    box = _box(page, CITE)
+    page.mouse.click(40, box["top"] - 40)   # the chapter's text above the sheet, left of the popover
+    page.locator("#type-sheet").wait_for(state="hidden")
     ctx.close()

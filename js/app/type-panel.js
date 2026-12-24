@@ -7,7 +7,7 @@ import { offlineNoteFor } from "./fonts.js";
 // 패널은 설정 「모양」 카드의 앞 네 줄(글자 크기, 화면 글꼴, 본문 글꼴, 테마)을 같은 함수(settings-ui.js `makeAppearanceRows`)로
 // 그대로 보인다(사용자 결정 2026-12-24, #1080). 「절기에 맞춰 바탕색 적용」과 「화면 꺼짐 방지」는 설정에만 둔다. 휴대폰은 아래의 시트(내용만큼의
 // 높이), 큰 화면은 창의 폭과 상관없이 글자 단추 아래의 팝오버다(사용자 결정 2026-12-24, #1110: 네 줄이 오른쪽 열을 통째로 차지할 까닭이 없다).
-// 팝오버는 북마크 목록의 태블릿 팝오버(ADR-097 §7)와 같은 배치(overlay.js `placePopover`)와 움직임을 쓰고, 본문을 밀지 않으며 핀이 없다.
+// 팝오버는 북마크 팝오버(ADR-097 §7)와 같은 배치(overlay.js `placePopover`)와 움직임을 쓰고, 본문을 밀지 않는다.
 // 열린 다른 오른쪽 패널은 그대로 두고 그 위에 뜬다(`overOthers`). 시트도 팝오버도 뒤의 글을 어둡게 덮지 않아 고르는 동안 바뀐 글을 본다.
 
 /** The 글자 button the open popover was opened from: it hangs under it. @type {HTMLElement | null} */

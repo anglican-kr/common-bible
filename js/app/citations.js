@@ -1347,13 +1347,13 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
         panel: sheet,
         rootClass: "cite-sheet-open",
         closeOnEsc: false,
-        // The large layout's floating right panel, beside or over the text without dimming it, so the reader goes on
-        // reading the verse it was cited from. A tablet held upright opens the bottom sheet instead: the panel would
-        // cover half the reading column (ADR-097 §5).
+        // The large layout's right panel beside the text without dimming it, so the reader goes on reading the verse it
+        // was cited from. Below two columns (1180px) the bottom sheet instead, whatever the device or the way it is held:
+        // the panel would cover the reading column (ADR-097 §5, ADR-105 §5; 사용자 2026-12-24 "화면 가로폭에 따라").
         // On a window two columns wide it can stand on the left too (ADR-104 §1): the handle leads its head.
         sidePanel: {
           cover: false,
-          asSheet: () => !window.appHelpers.isTwoColumn() && window.matchMedia("(orientation: portrait)").matches,
+          asSheet: () => !window.appHelpers.isTwoColumn(),
           dock: { id: "citations", name: "인용된 구절", head: () => document.getElementById("cite-sheet-header") },
         },
         initialFocus: () => document.getElementById("cite-sheet-close"),
