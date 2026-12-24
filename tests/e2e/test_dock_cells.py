@@ -505,3 +505,26 @@ def test_17_왼쪽에_여는_패널은_왼쪽에서_미끄러져_들어온다(br
     page.wait_for_timeout(500)
     assert abs(_box(page, DRAWER)["left"] - 147.5) < 1
     ctx.close()
+
+
+def test_8_가로로_든_아이패드에서_북마크와_인용된_구절이_한_열에_선다(browser):
+    """⑧ 1180 × 820 터치 기기(가로로 든 11인치 아이패드): 북마크는 두 열의 폭에서 패널이다(#1147). 북마크를 왼쪽에 둔 채 인용 칩을 누르면
+    인용된 구절이 북마크의 열 아래 칸에 모이고(§15.4의 16), 두 칸은 335.5px씩이다(§15.3). 목록 단추는 왼쪽 끝이다."""
+    ctx = _ctx(browser, 1180, 820, touch=True, sides={"bookmarks": "left"})
+    page = _page(ctx)
+    if not page.evaluate("() => window.appHelpers.isTouchInput()"):
+        ctx.close()
+        pytest.skip("this Chromium does not report a coarse, non-hovering pointer")
+    page.tap(LIST_BTN)
+    page.wait_for_selector(f"{DRAWER}:not([hidden])")
+    page.wait_for_timeout(450)
+    assert page.evaluate("() => document.querySelector('#bookmark-drawer').dataset.sideMode") == "dock"
+    page.tap(".cite-chip")
+    page.wait_for_selector(f"{CITE}:not([hidden])")
+    page.wait_for_timeout(450)
+    assert _cells(page, DRAWER, CITE) == ["top", "bottom"]
+    drawer, cite = _box(page, DRAWER), _box(page, CITE)
+    assert abs(drawer["left"] - 12) < 1 and abs(cite["left"] - 12) < 1, (drawer, cite)
+    assert abs((drawer["bottom"] - drawer["top"]) - 335.5) < 1.5 and abs((cite["bottom"] - cite["top"]) - 335.5) < 1.5, (drawer, cite)
+    assert _box(page, LIST_BTN)["left"] < 100
+    ctx.close()

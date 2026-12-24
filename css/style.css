@@ -11136,9 +11136,10 @@ html[data-dock-split-right="bottom-content"] { --dock-top-h-right: calc(var(--do
   overflow: visible;
 }
 /* Below the PC's player docked right it starts under the player, as the floating panel it replaced did (ADR-100 §6, #1147):
-   hanging from its button it would cover the player's controls. */
-html.player-docked:not(.player-docked-left) #bookmark-drawer.side-panel[data-side-mode="popover"] {
-  --popover-at: max(var(--popover-top, 0px), calc(var(--top-bar-h, 0px) + var(--side-panel-gap) + var(--player-stack-right, 0px)));
+   hanging from its button it would cover the player's controls. The player shown docked (`player-docked`) on the right
+   (`player-dock-right`, audio-sheet.js), its content height and the gap (ADR-106 §3). */
+html.player-docked.player-dock-right #bookmark-drawer.side-panel[data-side-mode="popover"] {
+  --popover-at: max(var(--popover-top, 0px), calc(var(--top-bar-h, 0px) + 2 * var(--side-panel-gap) + var(--player-dock-h, 0px)));
 }
 /* Placed left, it hangs from the left end of its button (ADR-104 §5) and grows from that corner. */
 #bookmark-drawer.side-panel[data-side-mode="popover"][data-side-at="left"] {
