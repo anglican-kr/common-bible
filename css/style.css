@@ -758,8 +758,7 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   .profile-menu-about .profile-menu-privacy:hover { text-decoration: underline; }
 }
 
-/* Desktop top bar's destination tabs (ADR-043 §1, §3, §4). aria-current="page" comes from tabbar.js syncTabBarActive;
-   북마크 is a button with aria-expanded while its side panel is open (bookmark.js). */
+/* Desktop top bar's destination tabs (ADR-043 §1, §3, §4). aria-current="page" comes from tabbar.js syncTabBarActive. */
 #header-nav {
   display: flex;
   align-items: center;
@@ -794,8 +793,7 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   flex: none;
 }
 /* 고른 탭은 본문 색 8%의 알약이다(ADR-088 §6) */
-.header-nav-link[aria-current="page"],
-.header-nav-link[aria-expanded="true"] {
+.header-nav-link[aria-current="page"] {
   background: var(--selected-tint);
 }
 @media (hover: hover) {
@@ -803,8 +801,7 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
     background: var(--selected-tint);
   }
 }
-.header-nav-link[aria-current="page"],
-.header-nav-link[aria-expanded="true"] {
+.header-nav-link[aria-current="page"] {
   color: var(--text);
   font-weight: 700;
 }
@@ -859,7 +856,7 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
    its right edge on the button's (settings-ui.js `positionPopover` sets `--settings-top` and `--settings-right`), the
    menu's surface (paper, border, 20px corners, the menu's shadow) and above the bars as the menu is. As wide as the right
    panel was (`--settings-popover-w`), so the rows keep their layout, and as tall as the rows down to 12px above the
-   window's bottom edge; the head (‹, 「설정」, 「닫기」) stays while the body scrolls. It grows in from the corner by the
+   window's bottom edge; the head (‹ and 「설정」 beside it, no 「닫기」) stays while the body scrolls. It grows in from the corner by the
    button and fades out as the other popovers do (ADR-097 §11, the list under 「큰 화면에서 나타나고 사라지는 것」 below). */
 :root { --settings-popover-w: 22.25rem; }   /* 400px at the default 18px root, the right panel's width */
 #settings-panel {
@@ -879,6 +876,10 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
 }
 html.vv-shifted #settings-panel { translate: 0 var(--vv-shift); }
 #settings-panel > .side-panel-head { padding-inline-start: var(--space-1); gap: var(--space-1); }
+/* Without 「닫기」 the title holds the head's height, also when ‹ is hidden (opened from the lectionary's ⓘ link): then it
+   starts where the body's section titles do. */
+#settings-panel .side-panel-title { min-height: var(--icon-btn-touch); display: flex; align-items: center; }
+#settings-panel .settings-popover-back[hidden] + .side-panel-title { padding-inline-start: calc(var(--space-4) + var(--space-1)); }
 .settings-popover-back {
   display: inline-flex;
   align-items: center;
@@ -5927,6 +5928,71 @@ html.home-view #app-header { background: var(--home-top); }
 }
 [data-theme="dark"] .home-prayer:focus-visible { outline: 2px solid var(--hero-text); outline-offset: 2px; }
 
+/* 이번 주 줄(ADR-103 §5, 설계 docs/design/office-days-week-line.md §9). 일곱 칸이 폭을 똑같이 나누고, 요일 글자 아래에 그날 읽은 기도의 점
+   (지름 6px, 사이 3px, 감사성찬례, 아침기도, 저녁기도의 차례), 그 아래 5px에 낮기도와 밤기도의 별표(8px)를 칸의 가운데에 모은다. 점과 별표가
+   없는 날도 두 줄의 높이는 비워 둔다. 오늘은 요일 글자 위 10px에 비둘기(14px)다. 글자, 비둘기, 별표는 처음 글자 크기 18px에서 그림의
+   크기이고 글자 크기를 따른다(--wk: 18px에서 1px). 색은 모두 히어로의 글자 색이고 흐리게 하지 않는다. 다크 테마에서 흐린 글자는 부활의
+   끝 색 위에서 4.5:1에 못 미쳐(설계 §9 「대비」) 오늘은 굵기로만 구별한다. */
+.home-week-rule {
+  height: 1px;
+  background: color-mix(in srgb, var(--hero-text) 14%, transparent);
+}
+.home-week {
+  --wk: calc(1rem / 18);
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  padding-top: calc(10 * var(--wk));
+  color: var(--hero-text);
+}
+.home-week-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.home-week-letter {
+  position: relative;
+  height: calc(26 * var(--wk));
+  font-size: calc(12 * var(--wk));
+  font-weight: 500;
+  line-height: calc(26 * var(--wk));
+}
+.home-week-day--today .home-week-letter { font-weight: 700; }
+.home-week-dove {
+  position: absolute;
+  left: 50%;
+  top: calc(-10 * var(--wk));
+  width: calc(14 * var(--wk));
+  height: calc(14 * var(--wk));
+  transform: translateX(-50%);
+  fill: currentColor;
+}
+.home-week-dots {
+  display: flex;
+  gap: 3px;
+  height: 6px;
+  margin-top: 6px;
+}
+.home-week-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+/* 강제 색상(Windows 고대비)에서는 점의 배경이 페이지 색으로 칠해져 점이 사라진다. 예식문 기호처럼 글자의 시스템 색으로 그린다 */
+@media (forced-colors: active) {
+  .home-week-dot { forced-color-adjust: none; background: CanvasText; }
+}
+.home-week-bonus {
+  display: flex;
+  gap: 3px;
+  height: calc(8 * var(--wk));
+  margin-top: 5px;
+}
+.home-week-bonus-mark {
+  width: calc(8 * var(--wk));
+  height: calc(8 * var(--wk));
+}
+
 /* 읽던 위치와 최근 북마크 */
 .home-below {
   display: flex;
@@ -6065,6 +6131,9 @@ html.home-view #app-header { background: var(--home-top); }
     border-radius: 0;
   }
   .home-prayers { grid-auto-columns: minmax(10rem, 14rem); justify-content: start; }
+  /* 히어로가 넓으면(안쪽 46rem부터, 처음 글자 크기에서 828px, PC) 아래 줄을 둘로 나눠 왼쪽에 전례일 이름과 기도 단추, 오른쪽에 폭 320px의 이번 주 상자를 아래 끝을
+     맞춰 둔다. 세로로 든 태블릿(820px 창, 안쪽 724px)은 휴대폰처럼 단추 아래다. 넓고 좁음은 기기가 아니라 히어로의 폭으로 정한다(설계 §9 「자리」) */
+  .home-top { container: home-top / inline-size; }
   .home-below {
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
@@ -11489,10 +11558,10 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
   cursor: pointer;
 }
 .title-audio-btn .title-back-icon { width: 1.35rem; height: 1.35rem; }
-/* Shown: lightly filled, as the top bar's tab that is on. */
-.title-audio-btn[aria-expanded="true"] { background: color-mix(in srgb, var(--text) 10%, transparent); }
+/* No fill while the player is shown, as the list button beside it (ADR-100 §2, 사용자 결정 2026-12-24): the state is
+   `aria-expanded` alone. The pointer's fill stays. */
 @media (hover: hover) {
-  .title-audio-btn:not([aria-expanded="true"]):hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+  .title-audio-btn:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 }
 .title-audio-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* The phone's bar shows and opens the player (ADR-100 §1). */
@@ -11623,6 +11692,11 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
   }
   html:has(.side-panel[data-side-mode="float"]:not([hidden])) #audio-sheet[data-place="float"] {
     width: min(40rem, max(27rem, calc(100vw - var(--side-dock-space) - 2 * var(--side-panel-gap))));
+  }
+  /* Beside a docked panel on either side (ADR-104) the bar is no wider than the reading column, so neither end goes under
+     a panel (#1144). A moved bar keeps out of the panels in audio-sheet.js `_freeRoom`. */
+  html.side-docked #audio-sheet[data-place="float"] {
+    width: min(var(--player-float-w), calc(100% - var(--two-col-left, 0px) - var(--two-col-right, 0px)));
   }
   #audio-sheet[data-place="float"][data-at="top"] { top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap)); bottom: auto; }
   #audio-sheet[data-place="float"][data-at="free"] { translate: none; bottom: auto; }
@@ -11792,5 +11866,36 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
       transition-duration: var(--popover-in-duration);
       transition-timing-function: var(--popover-in-ease);
     }
+  }
+}
+
+/* 넓은 히어로의 이번 주 상자(설계 office-days-week-line §9 「자리」). 큰 화면의 .home-top이 컨테이너다. 상자의 폭과 기준 폭은 글자 크기를
+   따른다(ADR-055 §1): 처음 글자 크기 18px에서 상자 320px, 기준 828px이다. 글자 크기 16에서 기준 736px(세로 태블릿의 724px은 단추 아래),
+   24에서 1104px(1024px 창의 928px은 단추 아래, 상자 427px이 단추 둘과 함께 들어가지 않는다) */
+@container home-top (min-width: 46rem) {
+  .home-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) calc(320rem / 18);
+    grid-template-areas: "date date" "day week" "prayers week";
+    grid-template-rows: auto auto 1fr;
+    column-gap: var(--space-6);
+    align-items: end;
+  }
+  /* 격자 칸은 기본으로 늘어나 날짜 링크가 두 열에 걸친 줄 전체를 덮는다. 플렉스 열에서처럼 글자 폭으로 둔다 */
+  .home-date { grid-area: date; justify-self: start; }
+  .home-day { grid-area: day; }
+  .home-prayers { grid-area: prayers; }
+  .home-week-rule { display: none; }
+  .home-week {
+    grid-area: week;
+    align-self: end;
+    padding: 22px 10px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.72);
+  }
+  [data-theme="dark"] .home-week {
+    border-color: rgba(255, 255, 255, 0.14);
+    background: rgba(0, 0, 0, 0.28);
   }
 }
