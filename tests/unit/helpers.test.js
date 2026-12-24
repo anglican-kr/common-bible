@@ -1435,3 +1435,17 @@ test("revealScrollLeft: 줄의 범위(0부터 max까지) 밖으로 옮기지 않
   assert.equal(revealScrollLeft(0, 100, 400, 200, 500), 100);   // 탭이 줄보다 넓다
   assert.equal(revealScrollLeft(0, 10, 50, 200, -1), 0);
 });
+
+const { dragClickGuard } = loadAppHelpers();
+
+test("dragClickGuard: the click within its time after a drag is not a press; a new pointerdown or no drag lets it be (#1191)", () => {
+  const g = dragClickGuard();
+  assert.equal(g.afterDrag(), false, "no drag yet: a press");
+  g.dragged();
+  assert.equal(g.afterDrag(), true, "the click a drag leaves");
+  g.down();
+  assert.equal(g.afterDrag(), false, "a new press forgets the old drag");
+  const none = dragClickGuard(0);
+  none.dragged();
+  assert.equal(none.afterDrag(), false, "a zero window keeps no click back");
+});

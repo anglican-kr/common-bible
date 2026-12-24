@@ -734,6 +734,23 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   /**
+   * For a handle that both drags and presses (the floating player bar's, the citations' floating panel): a drag let go is
+   * followed by a click, which is not a press. A touch sends that click a task or more after the pointerup (iOS
+   * synthesizes it once its tap recognizer has the tap), so a flag cleared on a 0ms timer misses it: the click a short
+   * drag leaves within `ms` of its end is told apart instead (#1169, #1191). `down()` on each pointerdown forgets an old
+   * drag, `dragged()` when a drag ends, `afterDrag()` in the click handler.
+   * @param {number} [ms]
+   */
+  function dragClickGuard(ms = 400) {
+    let endedAt = -Infinity;
+    return {
+      down() { endedAt = -Infinity; },
+      dragged() { endedAt = Date.now(); },
+      afterDrag() { return Date.now() - endedAt < ms; },
+    };
+  }
+
+  /**
    * The large layout's floating right panel built in script (ADR-097 §3): a head with the title and 「닫기」, and the body
    * that scrolls under it. The settings and the profile editor use it; the sheets in index.html carry their own head.
    * Hidden; the caller adds it to the page and opens it with an overlay whose `sidePanel` sets its mode and role.
@@ -1225,7 +1242,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   return {
     _$, chUnit, chUnitNoun, chapterTitle, chapterSource, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, wrapQuoteRuns, missingQuotes, verseRuns, fillMissingQuotes, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, headerIcon,
     HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, revealScrollLeft, revealTopTab, SCROLL_ANCHORING,
-    isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TWO_COLUMN_QUERY, isTwoColumn, roomBesidePanels, buildSidePanel, TOUCH_INPUT_QUERY, isTouchInput,
+    isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TWO_COLUMN_QUERY, isTwoColumn, roomBesidePanels, buildSidePanel, TOUCH_INPUT_QUERY, isTouchInput, dragClickGuard,
     SHEET_INERT_SELECTORS, APP_NAME,
     DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger, versionFooter, versionLabel, shownVersion, isDevHost, releaseUrl,
   };

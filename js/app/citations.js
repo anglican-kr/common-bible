@@ -1468,11 +1468,11 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   function _initFloatMove(sheet) {
     const move = document.getElementById("cite-sheet-move");
     if (!move) return;
-    // When the last drag ended: the click a touch fires after it (iOS sends it a task or more later) is not a press
-    let draggedAt = -Infinity;
+    // The click a touch fires after a drag (iOS sends it a task or more later) is not a press (helpers.js dragClickGuard)
+    const afterDrag = window.appHelpers.dragClickGuard();
     move.addEventListener("pointerdown", (e) => {
       if (!_floating(sheet) || e.button !== 0) return;
-      draggedAt = -Infinity;
+      afterDrag.down();
       const startY = e.clientY;
       // The inline translate replaces the html.vv-shifted one (iOS, known-issues §88): carry that shift along
       const bars = window.appBars;
@@ -1499,7 +1499,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
           return;
         }
         // The click this pointerup fires is not a press.
-        draggedAt = performance.now();
+        afterDrag.dragged();
         const box = sheet.getBoundingClientRect();
         sheet.classList.remove("cite-sheet-dragging");
         sheet.style.translate = "";
@@ -1511,7 +1511,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
       move.addEventListener("lostpointercapture", onEnd);
     });
     move.addEventListener("click", () => {
-      if (performance.now() - draggedAt < 400 || !_floating(sheet)) return;
+      if (afterDrag.afterDrag() || !_floating(sheet)) return;
       _moveFloat(sheet, sheet.dataset.at === "top" ? null : "top");
     });
     move.addEventListener("keydown", (e) => {
