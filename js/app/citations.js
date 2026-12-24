@@ -1341,22 +1341,31 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     return !sheet.hidden && !sheet.dataset.sideMode;
   }
 
-  /** The room below the chapter follows the sheet's height (a drag on the phone changes it). @param {HTMLElement} sheet */
+  /**
+   * The room below the chapter runs from the window's bottom to the sheet's top: the phone's sheet height (a drag changes
+   * it), or the large layout's floating panel with its bottom gap and the floating player bar under it (ADR-105 §5, #1169).
+   * The bar's height goes first, since the panel stands on it (css/style.css `--cite-float-lift`). `offsetTop` is the top
+   * where the sheet stands, without the transform it slides or fades in with.
+   * @param {HTMLElement} sheet
+   */
   function _syncSheetRoom(sheet) {
+    const root = document.documentElement;
+    const bar = document.getElementById("audio-sheet");
+    root.style.setProperty("--player-float-h", `${bar && !bar.hidden ? bar.offsetHeight : 0}px`);
     if (sheet.hidden) return;
-    document.documentElement.style.setProperty("--cite-sheet-room", `${sheet.offsetHeight}px`);
+    root.style.setProperty("--cite-sheet-room", `${Math.max(0, window.innerHeight - sheet.offsetTop)}px`);
   }
 
   /**
-   * Scroll a chip the sheet covers to just above it. Measured against where the sheet ends up (its height, not its box
-   * while it slides in), after the room is in place so the page can scroll that far.
+   * Scroll a chip the sheet covers to just above it. Measured against where the sheet stands (`offsetTop`, not its box
+   * while it slides or fades in), after the room is in place so the page can scroll that far.
    * @param {HTMLElement} sheet
    * @param {HTMLElement | null} chip
    */
   function _revealChip(sheet, chip) {
     if (!chip || !chip.isConnected || !_shownAsSheet(sheet)) return;
     _syncSheetRoom(sheet);
-    const sheetTop = window.innerHeight - sheet.offsetHeight;
+    const sheetTop = sheet.offsetTop;
     const over = chip.getBoundingClientRect().bottom - (sheetTop - CHIP_GAP);
     if (over <= 0) return;
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -1413,7 +1422,13 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
         },
       });
     }
-    if (sheet && typeof ResizeObserver === "function") new ResizeObserver(() => _syncSheetRoom(sheet)).observe(sheet);
+    // The sheet's size (a drag, a window resize) and the floating player bar's (shown, hidden, another height) move its top
+    if (sheet && typeof ResizeObserver === "function") {
+      const ro = new ResizeObserver(() => _syncSheetRoom(sheet));
+      ro.observe(sheet);
+      const bar = document.getElementById("audio-sheet");
+      if (bar) ro.observe(bar);
+    }
     document.getElementById("cite-sheet-close")?.addEventListener("click", closeCiteSheet);
     const backBtn = document.getElementById("cite-sheet-back");
     // The chevron comes from the header icon spec (helpers.js headerIcon) — index.html keeps no static copy of it.

@@ -2332,6 +2332,10 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 /* 큰 화면에서는 화면을 밀어 내는 패널이 없다. 달력과 장 고르기 패널은 팝오버라 밀지 않는다(calendar.js, views.js, ADR-099 §3) */
 /* main#app's margin-bottom: the room under the citations sheet (below, #1168) */
 main#app { transition: transform var(--duration-base) ease-in, margin-bottom var(--duration-base) ease-in; }
+/* The large layout's floating citations panel leaves over --duration-slow: the room shrinks with it */
+@media (min-width: 700px) and (min-height: 600px) {
+  main#app { transition: transform var(--duration-base) ease-in, margin-bottom var(--duration-slow) ease-in; }
+}
 .drop-backing { transition: transform var(--duration-base) ease-in; }
 #lect-tabs-slot { transition: transform var(--duration-base) ease-in, box-shadow var(--duration-fast) ease; }
 html.drop-push main#app,
@@ -6976,13 +6980,45 @@ body.cites-shown .note-anchor--variant:focus-visible {
   height: 65vh;
   max-height: 85vh;
 }
-/* On the large layout below two columns the citations open as this sheet (ADR-105 §5), lower than the phone's: 45% of the
-   window shows a little more of the chapter than of the sheet, and a 700px-high window still holds about seven lines of the
-   cited verses (the lowest large window, 600px high, five and a half) (사용자 결정 2026-12-24, #1166). The sheet has no handle there, so this is its height. */
+/* On the large layout below two columns the citations open at the bottom, not as the phone's sheet but as a floating panel
+   (ADR-105 §5, 사용자 결정 2026-12-24, #1169; its values are the PM's default): 12px from the window's bottom edge, the
+   reading column's width kept 12px from the sides, rounded on all four corners with the right panels' border and shadow
+   (ADR-097 §3). Its top stays where #1166's 45% sheet had it: 45% of the window less the bottom gap, so the chapter shows a
+   little more than the panel and a 700px-high window still holds about seven lines of the cited verses (600px, the lowest
+   large window, five and a half). No handle: it has nowhere to move, and no drag on the large layout. Over the floating
+   player bar at the bottom it stands 12px above the bar (`--cite-float-lift`, the bar's height from citations.js). It comes
+   and goes as the floating player does (DESIGN.md §9). */
 @media (min-width: 700px) and (min-height: 600px) {
   #cite-sheet:not([data-side-mode]) {
-    height: 45vh;
+    bottom: calc(var(--side-panel-gap) + env(safe-area-inset-bottom) + var(--cite-float-lift, 0px));
+    width: min(var(--max-width), calc(100% - 2 * var(--side-panel-gap)));
+    max-width: none;
+    height: calc(45vh - var(--side-panel-gap));
+    max-height: none;
+    padding-bottom: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-modal);
+    box-shadow: var(--shadow-drawer);
+    overflow: hidden;
+    --player-enter: translateY(var(--space-3));
   }
+  [data-theme="dark"] #cite-sheet:not([data-side-mode]) {
+    background: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
+    --bg: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
+  }
+  html:has(#audio-sheet[data-place="float"]:not([hidden]):not([data-at])) #cite-sheet:not([data-side-mode]) {
+    --cite-float-lift: calc(var(--player-float-h, 0px) + var(--side-panel-gap));
+  }
+  #cite-sheet:not([data-side-mode]):not([hidden]):not(.cite-sheet-closing) {
+    animation: player-float-in var(--duration-base) var(--ease-out) both;
+  }
+  #cite-sheet:not([data-side-mode]).cite-sheet-closing {
+    animation: player-out var(--duration-slow) ease-in both;
+  }
+}
+@media (min-width: 700px) and (min-height: 600px) and (prefers-reduced-motion: reduce) {
+  #cite-sheet:not([data-side-mode]):not([hidden]):not(.cite-sheet-closing),
+  #cite-sheet:not([data-side-mode]).cite-sheet-closing { animation: none; }
 }
 
 /* As tall as its content, up to where a drag can pull it. */

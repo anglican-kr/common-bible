@@ -178,7 +178,7 @@ def test_back_to_the_list_restores_its_place_and_focus(browser):
 # ── 시트가 누른 칩을 가리지 않는다(ADR-022 §6, #1168) ──
 
 _REVEAL_STATE = """() => { const c = document.querySelector('.cite-chip').getBoundingClientRect(); const s = document.getElementById('cite-sheet');
-  return { chipBottom: c.bottom, sheetTop: innerHeight - s.offsetHeight, sheetH: s.offsetHeight, scrollY: scrollY,
+  return { chipBottom: c.bottom, sheetTop: s.offsetTop, sheetH: s.offsetHeight, roomWant: innerHeight - s.offsetTop, scrollY: scrollY,
            room: parseFloat(getComputedStyle(document.getElementById('app')).marginBottom), mode: s.dataset.sideMode || null }; }"""
 
 
@@ -213,7 +213,7 @@ def test_a_chip_on_the_last_lines_comes_up_above_the_sheet(browser, width, heigh
         page.wait_for_timeout(1200)
         st = page.evaluate(_REVEAL_STATE)
         assert st["mode"] is None
-        assert abs(st["room"] - st["sheetH"]) <= 1, st
+        assert abs(st["room"] - st["roomWant"]) <= 1, st
         assert abs(st["chipBottom"] - (st["sheetTop"] - 12)) <= 2, st
     finally:
         ctx.close()
@@ -285,7 +285,7 @@ def test_the_room_follows_a_drag_of_the_sheet(browser):
         page.wait_for_timeout(400)
         after = page.evaluate(_REVEAL_STATE)
         assert after["sheetH"] > before["sheetH"] + 60, (before, after)
-        assert abs(after["room"] - after["sheetH"]) <= 1, after
+        assert abs(after["room"] - after["roomWant"]) <= 1, after
         assert after["scrollY"] == before["scrollY"]
     finally:
         ctx.close()
@@ -377,14 +377,14 @@ def test_another_chip_pressed_while_open(browser):
         page.wait_for_timeout(800)
         again = page.evaluate(_REVEAL_STATE)
         assert abs(again["sheetH"] - first["sheetH"]) <= 1, (first, again)
-        assert abs(again["room"] - again["sheetH"]) <= 1, again
+        assert abs(again["room"] - again["roomWant"]) <= 1, again
         assert again["scrollY"] == before
         # A chip further down, under the sheet: opened from the keyboard, it comes up above the sheet
         page.evaluate("() => document.querySelectorAll('.cite-chip')[2].focus({ preventScroll: true })")
         page.keyboard.press("Enter")
         page.wait_for_timeout(1200)
         st = page.evaluate("""() => { const c = document.querySelectorAll('.cite-chip')[2].getBoundingClientRect(); const s = document.getElementById('cite-sheet');
-            return { bottom: c.bottom, sheetTop: innerHeight - s.offsetHeight }; }""")
+            return { bottom: c.bottom, sheetTop: s.offsetTop }; }""")
         assert st["bottom"] <= st["sheetTop"] - 10, st
     finally:
         ctx.close()

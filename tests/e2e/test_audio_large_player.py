@@ -476,6 +476,24 @@ def test_두_열이_아닌_창의_인용_시트는_오른쪽에_붙인_플레이
     ctx.close()
 
 
+def test_두_열이_아닌_창의_인용된_구절은_아래의_바_위에_12px_떨어져_선다(browser):
+    """창 1000×800에서 떠 있는 플레이어 바가 아래에 있으면, 아래에 떠 있는 패널로 연 인용된 구절은 바 위에 12px 떨어져 선다. 누른
+    칩이 가리지 않게 두는 아래 여백도 바까지 센다(ADR-105 §5, ADR-022 §6, #1169). 바를 위로 옮기면 패널은 아래 간격 그대로다."""
+    ctx, page = _open(browser, viewport={"width": 1000, "height": 800}, path="matt/16")
+    page.evaluate("() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })")
+    page.wait_for_timeout(200)
+    page.locator(".cite-chip").first.click()
+    page.wait_for_selector("#cite-sheet:not([hidden])")
+    page.wait_for_timeout(800)
+    bar, panel = _box(page, SHEET), _box(page, "#cite-sheet")
+    assert abs((bar["top"] - 12) - panel["bottom"]) <= 1, (bar, panel)
+    room = page.evaluate("() => parseFloat(getComputedStyle(document.getElementById('app')).marginBottom)")
+    assert abs(room - (800 - panel["top"])) <= 1, (room, panel)
+    chip = page.evaluate("() => document.querySelector('.cite-chip').getBoundingClientRect().bottom")
+    assert chip <= panel["top"] - 10, (chip, panel)
+    ctx.close()
+
+
 def test_타이머_고르기의_바탕은_플레이어의_바탕이다(browser):
     ctx, page = _open(browser)
     page.locator("#audio-sheet .audio-sheet-timer").click()
