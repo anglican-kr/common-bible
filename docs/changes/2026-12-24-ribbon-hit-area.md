@@ -1,4 +1,5 @@
 ---
+pr: 1151
 date: 2026-12-24
 branch: fix/ribbon-hit-1112
 title: "fix: 오른쪽 패널이 열려도 리본 그림은 제자리에"
