@@ -303,20 +303,23 @@ def test_keyboard_focus_on_a_cell_previews_its_list_row_and_esc_keeps_the_focus(
 @pytest.mark.parametrize("width", [1280, 1920])
 def test_peek_lets_the_mouse_reach_the_cells_it_covers(desktop_context, width):
     """미리 보기 창은 마우스를 받지 않는다(#1129). 2027년 3월 3일 칸의 창은 오른쪽의 4일 칸을 덮지만, 마우스를 4일 칸으로 옮기면 미리 보기가 4일의
-    것으로 바뀌고, 그 자리를 누르면 4일의 전례독서로 간다. 창이 마우스를 받던 때는 3일로 갔다(ADR-093 §3)."""
+    것으로 바뀌고, 3일의 창이 덮은 4일 칸의 자리를 누르면 4일의 전례독서로 간다. 창이 마우스를 받던 때는 3일의 창이 그대로였고 3일로 갔다(ADR-093 §3)."""
     page = desktop_context.new_page()
     page.set_viewport_size({"width": width, "height": 900})
     _open(page, "calendar/2027-03")
     cell = _cell_box(page, "2027-03-03")
-    page.mouse.move(cell["x"], cell["y"])
-    page.wait_for_function("() => !document.getElementById('cal-peek').hidden")
-    peek = page.evaluate(PEEK_STATE)
     nxt = _cell_box(page, "2027-03-04")
-    assert peek["left"] < nxt["x"] < peek["right"] and peek["top"] < nxt["y"] < peek["bottom"], (peek, nxt)   # 창이 4일 칸의 가운데를 덮는다
+    shown_for = "d => document.querySelector('a.cal-cell[aria-describedby=\"cal-peek\"]')?.dataset.date === d"
+    page.mouse.move(cell["x"], cell["y"])
+    page.wait_for_function(shown_for, arg="2027-03-03")
     assert page.evaluate("getComputedStyle(document.getElementById('cal-peek')).pointerEvents") == "none"
     page.mouse.move(nxt["x"], nxt["y"], steps=4)
-    page.wait_for_function("() => document.querySelector('a.cal-cell[aria-describedby=\"cal-peek\"]')?.dataset.date === '2027-03-04'")
-    assert page.evaluate(PEEK_STATE)["shown"] is True
+    page.wait_for_function(shown_for, arg="2027-03-04")
+    # 3일로 돌아가 그 창이 4일 칸을 덮게 한 뒤, 창 안의 그 자리를 바로 누른다(칸을 바꾸는 0.15초 안)
+    page.mouse.move(cell["x"], cell["y"], steps=4)
+    page.wait_for_function(shown_for, arg="2027-03-03")
+    peek = page.evaluate(PEEK_STATE)
+    assert peek["left"] < nxt["x"] < peek["right"] and peek["top"] < nxt["y"] < peek["bottom"], (peek, nxt)   # 창이 4일 칸의 가운데를 덮는다
     page.mouse.click(nxt["x"], nxt["y"])
     page.wait_for_url("**/lectionary/2027-03-04*")
 
