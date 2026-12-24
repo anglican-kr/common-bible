@@ -1807,6 +1807,8 @@ export interface OverlayOptions {
   closeOnEsc?: boolean;
   closeOnOutside?: boolean;
   outsideIgnore?: string | null;
+  // 참이면(열 때마다 묻는다) 뒤를 막지 않는 팝오버다. 밖을 누르면 닫고, 열면 열린 다른 팝오버를 닫는다(큰 화면의 장 고르기, ADR-099 §3, 이슈 #1142).
+  popover?: (() => boolean) | null;
   trapContainer?: HTMLElement;
   initialFocus?: (() => HTMLElement | null) | HTMLElement | string | null;
   returnFocus?: boolean | HTMLElement;
@@ -1892,7 +1894,7 @@ export interface AppBars {
 export interface AppDropPanel {
   POPOVER_GAP: number;
   mount: (panel: HTMLElement) => void;
-  place: (panel: HTMLElement, trigger: HTMLElement | null, maxHeight?: number, opts?: { full?: boolean }) => void;
+  place: (panel: HTMLElement, trigger: HTMLElement | null, maxHeight?: number) => void;
   clearPlace: (panel: HTMLElement) => void;
   dropLength: (panel: HTMLElement) => number;
   pushedBy: () => number;
@@ -2068,11 +2070,13 @@ export interface AppStorage {
   /** 설정 「자동 업데이트」(ADR-067 §3). 처음에는 켬이고, 기기마다 따로라 동기화하지 않는다. */
   loadAutoUpdate: () => boolean;
   saveAutoUpdate: (on: boolean) => void;
-  /** 설정 「‘/’와 ‘?’로 검색, 스페이스 재생」(ADR-091 §8). 끄면 글자 키 하나로 된 단축키가 동작하지 않는다. 처음에는 켬이고, 기기마다 따로라 동기화하지 않는다. */
+  /** 설정 「키보드 단축키」(ADR-091 §8). 끄면 글자 키 하나로 된 단축키가 동작하지 않는다. 처음에는 켬이고, 기기마다 따로라 동기화하지 않는다. */
   loadKeyShortcuts: () => boolean;
   saveKeyShortcuts: (on: boolean) => void;
   /** 글자 키 하나로 된 단축키를 실행해도 되는 keydown인가(ADR-091 §8): 설정이 켬이고, Ctrl, Alt, Meta 없이, 한글 조합 중이 아니며, 다른 처리기가 받지 않았다. */
   keyShortcutAllowed: (e: KeyboardEvent) => boolean;
+  /** 설정 「키보드 단축키」 줄의 ⓘ가 보이는 단축키 목록(#1122). `gated`는 스위치가 끄는 글자 키다. */
+  KEY_SHORTCUT_LIST: ReadonlyArray<Readonly<{ key: string; label: string; spoken?: string; action: string; gated: boolean }>>;
   /** 설정 「디버그 모드」(ADR-077 §1). 저장값이 없으면 dev 호스트는 켬, 운영은 끔이고, 기기마다 따로라 동기화하지 않는다. */
   loadDebug: () => boolean;
   saveDebug: (on: boolean) => void;
@@ -2206,7 +2210,7 @@ export interface AppSettings {
   applyCiteShow: (on: boolean) => void;
   /** 설정 「화면 꺼짐 방지」의 분을 적용한다(ADR-065 §5). 0은 끔이다. 브라우저에 그 기능이 없으면 아무것도 하지 않는다. */
   applyKeepAwake: (minutes: number) => void;
-  /** 설정 「‘/’와 ‘?’로 검색, 스페이스 재생」을 키 표시에 적용한다(ADR-091 §8). 끄면 검색 창의 「/」와 검색 방법의 「?」를 숨긴다. */
+  /** 설정 「키보드 단축키」를 키 표시에 적용한다(ADR-091 §8). 끄면 검색 창의 「/」와 검색 방법의 「?」를 숨긴다. */
   applyKeyShortcuts: (on: boolean) => void;
   dismissLaunchScreen: () => void;
   /** `theme-color`를 지금 화면의 바탕색으로 맞춘다. 홈(`<html class="home-view">`)에서는 홈의 맨 위 색이다(ADR-088 §8, ADR-090 §5). */
@@ -2509,6 +2513,8 @@ declare global {
     closeSettings?: () => void;
     /** 큰 화면의 설정 팝오버를 프로필 단추 아래에 연다(settings-ui.js, ADR-092 §3). 프로필 메뉴의 「설정」과 `/settings` 주소, 전례독서 ⓘ 설명의 링크가 부른다. */
     openSettings?: (focusFirst?: boolean, returnTo?: HTMLElement | null) => void;
+    /** 설정을 열어 단축키 줄의 ⓘ 목록을 펼친다(#1122). 검색 방법 패널의 「키보드 단축키 목록」 줄이 부른다 */
+    openKeyShortcutList?: (returnTo?: HTMLElement | null) => void;
     /** 프로필 메뉴를 닫는다(profile-menu.js, ADR-092 §2). 열려 있지 않으면 false. app.js의 Esc가 부른다. */
     closeProfileMenu?: () => boolean;
     /** ‹ 단추가 있는 화면을 들어온 곳의 표시와 함께 연다(profile-menu.js `enterScreen`, ADR-092 §3). */

@@ -340,6 +340,42 @@ test("keyShortcutAllowed: 설정이 켬이고 수식 키 없이 누른 키만 �
   assert.equal(h.appStorage.keyShortcutAllowed(key()), false);
 });
 
+test("KEY_SHORTCUT_LIST: keyShortcutAllowed를 거치는 키가 목록의 gated 키와 같다(#1122)", () => {
+  // 단축키를 더하는 사람이 설정 ⓘ의 목록도 고치게 한다. keyShortcutAllowed를 부르는 줄과 그 앞 두 줄에서 비교하는 e.key를 모은다
+  const root = path.resolve(__dirname, "../../js");
+  const files = [];
+  const walk = (dir) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, ent.name);
+      if (ent.isDirectory()) { if (ent.name !== "vendor") walk(p); } else if (p.endsWith(".js") && !p.endsWith("storage.js")) files.push(p);
+    }
+  };
+  walk(root);
+  // 부르는 곳마다 키를 하나 이상 찾아야 한다. 비교가 멀리 있거나 다른 방식(switch, includes)이면 실패해 사람이 보게 한다.
+  // 부르는 곳의 수도 정확히 본다: 새로 부르는 곳이 생기면 이 시험과 목록을 함께 고친다
+  const found = new Set();
+  const sites = [];
+  for (const file of files) {
+    const lines = fs.readFileSync(file, "utf8").split("\n");
+    lines.forEach((line, i) => {
+      const call = line.match(/keyShortcutAllowed\((\w+)\)/);
+      if (!call) return;
+      const near = lines.slice(Math.max(0, i - 3), i + 1).join("\n");
+      const keys = [...near.matchAll(new RegExp(`\\b${call[1]}\\.key\\s*[!=]==\\s*"([^"]+)"`, "g"))].map((m) => m[1]);
+      sites.push(`${path.relative(root, file)}:${i + 1}`);
+      assert.ok(keys.length > 0, `${path.relative(root, file)}:${i + 1}에서 비교하는 키를 찾지 못했다`);
+      for (const k of keys) found.add(k);
+    });
+  }
+  const list = loadStorage().appStorage.KEY_SHORTCUT_LIST;
+  assert.deepEqual(sites.map((s) => s.split(":")[0]).sort(), ["app.js", "app/search.js"], sites.join(", "));
+  assert.deepEqual([...found].sort(), [...list.filter((k) => k.gated).map((k) => k.key)].sort());
+  // 스위치와 상관없는 키도 코드에 있다: Delete는 search.js `deleteClearsAll`
+  const search = fs.readFileSync(path.join(root, "app/search.js"), "utf8");
+  for (const k of list.filter((x) => !x.gated)) assert.match(search, new RegExp(`e\\.key !== "${k.key}"`), k.key);
+  for (const k of list) assert.ok(k.label && k.action, JSON.stringify(k));
+});
+
 test("saveKeyShortcuts: 기기마다 따로라 동기화를 부르지 않는다(사용자 결정 2026-12-23)", () => {
   const h = loadStorage();
   h.appStorage.saveKeyShortcuts(false);

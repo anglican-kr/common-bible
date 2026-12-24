@@ -122,8 +122,9 @@ def test_1920px에서_손잡이_메뉴로_북마크를_왼쪽에_둔다(browser)
     ctx.close()
 
 
-def test_1920px에서는_양쪽에_하나씩_열고_장_고르기_패널은_그_사이다(browser):
-    """② 왼쪽 북마크와 오른쪽 인용된 구절. 읽기 칸은 움직이지 않고, 장 고르기 패널은 560px에서 1360px까지다."""
+def test_1920px에서는_양쪽에_하나씩_열고_장_고르기는_제목_아래에_뜬다(browser):
+    """② 왼쪽 북마크와 오른쪽 인용된 구절. 읽기 칸은 움직이지 않는다. 장 고르기는 두 패널 때문에 좁아지지 않고 제목 단추 아래 가운데에 뜬다
+    (ADR-099 §3, 이슈 #1142. 그전에는 560px에서 1360px까지의 패널이었다, ADR-104 §9)."""
     ctx = _ctx(browser, 1920, sides={"bookmarks": "left"})
     page = _page(ctx)
     before = _box(page, "main#app")
@@ -136,8 +137,10 @@ def test_1920px에서는_양쪽에_하나씩_열고_장_고르기_패널은_그_
     page.click("#page-title .title-picker-btn")
     page.wait_for_selector(".chapter-popover:not([hidden])")
     page.wait_for_timeout(500)
-    picker = _box(page, ".chapter-popover")
-    assert abs(picker["left"] - 560) < 1.5 and abs(picker["right"] - 1360) < 1.5, picker
+    picker, title = _box(page, ".chapter-popover"), _box(page, "#page-title .title-picker-btn")
+    assert abs((picker["left"] + picker["right"]) / 2 - (title["left"] + title["right"]) / 2) < 1.5, (picker, title)
+    assert 560 < picker["left"] and picker["right"] < 1360, picker
+    assert _open_now(page, DRAWER) and _open_now(page, CITE)
     ctx.close()
 
 
@@ -184,10 +187,13 @@ def test_창이_좁아지면_포커스가_든_패널이_남는다(browser, focus
     page.wait_for_timeout(30)
     leaving = _box(page, closed)
     if leaving:   # it slides from where it stood, as far from its window edge as it was: no jump to the edge's 12px first
+        # The place it is pinned at (`left`, `right`), not its box: the box moves with the slide-out, and how far it has gone
+        # 30ms after the resize depends on when its first frame came (it failed now and then by 1-2px under load).
+        off = page.evaluate("(s) => { const cs = getComputedStyle(document.querySelector(s)); return { left: parseFloat(cs.left), right: parseFloat(cs.right) }; }", closed)
         if closed == DRAWER:
-            assert leaving["left"] <= was["left"] + 0.5 and was["left"] > 30, (was, leaving)
+            assert abs(off["left"] - was["left"]) <= 0.5 and was["left"] > 30, (was, off)
         else:
-            assert 1500 - leaving["right"] >= (1700 - was["right"]) - 0.5 and 1700 - was["right"] > 30, (was, leaving)
+            assert abs(off["right"] - (1700 - was["right"])) <= 0.5 and 1700 - was["right"] > 30, (was, off)
     page.wait_for_timeout(600)
     assert not _open_now(page, closed)
     kept = CITE if closed == DRAWER else DRAWER

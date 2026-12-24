@@ -217,8 +217,9 @@ def test_large_screen_player_sheet_is_a_floating_panel(browser, scheme):
 
 
 def test_popovers_menus_and_dialogs_stay_on_paper(browser):
-    """프로필 메뉴와 대화상자의 바탕은 절기와 상관없는 종이 색이다. 장 고르기 패널은 모든 화면에서 제목 표시줄(큰 화면은 제목 줄)과
-    이어지는 면이라 절기의 바탕이고(ADR-099 §3), 큰 화면의 떠 있는 오른쪽 패널은 시트와 같은 절기의 바탕이다(ADR-088 §1, ADR-097 §3)."""
+    """프로필 메뉴와 대화상자의 바탕은 절기와 상관없는 종이 색이다. 장 고르기 패널은 휴대폰에서 제목 표시줄과 이어지는 면이라 절기의 바탕이고,
+    큰 화면에서는 제목 단추 아래의 팝오버라 종이 색이다(ADR-099 §3, 이슈 #1142). 큰 화면의 떠 있는 오른쪽 패널은 시트와 같은 절기의 바탕이다
+    (ADR-088 §1, ADR-097 §3)."""
     ctx = _context(browser, viewport=MOBILE_VIEWPORT, has_touch=True, is_mobile=True)
     page = ctx.new_page()
     advent = SEASONS[0][2]
@@ -229,7 +230,7 @@ def test_popovers_menus_and_dialogs_stay_on_paper(browser):
         assert page.evaluate(_SURFACE, "#profile-menu") == [PAPER["light"], PAPER["light"]]
         # 확인 창은 카드의 바탕이고(ADR-095), 안의 칸이 쓰는 --bg는 종이 색이다
         assert page.evaluate(_SURFACE, "#bm-confirm-modal") == ["#ffffff", PAPER["light"]]
-        for size, popover, panel in ((MOBILE_VIEWPORT, advent, None), ({"width": 1280, "height": 800}, advent, advent)):
+        for size, popover, panel in ((MOBILE_VIEWPORT, advent, None), ({"width": 1280, "height": 800}, PAPER["light"], advent)):
             page.set_viewport_size(size)
             _open(page, "2026-12-22")
             page.locator("#page-title .title-picker-btn").click()

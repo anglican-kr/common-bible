@@ -2,7 +2,7 @@
 "use strict";
 
 // ── 상단 바 아래로 내려오는 패널(ADR-058 §3, ADR-062 §6) ──
-// 작은 화면의 월간 달력(calendar.js)과 모든 화면의 장 고르기 패널(views.js, ADR-099 §3)이 함께 쓴다. 패널은 상단 바의 첫째 줄(#app-header) 바로 아래에서 화면 폭으로 펼쳐지고, 그
+// 작은 화면의 월간 달력(calendar.js)과 장 고르기 패널(views.js, ADR-099 §3)이 함께 쓴다. 큰 화면에서는 둘 다 제목 단추 아래의 팝오버다(`place`). 패널은 상단 바의 첫째 줄(#app-header) 바로 아래에서 화면 폭으로 펼쳐지고, 그
 // 아래의 화면(#app)을 패널 맨 아래 구분선의 위 끝까지 밀어 낸다. 첫째 줄과 패널이 맨 위 층이고 밀려난 화면이 그 아래 층이다. 전례독서의 탭 줄(상단 바의
 // 둘째 줄, #lect-tabs-slot)도 아래 층이라 화면과 같은 길이만큼 밀려난다(사용자 결정 2026-11-30. 그전에는 패널이 탭 줄 아래로 내려왔다). 탭 줄이 없는
 // 화면에서는 첫째 줄의 아래 끝이 상단 바의 아래 끝이다. 뒤를 막지 않아 밀려난 화면은 그대로 스크롤하고 누를 수 있다(사용자 결정 2026-11-28).
@@ -24,7 +24,7 @@
   /** 큰 화면의 팝오버와 제목 사이, 팝오버와 화면 가장자리 사이(px). 작은 화면에서는 패널의 아래 끝과 화면 아래 끝 사이다. */
   const POPOVER_GAP = 8;
   /** 패널이 접히는 움직임의 시간보다 조금 길게. 움직임이 끝났다는 알림이 오지 않아도(탭이 뒤로 간 때) 이때 숨긴다. */
-  // 큰 화면의 장 고르기 패널은 팝오버처럼 0.4초에 사라진다(--popover-out-duration, ADR-099 §3). 그보다 길어야 움직임을 자르지 않는다
+  // 큰 화면의 장 고르기 팝오버는 0.4초에 사라진다(--popover-out-duration, ADR-099 §3). 그보다 길어야 움직임을 자르지 않는다
   const CLOSE_FALLBACK_MS = 450;
 
   /** @type {HTMLElement | null} */
@@ -67,14 +67,13 @@
 
   /**
    * 패널의 자리와 높이 제한을 잡는다. 작은 화면에서는 상단 바 첫째 줄 바로 아래, 큰 화면에서는 패널을 연 단추(`trigger`) 아래 가운데의 팝오버다.
-   * `full`이면 큰 화면에서도 상단 바(큰 화면은 제목 줄까지) 바로 아래의 창 폭 패널이다. 장 고르기 패널이 그렇다(ADR-099 §3).
+   * 팝오버는 창의 양 끝에서 8px 안쪽에 머문다.
    * @param {HTMLElement} panel
    * @param {HTMLElement | null} trigger
    * @param {number} [maxHeight]  패널이 이보다 높아지지 않는다(px). 화면이 낮으면 그보다 낮다.
-   * @param {{ full?: boolean }} [opts]
    */
-  function place(panel, trigger, maxHeight = Infinity, opts = {}) {
-    if (opts.full || !window.matchMedia(LARGE_LAYOUT_QUERY).matches) {
+  function place(panel, trigger, maxHeight = Infinity) {
+    if (!window.matchMedia(LARGE_LAYOUT_QUERY).matches) {
       // 패널은 내림으로 잰다. 올림하면 상단 바의 아래 끝(예: 60.6px)과 패널 사이에 1px이 안 되는 틈이 생겨 패널이 내려오는 동안 선처럼 보였다(사용자
       // 보고 2026-11-27). 패널이 상단 바를 1px 안쪽으로 덮는 것은 보이지 않는다
       // iOS가 보이는 영역을 내린 동안(known-issues §88)은 상단 바가 그만큼 내려가 있다. 그 길이를 빼고 자리를 잡으면 CSS가 패널과 바탕을

@@ -349,9 +349,115 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     }
   });
 
+  // ⓘ 안내(#1122). 목록은 앱이 정한 단축키의 자료(`appStorage.KEY_SHORTCUT_LIST`)에서 만들고, 스위치가 끄는 키와 늘 동작하는 키를 나눠 적는다
+  const KEY_SHORTCUTS_INFO = "끄면 글자 키 하나로 된 단축키가 동작하지 않습니다. 음성 입력이나 화면 읽기 프로그램의 키와 겹칠 때 끕니다.";
+  const KEY_LIST_GATED = "스위치로 끄는 키";
+  const KEY_LIST_ALWAYS = "늘 동작하는 키";
+  // 검색 방법 패널의 「키보드 단축키 목록」 줄로 왔다(`openKeyShortcutList`): 다음에 그리는 단축키 줄이 ⓘ 목록을 펼치고 그 단추에 포커스를 둔다.
+  // 요청한 시각이다. 그 사이 화면이 바뀌어 줄을 그리지 않았으면 몇 초 뒤에 그냥 연 설정이 펼쳐지지 않게 버린다
+  let _keyListOpenNext = 0;
+  const KEY_LIST_OPEN_MS = 3000;
+  const keyListRequested = () => _keyListOpenNext !== 0 && Date.now() - _keyListOpenNext < KEY_LIST_OPEN_MS;
+
+  /**
+   * The key list in the ⓘ description: one labelled list for the keys the switch turns off and one for the keys that always
+   * work, so a screen reader reads each as a list with its count. Built from `KEY_SHORTCUT_LIST` (storage.js), the one
+   * place a new shortcut is added.
+   * @returns {HTMLElement}
+   */
+  function makeKeyList() {
+    const wrap = el("div", { className: "key-list" });
+    for (const [head, gated] of /** @type {[string, boolean][]} */ ([[KEY_LIST_GATED, true], [KEY_LIST_ALWAYS, false]])) {
+      const keys = window.appStorage.KEY_SHORTCUT_LIST.filter((k) => k.gated === gated);
+      if (!keys.length) continue;
+      const id = `key-list-${++_toggleIdSeq}`;
+      wrap.appendChild(el("p", { className: "key-list-head", id }, head));
+      // role="list": Safari drops a <ul>'s list role when its markers are hidden
+      const ul = el("ul", { className: "key-list-items", role: "list", "aria-labelledby": id });
+      for (const k of keys) {
+        // A screen reader may skip 「/」 and 「?」 at its default punctuation level: it hears the key's name instead
+        const cap = k.spoken
+          ? el("kbd", { className: "key-cap" }, el("span", { "aria-hidden": "true" }, k.label), el("span", { className: "sr-only" }, k.spoken))
+          : el("kbd", { className: "key-cap" }, k.label);
+        ul.appendChild(el("li", { className: "key-list-item" }, cap, el("span", {}, k.action)));
+      }
+      wrap.appendChild(ul);
+    }
+    return wrap;
+  }
+
+  /**
+   * The 「키보드 단축키」 switch row (ADR-091 §8) with an ⓘ that lists every shortcut (#1122), built like
+   * 「자동 업데이트」. The switch keeps `aria-label`, which the other tab's `storage` event looks it up by.
+   * @returns {HTMLElement[]} the row and its description
+   */
+  function makeKeyShortcutsRows() {
+    const id = `settings-key-shortcuts-${++_toggleIdSeq}`;
+    const row = el("div", { className: "settings-row key-shortcuts-row" });
+    const labelWrap = el("span", { className: "settings-label" });
+    labelWrap.appendChild(el("label", { for: id }, KEY_SHORTCUTS_LABEL));
+    // 다른 줄의 ⓘ는 「… 안내」이지만 이것은 목록을 연다. 이름이 그 내용을 말한다
+    const infoBtn = makeInfoButton("단축키 목록");
+    infoBtn.dataset.setting = "key-shortcuts-info";
+    labelWrap.appendChild(infoBtn);
+    row.appendChild(labelWrap);
+
+    const sw = el("span", { className: "switch" });
+    const input = /** @type {HTMLInputElement} */ (el("input", { type: "checkbox", role: "switch", className: "switch-input", id, "aria-label": KEY_SHORTCUTS_LABEL }));
+    input.checked = loadKeyShortcuts();
+    const track = el("span", { className: "switch-track", "aria-hidden": "true" });
+    track.appendChild(el("span", { className: "switch-thumb" }));
+    sw.append(input, track);
+    row.appendChild(sw);
+
+    const infoRow = makeInfoRow(infoBtn, KEY_SHORTCUTS_INFO, { extra: [makeKeyList()] });
+
+    input.addEventListener("change", () => {
+      const on = input.checked;
+      saveKeyShortcuts(on);
+      applyKeyShortcuts(on);
+      announce(on ? `${KEY_SHORTCUTS_LABEL} 켜기` : `${KEY_SHORTCUTS_LABEL} 끄기`);
+    });
+    // role="switch" toggles on Enter as well as Space (same as makeToggleRow).
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        input.checked = !input.checked;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+
+    if (keyListRequested()) {
+      infoBtn.setAttribute("aria-expanded", "true");
+      infoRow.hidden = false;
+      // After the screen or the panel has taken its own focus and scroll. The request stays until a row still on screen
+      // takes it: a redraw in between (a sync, a font arriving) builds a new row that opens again.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (!infoBtn.isConnected || !keyListRequested()) return;
+        _keyListOpenNext = 0;
+        infoBtn.focus({ preventScroll: true });
+        // The row goes to the top of what scrolls: the large layout's panel body (scrollIntoView would also shift the
+        // panel itself, which clips), or the page under the small layout's title bar (`--top-bar-h`, bars.js). The large
+        // layout's popover may still be growing in (a scale animation): screen distances are divided by its scale.
+        const panelBody = /** @type {HTMLElement | null} */ (row.closest(".side-panel-body"));
+        const top = row.getBoundingClientRect().top;
+        if (panelBody) {
+          const shown = panelBody.getBoundingClientRect();
+          const scale = panelBody.offsetHeight && shown.height ? shown.height / panelBody.offsetHeight : 1;
+          panelBody.scrollTop += (top - shown.top) / scale;
+        }
+        else window.scrollTo({ top: window.scrollY + top - (parseFloat(document.documentElement.style.getPropertyValue("--top-bar-h")) || 0), behavior: "instant" });
+      }));
+    }
+
+    return [row, infoRow];
+  }
+
   // 설정 줄의 이름(사용자 결정 2026-12-23, #1048). 이름이 하는 일을 말하므로 설명 글은 두지 않는다. 스크린 리더의 이름과 알림 글도 이 이름이다.
-  // 2026-12-23 전에는 「키보드 단축키」, 「요일별 송가」, 「절기 바탕색」이었다. 저장 키와 동기화 형식의 이름은 그대로다
-  const KEY_SHORTCUTS_LABEL = "‘/’와 ‘?’로 검색, 스페이스 재생";
+  // 2026-12-23 전에는 「요일별 송가」, 「절기 바탕색」이었다. 저장 키와 동기화 형식의 이름은 그대로다.
+  // 단축키 줄은 2026-12-23부터 12-24까지 「‘/’와 ‘?’로 검색, 스페이스 재생」이었다. 무엇을 끄는지는 이제 ⓘ 목록이 알리므로 「키보드 단축키」로
+  // 줄였다(사용자 결정 2026-12-24, #1122)
+  const KEY_SHORTCUTS_LABEL = "키보드 단축키";
   const CANTICLES_LABEL = "요일과 절기에 맞춘 송가";
   const SEASON_BG_LABEL = "절기에 맞춰 바탕색 적용";
 
@@ -2028,17 +2134,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       }
 
       // 「앱 설치」 바로 아래(ADR-092 §5). 「앱 설치」가 없으면(설치했거나 설치할 수 없는 브라우저) 그 자리, 곧 섹션의 맨 위다. 모든 기기에 둔다(ADR-091 §8). 기기마다 따로라 동기화하지 않는다(사용자 결정 2026-12-23).
-      systemSection.appendChild(makeToggleRow({
-        labelText: KEY_SHORTCUTS_LABEL,
-        checked: loadKeyShortcuts(),
-        onToggle: (on) => {
-          saveKeyShortcuts(on);
-          applyKeyShortcuts(on);
-          announce(on ? `${KEY_SHORTCUTS_LABEL} 켜기` : `${KEY_SHORTCUTS_LABEL} 끄기`);
-        },
-      }));
+      for (const node of makeKeyShortcutsRows()) systemSection.appendChild(node);
 
-      // 「백업 & 동기화」 위, 「‘/’와 ‘?’로 검색, 스페이스 재생」 아래(ADR-045 §2).
+      // 「백업 & 동기화」 위, 「키보드 단축키」 아래(ADR-045 §2).
       if (showOffline) {
         for (const node of makeOfflineRows(dismiss)) systemSection.appendChild(node);
       }
@@ -2294,6 +2392,20 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       (first ?? popover).focus({ preventScroll: true });
     }
     window.openSettings = openSettings;
+
+    // 검색 방법 패널의 「키보드 단축키 목록」 줄(#1122): 설정을 열어 「키보드 단축키」의 ⓘ 목록을 펼치고 그 ⓘ 단추에
+    // 포커스를 둔다. 큰 화면은 이 패널이고 닫으면 포커스가 `returnTo`로 돌아간다. 이미 열려 있었으면 다시 그리기만 해 처음 연 곳으로
+    // 돌아간다. 휴대폰은 설정 화면이고 그 ‹ 단추가 검색 화면으로 돌아간다(ADR-092 §3)
+    /** @param {HTMLElement | null} [returnTo] */
+    window.openKeyShortcutList = (returnTo = null) => {
+      _keyListOpenNext = Date.now();
+      if (!window.appHelpers.isLargeLayout()) {
+        if (window.enterScreen) window.enterScreen("/settings", false); else window.navigate?.("/settings");
+        return;
+      }
+      if (settingsOverlay.isOpen) rebuild();
+      else openSettings(false, returnTo);
+    };
 
     // Allow the sync layer to trigger a UI refresh when auth state changes or a merge brings other settings.
     window.rebuildDriveSyncSection = () => {

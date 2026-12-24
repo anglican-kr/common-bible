@@ -769,7 +769,7 @@ def test_chapter_picker_drops_below_bar_on_phone(browser):
         assert page.locator(".chapter-popover").is_visible()
 
         # 열린 동안 제목은 책과 장의 두 단추다. 채워진 장 단추를 누르면 접혀 올라가고 본문이 제자리로 온다(ADR-099 §3)
-        page.locator('.title-pick-chip[data-pick="chapter"]').click()
+        page.locator('#page-title .title-pick-chip[data-pick="chapter"]').click()
         page.wait_for_selector(".chapter-popover", state="hidden", timeout=2_000)
         page.wait_for_function("() => getComputedStyle(document.getElementById('app')).transform === 'none'", timeout=2_000)
 
@@ -915,7 +915,7 @@ def test_chapter_picker_on_phone_has_a_shadow_below_and_a_line_to_both_ends(brow
         assert 0 < reach <= 32, reach
 
         # 접는 동안에도 같은 속도이고 그림자는 바탕에 남아 있다. 다 접히면 그림자도 없다
-        page.locator('.title-pick-chip[data-pick="chapter"]').click()
+        page.locator('#page-title .title-pick-chip[data-pick="chapter"]').click()
         closing = page.evaluate(f"""async () => {{ const shadow = getComputedStyle(document.querySelector('.drop-backing')).boxShadow;
             return {{ shadow, gaps: await ({_PANEL_VS_TEXT})() }}; }}""")
         assert closing["shadow"] == edge["want"]["shadow"], closing
@@ -947,9 +947,9 @@ def test_chapter_picker_line_and_shadow_reach_both_screen_ends_on_a_phone_held_s
         ctx.close()
 
 
-def test_chapter_picker_on_a_large_screen_drops_like_the_phone(browser):
-    """큰 화면의 장 고르기도 제목 줄 아래로 창 폭의 패널이 내려와 본문을 밀어 낸다(ADR-099 §3). 전에는 테두리와 그림자가 있는 팝오버였다.
-    판 자신은 자르지 않고 그림자도 없으며, 아래 선은 양 끝까지 이어지고 바탕이 그림자를 드리운다(휴대폰과 같다)."""
+def test_chapter_picker_on_a_large_screen_is_a_popover_under_the_title(browser):
+    """큰 화면의 장 고르기는 제목 단추 아래에 떠 있는 팝오버다(ADR-099 §3, 이슈 #1142). 2026-12-23부터 12-24까지는 휴대폰처럼 창 폭의 패널이
+    제목 줄 아래로 내려와 본문을 밀어 냈다. 날짜 고르기의 팝오버처럼 테두리와 그림자와 둥근 모서리가 있고, 본문을 밀지 않으며 바탕도 없다."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     page = ctx.new_page()
     try:
@@ -958,16 +958,16 @@ def test_chapter_picker_on_a_large_screen_drops_like_the_phone(browser):
         page.locator(".title-picker-btn").click()
         page.wait_for_selector(".chapter-popover:not([hidden])", timeout=2_000)
         page.wait_for_function("() => !document.querySelector('.chapter-popover').getAnimations().length", timeout=2_000)
-        page.wait_for_timeout(300)
-        edge = page.evaluate(_PANEL_EDGE)
-        assert edge["shadow"] == "none" and edge["clip"] == "none", edge
-        assert edge["backingShadow"] == edge["want"]["shadow"] != "none", edge
-        assert edge["lineImage"] == "none" and edge["lineWidth"] == edge["width"], edge
-        box = page.evaluate("""() => { const p = document.querySelector('.chapter-popover').getBoundingClientRect();
-            return { left: p.left, width: p.width, vw: document.documentElement.clientWidth,
-                     row: document.getElementById('app-header').getBoundingClientRect().bottom, top: p.top,
+        box = page.evaluate("""() => { const p = document.querySelector('.chapter-popover'), s = getComputedStyle(p);
+            const r = p.getBoundingClientRect(), b = document.querySelector('#page-title .title-picker-btn').getBoundingClientRect();
+            return { left: r.left, right: r.right, top: r.top, vw: document.documentElement.clientWidth, btnBottom: b.bottom,
+                     btnCenter: b.left + b.width / 2, shadow: s.boxShadow, radius: s.borderTopLeftRadius, line: getComputedStyle(p, '::after').content,
+                     backing: getComputedStyle(document.querySelector('.drop-backing')).display,
                      pushed: document.documentElement.classList.contains('drop-push') }; }""")
-        assert box["left"] == 0 and box["width"] == box["vw"] and abs(box["top"] - box["row"]) <= 1 and box["pushed"], box
+        assert box["left"] > 8 and box["right"] < box["vw"] - 8, box
+        assert abs((box["left"] + box["right"]) / 2 - box["btnCenter"]) <= 1 and abs(box["top"] - box["btnBottom"] - 8) <= 1, box
+        assert box["shadow"] != "none" and box["radius"] != "0px" and box["line"] == "none", box
+        assert box["backing"] == "none" and not box["pushed"], box
     finally:
         ctx.close()
 
@@ -1010,7 +1010,7 @@ def test_chapter_picker_follows_the_top_bar_when_only_the_bar_changes(browser, v
         assert abs(inset["gap"]) < 0.01, inset
 
         # 판을 닫은 뒤 상단 바가 바뀌어도 화면을 밀지 않는다. 지켜보기를 멈추는 것(`disconnect`)은 e2e로 구별되지 않아 유닛이 본다
-        page.locator('.title-pick-chip[data-pick="chapter"]').click()
+        page.locator('#page-title .title-pick-chip[data-pick="chapter"]').click()
         page.wait_for_selector(".chapter-popover", state="hidden", timeout=2_000)
         page.evaluate("() => document.getElementById('sticky-group').style.removeProperty('padding-top')")
         page.wait_for_timeout(200)
