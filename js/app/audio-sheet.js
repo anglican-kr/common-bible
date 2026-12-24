@@ -639,7 +639,7 @@ function _placeMenuRows() {
           announce(`플레이어를 ${side === "left" ? "왼쪽" : "오른쪽"}으로 옮겼습니다.`);
         },
       })),
-      { label: "떼어 놓기", id: "float", run: () => { _focusMove(); _dockOn(null); announce("플레이어를 떼어 놓았습니다."); } },
+      { label: "패널에서 분리", id: "float", run: () => { _focusMove(); _dockOn(null); announce("플레이어를 패널에서 분리했습니다."); } },
     ];
   }
   return /** @type {const} */ ([["left", "왼쪽에 붙이기"], ["right", "오른쪽에 붙이기"]]).map(([side, label]) => ({

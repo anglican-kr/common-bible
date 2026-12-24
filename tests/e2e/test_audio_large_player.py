@@ -96,7 +96,7 @@ def _dock(page, side="right"):
 
 
 def _undock(page):
-    """Take the docked player off from its handle's menu: 「떼어 놓기」."""
+    """Take the docked player off from its handle's menu: 「패널에서 분리」."""
     _menu_pick(page, ".dock-menu-item[data-row='float']")
 
 
@@ -218,7 +218,7 @@ def _menu_rows(page):
 
 def test_PC는_손잡이를_누르면_자리_메뉴로_붙이고_떼며_북마크_패널은_그_아래에_선다(browser):
     """이슈 #1158: 패널의 손잡이와 같은 그림이라 누르면 같은 메뉴가 열린다(ADR-100 §5, §6). 떠 있으면 「왼쪽에 붙이기」와 「오른쪽에 붙이기」,
-    붙었으면 「왼쪽으로 이동」, 「오른쪽으로 이동」(지금 쪽은 누를 수 없다), 「떼어 놓기」다."""
+    붙었으면 「왼쪽으로 이동」, 「오른쪽으로 이동」(지금 쪽은 누를 수 없다), 「패널에서 분리」다."""
     ctx, page = _open(browser)
     move = page.locator(MOVE)
     expect(move).to_have_attribute("aria-label", "플레이어 자리")
@@ -253,10 +253,10 @@ def test_PC는_손잡이를_누르면_자리_메뉴로_붙이고_떼며_북마�
     drawer = _box(page, "#bookmark-drawer")
     assert abs(drawer["top"] - (player["bottom"] + 12)) < 2, (drawer, player)
     move.click()
-    assert _menu_rows(page) == [["왼쪽으로 이동", False], ["오른쪽으로 이동", True], ["떼어 놓기", False]]
+    assert _menu_rows(page) == [["왼쪽으로 이동", False], ["오른쪽으로 이동", True], ["패널에서 분리", False]]
     page.click(".dock-menu-item[data-row='float']")
     expect(page.locator(SHEET)).to_have_attribute("data-place", "float")
-    expect(page.locator("#a11y-announce")).to_have_text("플레이어를 떼어 놓았습니다.")
+    expect(page.locator("#a11y-announce")).to_have_text("플레이어를 패널에서 분리했습니다.")
     assert page.evaluate("() => document.activeElement.id") == "audio-sheet-move"
     page.wait_for_timeout(300)
     assert page.locator("#bookmark-drawer").is_visible()
@@ -831,7 +831,7 @@ def test_두_열이_아닌_창에서는_왼쪽에_붙인_플레이어도_오른�
     assert _box(page, SHEET)["right"] > 1100 - 20
     assert _sides(page) == {"player": "right"}
     page.locator(MOVE).click()
-    assert _menu_rows(page) == [["왼쪽으로 이동", True], ["오른쪽으로 이동", True], ["떼어 놓기", False]]
+    assert _menu_rows(page) == [["왼쪽으로 이동", True], ["오른쪽으로 이동", True], ["패널에서 분리", False]]
     page.keyboard.press("Escape")
     page.evaluate("() => localStorage.setItem('bible-panel-sides', JSON.stringify({ player: 'left' }))")
     page.reload()
