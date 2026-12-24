@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: fix/canticle-name-tests-1108
+pr: 1121
 title: "fix: 실데이터 시험이 성모 마리아 송가의 새 이름도 받기"
 ---
 
