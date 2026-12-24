@@ -19,7 +19,7 @@
 // of parsePath.
 
 import { getBooksCache } from "./data-fetch.js";
-import { mp3Path, attach, detach, element, spot, chapterName, toggle, advancing, playAsked, audioKeys, knownAudioKeys, sleepTimerLeftSec, pausedByTimer } from "./audio-engine.js";
+import { mp3Path, attach, detach, element, spot, chapterName, toggle, advancing, playAsked, knownAudioKeys, sleepTimerLeftSec, pausedByTimer } from "./audio-engine.js";
 import { openPlayerSheet, closePlayerSheet, drawPlayerSheet, drawSheetTimer, openLabel, toggleLargePlayer, syncLargePlayer } from "./audio-sheet.js";
 import { timerMinutes } from "./audio-timer.js";
 
@@ -325,9 +325,10 @@ function focusMain() {
 /** @param {string} bookId @param {number} chapter */
 function showAudioPlayer(bookId, chapter) {
   if (!loadAudioShow() || !bookHasAudio(bookId, getBooksCache())) { hideAudioBar(); return; }
-  // 오디오 목록을 이미 읽었으면 목록에 없는 장(토비트, 느헤미야 6장)은 바를 그리지 않는다. 그려 두고 mp3 오류를 기다리면 바와
-  // 헤드폰 단추가 잠깐 보였다가 사라진다(구현하며 정함 2026-12-24, ADR-016 D4). 읽기 전이면 지금처럼 그리고 오류가 숨긴다.
-  audioKeys();
+  // 재생 모듈이 오디오 목록을 이미 읽었으면(처음 재생할 때 읽는다) 목록에 없는 장(토비트, 느헤미야 6장)은 바를 그리지 않는다.
+  // 그려 두고 mp3 오류를 기다리면 바와 헤드폰 단추가 잠깐 보였다가 사라진다(구현하며 정함 2026-12-24, ADR-016 D4). 읽기 전이면
+  // 지금처럼 그리고 오류가 숨긴다. 장을 열 때 목록을 읽기 시작하지 않는 것은, 장이 끝날 때 목록을 기다리는 경우(known-issues §116)의
+  // 차례를 바꾸지 않으려는 것이다.
   const keys = knownAudioKeys();
   if (keys && !keys.has(audioManifestKey(bookId, chapter))) {
     const hadFocus = playerHasFocus();

@@ -211,11 +211,13 @@ def test_mp3를_받지_못하면_안내_없이_오디오_바와_헤드폰_단추
 
 
 def test_녹음이_없는_장은_오디오_목록을_읽었으면_바를_그리지_않는다(browser):
-    """오디오 목록을 이미 읽었으면 목록에 없는 장(토비트 1장)은 바와 헤드폰 단추를 처음부터 그리지 않고 mp3도 요청하지 않는다. 그려
-    두고 mp3 오류를 기다리면 바가 잠깐 보였다가 사라진다(ADR-016 D4, 2026-12-24). 바에 있던 키보드 포커스는 본문으로 간다."""
+    """재생 모듈이 오디오 목록을 이미 읽었으면(처음 재생할 때) 목록에 없는 장(토비트 1장)은 바와 헤드폰 단추를 처음부터 그리지 않고
+    mp3도 요청하지 않는다. 그려 두고 mp3 오류를 기다리면 바가 잠깐 보였다가 사라진다(ADR-016 D4, 2026-12-24). 바에 있던 키보드
+    포커스는 본문으로 간다."""
     ctx, page = _open_chapter(browser, "gen/1")
     page.wait_for_function("() => window.getCurrentAudio() !== null")
-    page.wait_for_timeout(500)   # the chapter's bar reads the manifest's keys
+    page.evaluate("() => window.getCurrentAudio().dispatchEvent(new Event('play'))")   # the first play reads the list
+    page.wait_for_timeout(500)
     requests = []
     page.on("request", lambda r: requests.append(r.url) if "/data/audio/tob-" in r.url else None)
     page.evaluate("""() => {
