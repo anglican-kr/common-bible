@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/office-judge-1091
+pr: 1135
 title: "feat: 전례독서를 그날 끝까지 읽으면 그날의 기도를 적기"
 ---
 
