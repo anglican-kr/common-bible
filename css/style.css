@@ -6029,9 +6029,9 @@ html.home-view #app-header { background: var(--home-top); }
 }
 
 /* ── Book List ── */
-/* 성서 목록(ADR-099 §5). 책은 카드가 아니라 줄이다. 줄마다 아래에 1px 선이 있고 이름은 왼쪽 정렬, 넘치면 말줄임표다. 이름 칸(.book-row-main)은
-   세로로 쌓는 칸이라 장별 독서 표시를 정하면 이름 아래에 선을 더한다(이슈 #1087 「정하지 않은 것」). 1장이 아닌 곳으로 가는 책은 줄의 오른쪽
-   끝에 그 장을 적는다(.book-row-place). 휴대폰은 두 열, 줄 높이 48px이다. 큰 화면의 배치는 아래 「성서 목록의 묶음」이다. */
+/* 성서 목록(ADR-099 §5). 책은 카드가 아니라 줄이다. 줄마다 아래에 1px 선이 있고 이름은 왼쪽 정렬, 넘치면 말줄임표다. 1장이 아닌 곳으로
+   가는 책은 줄의 오른쪽 끝에 그 장을 적는다(.book-row-place). 다 읽은 장이 있는 책은 그 자리에 독서율을 적고, 줄의 선 위에 읽은 장을
+   짙게 칠한다(.book-row-gauge, 이슈 #1134). 휴대폰은 두 열, 줄 높이 48px이다. 큰 화면의 배치는 아래 「성서 목록의 묶음」이다. */
 .division-panel {
   font-family: var(--font-ui);
 }
@@ -6087,6 +6087,38 @@ html.home-view #app-header { background: var(--home-top); }
   font-size: var(--font-2xs);
   font-weight: 400;
   color: var(--text-secondary);
+}
+/* A started book's reading line (ADR-099 §5, 사용자 결정 2026-12-24: 이어진 선, 수묵의 농담). The row keeps its 1px line;
+   the ink (views.js bookGaugeImage: dark over the chapters read, fading at both ends) sits on it, its bottom on the line's
+   bottom and its top --book-gauge-rise above. The vertical mask keeps the bottom 1px solid (a clean bottom edge, like
+   the line's) and fades the rise to nothing, so the top edge is soft. One element and one background per book. */
+.book-row.has-progress {
+  position: relative;
+  isolation: isolate;
+}
+.book-row-gauge {
+  --book-gauge-read: var(--text);
+  --book-gauge-rise: 2px;
+  position: absolute;
+  inset-inline: 0;
+  bottom: -1px;
+  height: calc(1px + var(--book-gauge-rise));
+  z-index: -1;   /* under the keyboard focus ring (outline-offset: -2px), above the row's own background and line */
+  pointer-events: none;
+  background-image: var(--book-gauge-ink);
+  -webkit-mask-image: linear-gradient(to top, #000 1px, transparent);
+  mask-image: linear-gradient(to top, #000 1px, transparent);
+}
+/* High contrast: the read runs as a solid 3px line with hard ends over the row's 1px line, no fades, so read and unread
+   differ in thickness and not only in colour. */
+@media (forced-colors: active) {
+  .book-row-gauge {
+    --book-gauge-read: CanvasText;
+    background-image: var(--book-gauge-hard);
+    forced-color-adjust: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
 }
 /* ADR-031: the book we were just reading, marked after pop-to-root. Programmatic focus() doesn't trigger
    :focus-visible, so this gives an explicit highlight. */
