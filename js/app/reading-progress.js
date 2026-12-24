@@ -13,6 +13,8 @@
 
 import { openNoticeModal } from "./bookmark-modals.js";
 import { verseInstanceKeys } from "./verse-spec.js";
+// 전례독서를 그날 읽은 기록(ADR-103). 판정 단계에서 이 모듈의 측정이 그 판정을 부른다. 지금은 셸과 부팅 그래프에 넣으려고만 불러온다.
+import "./office-log.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 /** @typedef {import("../types.js").ReadingRecord} ReadingRecord */
