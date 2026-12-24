@@ -737,12 +737,12 @@ test("setTitle: the app name alone leaves document.title without suffix (ADR-090
   assert.equal(h.document.title, "Via Media");
 });
 
-test("setTitle: any other text gets ' — Via Media' suffix — 성서 목록의 「공동번역성서」도", () => {
+test("setTitle: any other text gets ' — Via Media' suffix — 성서 목록의 「성서 & 성시」도", () => {
   const h = loadTitle();
   h.setTitle("창세기");
   assert.equal(h.document.title, "창세기 — Via Media");
-  h.setTitle("공동번역성서");
-  assert.equal(h.document.title, "공동번역성서 — Via Media");
+  h.setTitle("성서 & 성시");
+  assert.equal(h.document.title, "성서 & 성시 — Via Media");
 });
 
 test("setTitle: clears prior $title content before appending", () => {
@@ -761,8 +761,8 @@ test("buildDivisionTabs: canonical → 4 tab anchors in order with labels, 「�
   const h = loadDivisionTabs();
   const nav = h.buildDivisionTabs("old_testament");
   assert.equal(nav.tagName, "NAV");
-  // 전례독서의 탭 줄과 같은 클래스다(ADR-024 §1). 미끄러지는 칩은 없고 자식은 탭 링크뿐이다.
-  assert.equal(nav.className, "top-tabs");
+  // 화면 폭의 구획 단추다(ADR-099 §5). 미끄러지는 칩은 없고 자식은 탭 링크뿐이다.
+  assert.equal(nav.className, "seg-tabs");
   assert.equal(nav.getAttribute("aria-label"), "구분");
   const tabs = nav.children;
   assert.equal(tabs.length, 4);
@@ -786,10 +786,10 @@ test("buildDivisionTabs: marks the active tab with class + aria-current", () => 
   const h = loadDivisionTabs();
   const nav = h.buildDivisionTabs("new_testament");
   const [ot, dc, nt, lit] = nav.children;
-  assert.equal(lit.className, "top-tab");
-  assert.equal(ot.className, "top-tab");
-  assert.equal(dc.className, "top-tab");
-  assert.equal(nt.className, "top-tab is-active");
+  assert.equal(lit.className, "seg-tab");
+  assert.equal(ot.className, "seg-tab");
+  assert.equal(dc.className, "seg-tab");
+  assert.equal(nt.className, "seg-tab is-active");
   assert.equal(nt.getAttribute("aria-current"), "page");
   assert.equal(ot.getAttribute("aria-current"), null);
 });
@@ -798,6 +798,30 @@ test("buildDivisionTabs: each tab carries a focus key — route() clears the slo
   const h = loadDivisionTabs();
   const tabs = h.buildDivisionTabs("old_testament").children;
   assert.deepEqual(tabs.map((a) => a.getAttribute("data-focus-key")), ["div:old_testament", "div:deuterocanon", "div:new_testament", "div:liturgical"]);
+});
+
+// ── BOOK_LIST_PLACE ──────────────────────────────────────────────────────────
+
+function loadBookListPlace() {
+  const ctx = { Object, Array, String, Number, Boolean, RegExp, console, Error,
+    chUnit: (id) => (id === "cant" ? "" : id === "ps" || id === "lps" ? "편" : "장") };
+  vm.createContext(ctx);
+  vm.runInContext(extractBlock("BOOK_LIST_PLACE"), ctx, { filename: "views-book-list-place.js" });
+  return ctx.bookListPlace;
+}
+
+test("bookListPlace: a row names the chapter its link opens, only when that is not chapter 1 (ADR-099 §5)", () => {
+  const place = loadBookListPlace();
+  assert.equal(place({ id: "gen" }, "/gen/1"), null);
+  assert.equal(place({ id: "gen" }, "/gen/1?at=5"), null);        // stopped in chapter 1: still chapter 1
+  assert.equal(place({ id: "gen" }, "/gen/1?resume=1"), null);
+  assert.equal(place({ id: "gen" }, "/gen/12"), "12장");
+  assert.equal(place({ id: "gen" }, "/gen/12?at=7"), "12장");
+  assert.equal(place({ id: "ps" }, "/ps/23"), "23편");
+  assert.equal(place({ id: "lps" }, "/lps/23?resume=1"), "23편");
+  assert.equal(place({ id: "sir" }, "/sir/prologue?resume=1"), "머리말");
+  assert.equal(place({ id: "gen" }, "/gen"), null);
+  assert.equal(place({ id: "gen" }, "/gen/x"), null);
 });
 
 // ── Richer DOM stub for POPOVER + COMPACT_HEADER ─────────────────────────────

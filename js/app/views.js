@@ -35,7 +35,7 @@ import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, ve
 
 const {
   _$, el, clearNode, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, hangingQuoteClass,
-  emptyState, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline, APP_NAME,
+  emptyState, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY, APP_NAME,
   headerIcon, HEADER_ICON_PATHS,
 } = window.appHelpers;
 const { scrollUnderBar } = window.appBars;
@@ -690,39 +690,24 @@ function bibleListPath() {
 
 // ── BEGIN DIVISION_TABS ──
 // Exercised by tests/unit/views.test.js. The book-list page is a
-// single tabbed view (구약 / 외경 / 신약); the tab set follows the active
+// single tabbed view (구약 / 외경 / 신약 / 성시); the tab set follows the active
 // book-order setting (vulgate drops the 외경 tab). Tabs are anchors to the
 // per-division routes (/old_testament etc.) so deep links, the back button,
 // and SEO indexing (ADR-009) keep working.
-// 탭의 모양은 전례독서의 탭 줄(lectionary.js `commitTabs`)과 같다(ADR-024 §1, 사용자 결정 2026-12-02). 두 줄이 같은
-// 클래스(style.css `.top-tabs`, `.top-tab`)를 쓰고, 고른 탭은 `is-active`와 `aria-current`로 알린다.
-
-// 구분 탭을 누르면 밑줄이 누른 탭으로 미끄러진다(ADR-024 §1, 사용자 결정 2026-12-02). route()가 새 목록을 받기 전에 탭 줄을
-// 비우므로, 비우기 전에 밑줄의 자리를 적어 두고(`holdDivisionUnderline`) 새 목록의 탭 줄이 그 자리에서 옮겨 온다(`renderBookList`).
-/** @type {import("../types.js").TabUnderlineSpot | null} */
-let _divisionUnderlineFrom = null;
-
-/**
- * route()가 구분 탭 줄을 비우기 직전에 부른다. 성서 목록 안에서 옮기면(구분 탭, 뒤로 가기) 밑줄의 자리를 적고, 다른 화면으로 가면
- * 잊는다. 줄이 비어 있으면(다른 화면이나 실패 화면에서 온다) 적을 자리가 없다. 성서 목록을 한 번 그렸으면 `books.json`을 다시 받지 않아,
- * 앞 목록을 그리기 전에 다음 탭을 누를 수는 없다.
- * @param {boolean} withinBookList
- */
-function holdDivisionUnderline(withinBookList) {
-  _divisionUnderlineFrom = withinBookList ? tabUnderlineSpot($divisionTabsSlot) : null;
-}
+// 휴대폰의 구분은 화면 폭의 구획 단추이고 모양은 설정의 테마 고르기와 같다(ADR-099 §5, 사용자 결정 2026-12-24. 그전의 밑줄 탭은
+// ADR-024 §1). 고른 단추는 `is-active`와 `aria-current`로 알린다. 밑줄이 미끄러지는 움직임은 없다.
 
 /** @param {string} activeDivision @returns {HTMLElement} */
 function buildDivisionTabs(activeDivision) {
   /** @type {Readonly<Partial<Record<string, string>>>} */
   const labels = { ...divisionLabels(), [LIST_LITURGICAL]: "성시" };
-  const nav = el("nav", { className: "top-tabs", "aria-label": "구분" });
+  const nav = el("nav", { className: "seg-tabs", "aria-label": "구분" });
   for (const div of listTabOrder()) {
     const active = div === activeDivision;
     // `data-focus-key`: route() clears this slot and redraws the list, so the router puts focus back on the
     // pressed tab once the list is drawn (routing.js — WCAG 2.4.3; the slot lives outside #app, sticky, so no
     // scroll restore).
-    const a = el("a", { className: active ? "top-tab is-active" : "top-tab", href: `/${div}`, "data-focus-key": `div:${div}` }, labels[div] ?? div);
+    const a = el("a", { className: active ? "seg-tab is-active" : "seg-tab", href: `/${div}`, "data-focus-key": `div:${div}` }, labels[div] ?? div);
     if (active) a.setAttribute("aria-current", "page");
     nav.appendChild(a);
   }
@@ -769,31 +754,68 @@ const NT_MOBILE_NAME = {
   rev:    "요한묵시록",
 };
 
-// Returns the `<li>` for a book-list entry. When a NT mobile-shortened name
-// exists, emits two spans (.book-name-full / .book-name-mobile) and sets the
-// anchor's aria-label to the canonical name so screen readers always speak
-// the formal title regardless of which span is visually shown.
+// Returns the `<li>` for a book-list entry: a row (ADR-099 §5) whose name column (`.book-row-main`) stacks the name and,
+// later, a per-chapter gauge under it (이슈 #1087 「정하지 않은 것」), and at the end the chapter it opens when that is not
+// chapter 1. When a NT mobile-shortened name exists, the name is two spans (.book-name-full / .book-name-mobile) and the
+// anchor's aria-label carries the canonical name so screen readers always speak the formal title regardless of which
+// span is visually shown.
 // 책을 누르면 장 목록을 거치지 않고 1장으로 간다. 머리말이 있는 집회서도 1장이다(ADR-024 §1, 사용자 결정 2026-11-30).
 // 책마다 이번 회독의 첫 안 읽은 장으로, 읽다 만 장이면 멈춘 절(`?at=`)로 간다. 읽은 기록이 없으면 1장이다(ADR-069 §4).
 // 읽은 기록이 없는 책이 마지막에 읽은 책이면 이어 읽기 배너와 같은 주소로 읽던 장과 절에 간다(`bookListHref`).
 // 구약에 들어간 외경(설정 「외경」이 「구약에 포함」)은 이름의 색을 달리하고 스크린 리더는 이름 뒤에 「외경」을 읽는다(ADR-099 §5, WCAG 1.4.1).
-/** @param {BookEntry} b @param {ReadingRecord} reading @param {ReadingPosition | null} lastRead @returns {HTMLLIElement} */
-function buildBookListItem(b, reading, lastRead) {
+// 1장이 아닌 곳으로 가는 책은 줄의 오른쪽 끝에 그 장을 적고, 스크린 리더는 「창세기, 읽던 곳 12장」으로 읽는다(ADR-099 §5).
+// `total`(전례시편의 줄, 휴대폰): 읽던 편이 없으면 편 수를 적고, 끝에 ›를 둔다.
+/**
+ * @param {BookEntry} b @param {ReadingRecord} reading @param {ReadingPosition | null} lastRead
+ * @param {{ total?: boolean }} [opts]
+ * @returns {HTMLLIElement}
+ */
+function buildBookListItem(b, reading, lastRead, { total = false } = {}) {
   const mobile = NT_MOBILE_NAME[b.id];
   const href = bookListHref(reading, b, lastRead);
-  if (!mobile) {
-    const a = el("a", { href, "data-book-id": b.id }, b.name_ko);
+  const place = bookListPlace(b, href);
+  const a = el("a", { className: "book-row", href, "data-book-id": b.id });
+  const name = el("span", { className: "book-row-name" });
+  if (mobile) {
+    a.setAttribute("aria-label", place ? `${b.name_ko}, 읽던 곳 ${place}` : b.name_ko);
+    name.appendChild(el("span", { className: "book-name-full" }, b.name_ko));
+    name.appendChild(el("span", { className: "book-name-mobile" }, mobile));
+  } else {
+    name.appendChild(document.createTextNode(b.name_ko));
     if (b.division === "deuterocanon" && effectiveDivision(b) !== "deuterocanon") {
       a.classList.add("is-deutero");
-      a.appendChild(el("span", { className: "sr-only" }, " 외경"));
+      name.appendChild(el("span", { className: "sr-only" }, " 외경"));
     }
-    return el("li", null, a);
   }
-  const a = el("a", { href, "data-book-id": b.id, "aria-label": b.name_ko });
-  a.appendChild(el("span", { className: "book-name-full" }, b.name_ko));
-  a.appendChild(el("span", { className: "book-name-mobile" }, mobile));
+  a.appendChild(el("span", { className: "book-row-main" }, name));
+  if (place) {
+    // With an aria-label (NT) the label already says it; the visible text is then left out of the name.
+    const mark = el("span", { className: "book-row-place" });
+    if (!mobile) mark.appendChild(el("span", { className: "sr-only" }, ", 읽던 곳 "));
+    mark.appendChild(document.createTextNode(place));
+    a.appendChild(mark);
+  } else if (total) {
+    a.appendChild(el("span", { className: "book-row-total" }, el("span", { className: "sr-only" }, ", "), `${b.chapter_count}${chUnit(b.id)}`));
+  }
+  if (total) a.appendChild(el("span", { className: "book-row-more", "aria-hidden": "true" }));
   return el("li", null, a);
 }
+
+// ── BEGIN BOOK_LIST_PLACE ──
+// Exercised by tests/unit/views.test.js.
+/**
+ * The chapter a book-list row names at its end (ADR-099 §5): the one its link opens, when that is not chapter 1 —
+ * 「12장」, 「23편」 for the psalms, 「머리말」. Read from the link so the row never names a chapter it does not open.
+ * @param {BookEntry} b @param {string} href  `bookListHref`
+ * @returns {string | null}
+ */
+function bookListPlace(b, href) {
+  const m = /^\/[^/?#]+\/([^/?#]+)/.exec(href);
+  if (!m || m[1] === "1") return null;
+  if (m[1] === "prologue") return "머리말";
+  return /^\d+$/.test(m[1]) ? `${m[1]}${chUnit(b.id)}` : null;
+}
+// ── END BOOK_LIST_PLACE ──
 
 // Compactness fallback: on devices where the touch-device media query does
 // not apply (desktop/laptop), the full NT name may still wrap when the user
@@ -812,7 +834,8 @@ function _getBookListResizeObserver() {
   if (_bookListResizeObs) return _bookListResizeObs;
   _bookListResizeObs = new ResizeObserver((entries) => {
     for (const entry of entries) {
-      const ul = entry.target;
+      // A name box (below) stands for its list: the list is measured as a whole.
+      const ul = entry.target.closest(".book-list") ?? entry.target;
       const prev = _bookListDebounce.get(ul);
       if (prev) clearTimeout(prev);
       _bookListDebounce.set(ul, setTimeout(() => {
@@ -845,10 +868,13 @@ function applyBookListCompactness(ul) {
     full.style.whiteSpace = prevWs;
     full.style.display = prevDisplay;
 
+    // The name has the row less its padding and, after a gap, the chapter mark at the end (ADR-099 §5).
     const cs = getComputedStyle(a);
     const padL = parseFloat(cs.paddingLeft) || 0;
     const padR = parseFloat(cs.paddingRight) || 0;
-    const availableWidth = a.clientWidth - padL - padR;
+    const mark = /** @type {HTMLElement | null} */ (a.querySelector(":scope > .book-row-place, :scope > .book-row-total"));
+    const markRoom = mark && mark.offsetWidth ? mark.offsetWidth + (parseFloat(cs.columnGap) || 0) : 0;
+    const availableWidth = a.clientWidth - padL - padR - markRoom;
 
     if (naturalWidth > availableWidth + 0.5) {
       a.classList.add("compact");
@@ -860,9 +886,14 @@ function applyBookListCompactness(ul) {
 function observeBookListsIn(root) {
   const lists = root.querySelectorAll(".book-list");
   const obs = _getBookListResizeObserver();
+  // Book lists live only in #app, which every render clears: let go of the lists (and names) of the render before.
+  obs.disconnect();
   for (const ul of lists) {
     applyBookListCompactness(/** @type {HTMLElement} */ (ul));
     obs.observe(ul);
+    // A row keeps its 48px when the font grows, so the list's box does not change; the name box's height does (its line
+    // height follows the font). Watch the names that can swap to the short one.
+    for (const name of ul.querySelectorAll(".book-row-name:has(> .book-name-mobile)")) obs.observe(name);
   }
 }
 
@@ -1306,17 +1337,20 @@ function initScrollElevation() {
 /** @type {string | null} */
 let _pendingBookFocus = null;
 
+/** 성서 목록의 제목(사용자 결정 2026-12-24, ADR-099 §5). 탭의 이름 「성서」와 실패 화면의 링크 「성서 목록」은 따로다. */
+const BOOK_LIST_TITLE = "성서 & 성시";
+
 /** @param {string} bookId */
 function setPendingBookFocus(bookId) {
   _pendingBookFocus = bookId;
 }
 
 /**
- * 성서 목록의 머리를 그린다. 제목 「공동번역성서」를 두고 오디오 바는 내린다. 성서 목록과, 책을 모르는 성서 화면의
+ * 성서 목록의 머리를 그린다. 제목 「성서 & 성시」(ADR-099 §5)를 두고 오디오 바는 내린다. 성서 목록과, 책을 모르는 성서 화면의
  * 실패 화면이 같이 쓴다(ADR-024 §6).
  */
 function commitBookListTitle() {
-  setTitle("공동번역성서");
+  setTitle(BOOK_LIST_TITLE);
   // 북마크 목록 단추는 성서 탭의 모든 화면에 둔다(ADR-096 §5). 큰 화면의 성서 목록에는 제목 줄이 없어 상단 바의 프로필 단추 왼쪽에 둔다
   // (ADR-097 §2). 두 자리에 하나씩 그리고, 보이지 않는 쪽은 CSS가 감춘다(창의 크기가 바뀌어도 다시 그리지 않는다). 라우터가 화면을 옮길 때
   // 상단 바의 것과 `book-list-view`를 거둔다(routing.js)
@@ -1331,7 +1365,8 @@ let _bookListActive = null;
 
 /**
  * 성서 목록(ADR-024, ADR-099 §5). 휴대폰은 탭으로 고른 구분의 묶음만 그리고, 큰 화면은 탭 없이 모든 구분의 묶음을 그린다. 작은 화면과 큰 화면의
- * 경계를 넘으면 다시 그린다. 「성시」 묶음은 전례시편 한 줄과 송가 열셋의 이름이다.
+ * 경계를 넘으면 다시 그린다. 책은 줄이다(`buildBookListItem`). 「성시」 묶음은 전례시편 한 줄과 송가 열셋의 이름이다. 큰 화면은 두 목록을
+ * 한 격자에 놓는다(style.css).
  * @param {BooksData} books @param {string} activeDivision
  */
 function renderBookList(books, activeDivision) {
@@ -1343,15 +1378,9 @@ function renderBookList(books, activeDivision) {
   commitBookListTitle();
   clearNode($app);
 
-  // Tabs live in the sticky group so they stay pinned below the header. route()
-  // clears this slot on every navigation, noting first where the underline was (`holdDivisionUnderline`); a redraw
-  // without a route (a setting changed) still finds the old row here.
-  const underlineFrom = tabUnderlineSpot($divisionTabsSlot) ?? _divisionUnderlineFrom;
-  _divisionUnderlineFrom = null;
+  // Tabs live in the sticky group so they stay pinned below the header. route() clears this slot on every navigation.
   clearNode($divisionTabsSlot);
-  const tabRow = buildDivisionTabs(active);
-  $divisionTabsSlot.appendChild(tabRow);
-  slideTabUnderline(tabRow.querySelector(".top-tab.is-active"), underlineFrom);
+  $divisionTabsSlot.appendChild(buildDivisionTabs(active));
 
   const panel = el("div", { className: "division-panel" });
   const reading = window.syncStoreV2?.loadReading() ?? {};
@@ -1365,9 +1394,14 @@ function renderBookList(books, activeDivision) {
     const group = el("section", {
       className: div === active ? "book-group is-active" : "book-group", "data-div": div, "aria-labelledby": headId,
     });
-    const count = div === LIST_LITURGICAL ? "전례시편과 성무일과 송가" : `${list.length}권`;
+    // 성시의 수는 송가의 수다(이슈 #1087의 그림 「전례시편과 성무일과 송가 13」)
+    const songs = list.reduce((n, b) => n + (Object.keys(b.titles ?? {}).length ? b.chapter_count : 0), 0);
+    const count = div === LIST_LITURGICAL ? `전례시편과 성무일과 송가${songs ? ` ${songs}` : ""}` : `${list.length}권`;
     group.appendChild(el("h2", { className: "book-group-head", id: headId },
       el("span", { className: "book-group-name" }, label), " ", el("span", { className: "book-group-count" }, count)));
+    // 외경이 구약에 들어 있으면 큰 화면의 구약 머리 아래에 그 권수를 적는다(ADR-099 §5). 휴대폰은 숨긴다(이름의 색과 스크린 리더의 「외경」)
+    const deutero = list.filter((b) => b.division === "deuterocanon" && div !== "deuterocanon").length;
+    if (deutero) group.appendChild(el("p", { className: "book-group-note" }, `외경 ${deutero}권 포함`));
     // Flat list for every division — OT is no longer split into 오경/역사서/etc.
     /** @type {HTMLElement | null} */
     let ul = null;
@@ -1379,14 +1413,19 @@ function renderBookList(books, activeDivision) {
           ul = el("ul", { className: "book-list", role: "list" });
           group.appendChild(ul);
         }
-        ul.appendChild(buildBookListItem(b, reading, lastRead));
+        ul.appendChild(buildBookListItem(b, reading, lastRead, { total: div === LIST_LITURGICAL }));
         continue;
       }
-      group.appendChild(el("h3", { className: "book-sub-head" }, b.name_ko));
-      ul = el("ul", { className: "book-list book-list-named", role: "list" });
-      group.appendChild(ul);
+      // 큰 화면은 묶음의 머리(「전례시편과 성무일과 송가 13」)가 이름을 대신해, 송가를 앞 목록(전례시편)에 이어 한 격자로 둔다(ADR-099 §5).
+      // 두 목록을 `display: contents`로 한 격자에 놓으면 옛 WebKit이 목록의 뜻을 잃는다
+      if (!large || !ul) {
+        group.appendChild(el("h3", { className: "book-sub-head" }, b.name_ko));
+        ul = el("ul", { className: "book-list book-list-named", role: "list" });
+        group.appendChild(ul);
+      }
       for (let ch = 1; ch <= b.chapter_count; ch++) {
-        ul.appendChild(el("li", null, el("a", { href: `/${b.id}/${ch}`, "data-book-id": b.id }, chapterLabel(b, ch))));
+        ul.appendChild(el("li", null, el("a", { className: "book-row", href: `/${b.id}/${ch}`, "data-book-id": b.id },
+          el("span", { className: "book-row-main" }, el("span", { className: "book-row-name" }, chapterLabel(b, ch))))));
       }
     }
     panel.appendChild(group);
@@ -2698,7 +2737,7 @@ function commitFailure(title, { message, subtitle, action, panel, target = $app 
 function renderBibleFailure(kind, book, chapter) {
   const { message, subtitle, link } = bibleFailureText(kind, book, chapter);
   if (book) commitBookTitle(book); else commitBookListTitle();
-  commitFailure(book ? book.name_ko : "공동번역성서", {
+  commitFailure(book ? book.name_ko : BOOK_LIST_TITLE, {
     message, subtitle,
     action: link ? el("a", { href: link.href }, link.label) : buildReloadButton(),
   });
@@ -2826,7 +2865,7 @@ export {
   initScrollElevation,
   _verseSelectionUnit, _verseRangeKeys,
   DIVISION_LABELS,
-  renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, findVerseAnchor, renderPrologue,
+  renderBookList, renderChapterList, renderChapter, findVerseAnchor, renderPrologue,
   renderLoading, renderBibleFailure,
   appendVerses, appendVersesWithAids, RESPONSORY_MARK,
   LITURGICAL_VIEWS, THIS_MONTH_LABEL, commitLiturgicalTitle, applyTitleCompactness, buildFitText, renderLiturgicalFailure, renderLiturgicalLoadFailure,
