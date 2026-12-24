@@ -248,11 +248,15 @@ def test_closing_takes_the_room_away_with_the_sheet(browser):
         page.click(".cite-chip")
         page.wait_for_selector("#cite-sheet:not([hidden])")
         page.wait_for_timeout(1200)
-        full = page.evaluate(_REVEAL_STATE)["room"]
-        page.click("#cite-sheet-close")
-        page.wait_for_timeout(120)
-        mid = page.evaluate(_REVEAL_STATE)["room"]
-        assert 0 < mid < full, (mid, full)
+        assert page.evaluate(_REVEAL_STATE)["room"] > 0
+        # The first frames after the close: the room shrinks over the sheet's exit instead of vanishing at once
+        frames = page.evaluate("""() => new Promise((done) => {
+            const app = document.getElementById('app'); const seen = [];
+            document.getElementById('cite-sheet-close').click();
+            const tick = () => { seen.push(parseFloat(getComputedStyle(app).marginBottom)); seen.length < 6 ? requestAnimationFrame(tick) : done(seen); };
+            requestAnimationFrame(tick);
+        })""")
+        assert any(v > 0 for v in frames), frames
         page.locator("#cite-sheet").wait_for(state="hidden")
         page.wait_for_timeout(300)
         assert page.evaluate(_REVEAL_STATE)["room"] == 0
@@ -339,5 +343,48 @@ def test_turning_the_chapter_closes_the_sheet_and_its_room(browser):
         page.locator("#cite-sheet").wait_for(state="hidden")
         page.wait_for_timeout(600)
         assert page.evaluate(_REVEAL_STATE)["room"] == 0
+        assert page.evaluate("() => scrollY") == 0, "the new chapter starts at its top"
+    finally:
+        ctx.close()
+
+
+def test_another_chip_pressed_while_open(browser):
+    """시트가 열린 채 다른 칩을 누르면 끌어 바꾼 높이는 처음으로 돌아가고 여백도 그 높이로 맞춘다. 시트 위에 보이는 칩이면 창은
+    스크롤하지 않고, 시트에 가린 칩(키보드로 연다)이면 시트 위로 올라온다(마태 21장에 칩이 여럿 있다)."""
+    ctx, page = _ctx_at(browser, 390, 844)
+    try:
+        page.goto(f"{BASE}/matt/21")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        chips = page.locator(".cite-chip")
+        assert chips.count() >= 3
+        top = page.evaluate("() => document.querySelectorAll('.cite-chip')[0].getBoundingClientRect().top + scrollY - 120")
+        _scroll_to(page, top)
+        chips.nth(0).click()
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(1000)
+        first = page.evaluate(_REVEAL_STATE)
+        box = page.locator("#cite-sheet-handle").bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x, y + 100, steps=8)   # lower it so a chip above shows
+        page.mouse.up()
+        page.wait_for_timeout(400)
+        assert page.evaluate(_REVEAL_STATE)["sheetH"] < first["sheetH"] - 50
+        before = page.evaluate("() => scrollY")
+        chips.nth(0).click()   # in view above the lowered sheet
+        page.wait_for_timeout(800)
+        again = page.evaluate(_REVEAL_STATE)
+        assert abs(again["sheetH"] - first["sheetH"]) <= 1, (first, again)
+        assert abs(again["room"] - again["sheetH"]) <= 1, again
+        assert again["scrollY"] == before
+        # A chip further down, under the sheet: opened from the keyboard, it comes up above the sheet
+        page.evaluate("() => document.querySelectorAll('.cite-chip')[2].focus({ preventScroll: true })")
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(1200)
+        st = page.evaluate("""() => { const c = document.querySelectorAll('.cite-chip')[2].getBoundingClientRect(); const s = document.getElementById('cite-sheet');
+            return { bottom: c.bottom, sheetTop: innerHeight - s.offsetHeight }; }""")
+        assert st["bottom"] <= st["sheetTop"] - 10, st
     finally:
         ctx.close()

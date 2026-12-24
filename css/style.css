@@ -5772,14 +5772,11 @@ a.search-page:active,
    `--cite-sheet-room`), so a chip pressed under the sheet, even on the last line, can come up above it (ADR-022 §6,
    #1168). Not beside the text (a panel). It follows a drag at once; on a close it shrinks while the sheet slides down,
    so near the chapter's end the text comes down with the sheet instead of jumping (the transition is main#app's, with
-   the drop-down calendar's push above). A margin, not padding: #app's bottom padding already makes room for the tab bar
+   the drop-down calendar's push above; reduced motion turns both off there). A margin, not padding: #app's bottom padding already makes room for the tab bar
    and the audio bar. */
 html.cite-sheet-open:has(#cite-sheet:not([data-side-mode])) main#app {
   margin-bottom: var(--cite-sheet-room, 0px);
   transition-property: transform;
-}
-@media (prefers-reduced-motion: reduce) {
-  main#app { transition-property: transform; }
 }
 
 /* ── 홈 (ADR-090 §5, ADR-088 §2) ──────────────────────────────────────────────
