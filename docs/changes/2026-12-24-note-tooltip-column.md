@@ -1,4 +1,5 @@
 ---
+pr: 1150
 date: 2026-12-24
 branch: fix/note-tooltip-column-1143
 title: "fix: 본문의 주석과 병행 본문 창을 읽기 칸 안에"
