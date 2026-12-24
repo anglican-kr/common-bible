@@ -2241,7 +2241,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       const began = downIgnored;
       downIgnored = false;
       if (began || inside(e) || dialogOver()) return;
-      settingsOverlay.close();
+      // Focus the press moved elsewhere (the search field) stays there
+      settingsOverlay.close({ fromOutside: true });
     };
 
     // Overlay lifecycle (hidden toggle, focus trap, focus restore) is owned by the shared controller (ADR-032). A dialog,
@@ -2255,6 +2256,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       panel: popover,
       // open() names where focus goes back (openSettings `returnTo`); this is the fallback.
       returnFocus: btn,
+      // The lectionary's ⓘ link it was opened from is drawn again under it by a setting that redraws the screen: focus goes
+      // to the profile button rather than falling to <body>.
+      returnFocusFallback: () => btn,
       // A setting that changes what the screen shows draws the same address again (`redrawThenAnnounce`, a merged sync,
       // the home's new day): the popover stays over it, the setting just changed in view. A route to another address (the
       // browser's back) closes it.

@@ -260,3 +260,24 @@ def test_설정을_열면_날짜_고르기와_태블릿의_북마크_팝오버�
     page.locator(SETTINGS).wait_for(state="visible")
     page.wait_for_selector("#bookmark-drawer", state="hidden")
     ctx.close()
+
+
+def test_검색_창을_누르면_팝오버가_닫히고_포커스는_검색_창에_남는다(browser):
+    """바깥을 누른 것이 포커스를 옮겼으면(위 막대의 검색 창) 팝오버를 닫아도 포커스를 프로필 단추로 끌어오지 않는다(ADR-097 §9)."""
+    ctx, page = _page(browser, {"width": 1280, "height": 800})
+    _open(page)
+    page.locator("#search-input").click()
+    page.locator(SETTINGS).wait_for(state="hidden")
+    assert page.evaluate("() => document.activeElement.id") == "search-input"
+    ctx.close()
+
+
+def test_연_곳이_다시_그려져_없어지면_닫을_때_포커스는_프로필_단추로_간다(browser):
+    ctx, page = _page(browser, {"width": 1280, "height": 800})
+    page.evaluate("""() => { const a = document.createElement('a'); a.href = '/settings'; a.id = 'probe-link'; a.textContent = '설정 열기';
+      document.querySelector('main#app').prepend(a); a.focus(); window.openSettings(true, a); a.remove(); }""")
+    page.locator(SETTINGS).wait_for(state="visible")
+    page.keyboard.press("Escape")
+    page.locator(SETTINGS).wait_for(state="hidden")
+    assert page.evaluate("() => document.activeElement.matches('#settings-anchor .profile-btn')")
+    ctx.close()
