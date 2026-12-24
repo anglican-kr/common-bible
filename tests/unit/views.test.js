@@ -761,8 +761,8 @@ test("buildDivisionTabs: canonical → 4 tab anchors in order with labels, 「�
   const h = loadDivisionTabs();
   const nav = h.buildDivisionTabs("old_testament");
   assert.equal(nav.tagName, "NAV");
-  // 화면 폭의 구획 단추다(ADR-099 §5). 미끄러지는 칩은 없고 자식은 탭 링크뿐이다.
-  assert.equal(nav.className, "seg-tabs");
+  // 전례독서의 탭 줄과 같은 클래스다(ADR-024 §1, 2026-12-24에 구획 단추로 바꿨다가 되돌렸다). 미끄러지는 칩은 없고 자식은 탭 링크뿐이다.
+  assert.equal(nav.className, "top-tabs");
   assert.equal(nav.getAttribute("aria-label"), "구분");
   const tabs = nav.children;
   assert.equal(tabs.length, 4);
@@ -786,10 +786,10 @@ test("buildDivisionTabs: marks the active tab with class + aria-current", () => 
   const h = loadDivisionTabs();
   const nav = h.buildDivisionTabs("new_testament");
   const [ot, dc, nt, lit] = nav.children;
-  assert.equal(lit.className, "seg-tab");
-  assert.equal(ot.className, "seg-tab");
-  assert.equal(dc.className, "seg-tab");
-  assert.equal(nt.className, "seg-tab is-active");
+  assert.equal(lit.className, "top-tab");
+  assert.equal(ot.className, "top-tab");
+  assert.equal(dc.className, "top-tab");
+  assert.equal(nt.className, "top-tab is-active");
   assert.equal(nt.getAttribute("aria-current"), "page");
   assert.equal(ot.getAttribute("aria-current"), null);
 });

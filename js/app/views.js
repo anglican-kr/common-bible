@@ -35,7 +35,7 @@ import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, ve
 
 const {
   _$, el, clearNode, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, hangingQuoteClass,
-  emptyState, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY, APP_NAME,
+  emptyState, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline, APP_NAME,
   headerIcon, HEADER_ICON_PATHS,
 } = window.appHelpers;
 const { scrollUnderBar } = window.appBars;
@@ -690,24 +690,39 @@ function bibleListPath() {
 
 // ── BEGIN DIVISION_TABS ──
 // Exercised by tests/unit/views.test.js. The book-list page is a
-// single tabbed view (구약 / 외경 / 신약 / 성시); the tab set follows the active
+// single tabbed view (구약 / 외경 / 신약); the tab set follows the active
 // book-order setting (vulgate drops the 외경 tab). Tabs are anchors to the
 // per-division routes (/old_testament etc.) so deep links, the back button,
 // and SEO indexing (ADR-009) keep working.
-// 휴대폰의 구분은 화면 폭의 구획 단추이고 모양은 설정의 테마 고르기와 같다(ADR-099 §5, 사용자 결정 2026-12-24. 그전의 밑줄 탭은
-// ADR-024 §1). 고른 단추는 `is-active`와 `aria-current`로 알린다. 밑줄이 미끄러지는 움직임은 없다.
+// 탭의 모양은 전례독서의 탭 줄(lectionary.js `commitTabs`)과 같다(ADR-024 §1, 사용자 결정 2026-12-02). 두 줄이 같은
+// 클래스(style.css `.top-tabs`, `.top-tab`)를 쓰고, 고른 탭은 `is-active`와 `aria-current`로 알린다.
+
+// 구분 탭을 누르면 밑줄이 누른 탭으로 미끄러진다(ADR-024 §1, 사용자 결정 2026-12-02). route()가 새 목록을 받기 전에 탭 줄을
+// 비우므로, 비우기 전에 밑줄의 자리를 적어 두고(`holdDivisionUnderline`) 새 목록의 탭 줄이 그 자리에서 옮겨 온다(`renderBookList`).
+/** @type {import("../types.js").TabUnderlineSpot | null} */
+let _divisionUnderlineFrom = null;
+
+/**
+ * route()가 구분 탭 줄을 비우기 직전에 부른다. 성서 목록 안에서 옮기면(구분 탭, 뒤로 가기) 밑줄의 자리를 적고, 다른 화면으로 가면
+ * 잊는다. 줄이 비어 있으면(다른 화면이나 실패 화면에서 온다) 적을 자리가 없다. 성서 목록을 한 번 그렸으면 `books.json`을 다시 받지 않아,
+ * 앞 목록을 그리기 전에 다음 탭을 누를 수는 없다.
+ * @param {boolean} withinBookList
+ */
+function holdDivisionUnderline(withinBookList) {
+  _divisionUnderlineFrom = withinBookList ? tabUnderlineSpot($divisionTabsSlot) : null;
+}
 
 /** @param {string} activeDivision @returns {HTMLElement} */
 function buildDivisionTabs(activeDivision) {
   /** @type {Readonly<Partial<Record<string, string>>>} */
   const labels = { ...divisionLabels(), [LIST_LITURGICAL]: "성시" };
-  const nav = el("nav", { className: "seg-tabs", "aria-label": "구분" });
+  const nav = el("nav", { className: "top-tabs", "aria-label": "구분" });
   for (const div of listTabOrder()) {
     const active = div === activeDivision;
     // `data-focus-key`: route() clears this slot and redraws the list, so the router puts focus back on the
     // pressed tab once the list is drawn (routing.js — WCAG 2.4.3; the slot lives outside #app, sticky, so no
     // scroll restore).
-    const a = el("a", { className: active ? "seg-tab is-active" : "seg-tab", href: `/${div}`, "data-focus-key": `div:${div}` }, labels[div] ?? div);
+    const a = el("a", { className: active ? "top-tab is-active" : "top-tab", href: `/${div}`, "data-focus-key": `div:${div}` }, labels[div] ?? div);
     if (active) a.setAttribute("aria-current", "page");
     nav.appendChild(a);
   }
@@ -1378,9 +1393,15 @@ function renderBookList(books, activeDivision) {
   commitBookListTitle();
   clearNode($app);
 
-  // Tabs live in the sticky group so they stay pinned below the header. route() clears this slot on every navigation.
+  // Tabs live in the sticky group so they stay pinned below the header. route()
+  // clears this slot on every navigation, noting first where the underline was (`holdDivisionUnderline`); a redraw
+  // without a route (a setting changed) still finds the old row here.
+  const underlineFrom = tabUnderlineSpot($divisionTabsSlot) ?? _divisionUnderlineFrom;
+  _divisionUnderlineFrom = null;
   clearNode($divisionTabsSlot);
-  $divisionTabsSlot.appendChild(buildDivisionTabs(active));
+  const tabRow = buildDivisionTabs(active);
+  $divisionTabsSlot.appendChild(tabRow);
+  slideTabUnderline(tabRow.querySelector(".top-tab.is-active"), underlineFrom);
 
   const panel = el("div", { className: "division-panel" });
   const reading = window.syncStoreV2?.loadReading() ?? {};
@@ -2865,7 +2886,7 @@ export {
   initScrollElevation,
   _verseSelectionUnit, _verseRangeKeys,
   DIVISION_LABELS,
-  renderBookList, renderChapterList, renderChapter, findVerseAnchor, renderPrologue,
+  renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, findVerseAnchor, renderPrologue,
   renderLoading, renderBibleFailure,
   appendVerses, appendVersesWithAids, RESPONSORY_MARK,
   LITURGICAL_VIEWS, THIS_MONTH_LABEL, commitLiturgicalTitle, applyTitleCompactness, buildFitText, renderLiturgicalFailure, renderLiturgicalLoadFailure,

@@ -1148,8 +1148,8 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   color: var(--text-secondary);
 }
 
-/* ── 상단 바 맨 아래의 줄: 전례독서의 탭 줄(감사성찬례, 아침기도, 저녁기도, ADR-060 §1)과 성서 목록의 구획 단추(ADR-099 §5) ──
-   탭 줄의 높이는 40px이다(탭 하나의 폭이 96px을 넘어 누르는 자리는 넉넉하다). 성서 목록의 줄은 아래 선이 없다(아래 「성서 목록의 구획 단추」).
+/* ── 상단 바 맨 아래의 탭 줄: 전례독서의 감사성찬례, 아침기도, 저녁기도(ADR-060 §1)와 성서 목록의 구약, 외경, 신약(ADR-024 §1) ──
+   두 화면의 탭 줄은 모양이 같다(사용자 결정 2026-12-02). 줄 높이는 40px이다(탭 하나의 폭이 96px을 넘어 누르는 자리는 넉넉하다).
    자리가 바탕, 아래의 선, 스크롤 그림자를 스스로 진다. 작은 화면의 달력이 탭 줄을 본문과 함께 밀어 낼 때 셋이 탭 줄과 같이 움직이게
    하려는 것이다(ADR-058 §3, 사용자 결정 2026-11-30) */
 #lect-tabs-slot,
@@ -1208,69 +1208,13 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 }
 /* 전례독서의 탭 줄은 다섯까지라(ADR-071 §1), 좁은 화면에 큰 글자면 화면보다 넓다. 그때는 옆으로 밀어 보고, 고른 탭은 helpers.js `revealTopTab`이
    드러낸다(ADR-068 §1 「탭 줄이 화면보다 넓을 때」). 스크롤 막대는 맨 위의 공통 규칙이 숨긴다. 다 들어가면 탭의 자리와 너비는 그대로다.
-   책 선택 시트의 탭과 검색의 탭 줄은 그대로다 */
+   구분 탭(성서 목록, 책 선택 시트)과 검색의 탭 줄은 그대로다 */
 .lect-tabs {
   overflow-x: auto;
   overscroll-behavior-x: contain;
 }
 /* 스크롤 상자는 넘친 것을 잘라, 탭 둘레의 포커스 표시가 위아래로 잘린다. 탭 안쪽에 그린다 */
 .lect-tab:focus-visible { outline-offset: -2px; }
-
-/* ── 성서 목록의 구획 단추(ADR-099 §5, 사용자 결정 2026-12-24) ──
-   휴대폰의 구분(구약, 외경, 신약, 성시)은 화면 폭을 채우는 구획 단추다. 모양은 설정의 테마 고르기(.btn-group, .toolbar-btn)와 같다. 높이는
-   40px(그전의 탭 줄과 같은 누르는 자리)이고 글자는 한 단계 크다. 상단 바의 맨 아래 줄(#division-tabs-slot)이라 스크롤 그림자는 그 줄이 지고,
-   아래 선은 두지 않는다. 큰 화면은 탭이 없다(아래 「성서 목록의 묶음」). */
-#division-tabs-slot { border-bottom: 0; }
-.seg-tabs {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  max-width: var(--max-width);
-  margin: 0 auto;
-  padding: var(--space-1) var(--space-4) var(--space-3);
-  font-family: var(--font-ui);
-}
-.seg-tab {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  min-width: 0;
-  min-height: 40px;
-  padding: 0 var(--space-1);
-  border: 1px solid var(--border);
-  background: var(--bg-card);
-  color: var(--text-secondary);
-  font-size: var(--font-sm);
-  font-weight: 500;
-  line-height: var(--leading-tight);
-  text-decoration: none;
-  white-space: nowrap;
-  transition: background var(--duration-fast);
-}
-/* Grid, not flex: the buttons after the first have no left border, and flex:1 would leave them 1px narrower. */
-.seg-tab + .seg-tab { border-left: none; }
-.seg-tab:first-child { border-radius: var(--radius-xs) 0 0 var(--radius-xs); }
-.seg-tab:last-child { border-radius: 0 var(--radius-xs) var(--radius-xs) 0; }
-.seg-tab.is-active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--bg);
-  font-weight: 600;
-}
-/* The ring is drawn inside: outside, the next button (later in the order) paints over its right side. */
-.seg-tab:focus-visible { outline-offset: -4px; outline-color: currentColor; }
-.seg-tab:not(.is-active):focus-visible { outline-color: var(--accent); }
-@media (hover: hover) {
-  .seg-tab:not(.is-active):hover {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--bg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .seg-tab { transition: none; }
-}
 
 /* Sections: 본기도 → 제1독서 → 시편 → 제2독서 → 복음. */
 .lect-section { margin: var(--space-8) 0; }
@@ -6030,7 +5974,8 @@ html.home-view #app-header { background: var(--home-top); }
   font-family: var(--font-ui);
 }
 
-/* The segmented control's own bottom padding ends the sticky region, so the list starts close under it. */
+/* The tab row's line ends the sticky region. The rows draw their own lines, so the list starts 8px under it rather than the
+   16px the card grid had (ADR-099 §5). */
 #app:has(.division-panel) {
   padding-top: var(--space-2);
 }
@@ -10904,7 +10849,7 @@ html:has(#book-filter-sheet:not([hidden])) #search-panel .search-book-row { disp
    for that fills what is left beside the panel. The top bar and the title row keep the window's whole width; the rows under
    the title row keep it too and their tabs follow the screen. Nothing is dimmed. */
 html.side-docked main#app,
-html.side-docked #lect-tabs-slot .top-tabs {
+html.side-docked :is(#lect-tabs-slot, #division-tabs-slot) .top-tabs {
   margin-inline-start: var(--two-col-left);
   margin-inline-end: var(--two-col-right);
 }

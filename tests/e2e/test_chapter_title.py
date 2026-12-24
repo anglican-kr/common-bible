@@ -236,7 +236,7 @@ def test_마지막으로_읽은_때_위에는_제목_표시줄_아래와_같은_
 def test_휴대폰의_성시_탭에는_전례시편과_송가_열셋이_있다(open_page):
     page = open_page("/liturgical", PHONE, touch=True)
     page.wait_for_selector('.book-group.is-active[data-div="liturgical"] .book-list')
-    assert page.locator("#division-tabs-slot .seg-tab").all_inner_texts()[-1] == "성시"
+    assert page.locator("#division-tabs-slot .top-tab").all_inner_texts()[-1] == "성시"
     group = page.locator('.book-group[data-div="liturgical"]')
     assert group.locator(".book-list a .book-row-name").first.inner_text() == "전례시편"
     assert group.locator(".book-sub-head").inner_text() == "성무일과 송가"
@@ -269,7 +269,7 @@ def test_큰_화면의_성서_목록은_탭_없이_모든_묶음이고_책을_�
 def test_외경을_따로_보이면_외경_탭에_표시하지_않는다(open_page):
     page = open_page("/deuterocanon", PHONE, touch=True, init="localStorage.setItem('bible-book-order', 'canonical')")
     page.wait_for_selector('.book-group.is-active[data-div="deuterocanon"] .book-list')
-    assert page.locator("#division-tabs-slot .seg-tab").all_inner_texts() == ["구약", "외경", "신약", "성시"]
+    assert page.locator("#division-tabs-slot .top-tab").all_inner_texts() == ["구약", "외경", "신약", "성시"]
     assert page.locator(".book-list a.is-deutero").count() == 0
 
 
