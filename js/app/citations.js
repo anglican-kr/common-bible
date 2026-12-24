@@ -1409,13 +1409,14 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     const now = sheet.dataset.at === "top" ? "top" : null;
     if (!chip || !chip.isConnected) return;
     const r = chip.getBoundingClientRect();
-    const h = sheet.offsetHeight;
     /** How much of the chip (and the gap around it) the panel covers there. @param {"top" | null} at */
     const covered = (at) => {
       // Where iOS moved the panel with the visible area (html.vv-shifted, known-issues §88): the top panel moves with the
       // top bar, the bottom one with the bars at the bottom, as drop-panel.js measures its place.
       const bars = window.appBars;
       const top = _floatTopAt(sheet, at) + (at ? bars?.barShift?.() ?? 0 : bars?.bottomBarShift?.() ?? 0);
+      // Its height there: at the top, under a bar or a docked player, it is shorter (css/style.css)
+      const h = sheet.offsetHeight;
       return Math.max(0, Math.min(r.bottom + CHIP_GAP, top + h) - Math.max(r.top - CHIP_GAP, top));
     };
     const here = covered(now);
@@ -1440,6 +1441,9 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     move.addEventListener("pointerdown", (e) => {
       if (!_floating(sheet) || e.button !== 0) return;
       const startY = e.clientY;
+      // The inline translate replaces the html.vv-shifted one (iOS, known-issues §88): carry that shift along
+      const bars = window.appBars;
+      const shift = sheet.dataset.at === "top" ? bars?.barShift?.() ?? 0 : bars?.bottomBarShift?.() ?? 0;
       let dragging = false;
       move.setPointerCapture?.(e.pointerId);
       /** @param {PointerEvent} ev */
@@ -1448,7 +1452,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
         if (!dragging && Math.abs(dy) < 6) return;
         dragging = true;
         sheet.classList.add("cite-sheet-dragging");
-        sheet.style.translate = `0 ${dy}px`;
+        sheet.style.translate = `0 ${shift + dy}px`;
       };
       const onEnd = () => {
         move.removeEventListener("pointermove", onMove);
