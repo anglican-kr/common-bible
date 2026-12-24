@@ -1,6 +1,7 @@
 ---
 date: 2026-12-25
 branch: feat/compline-previous-day-1187
+pr: 1190
 title: "feat: 새벽 5시 전의 밤기도를 전날의 밤기도로 열고 전날에 적음"
 ---
 
