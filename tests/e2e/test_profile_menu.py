@@ -449,7 +449,7 @@ def test_name_can_be_set_without_connecting_and_greets_on_the_home(browser):
         assert name.input_value() == "요셉"
         page.locator(".settings-back-btn").click()
         page.wait_for_url(f"{BASE_URL}/")
-        assert page.locator(".home-greeting-text").inner_text() == "주님께서 요셉님과 함께"
+        assert page.locator(".home-greeting-text").inner_text() == "주님께서 요셉과 함께"
         # 사람 아이콘은 그대로다: 단추로 연결하지 않은 것을 안다(ADR-092 §1).
         assert page.locator(f"{HOME_BTN} svg.profile-person").count() == 1
         page.evaluate("() => window.syncStoreV2.saveProfileEntry('name', null)")
