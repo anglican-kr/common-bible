@@ -1,14 +1,15 @@
-"""E2E: 장을 읽은 것으로 치는 때(ADR-069 §1, 설계 reading-progress §5).
+"""E2E: 장을 읽은 것으로 치는 때(ADR-078 §2, 설계 verse-reading-progress §5).
 
-장 화면의 절 요소마다 화면에 보인 시간을 1초마다 재고, 모든 요소가 채울 시간(10초, 장을 연 때 보이던 요소는 더 짧다)을 넘으면 그 장의 횟수에 1을 더한다.
+1초마다 흐른 시간 × 33음절을 보이는 줄(절 요소) 가운데 아직 다 읽지 않은 줄에 위에서부터 나눠 주고, 줄마다 한글 음절 수만큼 받으면
+그 줄을 읽은 것이다. 모든 줄을 읽으면 그 장의 횟수에 1을 더한다. 방문이 3초가 되기 전에는 아무것도 기록하지 않는다.
 시험은 실제로 기다리지 않는다. 페이지의 시계를 멈춘 채 열고(`page.clock`), 시험이 `run_for`로 돌린 만큼만 시간이 흐른다.
 그래서 추적기가 시작한 뒤 흐른 시간을 시험이 정확히 정한다.
 
 Covers:
-  - 짧은 장(시편 117편)은 10초면 센다. 다시 열고 9초면 세지 않는다. 한 번 연 동안에는 한 번까지 센다
-  - 긴 장(창세기 1장)을 1초마다 한 화면씩 끝까지 내리면 세지 않고, 화면마다 10초씩 머물면 센다(큰 화면과 작은 화면)
-  - 읽으며 화면을 조금씩 올려도 첫 화면의 요소가 기록된다. 장을 연 때 보이던 요소는 위쪽일수록 채울 시간이 짧다. 10초가 되기 전에
-    떠난 장과, 끝까지 쓸어내렸다가 되올린 장은 기록되지 않는다
+  - 짧은 장(시편 117편, 57음절)은 3초면 센다. 다시 열고 2초면 세지 않는다. 한 번 연 동안에는 한 번까지 센다
+  - 긴 장(창세기 1장)을 1초마다 한 화면씩 끝까지 내리면 세지 않고, 화면마다 그 화면의 음절을 초당 30음절로 읽을 시간만큼 머물면
+    센다(큰 화면과 작은 화면)
+  - 읽으며 화면을 조금씩 올리면 위의 줄부터 읽힌다. 3초가 되기 전에 떠난 장과, 끝까지 쓸어내렸다가 되올린 장은 세지 않는다
   - 반쯤 읽고 떠나면 앞에서부터 읽은 요소의 수와 그 절을 저장하고, 다시 열면 그 앞부분은 다시 재지 않는다
   - 장을 떠나면 그 장의 시간은 더 쌓이지 않는다
   - 화면이 가려진 동안은 시간이 쌓이지 않는다
@@ -25,6 +26,7 @@ Covers:
 
 import datetime
 import json
+import math
 
 import pytest
 
@@ -50,8 +52,23 @@ SEEN_COUNT = """() => {
   }).length;
 }"""
 
+# 지금 보이는 줄의 한글 음절 수의 합(추적기와 같은 조건과 같은 몫).
+SEEN_SYLLABLES = """() => {
+  const rp = window.readingProgress, top = window.appBars.barBottom(), bottom = window.appBars.bottomBarsTop();
+  return [...document.querySelectorAll('#app .verse[data-vkey]')].filter((e) => {
+    const b = e.getBoundingClientRect();
+    return e.getClientRects().length > 0 && rp.isSeen(b.top, b.bottom, top, bottom);
+  }).reduce((sum, e) => sum + rp.lineNeed(e.textContent), 0);
+}"""
+
 # 내리고, 움직였는지 돌려준다. 문서의 `scroll-behavior: smooth`를 따르지 않고 바로 옮긴다.
 SCROLL_BY = "(dy) => { const y = scrollY; window.scrollBy({ top: dy, behavior: 'instant' }); return scrollY !== y; }"
+
+# 스크롤하면 작은 화면의 오디오 바가 탭 독 쪽으로 내려가고 장의 처음에서는 다시 올라온다. 움직임은 페이지의 가짜 시계가 아니라
+# 실제 시간으로 흐르고 그동안 보이는 자리가 바뀐다. 화면의 줄을 세기 전에 움직임이 끝나기를 기다린다.
+def _settle(page):
+    page.wait_for_function("() => document.getAnimations().every((a) => a.playState !== 'running')", polling=50)
+
 
 # i번째 요소의 위를 상단 바 아래 끝에 둔다.
 ITEM_TO_TOP = """(i) => {
@@ -120,11 +137,26 @@ def _read_screen_by_screen(page, dwell_ms):
             return
 
 
-def test_짧은_장은_10초면_센다(desktop_context):
-    """한 화면에 다 들어가는 장은 10초 머물면 읽은 것이다. 다시 열면 처음부터 다시 재고, 한 번 연 동안에는 한 번까지 센다(ADR-069 §1)."""
+def _dwell_ms(page, speed):
+    """보이는 줄을 초당 `speed`음절로 다 읽는 데 걸리는 시간(1초 단위로 올린다). 추적기가 1초마다 재므로 1초 단위로 머문다."""
+    return max(1, math.ceil(page.evaluate(SEEN_SYLLABLES) / speed)) * 1000
+
+
+def _read_at(page, speed):
+    """화면마다 그 화면의 음절을 초당 `speed`음절로 읽을 시간만큼 머문 뒤 한 화면을 내린다."""
+    while True:
+        page.clock.run_for(_dwell_ms(page, speed))
+        if not page.evaluate(SCROLL_BY, page.evaluate(SCREEN_STEP)):
+            return
+
+
+def test_짧은_장은_3초면_센다(desktop_context):
+    """한 화면에 다 들어가는 짧은 장(시편 117편, 57음절)은 2초면 다 읽지만, 방문이 3초가 되어야 기록한다(ADR-078 §2). 다시 열면
+    처음부터 다시 재고, 한 번 연 동안에는 한 번까지 센다(ADR-069 §1)."""
     page = desktop_context.new_page()
     _open(page, "/ps/117")
-    page.clock.run_for(9_000)
+    assert page.evaluate(SEEN_SYLLABLES) == 57
+    page.clock.run_for(2_000)
     assert _count(page, "ps", 117) == 0
     page.clock.run_for(1_000)
     assert _count(page, "ps", 117) == 1
@@ -133,24 +165,25 @@ def test_짧은_장은_10초면_센다(desktop_context):
 
     _go(page, "/ps/116")
     _go(page, "/ps/117")
-    page.clock.run_for(9_000)
+    page.clock.run_for(2_000)
     assert _count(page, "ps", 117) == 1
     page.clock.run_for(1_000)
     assert _count(page, "ps", 117) == 2
 
 
 def test_긴_장을_한번에_내리면_세지_않는다(any_context):
-    """끝까지 쓸어내린 장은 읽은 장이 아니다(설계 §1의 실패 조건). 화면마다 10초씩 머물면 센다."""
+    """끝까지 쓸어내린 장은 읽은 장이 아니다(설계 §1의 실패 조건). 화면마다 그 화면의 음절을 초당 30음절로 읽을 시간만큼 머물면
+    센다."""
     page = any_context.new_page()
     _open(page, "/gen/1")
     _read_screen_by_screen(page, 1_000)
-    page.clock.run_for(10_000)   # 마지막 화면에서 더 기다려도 앞의 절은 1-2초만 보였다
+    page.clock.run_for(10_000)   # 마지막 화면에서 더 기다려도 앞의 줄은 1초씩만 보였다
     assert _count(page, "gen", 1) == 0
 
     _go(page, "/gen/2")
     _go(page, "/gen/1")
     page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
-    _read_screen_by_screen(page, 10_000)
+    _read_at(page, 30)
     assert _count(page, "gen", 1) == 1
 
 
@@ -161,15 +194,11 @@ def _scroll_slowly(page, seconds, px_per_second=10):
         page.evaluate(SCROLL_BY, px_per_second)
 
 
-def test_읽으며_조금씩_올려도_첫_화면의_절이_기록된다(any_context):
-    """장을 연 때 보이던 요소는 위쪽일수록 채울 시간이 짧다(ADR-069 §1, 사용자 결정 2026-12-04). 1절은 10초를 채우기 전에
-    상단 바 위로 나가지만, 10초가 지나면 첫 화면의 요소가 앞에서부터 읽은 요소로 기록된다."""
+def test_읽으며_조금씩_올리면_위의_줄부터_읽힌다(any_context):
+    """위에서부터 채우므로 맨 위의 줄이 먼저 채워진다(ADR-078 §2). 읽으며 화면을 조금씩 올려 1절이 곧 상단 바 위로 나가도, 11초면
+    첫 화면의 줄이 앞에서부터 읽은 줄로 기록된다. 처음의 10초 규칙에서는 장을 연 때 위쪽에 있던 줄이 채울 시간을 줄여 주어야 했다."""
     page = any_context.new_page()
     _open(page, "/gen/1")
-    # 1절은 가운데가 상단 바 아래 끝을 지나면 보이지 않는다. 10초 동안 올리는 100px보다 가까워야 이 시험이 뜻이 있다
-    first_room = page.evaluate("""() => { const b = document.querySelector('#app .verse[data-vkey]').getBoundingClientRect();
-      return (b.top + b.bottom) / 2 - window.appBars.barBottom(); }""")
-    assert 0 < first_room < 90
     _scroll_slowly(page, 11)
     _go(page, "/gen/2")
     partial = _reading(page)["partial"]["gen"]["1"]
@@ -177,17 +206,19 @@ def test_읽으며_조금씩_올려도_첫_화면의_절이_기록된다(any_con
     assert _count(page, "gen", 1) == 0
 
 
-def test_10초가_되기_전에_떠난_장은_올렸어도_기록되지_않는다(any_context):
-    """채울 시간이 짧은 위쪽 요소도 장을 연 뒤 10초가 되기 전에는 기록하지 않는다. 잠깐 열어 본 장은 전처럼 걸러진다."""
+def test_3초가_되기_전에_떠난_장은_기록되지_않는다(any_context):
+    """첫 줄을 다 읽었어도 장을 연 뒤 3초가 되기 전에 떠나면 기록하지 않는다. 잠깐 열어 본 장은 기록과 타임라인을 어지럽히지 않는다
+    (ADR-078 §2)."""
     page = any_context.new_page()
     _open(page, "/gen/1")
-    _scroll_slowly(page, 9)
+    _scroll_slowly(page, 2)
     _go(page, "/gen/2")
-    assert "partial" not in _reading(page)
+    assert _reading(page) == {}
 
 
 def test_쓸어내렸다가_되올린_장은_세지_않는다(any_context):
-    """채울 시간이 짧은 것은 장을 연 때 보이던 요소뿐이다. 끝까지 쓸어내렸다가 위로 되올리며 화면에 들어온 요소는 10초를 채워야 한다."""
+    """끝까지 쓸어내렸다가 위로 되올려 장의 처음에서 기다리면 첫 화면만 읽은 것이다. 지나가며 1초씩 보인 화면은 그 화면 맨 위의 줄
+    몇 개만 읽힌다. 장은 세지 않는다."""
     page = any_context.new_page()
     _open(page, "/gen/1")
     _read_screen_by_screen(page, 1_000)
@@ -200,17 +231,18 @@ def test_쓸어내렸다가_되올린_장은_세지_않는다(any_context):
     seen_now = page.evaluate(SEEN_COUNT)
     _go(page, "/gen/2")
     assert _count(page, "gen", 1) == 0
-    # 읽은 요소는 돌아와서 20초 본 첫 화면까지다. 그 아래의 요소는 지나가며 1-2초씩 보였을 뿐이다. 나중에 들어온 요소의 채울
-    # 시간도 자리에 따라 줄이면, 위쪽으로 들어온 요소가 읽은 요소가 되어 이 수를 넘는다
-    assert 0 < _reading(page)["partial"]["gen"]["1"]["n"] <= seen_now
+    # 앞에서부터 읽은 줄은 돌아와서 20초 본 첫 화면과, 지나가며 1초 동안 둘째 화면의 맨 위에서 읽힌 줄까지다
+    n = _reading(page)["partial"]["gen"]["1"]["n"]
+    assert 0 < n <= seen_now + 2, (n, seen_now)
+    assert n < len(page.evaluate(VREFS))
 
 
 def test_반쯤_읽고_다시_열면_앞부분을_다시_재지_않는다(desktop_context):
-    """앞에서부터 채울 시간을 넘긴 요소의 수(n)와 마지막 요소의 절(v)을 저장하고, 다시 열면 그 n개는 이미 읽은 것으로 둔다(설계 §5 「이어 읽기」)."""
+    """앞에서부터 읽은 줄의 수(n)와 마지막 줄의 절(v)을 저장하고, 다시 열면 그 n개는 이미 읽은 것으로 둔다(설계 §5 「이어 읽기」)."""
     page = desktop_context.new_page()
     _open(page, "/gen/1")
     vrefs = page.evaluate(VREFS)
-    page.clock.run_for(11_000)   # 첫 화면만 본다
+    page.clock.run_for(11_000)   # 첫 화면만 본다: 363음절
     _go(page, "/gen/2")
 
     partial = _reading(page)["partial"]["gen"]["1"]
@@ -220,10 +252,10 @@ def test_반쯤_읽고_다시_열면_앞부분을_다시_재지_않는다(deskto
     assert partial["r"] == 0
     assert _count(page, "gen", 1) == 0
 
-    # 다시 열어 읽은 앞부분은 보지 않고 바로 그다음 요소부터 화면마다 10초씩 본다
+    # 다시 열어 읽은 앞부분은 보지 않고 바로 그다음 줄부터 화면마다 읽는다
     _go(page, "/gen/1")
     page.evaluate(ITEM_TO_TOP, n)
-    _read_screen_by_screen(page, 10_000)
+    _read_at(page, 30)
     assert _count(page, "gen", 1) == 1
     assert "1" not in _reading(page).get("partial", {}).get("gen", {})
 
@@ -232,14 +264,12 @@ def test_장을_떠나면_시간이_쌓이지_않는다(desktop_context):
     """떠난 장의 시간은 더 쌓이지 않고, 새 장의 시간은 그 장에서 머문 만큼만 쌓인다."""
     page = desktop_context.new_page()
     _open(page, "/ps/117")
-    page.clock.run_for(7_000)
+    page.clock.run_for(2_000)   # 다 읽었지만 3초가 되기 전에 떠난다
     _go(page, "/ps/1")
-    page.clock.run_for(7_000)
-    assert _count(page, "ps", 117) == 0
-    assert _count(page, "ps", 1) == 0
-    # 1편은 이 화면에 다 들어가지 않는다. 첫 화면의 요소가 1편에서 머문 시간으로 10초가 되어야 멈춘 기록이 생긴다.
-    # 더 일찍 10초가 되었으면 0.5초 뒤에 저장되어 아래의 첫 검사에 걸린다
-    page.clock.run_for(3_000)   # 10초째에 재고, 저장은 0.5초 모아서 한다
+    page.clock.run_for(2_000)
+    assert _reading(page) == {}, "117편의 2초가 1편으로 넘어오면 1편이 3초가 되어 기록된다"
+    # 1편(201음절)은 3초째에 앞의 줄을 읽은 것으로 재고, 저장은 0.5초 모아서 한다
+    page.clock.run_for(1_000)
     assert "partial" not in _reading(page)
     _go(page, "/ps/2")   # 떠나면 기다리던 저장을 먼저 한다
     assert _reading(page)["partial"]["ps"]["1"]["n"] > 0
@@ -270,28 +300,35 @@ def _read_log(page, timeout_ms=5_000):
         waited += 50
 
 
-def test_장을_세면_센_시각과_걸린_시간을_남긴다(desktop_context):
-    """장을 읽은 것으로 셀 때마다 읽은 때의 기록에 한 건을 더한다: 센 시각(UTC 초), 책, 장, 걸린 시간(초). 오디오로 센 건은 들은
-    길이를 걸린 시간으로 적고 끝에 1을 단다(ADR-069 §2). 건은 사용자 자료 DB로 옮겨 가고 동기화 문서의 옛 필드에는 남지 않는다
-    (드라이브 동기화 재설계 5단계 계획 해석 2)."""
+def _units(path):
+    """장 데이터의 단위 수(`verses`의 길이, ADR-078 §1)."""
+    with open(f"data/bible/{path}.json", encoding="utf-8") as f:
+        return len(json.load(f)["verses"])
+
+
+def test_장을_세면_센_시각과_걸린_시간과_읽은_단위를_남긴다(desktop_context):
+    """장을 읽은 것으로 셀 때 읽은 때의 기록에 한 건을 더한다: 센 시각(UTC 초), 책, 장, 그 방문의 시간(초), 곳(0 화면, 1 오디오),
+    새로 다 읽은 단위의 구간, 장의 단위 수(ADR-078 §4). 오디오로 센 건은 들은 길이와 장 전체의 구간을 적는다. 건은 사용자 자료 DB로
+    옮겨 가고 동기화 문서의 옛 필드에는 남지 않는다(드라이브 동기화 재설계 5단계 계획 해석 2)."""
+    n = _units("ps-117")
     page = desktop_context.new_page()
     _open(page, "/ps/117")
-    page.clock.run_for(9_000)
+    page.clock.run_for(2_000)
     assert "log" not in _reading(page)
     assert _read_log(page) == []
     page.clock.run_for(1_000)
     counted_at = page.evaluate(NOW_S)   # 시계는 시험이 돌릴 때만 흐른다. 방금 센 순간이다
-    assert _read_log(page) == [[counted_at, "ps", 117, 10]]
+    assert _read_log(page) == [[counted_at, "ps", 117, 3, 0, f"0-{n - 1}", n]]
     page.clock.run_for(30_000)   # 계속 열어 두어도 건이 늘지 않는다
     assert len(_read_log(page)) == 1
 
     _go(page, "/ps/116")
     _go(page, "/ps/117")
-    page.clock.run_for(3_000)
+    page.clock.run_for(2_000)
     assert page.evaluate("() => window.readingProgress.chapterHeard('ps', 117, 95)") is True
     heard_at = page.evaluate(NOW_S)
-    assert heard_at == counted_at + 33
-    assert _read_log(page) == [[counted_at, "ps", 117, 10], [heard_at, "ps", 117, 95, 1]]
+    assert heard_at == counted_at + 32
+    assert _read_log(page) == [[counted_at, "ps", 117, 3, 0, f"0-{n - 1}", n], [heard_at, "ps", 117, 95, 1, f"0-{n - 1}", n]]
     assert _count(page, "ps", 117) == 2
 
 
@@ -300,7 +337,7 @@ def test_장의_저장이_거절되면_그_건을_DB에_넣지_않는다(desktop
     건이 드라이브로 올라간다(5단계 계획 해석 2, known-issues §35)."""
     page = desktop_context.new_page()
     _open(page, "/ps/117")
-    page.clock.run_for(9_000)
+    page.clock.run_for(2_000)
     # Every save from here on is refused, as a full localStorage would refuse it
     page.evaluate("() => { window.syncStoreV2.saveReading = () => 'full'; }")
     page.clock.run_for(1_000)
@@ -310,54 +347,82 @@ def test_장의_저장이_거절되면_그_건을_DB에_넣지_않는다(desktop
     assert page.evaluate("() => window.readingLog.all()") == []
 
 
-def test_나눠_읽은_장의_걸린_시간을_합한다(desktop_context):
-    """멈춘 기록에 그때까지 걸린 시간을 함께 두고, 그 장을 다시 열어 머문 시간을 떠날 때 더한다. 10초가 안 된 방문의 시간은 더하지
-    않는다. 장을 끝까지 읽으면 그 합에 마지막 방문의 시간을 더해 읽은 때의 기록에 적는다(ADR-069 §2)."""
+def test_나눠_읽은_장의_걸린_시간을_합하고_방문마다_건을_남긴다(desktop_context):
+    """멈춘 기록에 그때까지 걸린 시간을 함께 두고, 그 장을 다시 열어 머문 시간을 떠날 때 더한다. 3초가 안 된 방문의 시간은 더하지
+    않는다(ADR-069 §2). 읽은 때의 기록은 새로 다 읽은 단위가 있는 방문마다 한 건이고, 걸린 시간은 그 방문의 몫이다(ADR-078 §4,
+    설계 §7). 새로 읽은 것이 없는 방문은 건을 남기지 않는다."""
+    n_units = _units("gen-1")
     page = desktop_context.new_page()
     _open(page, "/gen/1")
-    page.clock.run_for(11_000)   # 첫 화면만 본다. 10초째에 멈춘 기록이 생기고 0.5초 뒤에 10초로 저장된다
-    assert _reading(page)["partial"]["gen"]["1"]["d"] == 10
-    _go(page, "/gen/2")           # 떠날 때 남은 1초를 더한다
+    first_screen = _dwell_ms(page, 33) // 1000 + 1   # 첫 화면을 다 읽고 1초 더 머문다
+    page.clock.run_for(first_screen * 1000)
+    _go(page, "/gen/2")           # 떠날 때 남은 시간을 더한다
     first = _reading(page)["partial"]["gen"]["1"]
-    assert first["d"] == 11
+    assert first["d"] == first_screen
+    assert 0 < first["u"] < n_units and first["u"] == first["n"], "산문의 장은 줄 하나가 단위 하나다"
+    (visit1,) = _read_log(page)
+    assert visit1[1:5] == ["gen", 1, first_screen, 0] and visit1[5:] == [f"0-{first['u'] - 1}", n_units]
 
     _go(page, "/gen/1")
-    page.clock.run_for(5_000)    # 10초가 안 된 방문
+    page.clock.run_for(2_000)    # 3초가 안 된 방문
     _go(page, "/gen/2")
     assert _reading(page)["partial"]["gen"]["1"] == first
 
     _go(page, "/gen/1")
-    page.clock.run_for(12_000)   # 더 읽지 않고 첫 화면에 머문다: 멈춘 자리는 그대로이고 시간만 는다
+    page.clock.run_for(12_000)   # 더 읽지 않고 첫 화면에 머문다: 멈춘 자리는 그대로이고 시간만 는다. 새로 읽은 것이 없어 건도 없다
     _go(page, "/gen/2")
-    assert _reading(page)["partial"]["gen"]["1"] == {**first, "d": 23}
-    assert "log" not in _reading(page)
+    assert _reading(page)["partial"]["gen"]["1"] == {**first, "d": first_screen + 12}
+    assert len(_read_log(page)) == 1
 
     _go(page, "/gen/1")
     opened_at = page.evaluate(NOW_S)
     page.evaluate(ITEM_TO_TOP, first["n"])
-    _read_screen_by_screen(page, 10_000)
+    _read_at(page, 30)
     assert _count(page, "gen", 1) == 1
-    (entry,) = _read_log(page)
-    assert entry[1:3] == ["gen", 1] and len(entry) == 4
-    assert entry[0] > opened_at
-    assert entry[3] == 23 + (entry[0] - opened_at)
+    _, last = _read_log(page)
+    assert last[1:3] == ["gen", 1] and last[4:] == [0, f"{first['u']}-{n_units - 1}", n_units]
+    assert last[0] > opened_at
+    assert last[3] == last[0] - opened_at, "그 방문의 시간이다(멈춘 기록의 시간을 더하지 않는다)"
     assert "1" not in _reading(page).get("partial", {}).get("gen", {})
 
 
-def test_가려질_때도_머문_시간을_멈춘_기록에_더한다(desktop_context):
-    """앱이 가려지면(앱 전환, 화면 잠금) 그때까지 머문 시간을 멈춘 기록에 더해 둔다. 가려진 동안의 시간은 더하지 않는다."""
+def test_가려지면_방문이_끝나고_다시_보이면_새_방문이다(desktop_context):
+    """앱이 가려지면(앱 전환, 화면 잠금) 방문이 끝난다. 그때까지 머문 시간을 멈춘 기록에 더하고 읽은 단위의 건을 남긴다. 가려진 동안의
+    시간은 더하지 않고, 다시 보이면 새 방문이라 3초가 지나야 기록한다(ADR-078 §2, 설계 §5)."""
     page = desktop_context.new_page()
     _open(page, "/gen/1")
-    page.clock.run_for(11_000)
-    assert _reading(page)["partial"]["gen"]["1"]["d"] == 10
-    page.clock.run_for(4_000)
+    page.clock.run_for(15_000)
     page.evaluate(HIDE)
     assert _reading(page)["partial"]["gen"]["1"]["d"] == 15
+    assert len(_read_log(page)) == 1
     page.clock.run_for(60_000)
     page.evaluate(SHOW)
     page.clock.run_for(2_000)
     _go(page, "/gen/2")
-    assert _reading(page)["partial"]["gen"]["1"]["d"] == 17
+    assert _reading(page)["partial"]["gen"]["1"]["d"] == 15, "다시 보인 뒤 2초는 3초가 안 된 새 방문이다"
+    assert len(_read_log(page)) == 1
+
+
+def test_떨어진_곳에서_읽은_단위는_이_기기의_더_읽은_횟수가_된다(desktop_context):
+    """장의 처음부터 이어 읽은 부분은 멈춘 기록(`partial`의 `u`)이 맡고, 그 뒤에 떨어져 있는 읽은 단위는 이 기기의 `verses` 값에
+    더 읽은 횟수로 적는다(ADR-078 §3, 설계 §5). 장의 횟수는 그대로다."""
+    n_units = _units("matt-5")
+    page = desktop_context.new_page()
+    _open(page, "/matt/5")
+    # 21절(단위 20)의 첫 줄을 맨 위에 둔다. 마태 5장은 참행복 선언이 운문이라 줄의 차례와 단위 번호가 다르다
+    page.evaluate(ITEM_TO_TOP, page.evaluate(LINE_UNITS, _verses("matt-5")).index(20))
+    page.clock.run_for(4_000)        # 132음절: 21절부터 몇 줄
+    _go(page, "/matt/6")
+    reading = _reading(page)
+    device = page.evaluate("() => window.syncStoreV2.getDeviceId()")
+    value = reading["verses"][device]["matt"]["5"]
+    assert value[:3] == [n_units, 0, 20] and value[4] == 1 and 20 <= value[3] < n_units - 1, value
+    assert "partial" not in reading
+    assert _count(page, "matt", 5) == 0
+    (entry,) = _read_log(page)
+    assert entry[4:] == [0, f"20-{value[3]}" if value[3] > 20 else "20", n_units]
+    counts = page.evaluate("""([n]) => window.readingProgress.unitReadCounts(window.syncStoreV2.loadReading(), 'matt', 5, n)""", [n_units])
+    assert counts == [0] * 20 + [1] * (value[3] - 19) + [0] * (n_units - 1 - value[3])
 
 
 # 한 화면으로 잘못 보는 자리의 높이. 작은 화면: 상단 바 아래부터 화면 끝까지(화면 아래 막대를 넣는다).
@@ -372,32 +437,32 @@ WRONG_SCREEN = {
 def test_바에_가린_글은_보인_것이_아니다(request, layout):
     """상단 바와 화면 아래의 바(작은 화면의 탭 바와 오디오 바, 큰 화면의 떠 있는 플레이어)가 가린 글은 보인 것이 아니다(설계 §5
     「보이는 자리」). 바가 가린 자리까지 한 화면으로 보고 내리면, 그 자리의 글은 다음 화면에서 반대쪽 바 밑으로 들어가 한 번도
-    보이지 않는다. 화면마다 10초씩 머물러도 세지 않는다."""
+    보이지 않는다. 화면마다 보이는 줄을 다 읽을 만큼 머물러도 세지 않는다."""
     page = request.getfixturevalue(f"{layout}_context").new_page()
     _open(page, "/gen/1")
     if layout == "desktop":
         assert page.evaluate("() => window.appBars.bottomBarsTop() < innerHeight"), "the player covers the bottom"
     while True:
-        page.clock.run_for(10_000)
+        page.clock.run_for(_dwell_ms(page, 30))
         if not page.evaluate(SCROLL_BY, page.evaluate(WRONG_SCREEN[layout])):
             break
     assert _count(page, "gen", 1) == 0
 
 
-def test_절_선택_바에_가린_글도_보인_것이_아니다(mobile_context):
-    """절 선택 모드에서는 탭 바 대신 절 선택 바와 그 위의 카운트 칩이 화면 아래를 가린다. 그 뒤의 글도 보인 것이 아니다(사용자 결정
-    2026-12-07, 하단 알림 열과 같은 막대 목록인 bars.js `bottomBarsTop`). 전에는 탭 바와 오디오 바만 빼서, 선택 바 뒤에 있던 글이
-    보인 것으로 세어졌다. 선택 바가 가린 자리까지 한 화면으로 보고 내리면 그 자리의 글은 한 번도 보이지 않아 세지 않는다."""
+def test_절_선택_바는_화면_아래의_막대가_아니다(mobile_context):
+    """3.0의 절 선택 바는 고른 절 가까이에 뜨는 바라 화면 아래의 막대가 아니다(ADR-096 §7, bars.js `BOTTOM_BARS`). 그래서 선택
+    모드에서도 보이는 자리의 아래 끝은 탭 독과 오디오 바의 위 그대로다. 2.x의 선택 바는 화면 아래에 떠서 그 뒤의 글을 보인 것으로
+    세지 않았다(사용자 결정 2026-12-07). 이 시험은 그 바가 화면 아래에 있다고 보아 `release/3.0`에서 늘 실패했다(이슈 #1063)."""
     page = mobile_context.new_page()
     _open(page, "/gen/1")
+    _settle(page)
+    before = page.evaluate("() => window.appBars.bottomBarsTop()")
     page.evaluate("() => enterVerseSelectMode('gen', 1)")
     page.wait_for_selector("#verse-select-bar:not([hidden])")
-    assert page.evaluate("() => window.appBars.bottomBarsTop() < document.getElementById('verse-select-bar').getBoundingClientRect().top")
-    while True:
-        page.clock.run_for(10_000)
-        if not page.evaluate(SCROLL_BY, page.evaluate(WRONG_SCREEN["mobile"])):
-            break
-    assert _count(page, "gen", 1) == 0
+    _settle(page)
+    bar = page.evaluate("() => document.getElementById('verse-select-bar').getBoundingClientRect().toJSON()")
+    assert bar["top"] < page.evaluate("() => innerHeight / 2"), bar
+    assert abs(page.evaluate("() => window.appBars.bottomBarsTop()") - before) < 2, "선택 바가 보이는 자리의 아래 끝을 올리지 않는다"
 
 
 @pytest.mark.parametrize("font", [16, 24])
@@ -460,7 +525,7 @@ def test_화면이_가려진_동안은_세지_않는다(desktop_context):
     page.clock.run_for(20_000)
     assert _count(page, "ps", 117) == 0
     page.evaluate(SHOW)
-    page.clock.run_for(9_000)
+    page.clock.run_for(2_000)
     assert _count(page, "ps", 117) == 0
     page.clock.run_for(1_000)
     assert _count(page, "ps", 117) == 1
@@ -1104,7 +1169,7 @@ def test_통독_축하는_열린_확인_창을_덮지_않고_닫힌_뒤에_뜬�
 
 
 def test_마지막_장을_읽으면_축하가_한_번_뜬다(browser):
-    """73권을 모두 한 번 읽고 시편 117편만 남은 기록으로 117편을 10초 읽으면 통독 축하 대화상자가 뜬다. 단추는 확인 하나이고
+    """73권을 모두 한 번 읽고 시편 117편만 남은 기록으로 117편을 3초 읽으면 통독 축하 대화상자가 뜬다. 단추는 확인 하나이고
     초점이 거기 있다. 닫고 다시 읽어도 `cheered`가 1이라 다시 뜨지 않는다(설계 §6)."""
     with open("data/books.json", encoding="utf-8") as f:
         books = [b for b in json.load(f) if b["division"] != "liturgical"]
@@ -1116,7 +1181,7 @@ def test_마지막_장을_읽으면_축하가_한_번_뜬다(browser):
         _open(page, "/ps/117")
         page.evaluate("() => { Math.random = () => 0.5; }")
         dialog = page.get_by_role("alertdialog")
-        page.clock.run_for(9_000)
+        page.clock.run_for(2_000)
         assert not dialog.is_visible()
         page.clock.run_for(1_000)
         assert dialog.is_visible()
@@ -1131,7 +1196,9 @@ def test_마지막_장을_읽으면_축하가_한_번_뜬다(browser):
         assert page.evaluate("() => document.activeElement.id") == "bm-confirm-ok"
         assert _reading(page)["cheered"] == 1
         buttons.first.click()
-        assert not dialog.is_visible()
+        # 확인 창은 사라지는 움직임이 끝난 뒤에 숨는다(#1047). 움직임은 페이지의 가짜 시계가 아니라 실제 시간으로 흐르므로 누른 직후에는
+        # 아직 보인다. 그것을 바로 본 이 검사가 늘 실패했다(이슈 #1063)
+        dialog.wait_for(state="hidden", timeout=5_000)
 
         _go(page, "/ps/116")
         _go(page, "/ps/117")
@@ -1140,3 +1207,212 @@ def test_마지막_장을_읽으면_축하가_한_번_뜬다(browser):
         assert _reading(page)["cheered"] == 1
     finally:
         ctx.close()
+
+
+# ── 글자 수 규칙의 속도 시험(ADR-078 §2, 설계 §11) ──
+# 사용자가 정한 유일한 검증이다(사용자 결정 2026-12-11): 실제 장을 초당 11, 22, 30, 36, 50음절에 해당하는 속도로 읽어 넘긴다. 화면마다
+# 그 화면에 보이는 줄의 음절을 그 속도로 읽는 시간만큼 머물고, 그 화면에서 보이지 않던 첫 줄이 맨 위에 오게 넘긴다(줄마다 한 화면에서만
+# 보인다). 추적기는 1초마다 재므로 머무는 시간은 1초 단위다. 33보다 느린 속도는 올려서(그 속도의 사람보다 오래 머물지 않는다), 빠른
+# 속도는 내려서(그 속도의 사람보다 오래 머물지 않는다) 정한다. 그래서 33보다 느리면 모든 줄을 읽어 장을 세고, 빠르면 화면마다 아래쪽
+# 줄이 빠진다. 폭 320px, 390px, 데스크톱과 글자 크기 둘에서 같은 결과여야 한다.
+
+SPEED_CHAPTER = "1sam/17"   # 58절, 3,000음절의 산문(절마다 문단 하나라 줄 하나가 단위 하나다). 큰 화면에서도 화면이 여럿 나온다
+SLOW_SPEEDS = (11, 22, 30)
+FAST_SPEEDS = (36, 50)
+SPEED_LAYOUTS = {
+    "320": {"viewport": {"width": 320, "height": 568}, "user_agent": IPHONE_UA},
+    "390": {"viewport": MOBILE_VIEWPORT, "user_agent": IPHONE_UA},
+    "desktop": {},
+}
+
+# 지금 보이는 줄의 차례(추적기가 재는 줄 가운데).
+SEEN_INDEXES = """() => {
+  const rp = window.readingProgress, top = window.appBars.barBottom(), bottom = window.appBars.bottomBarsTop();
+  return [...document.querySelectorAll('#app .verse[data-vkey]')].filter((e) => e.getClientRects().length > 0)
+    .map((e, i) => { const b = e.getBoundingClientRect(); return rp.isSeen(b.top, b.bottom, top, bottom) ? i : -1; })
+    .filter((i) => i >= 0);
+}"""
+
+
+def _page_through(page, speed, lines):
+    """화면마다 머물며 끝까지 넘기고, 화면마다 (맨 위에 두려던 줄, 보인 줄의 차례)를 돌려준다. 장의 끝에서는 맨 위에 두려던 줄까지
+    올라가지 못해 앞 화면의 줄이 다시 보인다."""
+    screens = []
+    start = 0
+    while start < lines:
+        page.evaluate(ITEM_TO_TOP, start)
+        _settle(page)
+        seen = page.evaluate(SEEN_INDEXES)
+        syllables = page.evaluate(SEEN_SYLLABLES)
+        secs = math.ceil(syllables / speed) if speed < 33 else math.floor(syllables / speed)
+        least = 3 if not screens else 1   # 방문의 처음 3초
+        page.clock.run_for(max(secs, least) * 1000)
+        screens.append((start, seen, secs >= least))
+        nxt = max(seen) + 1
+        if nxt <= start:
+            break
+        start = nxt
+    return screens
+
+
+@pytest.mark.parametrize("font", [16, 24])
+@pytest.mark.parametrize("layout", list(SPEED_LAYOUTS))
+def test_초당_33음절보다_느리면_다_읽고_빠르면_화면마다_아래쪽이_빠진다(browser, layout, font):
+    n_units = _units(SPEED_CHAPTER.replace("/", "-"))
+    book, ch = SPEED_CHAPTER.split("/")
+    ctx = browser.new_context(**SPEED_LAYOUTS[layout])
+    # 오디오 북을 끈다: 작은 화면의 오디오 바는 스크롤에 따라 접혔다 펴지며(tabbar.js, 다음 프레임에 정한다) 보이는 자리를 바꾸고, 큰
+    # 화면의 떠 있는 플레이어도 화면 아래를 가린다. 시험이 센 화면의 줄과 추적기가 잰 줄이 같아야 속도를 비교할 수 있다
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"try {{ localStorage.setItem('bible-font-size', '{font}'); "
+                        f"localStorage.setItem('bible-audio-show', '0'); }} catch(_) {{}}")
+    page = ctx.new_page()
+    try:
+        _open(page, f"/{SPEED_CHAPTER}")
+        lines = len(page.evaluate(VREFS))
+        assert lines == n_units, "산문의 장이라 줄 하나가 단위 하나다"
+        for speed in SLOW_SPEEDS + FAST_SPEEDS:
+            _go(page, f"/{book}/{int(ch) + 1}")
+            page.evaluate("() => window.syncStoreV2.saveReading({})")
+            _go(page, f"/{SPEED_CHAPTER}")
+            screens = _page_through(page, speed, lines)
+            counted = _count(page, book, int(ch))
+            _go(page, f"/{book}/{int(ch) + 1}")   # 떠나면 읽은 단위를 적는다
+            read = [c >= 1 for c in page.evaluate(
+                "([b, c, n]) => window.readingProgress.unitReadCounts(window.syncStoreV2.loadReading(), b, c, n)",
+                [book, int(ch), n_units])]
+            if speed < 33:
+                assert counted == 1 and all(read), (speed, screens, read)
+                continue
+            assert counted == 0 and not all(read), (speed, screens, read)
+            assert len(screens) >= 2 and read[0], (speed, screens)
+            # 화면마다 읽은 줄은 그 화면의 앞에서부터 이어지고, 그 뒤의 줄은 모두 빠졌다. 장의 끝에서 더 넘기지 못한 화면은 앞 화면의
+            # 줄을 다시 보여 그 줄을 더 읽게 하므로, 그런 화면과 그 화면이 다시 보인 화면은 빼고 본다. 3초를 채우려고 더 머문 첫 화면도 뺀다
+            later = [set().union(*[set(x[1]) for x in screens[j + 1:]]) for j in range(len(screens))]
+            whole = [seen for j, (start, seen, exact) in enumerate(screens)
+                     if exact and min(seen) >= start and not later[j] & set(seen)]
+            assert whole, screens
+            for seen in whole:
+                got = [read[i] for i in seen]
+                k = got.index(False) if False in got else len(got)
+                assert not any(got[k:]), (speed, seen, got)
+                assert k < len(got), (speed, seen, got, "이 화면은 다 읽혔다")
+    finally:
+        ctx.close()
+
+
+# ── 단위 번호(ADR-078 §1, 설계 §4) ──
+# 반절(`part`), 병합 절(`range_end`), 그리스어 추가 본문(`lxx_only`), 다른 번호를 가진 절(`alt_ref`), 옮겨 실린 절(`chapter_ref`)이 저마다
+# 한 단위다. 옮겨 실린 절은 실린 파일의 장에 속한다(욥 27장 안의 24:18-24, 이사 40장 안의 41:6-7 등 12개).
+
+UNIT_CHAPTERS = ["job-27", "isa-40", "1chr-6", "prov-5", "hos-14", "isa-7", "judg-17", "ps-22", "rom-1", "dan-3", "esth-4"]
+
+# 줄마다 단위 번호: data-vkey의 "/" 앞이 그 장의 verseInstanceKeys의 몇째인지(추적기와 같은 계산).
+LINE_UNITS = """(verses) => {
+  const keys = window.verseInstanceKeys(verses);
+  return [...document.querySelectorAll('#app .verse[data-vkey]')].filter((e) => e.getClientRects().length > 0).map((e) => {
+    const k = e.getAttribute('data-vkey'); return keys.indexOf(k.slice(0, k.indexOf('/')));
+  });
+}"""
+
+
+def _verses(name):
+    with open(f"data/bible/{name}.json", encoding="utf-8") as f:
+        return json.load(f)["verses"]
+
+
+def test_장_화면의_모든_줄이_그_장의_단위에_속하고_모든_단위에_줄이_있다(desktop_context):
+    page = desktop_context.new_page()
+    page.clock.install(time=T0)
+    for name in UNIT_CHAPTERS:
+        verses = _verses(name)
+        book, ch = name.rsplit("-", 1)
+        page.goto(f"{BASE}/{book}/{ch}")
+        page.wait_for_selector("#app .verse[data-vkey]")
+        units = page.evaluate(LINE_UNITS, verses)
+        assert -1 not in units, name
+        assert sorted(set(units)) == list(range(len(verses))), name
+        assert units == sorted(units), f"{name}: 줄은 단위의 차례로 그려진다"
+        for i, v in enumerate(verses):
+            if v.get("part") or v.get("chapter_ref") is not None or v.get("range_end") or v.get("lxx_only") or v.get("alt_ref") is not None:
+                assert i in units, (name, i, v.get("number"))
+    # 반절은 저마다 한 단위다. 이사 7장은 8절과 9절이 쪼개져 8ㄱ, 9ㄱ, 8ㄴ, 9ㄴ의 차례로 실려 있고, 단위 번호는 그 배열의 차례다
+    isa7 = _verses("isa-7")
+    assert [(isa7[i]["number"], isa7[i]["part"]) for i in range(7, 11)] == [(8, "a"), (9, "a"), (8, "b"), (9, "b")]
+
+
+def _lines_need(page, a, b):
+    """a번째부터 b번째 앞까지 줄의 한글 음절 수의 합."""
+    return page.evaluate("""([a, b]) => [...document.querySelectorAll('#app .verse[data-vkey]')]
+      .filter((e) => e.getClientRects().length > 0).slice(a, b)
+      .reduce((s, e) => s + window.readingProgress.lineNeed(e.textContent), 0)""", [a, b])
+
+
+def _read_from_line(page, verses, unit, last_unit):
+    """`unit`의 첫 줄을 맨 위에 두고 `last_unit`의 마지막 줄까지 읽을 만큼(3초 이상) 머문다."""
+    units = page.evaluate(LINE_UNITS, verses)
+    first = units.index(unit)
+    page.evaluate(ITEM_TO_TOP, first)
+    _settle(page)
+    page.clock.run_for(max(3, math.ceil(_lines_need(page, first, len(units) - units[::-1].index(last_unit)) / 33)) * 1000)
+
+
+def test_옮겨_실린_절만_읽으면_실린_장의_그_단위가_읽힌다(desktop_context):
+    """이사야 40장에는 41장의 6-7절이 19절 뒤에 옮겨 실려 있다(`chapter_ref` 41). 그 두 절을 맨 위에 두고 읽으면 40장의 그 단위(배열의
+    차례 19, 20)가 이 기기의 더 읽은 횟수로 적히고, 41장의 기록은 생기지 않는다. 사용자가 물은 경우다: 한 절이 통째로 다른 장에 실린
+    경우."""
+    verses = _verses("isa-40")
+    assert [(i, v["number"], v.get("chapter_ref")) for i, v in enumerate(verses) if v.get("chapter_ref")] == [(19, 6, 41), (20, 7, 41)]
+    page = desktop_context.new_page()
+    _open(page, "/isa/40")
+    _read_from_line(page, verses, 19, 20)
+    _go(page, "/isa/41")
+    reading = _reading(page)
+    counts = page.evaluate("([n]) => window.readingProgress.unitReadCounts(window.syncStoreV2.loadReading(), 'isa', 40, n)", [len(verses)])
+    assert counts[19] == 1 and counts[20] == 1, counts
+    assert not any(counts[:19]), counts
+    device = page.evaluate("() => window.syncStoreV2.getDeviceId()")
+    assert list(reading["verses"][device]["isa"]) == ["40"]
+    assert "partial" not in reading
+
+
+def test_쪼개져_옮겨진_반절은_저마다_그_차례의_단위다(desktop_context):
+    """이사야 7장은 8절과 9절이 반절로 쪼개져 8ㄱ, 9ㄱ, 8ㄴ, 9ㄴ의 차례로 실려 있다. 네 반절은 배열의 차례 7-10의 단위이고, 그 줄을
+    읽으면 그 단위들이 읽힌다. 8절의 두 반절은 떨어져 있어도 저마다 한 단위다. 사용자가 물은 경우다: 절이 쪼개져 자리가 옮겨진 경우."""
+    verses = _verses("isa-7")
+    page = desktop_context.new_page()
+    _open(page, "/isa/7")
+    units = page.evaluate(LINE_UNITS, verses)
+    vrefs = page.evaluate(VREFS)
+    # 반절의 줄은 `data-vref`가 「8a」로 시작한다(운문의 줄마다 글자를 더 붙인다)
+    assert [vrefs[units.index(u)][:2] for u in range(7, 11)] == ["8a", "9a", "8b", "9b"]
+    _read_from_line(page, verses, 7, 10)
+    _go(page, "/isa/8")
+    counts = page.evaluate("([n]) => window.readingProgress.unitReadCounts(window.syncStoreV2.loadReading(), 'isa', 7, n)", [len(verses)])
+    assert counts[7:11] == [1, 1, 1, 1], counts
+    assert not any(counts[:7]), counts
+    (entry,) = _read_log(page)
+    assert entry[5].startswith("7-") and entry[6] == len(verses), entry
+
+
+def test_옮겨_실린_절로_끝나는_장은_그_절까지_읽어야_센다(desktop_context):
+    """욥기 27장의 마지막 일곱 단위(23-29)는 24장의 18-24절이다(`chapter_ref` 24). 그 앞까지 읽은 멈춘 기록으로 다시 열어 그 일곱 절을
+    읽으면 27장을 센다. 건의 구간은 27장의 단위 번호 23-29이고 24장에는 아무것도 적지 않는다."""
+    verses = _verses("job-27")
+    moved = [i for i, v in enumerate(verses) if v.get("chapter_ref") == 24]
+    assert moved == list(range(23, 30)) and len(verses) == 30
+    page = desktop_context.new_page()
+    _open(page, "/job/27")
+    units = page.evaluate(LINE_UNITS, verses)
+    first = units.index(23)
+    vrefs = page.evaluate(VREFS)
+    page.evaluate("""([n, v]) => { const s = window.syncStoreV2, r = s.loadReading();
+      window.readingProgress.setPartial(r, 'job', 27, n, v, 0, 23, 30); s.saveReading(r); }""",
+        [first, int("".join(ch for ch in vrefs[first - 1] if ch.isdigit()))])
+    _go(page, "/job/28")
+    _go(page, "/job/27")
+    page.evaluate(ITEM_TO_TOP, first)   # 운문이라 일곱 절이 열일곱 줄이다. 그 첫 줄부터 화면마다 읽는다
+    _read_at(page, 30)
+    assert _count(page, "job", 27) == 1
+    assert _count(page, "job", 24) == 0
+    (entry,) = _read_log(page)
+    assert entry[1:3] == ["job", 27] and entry[4:] == [0, "23-29", 30], entry
