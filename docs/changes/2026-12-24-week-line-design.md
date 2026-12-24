@@ -1,4 +1,5 @@
 ---
+pr: 1100
 date: 2026-12-24
 branch: docs/week-line-design
 title: "docs: 홈 히어로의 이번 주 줄과 전례독서를 드린 기록 설계"
