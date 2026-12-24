@@ -136,8 +136,6 @@ export type SettingKey =
   | "fontSize"
   | "theme"
   | "seasonBg"
-  | "uiFont"
-  | "bodyFont"
   | "bookOrder"
   | "startupBehavior"
   | "startPage"
@@ -2224,7 +2222,7 @@ export interface AppBookmark {
   exitBookmarkSelectMode: () => void;
   openDriveDisconnectModal: () => void;
   openConfirmModal: (opts: { title: string; message: string; confirmLabel?: string; onConfirm: () => void }) => void;
-  openNoticeModal: (opts: { title: string; message: string; label?: string }) => void;
+  openNoticeModal: (opts: { title: string; message: string; label?: string; returnTo?: () => (HTMLElement | null) }) => void;
   initBookmarkSheetDrag: () => void;
   initBookmarkDrawerResize: () => void;
 }
@@ -2524,8 +2522,6 @@ declare global {
     renderSearchView: (state?: { filterBooks?: string[] }) => Promise<void>;
     applyFontSize?: (size: number | string) => void;
     applySeasonBg?: (on: boolean) => void;
-    /** 다른 기기에서 받은 화면 글꼴이나 본문 글꼴을 적용한다(js/app/fonts.js, ADR-101). */
-    applyFontChoice?: (role: FontRole, id: string) => void;
     /** js/pre-fetch.js가 둔 글꼴 목록(ADR-101). */
     fontCatalog: FontCatalog;
     applyTheme?: (theme: string) => void;

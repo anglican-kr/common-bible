@@ -101,10 +101,14 @@ const $bmMoveCancel = _$("bm-move-cancel");
 // which calls closeConfirmModal() for the topmost overlay. A controller-level
 // Escape listener here would double-handle and also close whatever sits beneath.
 // Default initial focus = cancel (safe action); destructive button is opt-in.
+// Where a notice sends focus on close when the element it was opened for is gone (openNoticeModal's `returnTo`).
+/** @type {(() => HTMLElement | null) | null} */
+let _confirmReturn = null;
 const confirmOverlay = createOverlay({
   panel: $bmConfirmModal,
   scrim: $bmConfirmScrim,
   initialFocus: () => ($bmConfirmCancel.hidden ? $bmConfirmOk : $bmConfirmCancel),
+  returnFocusFallback: () => _confirmReturn?.() ?? null,
   onClose: () => {
     $bmConfirmOk.onclick = null;
     // A notice hides the cancel button and drops the danger look; the next confirm starts from the normal state
@@ -115,6 +119,7 @@ const confirmOverlay = createOverlay({
 
 /** @param {{ title: string, message: string, confirmLabel?: string, onConfirm: () => void }} opts */
 function openConfirmModal({ title, message, confirmLabel = "삭제", onConfirm }) {
+  _confirmReturn = null;
   $bmConfirmTitle.textContent = title;
   $bmConfirmBody.textContent = message;
   $bmConfirmOk.textContent = confirmLabel;
@@ -127,17 +132,20 @@ function openConfirmModal({ title, message, confirmLabel = "삭제", onConfirm }
 
 /**
  * One-button notice built on the confirm dialog: no cancel button, neutral OK button, focus on OK.
- * OK and Escape (the router calls closeConfirmModal) both close it. 통독 축하가 쓴다(설계 reading-progress §6).
- * @param {{ title: string, message: string, label?: string }} opts
+ * OK and Escape (the router calls closeConfirmModal) both close it. 통독 축하와 「해 질 때 저녁기도」의 위치 알림이 쓴다(설계
+ * reading-progress §6, ADR-074 §3). `returnTo`: where focus goes on close, for a notice that opens later than the press that
+ * caused it (else the element focused just before open). Asked again on close if its element left the page meanwhile.
+ * @param {{ title: string, message: string, label?: string, returnTo?: () => (HTMLElement | null) }} opts
  */
-function openNoticeModal({ title, message, label = "확인" }) {
+function openNoticeModal({ title, message, label = "확인", returnTo }) {
+  _confirmReturn = returnTo ?? null;
   $bmConfirmTitle.textContent = title;
   $bmConfirmBody.textContent = message;
   $bmConfirmOk.textContent = label;
   $bmConfirmOk.onclick = closeConfirmModal;
   $bmConfirmCancel.hidden = true;
   $bmConfirmModal.classList.add("bm-notice");
-  confirmOverlay.open();
+  confirmOverlay.open(returnTo?.() ?? undefined);
 }
 
 function closeConfirmModal() {
@@ -1014,7 +1022,9 @@ function closeTopmostModal(e) {
   if (!$bmNewFolderModal.hidden) { e.preventDefault(); e.stopPropagation(); closeNewFolderModal(); return true; }
   if (!$bmMoveModal.hidden) { closeMoveModal(); return true; }
   if (!$bmImportModal.hidden) { closeImportModal(); return true; }
-  if (!$bmConfirmModal.hidden) { closeConfirmModal(); return true; }
+  // The confirm dialog can open over the large layout's settings panel (the 「해 질 때 저녁기도」 notice, ADR-074 §3): this
+  // Escape closes only the dialog, not the panel under it too (app.js closes the settings on the same key otherwise).
+  if (!$bmConfirmModal.hidden) { e.stopImmediatePropagation(); closeConfirmModal(); return true; }
   if (!$bmMergeModal.hidden) { closeMergeModal(); return true; }
   if (!$bmSaveModal.hidden) { closeSaveModal(); return true; }
   return false;

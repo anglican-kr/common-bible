@@ -452,13 +452,10 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
     return window.fontCatalog.fontFor(role, stored);
   }
 
+  // 기기마다의 설정이라 동기화 문서에 쓰지 않는다(ADR-101 §8, 사용자 결정 2026-12-24).
   /** @param {FontRole} role @param {string} id */
   function saveFontChoice(role, id) {
-    try {
-      localStorage.setItem(window.fontCatalog.keys[role], id);
-      window.syncStoreV2?.saveSetting(role === "ui" ? "uiFont" : "bodyFont", id);
-      if (window.driveSync) window.driveSync.scheduleUpload();
-    } catch (_) {}
+    try { localStorage.setItem(window.fontCatalog.keys[role], id); } catch (_) {}
   }
 
   /** @param {LaunchPalette | null} palette null: the next launch starts on paper */

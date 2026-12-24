@@ -233,36 +233,35 @@ def test_book_list_click_opens_first_chapter(browser, division, book_id):
         ctx.close()
 
 
-def test_book_list_divisions_are_a_segmented_control_like_the_theme_picker(mobile_context):
-    """성서 목록의 구분은 화면 폭을 채우는 구획 단추다. 모양은 설정의 테마 고르기와 같다(단추마다 1px 선, 고른 단추는 강조색 바탕에 바탕색
-    글자). 밑줄과 탭 줄의 아래 선은 없고, 단추는 40px 높이의 링크다(ADR-099 §5, 사용자 결정 2026-12-24). 그전에는 전례독서의 탭 줄과 같은
-    밑줄 탭이었다(ADR-024 §1)."""
+def test_book_list_tabs_look_like_the_lectionary_tabs(mobile_context):
+    """성서 목록의 구분 탭은 전례독서의 탭 줄과 모양이 같다. 상단 바 맨 아래의 화면 폭 줄이고 아래에 가는 선이 있으며, 탭은 글자만 있고
+    고른 탭 아래에 짧은 밑줄이 있다. 헤더 아래의 가는 선도 두 화면에 같이 있다(ADR-024 §1, 사용자 결정 2026-12-02). 전에는 테두리 있는
+    카드 안에서 떠 있는 칩이 고른 탭으로 미끄러졌고, 헤더 아래의 선은 숨겼다. 2026-12-24에 구획 단추로 바꿨다가 같은 날 되돌렸다(ADR-099 §5,
+    이슈 #1106)."""
     page = mobile_context.new_page()
-    page.goto(f"{BASE}/old_testament")
-    page.wait_for_selector("#division-tabs-slot .seg-tab.is-active", timeout=20_000)
-    page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)
-    look = page.evaluate("""() => {
-      const slot = document.getElementById('division-tabs-slot'), app = document.getElementById('app');
-      const tabs = [...slot.querySelectorAll('.seg-tab')], on = slot.querySelector('.seg-tab.is-active');
-      const cs = (n, p) => getComputedStyle(n, p), root = cs(document.documentElement);
-      const color = (v) => { const d = document.createElement('i'); d.style.color = v; document.body.append(d); const c = cs(d).color; d.remove(); return c; };
-      const first = tabs[0].getBoundingClientRect(), last = tabs.at(-1).getBoundingClientRect(), list = app.querySelector('.book-list').getBoundingClientRect();
-      return {
-        tags: tabs.map((t) => t.tagName), current: on.getAttribute('aria-current'),
-        span: [Math.round(first.left - list.left), Math.round(list.right - last.right)],
-        heights: tabs.map((t) => Math.round(t.getBoundingClientRect().height) >= 40),
-        borders: tabs.map((t) => cs(t).borderTopWidth),
-        on: [cs(on).backgroundColor === color(root.getPropertyValue('--accent')), cs(on).color === color(root.getPropertyValue('--bg'))],
-        off: cs(tabs.find((t) => t !== on)).backgroundColor === color(root.getPropertyValue('--bg-card')),
-        underline: cs(on, '::after').content, slotLine: cs(slot).borderBottomWidth,
-      };
-    }""")
-    # 외경을 구약에 넣는 처음 값이라 구약, 신약, 성시의 셋이다(ADR-092 §6)
-    assert look["tags"] == ["A"] * 3 and look["current"] == "page", look
-    assert look["span"] == [0, 0], look            # 목록과 같은 폭을 채운다
-    assert all(look["heights"]) and set(look["borders"]) == {"1px"}, look
-    assert look["on"] == [True, True] and look["off"] is True, look
-    assert look["underline"] in ("none", "normal") and look["slotLine"] == "0px", look
+
+    def look(path, slot):
+        page.goto(f"{BASE}{path}")
+        page.wait_for_selector(f"{slot} .top-tab.is-active", timeout=20_000)
+        page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)
+        return page.evaluate("""slot => {
+          const s = document.querySelector(slot), bar = document.getElementById('sticky-group').getBoundingClientRect();
+          const box = s.getBoundingClientRect(), tab = s.querySelector('.top-tab'), on = s.querySelector('.top-tab.is-active');
+          const cs = (n, p) => getComputedStyle(n, p);
+          return {
+            row: [Math.round(box.width) === innerWidth, cs(s).borderBottomStyle, cs(s).borderBottomWidth, Math.round(bar.bottom - box.bottom)],
+            tab: [tab.getBoundingClientRect().height, cs(tab).fontSize, cs(tab).fontWeight, cs(tab).color, cs(on).color],
+            underline: [cs(on, '::after').content, cs(on, '::after').height, cs(on, '::after').backgroundColor],
+            hairline: cs(document.getElementById('app-header'), '::after').display,
+            chip: s.querySelectorAll('.division-tab-indicator').length,
+          };
+        }""", slot)
+
+    lect = look("/lectionary/2026-11-26", "#lect-tabs-slot")
+    books = look("/old_testament", "#division-tabs-slot")
+    assert books == lect, (books, lect)
+    assert books["row"] == [True, "solid", "1px", 0], books
+    assert books["tab"][0] >= 40 and books["underline"][1] == "2px" and books["hairline"] == "block" and books["chip"] == 0, books
 
 
 # 프레임마다 고른 탭 밑줄의 가운데(화면 x)를 적는다. 밑줄은 고른 탭의 ::after이고, 미끄러지는 동안에는 계산된 transform이 그 자리를 옮긴다.
@@ -290,6 +289,8 @@ def _open_book_sheet(page):
 
 # 줄마다 (여는 일, 탭 줄, 누를 탭, 누른 뒤 기다릴 것)
 UNDERLINE_ROWS = {
+    "books": (lambda p: p.goto(f"{BASE}/old_testament"), "#division-tabs-slot", "a[href='/new_testament']",
+              "#division-tabs-slot a[href='/new_testament'][aria-current=page]"),
     "lectionary": (lambda p: (p.goto(f"{BASE}/lectionary/2026-11-26"), p.wait_for_selector(".lectionary", timeout=20_000)),
                    "#lect-tabs-slot", ".lect-tab[href$='office=morning']", ".lect-reading[data-slot='first'] .verse"),
     "sheet": (_open_book_sheet, "#book-filter-sheet", "#book-filter-tab-old_testament", "#book-filter-panel-old_testament:not([hidden])"),
@@ -299,9 +300,9 @@ UNDERLINE_ROWS = {
 @pytest.mark.parametrize("reduced", [False, True], ids=["slide", "reduced-motion"])
 @pytest.mark.parametrize("row", list(UNDERLINE_ROWS))
 def test_tab_underline_slides_to_the_pressed_tab(mobile_context, row, reduced):
-    """탭을 누르면 고른 탭의 밑줄이 앞 탭에서 누른 탭으로 미끄러진다. 전례독서와 책 선택 시트의 탭 줄이 같다(ADR-024 §1, 사용자
-    결정 2026-12-02. 성서 목록은 2026-12-24부터 구획 단추라 밑줄이 없다, ADR-099 §5). 전례독서는 탭 줄을 다시 그리는데, 다시 그린 줄의
-    밑줄도 앞 탭의 자리에서 온다(누를 때 시작한 움직임을 이어 간다). 움직임 줄이기 설정이면 바로 옮긴다. 전에는 밑줄이 누른 탭 아래에 바로 나타났다."""
+    """탭을 누르면 고른 탭의 밑줄이 앞 탭에서 누른 탭으로 미끄러진다. 성서 목록, 전례독서, 책 선택 시트의 탭 줄이 같다(ADR-024 §1, 사용자
+    결정 2026-12-02). 성서 목록과 전례독서는 탭 줄을 다시 그리는데, 다시 그린 줄의 밑줄도 앞 탭의 자리에서 온다(전례독서는 누를 때 시작한
+    움직임을 이어 간다). 움직임 줄이기 설정이면 바로 옮긴다. 전에는 밑줄이 누른 탭 아래에 바로 나타났다."""
     page = mobile_context.new_page()
     if reduced:
         page.emulate_media(reduced_motion="reduce")
