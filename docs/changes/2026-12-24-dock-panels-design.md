@@ -1,4 +1,5 @@
 ---
+pr: 1128
 date: 2026-12-24
 branch: docs/dock-panels-1112
 title: "docs: 큰 화면의 패널을 좌우에 두는 설계(ADR-104)"
