@@ -22,7 +22,7 @@
 // instead of through the window facade. applyAudioShow stays facade-only
 // (settings-ui / state-machine read it) so it is not imported here.
 import { showAudioPlayer, hideAudioBar } from "./audio-player.js";
-// The chapter screen's ‹ › step through the chapters in continuous playback's order (ADR-099 §2).
+// The chapter screen's ‹ › step through the reading line: the Bible in continuous playback's order, then the psalter and the canticles (ADR-099 §2).
 import { readingStep, spotPath, chapterOrder } from "./audio-engine.js";
 import { getBooksCache } from "./data-fetch.js";
 // The book list links each book to its reading place (ADR-069 §4).
@@ -243,7 +243,7 @@ function fillBookPicker(panel, books, currentId, large, tab, onTab) {
 }
 
 /**
- * 장 화면의 이전 장과 다음 장(ADR-099 §1, §2). 연속 재생과 같은 차례(audio-engine.js `readingStep`)다. 책의 목록을 아직 받지 못했거나 갈 곳이
+ * 장 화면의 이전 장과 다음 장(ADR-099 §1, §2). 성서는 연속 재생과 같은 차례이고 그 뒤에 전례시편과 송가가 이어진다(audio-engine.js `readingStep`). 책의 목록을 아직 받지 못했거나 갈 곳이
  * 없으면 null이다.
  * @param {BookEntry} book @param {number} ch  PROLOGUE_CH on the prologue screen @param {1 | -1} step
  * @returns {{ href: string, book: BookEntry, chapter: number } | null}

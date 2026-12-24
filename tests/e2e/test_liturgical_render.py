@@ -212,10 +212,11 @@ def test_없는_송가는_번호와_송가로_알린다(mobile_context):
 # ── ⑦ 송가의 보이는 차례와 출처 (ADR-047 §6, 이슈 #1108) ──
 
 def test_송가의_앞뒤_이동은_보이는_차례다(mobile_context):
-    """성모 마리아 송가(12번)가 맨 앞이라 그 앞은 없고 뒤는 모세송가다. 즈가리야 송가 뒤는 시므온 송가다."""
+    """성모 마리아 송가(12번)가 맨 앞이라 그 앞은 전례시편 150편이고(성서와 성시의 한 줄, ADR-099 §2) 뒤는 모세송가다.
+    즈가리야 송가 뒤는 시므온 송가이고, 시므온 송가에서 줄이 끝난다."""
     page = mobile_context.new_page()
     expect = {
-        "cant/12": (None, "모세송가 →"),
+        "cant/12": ("← 전례시편 150편", "모세송가 →"),
         "cant/1": ("← 성모 마리아 송가", "하느님 찬미송가 →"),
         "cant/11": ("← 찬양송가", "시므온 송가 →"),
         "cant/13": ("← 즈가리야 송가", None),
@@ -229,7 +230,7 @@ def test_송가의_앞뒤_이동은_보이는_차례다(mobile_context):
         step_prev = page.locator('.title-step[data-dir="prev"]')
         step_next = page.locator('.title-step[data-dir="next"]')
         assert (step_prev.get_attribute("href") if prev else step_prev.evaluate("e => e.tagName")) == (
-            {"cant/1": "/cant/12", "cant/11": "/cant/10", "cant/13": "/cant/11"}.get(path, "SPAN")), path
+            {"cant/12": "/lps/150", "cant/1": "/cant/12", "cant/11": "/cant/10", "cant/13": "/cant/11"}.get(path, "SPAN")), path
         assert (step_next.get_attribute("href") if nxt else step_next.evaluate("e => e.tagName")) == (
             {"cant/12": "/cant/1", "cant/1": "/cant/2", "cant/11": "/cant/13"}.get(path, "SPAN")), path
     _open(page, "cant/12")
