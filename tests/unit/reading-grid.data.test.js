@@ -16,8 +16,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "../..");
 const DATA = path.join(ROOT, "data");
 const UNITS_PATH = path.join(DATA, "bible-units.json");
-const haveData = fs.existsSync(UNITS_PATH);
-const SKIP = haveData ? false : "data/ 서브모듈 미체크아웃(또는 bible-units.json이 없는 데이터) — 로컬과 engine-data.yml·sync-data.yml에서 돈다";
+// The submodule is there when books.json is; bible-units.json missing from a checked-out data tree is a failure, not a skip.
+const haveData = fs.existsSync(path.join(DATA, "books.json"));
+const SKIP = haveData ? false : "data/ 서브모듈 미체크아웃 — 로컬과 engine-data.yml·sync-data.yml에서 돈다";
 
 function extractBlock(name, source) {
   const begin = `// ── BEGIN ${name} ──`;
@@ -39,10 +40,11 @@ const fns = ctx.fns;
 
 const readJson = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
 const books = haveData ? readJson(path.join(DATA, "books.json")) : [];
-const layout = haveData ? fns.gridLayout(readJson(UNITS_PATH), books) : null;
+const layout = haveData && fs.existsSync(UNITS_PATH) ? fns.gridLayout(readJson(UNITS_PATH), books) : null;
 const bibleBooks = books.filter((b) => b.division !== "liturgical");
 
 test("bible-units.json이 앱의 검사를 통과하고, 73권을 books.json의 차례로 담는다", { skip: SKIP }, () => {
+  assert.ok(fs.existsSync(UNITS_PATH), "data/bible-units.json is missing (data#123 added it)");
   assert.ok(layout, "gridLayout rejected data/bible-units.json — the stats screen would show 「통계를 불러오지 못했습니다.」");
   assert.equal(layout.cols, 157);
   assert.deepEqual([...layout.books.map((b) => b.id)], bibleBooks.map((b) => b.id));

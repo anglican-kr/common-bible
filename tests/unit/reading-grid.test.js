@@ -97,7 +97,8 @@ test("gridLayout: 전례 구분의 값과 모르는 책은 보지 않는다. 내
   assert.equal(fns.gridLayout(units, BOOKS, 5).total, 14);
   assert.equal(fns.gridLayout(UNITS, [{ id: "toString", division: "old_testament", chapter_count: 1 }], 5), null,
     "an inherited name is not an own key");
-  assert.equal(fns.gridLayout(UNITS, [...BOOKS, { id: "cc", division: "old_testament", chapter_count: 0 }], 5), null,
+  assert.equal(fns.gridLayout({ format: 1, units: { ...UNITS.units, cc: [] } },
+    [...BOOKS, { id: "cc", division: "old_testament", chapter_count: 0 }], 5), null,
     "a book with no chapters has nothing to draw");
 });
 
@@ -201,24 +202,47 @@ test("boundarySegments: 줄의 중간은 세로선과 위아래 가로선, 줄�
   const g = small();
   assert.deepEqual(plain(fns.boundarySegments(g, [7])), [
     { x1: 2, y1: 1, x2: 5, y2: 1 },
-    { x1: 2, y1: 1, x2: 2, y2: 2 },
     { x1: 0, y1: 2, x2: 2, y2: 2 },
-  ]);
+    { x1: 2, y1: 1, x2: 2, y2: 2 },
+  ], "horizontal lines from the top, then the vertical ones");
   assert.deepEqual(plain(fns.boundarySegments(g, [10])), [{ x1: 0, y1: 2, x2: 4, y2: 2 }], "row 2 has 4 cells");
   assert.deepEqual(plain(fns.boundarySegments(g, [0, 14, -1, 2.5])), []);
+  assert.deepEqual(plain(fns.boundarySegments(g, [7, 7])), plain(fns.boundarySegments(g, [7])), "duplicates");
 });
 
 test("boundarySegments: 마지막 줄이 덜 찬 경우 칸이 없는 자리 아래로는 선을 긋지 않는다", () => {
   const g = small(); // the last row has 4 cells (10..13)
   // s = 9 at x 4 of row 1: below row 1 up to x 4, but row 2 has cells at x 0..3 only — all exist, so 0..4.
-  assert.deepEqual(plain(fns.boundarySegments(g, [9])).at(-1), { x1: 0, y1: 2, x2: 4, y2: 2 });
+  assert.deepEqual(plain(fns.boundarySegments(g, [9])).filter((l) => l.y1 === 2), [{ x1: 0, y1: 2, x2: 4, y2: 2 }]);
   const books = [{ id: "a", division: "x", chapter_count: 2 }];
   const g2 = fns.gridLayout({ format: 1, units: { a: [9, 3] } }, books, 5); // 12 cells: last row 10, 11
   assert.deepEqual(plain(fns.boundarySegments(g2, [9])), [
     { x1: 4, y1: 1, x2: 5, y2: 1 },
-    { x1: 4, y1: 1, x2: 4, y2: 2 },
     { x1: 0, y1: 2, x2: 2, y2: 2 },
+    { x1: 4, y1: 1, x2: 4, y2: 2 },
   ], "the line under row 1 stops where row 2's cells end");
+});
+
+test("boundarySegments: 경계가 여럿이어도 선분은 겹치지 않고, 한 줄에서 이어지는 가로선은 하나다", () => {
+  const books = [{ id: "a", division: "x", chapter_count: 8 }];
+  const g = fns.gridLayout({ format: 1, units: { a: [2, 1, 3, 4, 1, 2, 5, 3] } }, books, 4); // 21 cells, last row 1
+  const segs = fns.boundarySegments(g, g.chapterStarts);
+  const edges = new Map();
+  for (const seg of segs) {
+    for (const [a, b] of sidesOf(g, seg)) {
+      const key = `${Math.min(a, b)}-${Math.max(a, b)}`;
+      edges.set(key, (edges.get(key) ?? 0) + 1);
+    }
+  }
+  assert.deepEqual([...edges].filter(([, n]) => n > 1), [], "every cell edge at most once");
+  for (let i = 0; i < segs.length; i++) {
+    for (let j = i + 1; j < segs.length; j++) {
+      const p = segs[i], q = segs[j];
+      if (p.y1 === p.y2 && q.y1 === q.y2 && p.y1 === q.y1) {
+        assert.ok(p.x2 < q.x1 || q.x2 < p.x1, `horizontal lines on row ${p.y1} touch or overlap: should be one`);
+      }
+    }
+  }
 });
 
 test("bookBoundaries는 책이 바뀌는 곳, chapterBoundaries는 장이 바뀌는 곳(책 경계 포함)", () => {
@@ -300,6 +324,9 @@ test("paintCells: 그림이 지금의 칸 수보다 작으면 그림 밖의 칸�
   const out = fns.paintCells(g, new Uint8Array(14).fill(1), { picture: { width: 5, height: 2, rgb }, cover: COVER, readColor: READ });
   assert.deepEqual(px(g, out, 4, 1), [77, 77, 77, 255]);
   assert.deepEqual(px(g, out, 0, 2), [...COVER, 255]);
+  // An unread cell past the picture has no picture colour to fade either.
+  const tint = fns.paintCells(g, new Uint8Array(14), { picture: { width: 5, height: 2, rgb }, cover: COVER, readColor: READ, unread: "tint" });
+  assert.deepEqual(px(g, tint, 0, 2), [...COVER, 255]);
 });
 
 test("paintCells: 그림이 없으면 두 가지 색(읽은 칸 readColor, 읽지 않은 칸 cover). 모든 칸이 1이면 그림 전체", () => {

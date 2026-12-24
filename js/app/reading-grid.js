@@ -13,7 +13,8 @@
 /**
  * The grid's layout (설계 §3). Cell `i` (0-based) sits at `x = i % cols`, `y = Math.floor(i / cols)`. `chapterStarts` holds
  * every chapter's first cell in canon order plus `total` at the end (1,329 values for 1,328 chapters); `bookStarts`
- * the same per book (74 values). `chapterBook[k]` is the index in `books` of chapter `k`.
+ * the same per book (74 values). `chapterBook[k]` is the index in `books` of chapter `k`; `bookFirstChapter[b]` the
+ * canon-order index of book `b`'s first chapter.
  * @typedef {{
  *   cols: number,
  *   rows: number,
@@ -22,6 +23,7 @@
  *   chapterStarts: Int32Array,
  *   chapterBook: Int32Array,
  *   bookStarts: Int32Array,
+ *   bookFirstChapter: Int32Array,
  * }} GridLayout
  */
 /** A boundary line in cell units: from (x1, y1) to (x2, y2), always horizontal or vertical. */
@@ -84,9 +86,11 @@ function gridLayout(json, books, cols = GRID_COLS) {
   const chapterStarts = new Int32Array(chapters + 1);
   const chapterBook = new Int32Array(chapters);
   const bookStarts = new Int32Array(picked.length + 1);
+  const bookFirstChapter = new Int32Array(picked.length);
   let k = 0, at = 0;
   picked.forEach((b, bi) => {
     bookStarts[bi] = at;
+    bookFirstChapter[bi] = k;
     for (const n of b.counts) {
       chapterStarts[k] = at;
       chapterBook[k] = bi;
@@ -96,7 +100,7 @@ function gridLayout(json, books, cols = GRID_COLS) {
   });
   chapterStarts[chapters] = at;
   bookStarts[picked.length] = at;
-  return { cols, rows: Math.ceil(at / cols), total: at, books: picked, chapterStarts, chapterBook, bookStarts };
+  return { cols, rows: Math.ceil(at / cols), total: at, books: picked, chapterStarts, chapterBook, bookStarts, bookFirstChapter };
 }
 
 /**
@@ -136,49 +140,50 @@ function chapterOfCell(layout, i) {
     else hi = mid - 1;
   }
   const bookIndex = layout.chapterBook[lo];
-  const firstChapter = chapterIndexOf(layout, bookIndex);
   return {
     bookId: layout.books[bookIndex].id,
     bookIndex,
-    chapter: lo - firstChapter + 1,
+    chapter: lo - layout.bookFirstChapter[bookIndex] + 1,
     chapterIndex: lo,
     unit: i - starts[lo],
   };
 }
 
-/** The canon-order index of a book's first chapter. @param {GridLayout} layout @param {number} bookIndex */
-function chapterIndexOf(layout, bookIndex) {
-  let k = 0;
-  for (let b = 0; b < bookIndex; b++) k += layout.books[b].counts.length;
-  return k;
-}
-
 /**
- * 칸 번호 `starts`마다 그 앞의 칸과 그 칸 사이의 경계선(설계 §13). 칸이 왼쪽 위부터 한 줄씩 놓이므로 경계는 계단 모양이다. 경계가 줄의
- * 중간(`x > 0`)이면 세로선 하나와 가로선 둘(그 줄의 위, 그 줄의 아래), 줄의 처음이면 가로선 하나다. 칸이 없는 자리(첫 줄의 위, 마지막 줄의
- * 남는 칸)의 선은 그리지 않는다. 0과 `total`은 경계가 아니므로 건너뛴다. 좌표는 칸 단위다.
+ * 칸 번호 `starts`의 경계선(설계 §13): 칸 차례를 `starts`에서 끊은 구간 사이의 선분. 칸이 왼쪽 위부터 한 줄씩 놓이므로 경계는 계단
+ * 모양이다. 줄의 중간에서 끊기면 그 자리의 세로선과, 위아래로 이웃한 두 칸이 다른 구간인 곳의 가로선이다. 선분은 서로 겹치지 않고,
+ * 같은 줄에서 이어지는 가로선은 하나로 합친다. 그래서 반투명한 색으로 선분마다 그어도 농도가 고르다. 칸이 없는 자리(첫 줄의 위, 마지막
+ * 줄의 남는 칸)에는 긋지 않는다. 0, `total`, 그 밖의 값, 정수가 아닌 값은 경계가 아니다. 차례와 중복은 상관없다. 좌표는 칸 단위이고,
+ * 가로선을 위에서부터 먼저, 그다음 세로선을 칸 번호 차례로 낸다. 칸 수만큼 한 번 훑는다.
  * @param {GridLayout} layout @param {ArrayLike<number>} starts
  * @returns {GridSegment[]}
  */
 function boundarySegments(layout, starts) {
   const { cols, total } = layout;
+  const cuts = [...new Set(Array.from(starts).filter((s) => Number.isInteger(s) && s > 0 && s < total))].sort((a, b) => a - b);
+  // Which run each cell is in: the number of cuts at or before it.
+  const run = new Int32Array(total);
+  for (let k = 0, i = 0; i < total; i++) {
+    while (k < cuts.length && cuts[k] <= i) k++;
+    run[i] = k;
+  }
   /** @type {GridSegment[]} */
   const out = [];
-  /** How many cells row y has (the last row may be short). @param {number} y */
-  const rowCells = (y) => Math.max(0, Math.min(cols, total - y * cols));
-  for (let n = 0; n < starts.length; n++) {
-    const s = starts[n];
-    if (!Number.isInteger(s) || s <= 0 || s >= total) continue;
-    const x = s % cols, y = Math.floor(s / cols);
-    // Above row y from x on: the cells there are after s, the ones above them before s.
-    // (Row y may be the short last row: the line stops where its cells end.)
-    if (y > 0) out.push({ x1: x, y1: y, x2: rowCells(y), y2: y });
-    if (x > 0) {
-      out.push({ x1: x, y1: y, x2: x, y2: y + 1 });
-      // Below row y up to x: the cells there are before s, the ones below them (if any) after s.
-      const below = Math.min(x, rowCells(y + 1));
-      if (below > 0) out.push({ x1: 0, y1: y + 1, x2: below, y2: y + 1 });
+  for (let y = 1; y * cols < total; y++) {
+    const end = Math.min(cols, total - y * cols);
+    let from = -1;
+    for (let x = 0; x <= end; x++) {
+      const differs = x < end && run[y * cols + x] !== run[(y - 1) * cols + x];
+      if (differs && from < 0) from = x;
+      else if (!differs && from >= 0) {
+        out.push({ x1: from, y1: y, x2: x, y2: y });
+        from = -1;
+      }
     }
+  }
+  for (const s of cuts) {
+    const x = s % cols, y = Math.floor(s / cols);
+    if (x > 0) out.push({ x1: x, y1: y, x2: x, y2: y + 1 });
   }
   return out;
 }
