@@ -774,7 +774,8 @@ const NT_MOBILE_NAME = {
 
 // Returns the `<li>` for a book-list entry: a row (ADR-099 §5) with the name (`.book-row-main`) and at the end the chapter
 // it opens when that is not chapter 1. A book with a chapter read whole instead ends with its reading rate and draws over
-// the row's line the ink of the chapters read (`.book-row-gauge`, 이슈 #1134). When a NT mobile-shortened name exists, the name is two spans (.book-name-full / .book-name-mobile) and the
+// the row's line the ink of the chapters read (`.book-row-gauge`, 이슈 #1134).
+// When a NT mobile-shortened name exists, the name is two spans (.book-name-full / .book-name-mobile) and the
 // anchor's aria-label carries the canonical name so screen readers always speak the formal title regardless of which
 // span is visually shown.
 // 책을 누르면 장 목록을 거치지 않고 1장으로 간다. 머리말이 있는 집회서도 1장이다(ADR-024 §1, 사용자 결정 2026-11-30).
