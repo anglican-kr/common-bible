@@ -80,3 +80,5 @@ PR 전 리뷰(설계와 이슈 대조, 재현 스크립트와 2.4.2의 실제 �
 
 CI: `Unit tests`가 유닛의 속도 시험이 데이터 파일(마태 5장)을 읽어 실패했다. 공개 CI는 데이터 서브모듈을 받지 않는다(`tests/README.md` §1). 절의 길이를 정해진 수열로 만든 장으로 바꿨다. 실제 장은 e2e의 속도 시험이 본다. `tests/README.md`의 `reading-progress.test.js` 줄도 지금 시험으로 고쳤다. 빈 `data/`로 유닛을 돌려 통과를 확인했다.
 
+`origin/release/3.0`(#1094, #1095, #1099)을 합쳤다. `docs/index.md`의 읽기 기록 줄이 #1085의 `design/reading-grid.md`와 겹쳐 두 항목을 모두 남겼다. 합친 트리에서 유닛 3420개, 타입 검사, `test_reading_progress.py`와 동기화 시험 55개가 통과했다.
+
