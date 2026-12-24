@@ -634,7 +634,7 @@ def test_큰_화면의_설정_팝오버에서도_알림_창이_뜬다(browser):
         page.locator(NOTICE).wait_for(state="hidden")
         assert switch.evaluate("(e) => e === document.activeElement")
         assert switch.is_checked() is False
-        # Esc 한 번은 알림 창만 닫는다. 설정 패널은 열린 채이고 포커스는 스위치로 돌아온다
+        # Esc 한 번은 알림 창만 닫는다. 설정 팝오버는 열린 채이고 포커스는 스위치로 돌아온다
         panel.locator(".sunset-row .switch").click()
         page.locator(NOTICE).wait_for(state="visible", timeout=20_000)
         page.keyboard.press("Escape")
@@ -773,7 +773,7 @@ def test_설정_화면을_떠난_뒤에_받지_못하면_창을_띄우지_않는
 
 
 def test_큰_화면에서_설정_패널을_닫은_뒤에_받지_못하면_창을_띄우지_않는다(browser):
-    """큰 화면의 설정 패널은 닫아도 문서에 남는다. 닫은 뒤에 받지 못하면 그 줄이 화면에 없으므로 창을 띄우지 않는다(#1105)."""
+    """큰 화면의 설정 팝오버는 닫아도 문서에 남는다. 닫은 뒤에 받지 못하면 그 줄이 화면에 없으므로 창을 띄우지 않는다(#1105)."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 800}, timezone_id="Asia/Seoul")
     ctx.add_init_script(CLEAR_APP_STORAGE)
     try:
