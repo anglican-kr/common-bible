@@ -1385,8 +1385,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     if (_playerDocked === on) return;
     _playerDocked = on;
     // On a window too narrow for both the panels go under the player, on its side, and back when it leaves (ADR-104 §8):
-    // from where they stood, as the screen moves (ADR-104 §11).
-    for (const entry of [..._overlayRegistry]) if (entry.dock && entry.controller.isOpen && entry.panel.isConnected) entry.relayout?.({ animate: true });
+    // from where they stood, as the screen moves (ADR-104 §11). Only on a window two columns wide, where this changes their
+    // side and never their mode: a player closed because the window left the large layout may come before the panels' own
+    // relayout, and a resize shows no motion (ADR-097 §11).
+    const animate = isTwoColumn();
+    for (const entry of [..._overlayRegistry]) if (entry.dock && entry.controller.isOpen && entry.panel.isConnected) entry.relayout?.({ animate });
     enforceFit();
     syncDockedRoot(true);
     updateDockRoot();
