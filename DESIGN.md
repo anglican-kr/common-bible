@@ -685,7 +685,7 @@ HIG의 적응형 내비 패턴을 따른다. 레이아웃은 둘이고 앱 화�
 
 | 무엇 | 나타날 때 | 사라질 때 | 토큰(`css/style.css`) |
 |---|---|---|---|
-| 큰 화면의 떠 있는 플레이어(`#audio-sheet[data-place="float"]`), 1180px 아래의 인용된 구절(아래에 떠 있는 패널, #1169) | 아래에서 12px 올라오며(위에 둔 바는 위에서) 불투명해진다. `--duration-base`, `--ease-out` | 같은 쪽으로 물러나며 투명해진다. `--duration-slow`(0.4초, 사용자 결정 2026-12-23), `ease-in` | 없음(ADR-100 §9) |
+| 큰 화면의 떠 있는 플레이어(`#audio-sheet[data-place="float"]`), 1180px 아래의 인용된 구절(떠 있는 패널, #1169) | 아래에서 12px 올라오며(위에 둔 바와 위에 뜬 패널은 위에서) 불투명해진다. `--duration-base`, `--ease-out` | 같은 쪽으로 물러나며 투명해진다. `--duration-slow`(0.4초, 사용자 결정 2026-12-23), `ease-in` | 없음(ADR-100 §9) |
 | 가장자리의 패널(`.side-panel`), PC에 붙인 플레이어 | 선 쪽(오른쪽이나 왼쪽, ADR-104 §11)에서 미끄러져 들어온다(`transform`). `--duration-base`, `--ease-out` | 같은 쪽으로 미끄러져 나간다. `--duration-slow`, `--ease-standard` | `--side-panel-in-duration`, `--side-panel-in-ease`, `--side-panel-out-duration`, `--side-panel-out-ease` |
 | 두 열의 화면 | 패널과 같은 시간과 곡선으로 새 자리로 옮겨 간다 | 패널과 같다 | 위와 같다(`overlay.js`의 `sideMotion`이 읽는다) |
 | 팝오버(검색 도우미, 날짜 고르기) | 94%에서 커지며(`scale`) 불투명해진다(`opacity`). `--duration-base`, `--ease-out` | 97%로 작아지며 투명해진다. `--duration-slow`, `--ease-standard` | `--popover-in-duration`, `--popover-in-ease`, `--popover-out-duration`, `--popover-out-ease` |
