@@ -1595,9 +1595,12 @@ function reopenedDay(t) {
   const hiddenAt = t.hiddenAt;
   t.hiddenAt = 0;
   if (!t.info || !hiddenAt || Date.now() - hiddenAt <= REOPEN_HIDDEN_MS) return;
-  const now = new Date();
-  const today = String(now.getFullYear()).padStart(4, "0") + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" +
-    String(now.getDate()).padStart(2, "0");
+  /** @param {Date} d */
+  const dayKey = (d) => String(d.getFullYear()).padStart(4, "0") + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" +
+    String(d.getDate()).padStart(2, "0");
+  const today = dayKey(new Date());
+  // 날이 가려진 동안 바뀌었을 때만이다. 자정 전에 연 밤기도를 자정 뒤까지 읽다가 화면이 꺼져 30분 넘게 지나도 그 화면을 연 날은 그대로다
+  if (dayKey(new Date(hiddenAt)) === today) return;
   if (today !== t.info.openedDay) t.info = { ...t.info, openedDay: today };
 }
 

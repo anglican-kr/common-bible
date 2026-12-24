@@ -258,8 +258,11 @@ function pruneTargets(memory, today) {
 
 /** 읽은 대상 줄의 기억. 앱을 쓰는 동안만 둔다(저장하지 않는다). @type {Map<string, Set<string>>} */
 const _targetsRead = new Map();
-/** 판정을 마친 방문(`lectionaryVisit().id`). 같은 방문에서는 다시 판정하지 않는다. */
-let _judgedVisit = -1;
+/**
+ * 판정을 마친 방문("추적기 번호|화면을 연 날"). 같은 방문에서는 다시 판정하지 않는다. 화면을 연 날을 함께 두는 까닭: 가려진 동안 날이 바뀌어
+ * `openedDay`가 오늘로 바뀐 화면(reading-progress.js `reopenedDay`)은 그날 새로 연 화면이라, 전날 판정을 마쳤어도 다시 판정한다(설계 §5 「기록하는 날」).
+ */
+let _judgedVisit = "";
 
 /** The device's date. Same as lectionary.js `todayKey` (this leaf module imports nothing) — keep them in step. @param {Date} now @returns {string} */
 function _todayKey(now) {
@@ -289,21 +292,23 @@ function _officeLine(el) {
  * @returns {void}
  */
 function judgeOffice(visit) {
-  if (!visit || visit.id === _judgedVisit || !Object.hasOwn(OFFICE_MARK, visit.tab)) return;
+  if (!visit || !Object.hasOwn(OFFICE_MARK, visit.tab)) return;
+  const judgedKey = `${visit.id}|${visit.openedDay}`;
+  if (judgedKey === _judgedVisit) return;
   // 받지 못한 본문이 있는 탭은 기록하지 않는다. 실패 문구를 그린 탭은 대상 칸이 없다(설계 §5 「기록하지 않는 화면」)
   if (document.querySelector("#app .lect-missing")) {
-    _judgedVisit = visit.id;
+    _judgedVisit = judgedKey;
     return;
   }
   const names = officeTargetNames(visit.lines.map(_officeLine));
   if (!names.some((n) => n !== null)) {
-    _judgedVisit = visit.id;
+    _judgedVisit = judgedKey;
     return;
   }
   pruneTargets(_targetsRead, _todayKey(new Date()));
   // 화면을 연 날도 키에 넣는다. 전날 미리 끝까지 읽은 줄이 그날 연 화면의 첫 측정에서 곧바로 판정을 채우지 않게 한다(ADR-103 §2 「그날 읽으면」)
   if (!rememberTargets(_targetsRead, `${visit.date}|${visit.tab}|${visit.openedDay}`, names, visit.read)) return;
-  _judgedVisit = visit.id;
+  _judgedVisit = judgedKey;
   if (!sameDay(visit.date, visit.openedDay)) return;
   const store = window.syncStoreV2;
   if (!store) return;

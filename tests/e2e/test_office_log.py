@@ -331,6 +331,39 @@ def test_전날_열어_둔_화면을_다음_날_돌아와_마저_읽어도_전�
     assert _offices(page) == {}
 
 
+def test_전날_끝까지_읽은_내일의_화면을_가려_둔_채_그날_아침에_돌아와_다시_읽으면_저장한다(desktop_context):
+    page = desktop_context.new_page()
+    _open(page, "/lectionary/2026-12-24?office=morning", "2026-12-23T21:00:00")
+    _read_at(page, 22)
+    assert _offices(page) == {}
+    # 전날 판정을 마친 방문도 가려진 동안 날이 바뀌어 화면을 연 날이 오늘이 되면 새로 판정한다
+    page.evaluate(HIDE)
+    page.clock.set_system_time(datetime.datetime.fromisoformat("2026-12-24T07:00:00"))
+    page.evaluate(SHOW)
+    assert page.evaluate("() => window.readingProgress.lectionaryVisit().openedDay") == "2026-12-24"
+    page.clock.run_for(3_000)
+    assert _offices(page) == {}
+    page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
+    _settle(page)
+    _read_at(page, 22)
+    assert _offices(page) == {"2026-12-24": "m"}
+
+
+def test_자정을_넘겨_읽다가_화면이_30분_넘게_꺼져도_그날의_밤기도로_이어_간다(desktop_context):
+    page = desktop_context.new_page()
+    _open(page, "/lectionary/2026-12-24?office=compline", "2026-12-24T23:58:00")
+    page.clock.run_for(3 * 60_000)   # 보이는 채 자정을 넘긴다
+    page.evaluate(HIDE)
+    # 날은 가려지기 전에 바뀌었다. 30분 넘게 가려져도 화면을 연 날은 그대로다
+    page.clock.set_system_time(datetime.datetime.fromisoformat("2026-12-25T00:45:00"))
+    page.evaluate(SHOW)
+    assert page.evaluate("() => window.readingProgress.lectionaryVisit().openedDay") == "2026-12-24"
+    page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
+    _settle(page)
+    _read_at(page, 22)
+    assert _offices(page) == {"2026-12-24": "c"}
+
+
 def test_자정_둘레에_화면이_잠깐_꺼져도_그날의_밤기도로_이어_간다(desktop_context):
     page = desktop_context.new_page()
     _open(page, "/lectionary/2026-12-24?office=compline", "2026-12-24T23:58:00")
