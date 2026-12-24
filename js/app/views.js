@@ -886,6 +886,8 @@ function applyBookListCompactness(ul) {
 function observeBookListsIn(root) {
   const lists = root.querySelectorAll(".book-list");
   const obs = _getBookListResizeObserver();
+  // Book lists live only in #app, which every render clears: let go of the lists (and names) of the render before.
+  obs.disconnect();
   for (const ul of lists) {
     applyBookListCompactness(/** @type {HTMLElement} */ (ul));
     obs.observe(ul);
@@ -1414,9 +1416,13 @@ function renderBookList(books, activeDivision) {
         ul.appendChild(buildBookListItem(b, reading, lastRead, { total: div === LIST_LITURGICAL }));
         continue;
       }
-      group.appendChild(el("h3", { className: "book-sub-head" }, b.name_ko));
-      ul = el("ul", { className: "book-list book-list-named", role: "list" });
-      group.appendChild(ul);
+      // 큰 화면은 묶음의 머리(「전례시편과 성무일과 송가 13」)가 이름을 대신해, 송가를 앞 목록(전례시편)에 이어 한 격자로 둔다(ADR-099 §5).
+      // 두 목록을 `display: contents`로 한 격자에 놓으면 옛 WebKit이 목록의 뜻을 잃는다
+      if (!large || !ul) {
+        group.appendChild(el("h3", { className: "book-sub-head" }, b.name_ko));
+        ul = el("ul", { className: "book-list book-list-named", role: "list" });
+        group.appendChild(ul);
+      }
       for (let ch = 1; ch <= b.chapter_count; ch++) {
         ul.appendChild(el("li", null, el("a", { className: "book-row", href: `/${b.id}/${ch}`, "data-book-id": b.id },
           el("span", { className: "book-row-main" }, el("span", { className: "book-row-name" }, chapterLabel(b, ch))))));

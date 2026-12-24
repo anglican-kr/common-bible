@@ -152,9 +152,10 @@ def test_PC의_성서_목록은_1040px의_두_열이다(open_list):
     assert gen["height"] == 40 and gen["line"] == "1px solid" and gen["place"] == "12장", gen
     assert page.inner_text('.book-group[data-div="old_testament"] .book-group-note') == "외경 7권 포함"
     assert page.inner_text('.book-group[data-div="liturgical"] .book-group-count') == "전례시편과 성무일과 송가 13"
-    # 성시는 전례시편과 송가 열셋이 한 격자다. 송가의 머리는 스크린 리더에만, 편 수와 ›는 없다
-    assert page.locator('.book-group[data-div="liturgical"] .book-sub-head').bounding_box()["width"] <= 1
-    assert page.locator('.book-group[data-div="liturgical"] .book-sub-head').text_content() == "성무일과 송가"
+    # 성시는 전례시편과 송가 열셋이 한 목록이다(옛 WebKit에서도 목록으로 읽힌다). 송가의 머리와 편 수, ›는 없다
+    assert page.locator('.book-group[data-div="liturgical"] ul.book-list').count() == 1
+    assert page.locator('.book-group[data-div="liturgical"] ul.book-list > li').count() == 14
+    assert page.locator('.book-group[data-div="liturgical"] .book-sub-head').count() == 0
     assert not page.locator('.book-list a[data-book-id="lps"] .book-row-more').is_visible()
     assert page.evaluate(ROW, "lps")["place"] == "23편"
     # 넘치는 이름은 없다(긴 신약 이름은 그 칸에 들어간다)

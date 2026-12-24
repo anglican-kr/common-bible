@@ -11226,13 +11226,13 @@ a.title-step:focus-visible { background: var(--bg-card); }
   font-weight: 700;
   color: var(--text-secondary);
 }
-/* 휴대폰의 전례시편은 두 열을 모두 차지하는 한 줄이다 */
-.book-group[data-div="liturgical"] .book-list:not(.book-list-named) { grid-template-columns: minmax(0, 1fr); }
 /* 구약에 들어간 외경(ADR-099 §5). 검색의 책 선택과 같은 색이다 */
 .book-list a.is-deutero { color: #8a5a1c; }
 [data-theme="dark"] .book-list a.is-deutero { color: #d9a86a; }
 @media not all and (min-width: 700px) and (min-height: 600px) {
   .book-group-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* 휴대폰의 전례시편은 두 열을 모두 차지하는 한 줄이다 */
+  .book-group[data-div="liturgical"] .book-list:not(.book-list-named) { grid-template-columns: minmax(0, 1fr); }
 }
 @media (min-width: 700px) and (min-height: 600px) {
   html.book-list-view #division-tabs-slot { display: none; }
@@ -11260,15 +11260,8 @@ a.title-step:focus-visible { background: var(--bg-card); }
   .book-group[data-div="deuterocanon"] .book-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .book-group[data-div="new_testament"] .book-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .book-group:is([data-div="new_testament"], [data-div="liturgical"]) .book-row { font-size: var(--font-xs); }
-  /* 성시: 전례시편과 송가 열셋을 한 격자에 둔다. 묶음의 머리가 이름을 대신하므로 송가의 머리는 스크린 리더에만 남기고, 편 수와 ›는 두지 않는다 */
-  .book-group[data-div="liturgical"] {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    column-gap: var(--space-4);
-  }
-  .book-group[data-div="liturgical"] > .book-group-head { grid-column: 1 / -1; }
-  .book-group[data-div="liturgical"] > .book-list { display: contents; }
-  .book-group[data-div="liturgical"] > .book-sub-head { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* 성시: 전례시편과 송가 열셋이 한 목록이다(views.js renderBookList, 송가의 머리는 두지 않는다). 편 수와 ›는 두지 않는다 */
+  .book-group[data-div="liturgical"] .book-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .book-group[data-div="liturgical"] :is(.book-row-total, .book-row-more) { display: none; }
   @container book-list (min-width: 53rem) {
     .division-panel {
@@ -11285,7 +11278,7 @@ a.title-step:focus-visible { background: var(--bg-card); }
     .book-group[data-div="old_testament"] .book-list,
     .book-group[data-div="deuterocanon"] .book-list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .book-group[data-div="new_testament"] .book-list { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-5); }
-    .book-group[data-div="liturgical"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .book-group[data-div="liturgical"] .book-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .book-group:is([data-div="new_testament"], [data-div="liturgical"]) .book-row { font-size: var(--font-sm); }
   }
 }
