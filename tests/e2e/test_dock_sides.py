@@ -368,7 +368,7 @@ def test_메뉴의_Tab은_손잡이_다음으로_간다(browser):
 
 def test_본문에_포커스가_있으면_Esc는_북마크를_빼고_나중에_연_패널을_닫는다(browser):
     """⑥-2 인용된 구절을 먼저, 북마크를 나중에 열고 본문의 단추에 포커스: 북마크는 포커스가 밖에 있으면 Esc에 닫히지 않으므로(ADR-097 §9)
-    인용된 구절이 닫힌다. 프로필 편집(오른쪽)과 왼쪽 북마크에서 북마크에 포커스를 두면 북마크만 닫힌다."""
+    나중에 연 북마크를 건너뛰고 인용된 구절이 닫힌다. 인용된 구절을 다시 열고 북마크에 포커스를 두면 북마크만 닫힌다."""
     ctx = _ctx(browser, 1920, sides={"bookmarks": "left"})
     page = _page(ctx)
     _open_cite(page)
@@ -377,15 +377,12 @@ def test_본문에_포커스가_있으면_Esc는_북마크를_빼고_나중에_�
     page.keyboard.press("Escape")
     page.wait_for_timeout(500)
     assert _open_now(page, DRAWER) and not _open_now(page, CITE)
-    page.click("#settings-anchor .profile-btn")
-    page.click("#profile-menu .profile-menu-item:has-text('프로필 편집')")
-    page.wait_for_selector(".profile-edit-popover:not([hidden])")
-    page.wait_for_timeout(450)
+    _open_cite(page)
     assert _open_now(page, DRAWER)
     page.focus("#bookmark-drawer-close")
     page.keyboard.press("Escape")
     page.wait_for_timeout(500)
-    assert not _open_now(page, DRAWER) and _open_now(page, ".profile-edit-popover")
+    assert not _open_now(page, DRAWER) and _open_now(page, CITE)
     ctx.close()
 
 
@@ -412,20 +409,18 @@ def test_홈의_모두_보기에서_연_왼쪽_팝오버는_창_안이다(browse
 
 
 def test_Esc가_고른_패널은_그_키가_끝나면_잊는다(browser):
-    """⑥-3 왼쪽 북마크와 오른쪽 프로필 편집에서 북마크 안의 Esc로 북마크를 닫은 뒤, 프로필 편집을 닫는 다른 길(`closeProfileEdit`)은
-    지난 Esc의 고름에 막히지 않는다."""
+    """⑥-3 왼쪽 북마크와 오른쪽 인용된 구절에서 북마크 안의 Esc로 북마크를 닫으면, 그 키가 끝난 뒤에는 Esc의 고름(`escClaims`)이 남지 않는다.
+    다음 Esc는 남은 인용된 구절을 닫는다."""
     ctx = _ctx(browser, 1920, sides={"bookmarks": "left"})
     page = _page(ctx)
     _open_list(page)
-    page.click("#settings-anchor .profile-btn")
-    page.click("#profile-menu .profile-menu-item:has-text('프로필 편집')")
-    page.wait_for_selector(".profile-edit-popover:not([hidden])")
-    page.wait_for_timeout(450)
+    _open_cite(page)
     page.focus("#bookmark-drawer-close")
     page.keyboard.press("Escape")
     page.wait_for_timeout(500)
-    assert not _open_now(page, DRAWER) and _open_now(page, ".profile-edit-popover")
-    assert page.evaluate("() => window.closeProfileEdit()") is True
+    assert not _open_now(page, DRAWER) and _open_now(page, CITE)
+    assert page.evaluate("() => window.appOverlay.escClaims(document.getElementById('cite-sheet'))") is True
+    page.keyboard.press("Escape")
     page.wait_for_timeout(500)
-    assert not _open_now(page, ".profile-edit-popover")
+    assert not _open_now(page, CITE)
     ctx.close()

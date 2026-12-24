@@ -100,7 +100,7 @@ def _page(browser, *scripts, answers=None, calls=None, viewport=None):
 
 
 def _open_profile_editor(page):
-    """프로필 메뉴의 「편집」으로 프로필 편집 패널을 연다(ADR-097 §3)."""
+    """프로필 메뉴의 「프로필 편집」으로 프로필 편집 팝오버를 연다(ADR-105 §5, #1147)."""
     page.click("#settings-anchor .profile-btn")
     page.click("#profile-menu .profile-menu-item[href='/profile']")
     page.wait_for_selector(".profile-edit-popover:not([hidden])")
@@ -142,7 +142,7 @@ def test_update_dialog_single_when_checked_while_version_pending(browser):
 
 
 def test_update_dialog_waits_until_other_windows_close(browser):
-    """저절로 뜰 때 뒤를 막는 창(여기서는 두 열이 아닌 큰 화면의 프로필 편집, ADR-097 §5)이 열려 있으면 그 창이 닫힌 뒤에 뜬다(ADR-075 §2)."""
+    """저절로 뜰 때 뒤를 막는 창(여기서는 큰 화면의 프로필 편집 팝오버. 대화 상자다, ADR-105 §5)이 열려 있으면 그 창이 닫힌 뒤에 뜬다(ADR-075 §2)."""
     ctx, page = _page(browser, "window.__registerGate = new Promise((r) => { window.__openGate = r; });",
                       _responding("2.3.13", 2), answers={"2.3.13.2": NOTES_2_3_13},
                       viewport={"width": 1000, "height": 800})

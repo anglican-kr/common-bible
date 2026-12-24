@@ -5,6 +5,8 @@
 (`rebuildDriveSyncSection`)를 불러 흉내 낸다. 실제 로그인은 test_drive_sync.py가 본다.
 """
 
+import pytest
+
 from .conftest import BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, wait_app_ready
 
 MENU = "#profile-menu"
@@ -569,32 +571,153 @@ def test_a_picked_photo_is_cropped_to_a_256_jpeg(browser, tmp_path):
         ctx.close()
 
 
-def test_large_screen_opens_the_profile_editor_in_the_right_panel(browser):
-    """큰 화면에서 메뉴의 「편집」은 떠 있는 오른쪽 패널을 연다(ADR-097 §3, 1280px은 두 열이라 덮지 않는 영역이다). 마우스 화면에서는
-    카메라 표시가 바로 사진 고르기 창을 연다. Esc로 닫으면 포커스는 프로필 단추로 돌아간다. `/profile` 주소로 열어도 같다(ADR-094 §4)."""
-    ctx, page = _desktop(browser)
-    try:
+EDIT_STATE = """() => { const p = document.querySelector('.profile-edit-popover'), b = document.querySelector('#settings-anchor .profile-btn');
+  const r = p.getBoundingClientRect(), br = b.getBoundingClientRect();
+  const head = [...p.querySelector('.side-panel-head').children].map((c) => c.getAttribute('aria-label') || c.textContent.trim());
+  return { id: p.id, role: p.getAttribute('role'), modal: p.getAttribute('aria-modal'), mode: p.dataset.sideMode ?? null,
+    sidePanel: p.classList.contains('side-panel'), name: document.getElementById(p.getAttribute('aria-labelledby')).textContent,
+    gap: Math.round(r.top - br.bottom), right: Math.round(r.right - br.right), w: Math.round(r.width), head,
+    onTop: p.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
+    inert: document.querySelector('main#app').inert }; }"""
+
+
+def _large_chapter(browser, *, connected=True):
+    """1280px PC의 창세기 1장. 연결했으면 메뉴 머리의 「편집」이, 연결하지 않았으면 메뉴의 「프로필 편집」이 편집을 연다."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    page.goto(f"{BASE_URL}/gen/1")
+    wait_app_ready(page)
+    page.wait_for_selector(BAR_BTN)
+    if connected:
         page.evaluate(ACCOUNT, ["joseph.kim@example.com", None, None])
-        page.locator(BAR_BTN).click()
-        page.locator(MENU).locator(".profile-menu-edit").click()
+    return ctx, page
+
+
+def _open_edit_popover(page, *, connected=True):
+    page.locator(BAR_BTN).click()
+    item = ".profile-menu-edit" if connected else ".profile-menu-item[href='/profile']"
+    page.locator(MENU).locator(item).click()
+    page.locator(EDIT_POPOVER).wait_for(state="visible")
+    page.wait_for_function("s => document.querySelector(s).getAnimations().every((a) => a.playState === 'finished')", arg=EDIT_POPOVER)
+
+
+def test_large_screen_opens_the_profile_editor_as_a_popover_under_the_profile_button(browser):
+    """큰 화면에서 메뉴의 「편집」은 메뉴가 있던 자리, 곧 프로필 단추 아래 6px에 오른쪽 끝을 단추에 맞춘 팝오버를 연다(ADR-105 §5, #1147).
+    이름 「프로필 편집」의 대화 상자이고 오른쪽 패널이 아니다. 머리는 「‹ 프로필 편집 … 닫기」다. 뒤를 막지도 어둡게 하지도 않고, 붙인
+    북마크 패널을 닫지 않고 그 위에 뜬다. 마우스 화면에서는 카메라 표시가 바로 사진 고르기 창을 열고 팝오버는 남는다. Esc로 닫으면 포커스는
+    프로필 단추로 돌아가고 북마크 패널은 그대로다. `/profile` 주소로 열어도 팝오버다(ADR-094 §4)."""
+    ctx, page = _large_chapter(browser)
+    try:
+        page.click("#page-title .title-bookmark-btn")
+        page.wait_for_selector("#bookmark-drawer[data-side-mode='dock']:not([hidden])")
+        page.wait_for_timeout(450)
+        _open_edit_popover(page)
+        st = page.evaluate(EDIT_STATE)
+        assert st["id"] == "profile-edit-panel" and st["role"] == "dialog" and st["modal"] == "true", st
+        assert st["name"] == "프로필 편집" and st["mode"] is None and not st["sidePanel"], st
+        assert st["gap"] == 6 and st["right"] == 0 and abs(st["w"] - 400) <= 1, st   # 22.25rem at the 18px root
+        assert st["head"] == ["프로필 메뉴로 돌아가기", "프로필 편집", "닫기"], st
+        assert st["onTop"] and not st["inert"], st
+        assert page.get_by_role("dialog", name="프로필 편집").is_visible()
+        assert page.locator(MENU).is_hidden()
+        assert page.locator("#bookmark-drawer").is_visible()
+        assert page.evaluate("() => document.documentElement.classList.contains('side-docked')")
         pop = page.locator(EDIT_POPOVER)
-        pop.wait_for(state="visible")
-        page.wait_for_function("s => document.querySelector(s).getAnimations().every((a) => a.playState === 'finished')", arg=EDIT_POPOVER)
-        place = page.evaluate("""s => { const p = document.querySelector(s).getBoundingClientRect();
-            const bar = document.getElementById('sticky-group').getBoundingClientRect();
-            return { right: innerWidth - p.right, top: p.top - bar.bottom, bottom: innerHeight - p.bottom, width: p.width, window: innerWidth }; }""", EDIT_POPOVER)
-        assert abs(place["right"] - 12) <= 1 and abs(place["top"] - 12) <= 2 and abs(place["bottom"] - 12) <= 1, place
-        assert pop.get_attribute("role") == "region" and pop.get_attribute("aria-modal") is None   # 두 열에서는 덮지 않는다
         with page.expect_file_chooser():
             pop.locator(".profile-edit-camera").click()
         assert page.locator(".profile-photo-menu:not([hidden])").count() == 0
-        assert pop.is_visible(), "사진 고르기 창을 열어도 패널은 남는다"
+        assert pop.is_visible(), "사진 고르기 창을 열어도 팝오버는 남는다"
         page.keyboard.press("Escape")
         pop.wait_for(state="hidden")
-        assert page.evaluate("() => document.activeElement?.closest('.profile-btn') !== null")
+        assert page.evaluate("() => document.activeElement.matches('#settings-anchor .profile-btn')")
+        assert page.locator("#bookmark-drawer").is_visible()
         page.goto(f"{BASE_URL}/profile")
         wait_app_ready(page)
         pop.wait_for(state="visible")
+        assert page.evaluate("() => document.querySelector('.profile-edit-popover').dataset.sideMode ?? null") is None
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("how", ["outside", "close"])
+def test_a_press_outside_or_close_shuts_the_profile_editor_with_focus_on_the_profile_button(browser, how):
+    """바깥 누르기와 「닫기」는 메뉴로 돌아가지 않고 팝오버를 닫는다. 포커스는 프로필 단추로 돌아간다(Esc는 위 시험이 본다)."""
+    ctx, page = _large_chapter(browser)
+    try:
+        _open_edit_popover(page)
+        if how == "outside":
+            page.mouse.click(300, 500)
+        else:
+            page.locator(f"{EDIT_POPOVER} .side-panel-close").click()
+        page.locator(EDIT_POPOVER).wait_for(state="hidden")
+        assert page.locator(MENU).is_hidden()
+        assert page.evaluate("() => document.activeElement.matches('#settings-anchor .profile-btn')")
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("connected", [False, True], ids=["menu-item", "head-edit"])
+def test_profile_editor_back_button_reopens_the_menu_with_focus_on_its_item(browser, connected):
+    """연결하지 않았으면 메뉴의 「프로필 편집」이, 연결했으면 머리의 「편집」이 팝오버를 연다. 머리 왼쪽의 ‹(이름 「프로필 메뉴로
+    돌아가기」, 44px 이상)를 누르면 팝오버가 닫히고 프로필 메뉴가 다시 열리며 포커스는 편집을 연 `/profile` 항목에 간다. 메뉴를 Esc로
+    닫으면 포커스는 프로필 단추로 간다."""
+    ctx, page = _large_chapter(browser, connected=connected)
+    try:
+        _open_edit_popover(page, connected=connected)
+        back = page.get_by_role("button", name="프로필 메뉴로 돌아가기")
+        box = back.bounding_box()
+        assert box["width"] >= 44 and box["height"] >= 44, box
+        back.click()
+        page.locator(EDIT_POPOVER).wait_for(state="hidden")
+        page.locator(MENU).wait_for(state="visible")
+        assert page.evaluate("() => document.activeElement.matches(\"#profile-menu a[href='/profile']\")")
+        page.keyboard.press("Escape")
+        page.locator(MENU).wait_for(state="hidden")
+        assert page.evaluate("() => document.activeElement.matches('#settings-anchor .profile-btn')")
+    finally:
+        ctx.close()
+
+
+def test_pressing_the_photo_menu_over_the_profile_editor_does_not_close_it(browser):
+    """터치로 쓰는 태블릿(1180 × 820)의 큰 화면에서는 카메라 표시가 사진 메뉴를 연다. 사진 메뉴는 팝오버 밖에 있지만 그 위를 누르는 것은
+    바깥 누르기가 아니다. 팝오버는 열린 채이고, 사진 메뉴를 닫으면 팝오버가 남는다. 사진 메뉴가 열린 채 바깥을 누르면 Esc처럼 사진 메뉴만
+    닫히고, 다음 누르기가 팝오버를 닫는다."""
+    ctx = browser.new_context(viewport={"width": 1180, "height": 820}, has_touch=True, is_mobile=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE_URL}/gen/1")
+        wait_app_ready(page)
+        if not page.evaluate("() => window.appHelpers.isTouchInput() && matchMedia('(pointer: coarse)').matches"):
+            pytest.skip("this Chromium does not report a coarse, non-hovering pointer")
+        page.wait_for_selector(BAR_BTN)
+        page.evaluate(ACCOUNT, ["joseph.kim@example.com", None, None])
+        _open_edit_popover(page)
+        pop = page.locator(EDIT_POPOVER)
+        pop.locator(".profile-edit-camera").click()
+        menu = page.locator(".profile-photo-menu")
+        menu.wait_for(state="visible")
+        box = menu.bounding_box()
+        assert box["x"] + box["width"] <= 1180 and box["y"] + box["height"] <= 820, box
+        # The menu's own edge, between its items: a press on the menu, not on an item
+        x, y = box["x"] + box["width"] / 2, box["y"] + 2   # the menu's top padding, above its first item
+        assert page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.matches('.profile-photo-menu')", [x, y])
+        page.mouse.click(x, y)
+        page.wait_for_timeout(300)
+        assert pop.is_visible(), "a press on the photo menu is not a press outside the popover"
+        page.keyboard.press("Escape")
+        menu.wait_for(state="hidden")
+        assert pop.is_visible(), "Escape closes the photo menu first"
+        # A press outside with the photo menu open closes only the menu, as Escape does: one layer a press
+        pop.locator(".profile-edit-camera").click()
+        menu.wait_for(state="visible")
+        page.mouse.click(100, 600)
+        menu.wait_for(state="hidden")
+        page.wait_for_timeout(300)
+        assert pop.is_visible(), "the first press outside closes the photo menu only"
+        page.mouse.click(100, 600)
+        pop.wait_for(state="hidden")
     finally:
         ctx.close()
 
