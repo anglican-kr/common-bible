@@ -1556,6 +1556,122 @@ def test_version_line_without_build_ids_shows_the_version_and_its_release(browse
         ctx.close()
 
 
+# ── 「업데이트」 줄의 지금 버전 (#1098) ──────────────────────────────────────
+
+UPDATE_TEXT = ".settings-row.update-row .settings-toggle-text"
+UPDATE_VERSION = ".settings-row.update-row .update-version"
+# 버전 줄과 같이 빌드 번호가 있는 사본(dev 호스트인 로컬에서는 「X.Y.Z.N」)
+BUILD_VERSION_JSON = '{"version": "2.2.11", "data_formats": [1], "app_commit": "f3da15e", "build": 3}'
+
+
+def _visible_version(page, root=".settings-view"):
+    """「업데이트」 이름 옆에 눈에 보이는 버전(화면 읽기 프로그램에만 읽히는 앞말은 뺀다)."""
+    return page.evaluate("""(sel) => { const c = document.querySelector(sel); if (!c) return null;
+        return [...c.childNodes].filter((n) => !(n.classList && n.classList.contains('sr-only'))).map((n) => n.textContent).join(''); }""",
+                         f"{root} {UPDATE_VERSION}")
+
+
+def test_update_row_shows_the_running_version_as_the_version_line(browser):
+    """「업데이트」 이름 옆에 지금의 앱 버전을 보조 글자로 적는다. 값과 표기는 프로필 메뉴 맨 아래의 앱 줄에서 앱 이름을 뺀 것과 같다
+    (`shownVersion`, ADR-070 §4. dev 호스트는 「2.2.11.3」). 화면 읽기 프로그램에는 「업데이트, 지금 버전 2.2.11.3」으로 읽힌다(#1098)."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.route("**/version.json", _fulfill_json(BUILD_VERSION_JSON))
+    page = ctx.new_page()
+    try:
+        about = _open_about(page)
+        page.wait_for_function(f"() => document.querySelector({ABOUT!r}).textContent.includes('2.2.11.3')")
+        app_line = _version_link(page).inner_text().strip()
+        page.keyboard.press("Escape")
+        page.goto(f"{BASE}/settings")
+        page.wait_for_function(f"() => (document.querySelector('.settings-view {UPDATE_VERSION}')?.textContent || '').includes('2.2.11')")
+        assert app_line == f"Via Media {_visible_version(page)}"
+        assert _visible_version(page) == "2.2.11.3"
+        # 이름 옆의 보조 글자(「오프라인 저장」의 크기와 같은 규칙), 읽히는 글
+        cls = page.locator(f".settings-view {UPDATE_VERSION}").get_attribute("class")
+        assert "settings-toggle-caption" in cls
+        assert page.locator(f".settings-view {UPDATE_TEXT}").text_content() == "업데이트, 지금 버전 2.2.11.3"
+        facts = page.evaluate(f"""() => {{ const row = document.querySelector('.settings-view .settings-row.update-row');
+            const label = row.querySelector('.settings-label').getBoundingClientRect(), v = row.querySelector('.update-version').getBoundingClientRect();
+            return {{ beside: v.left > label.right && v.top < label.bottom }}; }}""")
+        assert facts["beside"], facts
+        # 업데이트 확인 단추는 그대로다
+        assert page.locator(".settings-view").get_by_role("button", name="업데이트 지금 확인").count() == 1
+    finally:
+        ctx.close()
+
+
+def test_update_row_version_is_empty_until_the_version_is_read(browser):
+    """버전을 아직 읽지 못했으면 비워 두고, 읽으면 채운다. 읽지 못하면 계속 비어 있다(#1098)."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE + """
+      const realFetch = window.fetch.bind(window);
+      window.__versionGate = new Promise((go) => { window.__releaseVersion = go; });
+      window.fetch = (url, ...rest) => String(url).endsWith('/version.json')
+        ? window.__versionGate.then(() => realFetch(url, ...rest)) : realFetch(url, ...rest);""")
+    ctx.route("**/version.json", _fulfill_json(BUILD_VERSION_JSON))
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(f".settings-view {UPDATE_VERSION}", state="attached")
+        assert page.evaluate("() => window.appVersion") is None
+        assert page.locator(f".settings-view {UPDATE_VERSION}").text_content() == ""
+        page.evaluate("() => window.__releaseVersion()")
+        page.wait_for_function(f"() => document.querySelector('.settings-view {UPDATE_VERSION}').textContent.endsWith('2.2.11.3')")
+    finally:
+        ctx.close()
+
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.route("**/version.json", lambda route: route.abort())
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_function("() => window.appVersion === ''", timeout=10_000)
+        page.wait_for_selector(f".settings-view {UPDATE_VERSION}", state="attached")
+        assert page.locator(f".settings-view {UPDATE_VERSION}").text_content() == ""
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("font", [16, 24])
+def test_update_row_version_fits_at_320px(browser, font):
+    """폭 320px에서 가장 작은 글자와 가장 큰 글자로도 「업데이트」 줄이 카드와 화면을 넘지 않는다. 들어가지 않으면 이름 아래로 간다(#1098)."""
+    ctx = browser.new_context(viewport={"width": 320, "height": 700}, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}');")
+    ctx.route("**/version.json", _fulfill_json(BUILD_VERSION_JSON))
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_function(f"() => (document.querySelector('.settings-view {UPDATE_VERSION}')?.textContent || '').endsWith('2.2.11.3')")
+        facts = page.evaluate("""() => { const row = document.querySelector('.settings-view .settings-row.update-row');
+            const card = row.closest('.settings-card').getBoundingClientRect();
+            const parts = [row, ...row.querySelectorAll('*')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 1);
+            return { inside: parts.every((r) => r.left >= card.left - 0.5 && r.right <= card.right + 0.5),
+                     page: document.documentElement.scrollWidth <= innerWidth }; }""")
+        assert facts["inside"] and facts["page"], facts
+    finally:
+        ctx.close()
+
+
+def test_update_row_version_is_in_the_large_settings_panel_too(browser):
+    """큰 화면의 설정 패널에도 같은 줄이다(#1098)."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.route("**/version.json", _fulfill_json(BUILD_VERSION_JSON))
+    page = ctx.new_page()
+    try:
+        _open(page)
+        popover = open_settings(page)
+        page.wait_for_function(f"() => (document.querySelector('.settings-popover {UPDATE_VERSION}')?.textContent || '').endsWith('2.2.11.3')")
+        assert popover.locator(UPDATE_TEXT).text_content() == "업데이트, 지금 버전 2.2.11.3"
+        assert page.evaluate("""() => { const row = document.querySelector('.settings-popover .settings-row.update-row');
+            const card = row.closest('.settings-card').getBoundingClientRect();
+            return [...row.querySelectorAll('*')].every((e) => { const r = e.getBoundingClientRect(); return r.width <= 1 || r.right <= card.right + 0.5; }); }""")
+    finally:
+        ctx.close()
+
+
 # ── 화면 꺼짐 방지 (ADR-065) ─────────────────────────────────────────────────
 
 # 화면 켜 두기(navigator.wakeLock)와 진동(navigator.vibrate)을 가짜로 바꾼다. 요청과 해제를 window.__wakeLog에, 진동을

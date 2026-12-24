@@ -28,7 +28,7 @@ import { fontList, offlineNoteFor, chooseFont, initFonts } from "./fonts.js";
 window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @typedef {import("../types.js").LaunchPalette} LaunchPalette */
 
-  const { _$, el, clearNode, parishGroups, versionFooter, isDevHost, SHEET_INERT_SELECTORS, buildSidePanel } = window.appHelpers;
+  const { _$, el, clearNode, parishGroups, versionFooter, shownVersion, isDevHost, SHEET_INERT_SELECTORS, buildSidePanel } = window.appHelpers;
   const { createOverlay } = window.appOverlay;
   const {
     FONT_SIZES, KEEP_AWAKE_STOPS,
@@ -1033,12 +1033,26 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   /**
    * The manual check row: 「업데이트」 with 「지금 확인」. Reuses the update dialog flow via window.checkForUpdates; the
    * button itself just renders transient status text. A version it finds shows the dialog with 「자동 업데이트」 on too
-   * (app.js `checkForUpdates`, ADR-067 §3, ADR-075 §2).
+   * (app.js `checkForUpdates`, ADR-067 §3, ADR-075 §2). Beside the name, the app version now running, as the version line
+   * of the profile menu shows it without the app name (`shownVersion`, ADR-070 §4); empty until version.json is read.
    * @returns {HTMLDivElement}
    */
   function makeUpdateCheckRow() {
-    const updateRow = el("div", { className: "settings-row" });
-    updateRow.appendChild(el("span", { className: "settings-label" }, "업데이트"));
+    const updateRow = el("div", { className: "settings-row update-row" });
+    // 이름 옆에 지금의 앱 버전(사용자 결정 2026-12-24, #1098). 「오프라인 저장」의 저장한 크기와 같이 이름 옆에 두고, 들어가지 않으면
+    // 이름 아래로 넘어간다. 화면 읽기 프로그램에는 「업데이트, 지금 버전 3.0.0」으로 읽힌다
+    const textWrap = el("div", { className: "settings-toggle-text" });
+    textWrap.appendChild(el("span", { className: "settings-label" }, "업데이트"));
+    const caption = el("span", { className: "settings-toggle-caption update-version" });
+    textWrap.appendChild(caption);
+    updateRow.appendChild(textWrap);
+    const showVersion = () => {
+      const version = window.appVersion ? shownVersion(window.appVersion, window.appBuild?.build, location.hostname) : "";
+      caption.replaceChildren(...(version ? [el("span", { className: "sr-only" }, ", 지금 버전 "), version] : []));
+    };
+    showVersion();
+    // Settings opened before boot's loadVersion() finished: fill it in once the version arrives (as the profile menu's line).
+    if (window.appVersion == null) loadVersion().then(() => { if (updateRow.isConnected) showVersion(); }, () => {});
     const updateBtn = el("button", {
       className: "settings-action-btn",
       type: "button",
