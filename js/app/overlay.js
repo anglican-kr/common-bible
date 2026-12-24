@@ -1177,14 +1177,23 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     /** A docked panel sliding out keeps the place it stood at (ADR-104 §10): the column's variables go as it leaves. */
     function pinLeavingPlace() {
       if (_sideMode !== "dock" || typeof panel.style?.setProperty !== "function") return;
-      const r = panel.getBoundingClientRect();
-      const off = _side === "left" ? r.left : (document.documentElement.clientWidth || window.innerWidth) - r.right;
+      // Its laid-out place, not its box: the box carries a transform where an entry still plays (or one a style change
+      // restarts at this moment), and would pin it outside the window.
+      const cs = getComputedStyle(panel);
+      const left = parseFloat(cs.left);
+      const right = parseFloat(cs.right);
+      const top = parseFloat(cs.top);
+      const height = parseFloat(cs.height);
+      const off = _side === "left" ? left : right;
+      if (!Number.isFinite(off)) return;
       panel.style.setProperty(_side === "left" ? "left" : "right", `${off}px`);
       panel.style.setProperty("--side-panel-off", `${off}px`);
       // Its height too: the one left in its column grows to the whole column as it goes (ADR-106 §11).
-      panel.style.setProperty("top", `${r.top}px`);
-      panel.style.setProperty("bottom", "auto");
-      panel.style.setProperty("height", `${r.height}px`);
+      if (Number.isFinite(top) && Number.isFinite(height)) {
+        panel.style.setProperty("top", `${top}px`);
+        panel.style.setProperty("bottom", "auto");
+        panel.style.setProperty("height", `${height}px`);
+      }
     }
     function unpinPlace() {
       if (typeof panel.style?.removeProperty !== "function") return;
