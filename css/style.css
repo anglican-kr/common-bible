@@ -5987,10 +5987,12 @@ html.home-view #app-header { background: var(--home-top); }
    낮기도와 밤기도의 별표(8px)를 칸의 가운데에 모은다. 점과 별표가 없는 날도 두 줄의 높이는 비워 둔다. 오늘은 요일 글자 위 10px에
    비둘기(14px)다. 글자, 숫자, 비둘기, 별표는 처음 글자 크기 18px에서 그림의 크기이고 글자 크기를 따른다(--wk: 18px에서 1px). 색은 모두
    히어로의 글자 색이고 흐리게 하지 않는다. 다크 테마에서 흐린 글자는 부활의 끝 색 위에서 4.5:1에 못 미쳐(설계 §9 「대비」) 오늘은 굵기로만
-   구별하고, 지난 날과 오는 날의 숫자도 같은 짙기다. */
+   구별하고, 지난 날과 오는 날의 숫자도 같은 짙기다.
+   기도 단추와 줄 사이의 가는 선은 양 끝 30%에서 투명해진다(이슈 #1172). 끝이 사라진 만큼 옅어 보여 가운데는 글자 색 20%다(끝까지 같은 짙기였을 때는 14%). */
 .home-week-rule {
+  --week-rule: color-mix(in srgb, var(--hero-text) 20%, transparent);
   height: 1px;
-  background: color-mix(in srgb, var(--hero-text) 14%, transparent);
+  background: linear-gradient(to right, transparent, var(--week-rule) 30%, var(--week-rule) 70%, transparent);
 }
 .home-week {
   --wk: calc(1rem / 18);
