@@ -1341,6 +1341,62 @@ function pageWindow(current, total, span) {
   }
   return out;
 }
+
+/**
+ * 송가의 다른 이름, 장 번호마다(ADR-091 §5). 장 번호는 송가의 주소라, 데이터에서 이름이나 보이는 차례가 바뀌어도 그대로다.
+ * 12장은 #1108이 「성모송가」를 「성모 마리아 송가」로 바꾼다. 두 이름을 모두 두어 데이터가 어느 쪽이든 둘 다로 찾는다.
+ * @type {{ [chapter: string]: string[] }}
+ */
+const CANTICLE_ALIASES = { 12: ["성모송가", "성모 마리아 송가"] };
+
+/** @param {string} s */
+const goFlat = (s) => s.replace(/\s/g, "");
+/** Latin names compared without case, spaces or punctuation: "Te Deum" ≡ "tedeum". @param {string} s */
+const goLatin = (s) => s.toLowerCase().replace(/[^a-z]/g, "");
+
+/**
+ * 검색어가 이름을 가리키는 송가의 장 번호, 장 번호 차례(ADR-091 §5). 한국어 이름과 다른 이름은 공백을 뺀 이름에 검색어의 낱말이
+ * 모두 들어 있으면, 라틴어 이름은 대소문자, 공백, 문장 부호를 가리지 않고 앞부분 세 글자 이상이 같으면 맞는다. 검색어가 두 글자보다
+ * 짧으면 찾지 않는다.
+ * @param {string} query
+ * @param {{ [chapter: string]: string } | undefined} titles  books.json `cant.titles`
+ * @param {{ [chapter: string]: string } | undefined} titlesLa  books.json `cant.titles_la`
+ * @returns {number[]}
+ */
+function goCanticles(query, titles, titlesLa) {
+  const flat = goFlat(query);
+  if (Array.from(flat).length < 2) return [];
+  // 띄어 쓴 낱말은 따로 찾는다: 「이사야 송가」는 「이사야 첫째 송가」에 맞는다
+  const words = query.trim().split(/\s+/);
+  const latin = /^[a-z\s,.'-]+$/i.test(query.trim()) ? goLatin(query) : "";
+  /** @type {Set<string>} */
+  const chapters = new Set(Object.keys(titles || {}));
+  for (const k of Object.keys(titlesLa || {})) chapters.add(k);
+  return [...chapters]
+    .filter((ch) => {
+      const names = [titles?.[ch], ...(Object.hasOwn(CANTICLE_ALIASES, ch) ? CANTICLE_ALIASES[ch] : [])];
+      if (names.some((n) => typeof n === "string" && words.every((w) => goFlat(n).includes(w)))) return true;
+      const la = titlesLa?.[ch];
+      return latin.length >= 3 && typeof la === "string" && goLatin(la).startsWith(latin);
+    })
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0)
+    .sort((a, b) => a - b);
+}
+
+/**
+ * Delete가 검색어를 모두 지우는가(ADR-091 §9, 사용자 결정 2026-12-24): 커서가 글의 맨 끝에 있고 고른 글이 없을 때, 곧 Delete가 원래
+ * 아무 일도 하지 않을 때만이다. 한글 조합 중(Safari는 isComposing 없이 keyCode 229로 알린다)과 보조 키를 함께 누른 때는 원래대로다.
+ * @param {{ key: string, isComposing?: boolean, keyCode?: number, shiftKey?: boolean, ctrlKey?: boolean, altKey?: boolean, metaKey?: boolean }} e
+ * @param {{ value: string, selectionStart: number | null, selectionEnd: number | null }} input
+ * @returns {boolean}
+ */
+function deleteClearsAll(e, input) {
+  if (e.key !== "Delete" || e.isComposing || e.keyCode === 229) return false;
+  if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return false;
+  const end = input.value.length;
+  return end > 0 && input.selectionStart === end && input.selectionEnd === end;
+}
 // ── END SEARCH_GO ──
 
 /**
@@ -1787,6 +1843,12 @@ function buildInPageSearchInput(query) {
       if (document.activeElement === input) input.blur();
       return;
     }
+    // Delete with the caret at the end empties the field, as ⊗ does, but focus stays (ADR-091 §9)
+    if (deleteClearsAll(e, input)) {
+      e.preventDefault();
+      clearField({ preventScroll: true }, true);
+      return;
+    }
     if (e.key !== "Enter" || e.isComposing) return;
     e.preventDefault();
     commitTopSearch(input.value);
@@ -1798,24 +1860,32 @@ function buildInPageSearchInput(query) {
   // in helpers.js). With a keyboard press the ring shows where focus went. pointerdown's default is prevented so the
   // input keeps focus until click moves it in one step.
   clear.addEventListener("pointerdown", (e) => e.preventDefault());
-  clear.addEventListener("click", (e) => {
+  /**
+   * Empty the field and go back to the recents view, keeping the chosen books (ADR-033). `keepFocus` (Delete, ADR-091 §9)
+   * leaves focus in the input, which the redraw gives back to the new input; otherwise focus moves as ⊗ moves it.
+   * @param {FocusOptions & { focusVisible?: boolean }} options @param {boolean} keepFocus
+   */
+  const clearField = (options, keepFocus) => {
     input.value = "";
     clear.hidden = true;
     hint.hidden = false;
-    /** @type {FocusOptions & { focusVisible?: boolean }} */
-    const options = e.detail > 0 ? { preventScroll: true, focusVisible: false } : { preventScroll: true };
-    const pick = shownPickControl();
-    const focused = focusPickOrHome(pick, options);
-    if (document.activeElement === input) input.blur();
+    const pick = keepFocus ? null : shownPickControl();
+    const focused = keepFocus ? null : focusPickOrHome(pick, options);
+    if (!keepFocus && document.activeElement === input) input.blur();
     _searchFields.find((f) => f.input === input)?.panel.cleared();
-    // Drop the query (back to the recents/empty view) but keep the book-picker
-    // scope so a cleared field doesn't silently reset the filter (ADR-033).
     if (window.parsePath().view === "search") {
       navigateSearch({ q: "" });
+      if (keepFocus) {
+        _inpageFocusAfterRender = { seq: window.routeSeq?.() ?? 0, target: "input", options: { preventScroll: true } };
+        return;
+      }
       // The home tab only stands in until the redraw: the new 「책 선택」 row takes focus back from it.
       const standIn = focused && focused !== pick ? focused : null;
       _inpageFocusAfterRender = { seq: window.routeSeq?.() ?? 0, target: "pick", options, standIn };
     }
+  };
+  clear.addEventListener("click", (e) => {
+    clearField(e.detail > 0 ? { preventScroll: true, focusVisible: false } : { preventScroll: true }, false);
   });
 
   wrap.appendChild(input);
@@ -2594,7 +2664,7 @@ function bookGoOf(bookListHref, book, reading, lastRead) {
 }
 
 /**
- * The 「바로 가기」 lines of `query` (ADR-091 §5): dates, then chapters and verses, then books, then lectionary days, five
+ * The 「바로 가기」 lines of `query` (ADR-091 §5): dates, then chapters and verses, then books, then 송가, then lectionary days, five
  * at most. The dates are read here (§6); the rest comes from the worker (`suggestFor`). Ends that need the liturgical
  * engine are filled later (`fillGoLines`).
  * @param {string} query
@@ -2643,6 +2713,21 @@ async function goLinesFor(query) {
       books.push({ kind: "book", label: book.name_ko, ...bookGoOf(bookListHref, book, reading, lastRead) });
     }
   }
+  /** @type {GoLine[]} */
+  const canticles = [];
+  // 송가의 이름(ADR-091 §5). 구절 표기이면 두지 않는다. 메타 파일을 받지 못해 워커의 답이 없어도 이름은 앱의 책 목록에서 찾는다
+  if (!(sug && sug.refMatch)) {
+    /** @type {BooksData} */
+    const all = await window.loadBooks().catch(() => /** @type {BooksData} */ ([]));
+    const cant = all.find((b) => b.id === "cant");
+    if (cant) {
+      for (const chapter of goCanticles(query, cant.titles, cant.titles_la)) {
+        const label = cant.titles?.[String(chapter)];
+        if (!label || chapter > cant.chapter_count) continue;
+        canticles.push({ kind: "book", label, href: `/cant/${chapter}`, end: "성시" });
+      }
+    }
+  }
   const items = sug && sug.lectionary && Array.isArray(sug.lectionary.items) ? sug.lectionary.items : [];
   for (const item of items.slice(0, GO_LIMIT)) {
     lect.push({
@@ -2650,7 +2735,7 @@ async function goLinesFor(query) {
       end: fixedDateText(item.obs.date) || "", item,
     });
   }
-  return [...dates, ...refs, ...books, ...lect].slice(0, GO_LIMIT);
+  return [...dates, ...refs, ...books, ...canticles, ...lect].slice(0, GO_LIMIT);
 }
 
 /**
@@ -2833,7 +2918,9 @@ function createSearchPanel({ input, host, container, popover, results = false, f
       keys.appendChild(kbd("Enter"));
       keys.appendChild(document.createTextNode(" 열기 "));
       keys.appendChild(kbd("Esc"));
-      keys.appendChild(document.createTextNode(" 닫기"));
+      keys.appendChild(document.createTextNode(" 닫기 "));
+      keys.appendChild(kbd("Del"));
+      keys.appendChild(document.createTextNode(" 지우기"));
       wrap.appendChild(keys);
     }
     parent.appendChild(wrap);
@@ -4293,6 +4380,12 @@ function goSearch(q, filterBooks, askKeyword) {
 // Enter searches, as before the 「바로 가기」 lines (ADR-091 §5): a line is opened by moving to it (the arrow keys) or
 // pressing it. Mid-composition the key is the IME's.
 $searchInput.addEventListener("keydown", (e) => {
+  // Delete with the caret at the end empties the field, as ⊗ does (ADR-091 §9)
+  if (deleteClearsAll(e, $searchInput)) {
+    e.preventDefault();
+    clearHeaderField();
+    return;
+  }
   if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
   e.preventDefault();
   commitTopSearch($searchInput.value);
@@ -4304,7 +4397,8 @@ $searchInput.addEventListener("input", () => {
   $searchBar.dataset.clearHidden = String(!has);
 });
 
-$searchClear.addEventListener("click", () => {
+/** Empty the top bar's field (⊗ and Delete, ADR-091 §9): focus stays in it and the popover shows the recents. */
+function clearHeaderField() {
   $searchInput.value = "";
   $searchClear.hidden = true;
   $searchBar.dataset.clearHidden = "true";
@@ -4314,7 +4408,8 @@ $searchClear.addEventListener("click", () => {
   // recents view) but keep the book-picker scope so clearing the field doesn't
   // silently reset the filter or exit search to "/" (ADR-033, Bugbot).
   if (window.parsePath().view === "search") navigateSearch({ q: "" });
-});
+}
+$searchClear.addEventListener("click", clearHeaderField);
 
 // ── BEGIN IS_MOBILE ──
 function isMobile() {
