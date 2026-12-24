@@ -155,6 +155,15 @@ test("tryVerseRef: 장만 적으면 그 장 전체", () => {
   assert.deepEqual(partsOf("요한 42, 43"), [[42, "1-999"], [43, "1-999"]]);
 });
 
+test("tryVerseRef: 장만 적은 표기는 끝에 「장」이나 「편」을 붙여도 된다(ADR-091 §5)", () => {
+  assert.deepEqual(partsOf("요한 3장"), [[3, "1-999"]]);
+  assert.deepEqual(partsOf("요한3장"), [[3, "1-999"]]);
+  assert.deepEqual(partsOf("요한 3 편"), [[3, "1-999"]]);
+  assert.deepEqual(partsOf("요한 42, 43장"), [[42, "1-999"], [43, "1-999"]]);
+  assert.equal(ctx.tryVerseRef("요한 3:16장"), null, "절까지 적은 표기에는 붙이지 않는다");
+  assert.equal(ctx.tryVerseRef("요한 3장장"), null);
+});
+
 test("tryVerseRef: 뒤에 장을 다시 적으면 장마다 나눈다", () => {
   assert.deepEqual(partsOf("창세 18:6-9, 19:1-7"), [[18, "6-9"], [19, "1-7"]]);
   assert.deepEqual(partsOf("창세 9:1-4, 17-19, 10:1"), [[9, "1-4,17-19"], [10, "1"]]);
