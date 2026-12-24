@@ -35,7 +35,7 @@ function walkSource() {
 const ctx = { Object, Array, Number, String, Math, Infinity, JSON, Map, Date, console };
 vm.createContext(ctx);
 vm.runInContext(`${extractBlock("READING_CALC", PROGRESS)}\n${walkSource()}\n${extractBlock("HOME_MODEL", HOME)}
-  this.fns = { homeDateLabel, greetingOf, withGwaWa, saintNameOf, prayerLabel, prayerPath, lastReadTimes, placeCards, recentBookmarks,
+  this.fns = { homeDateLabel, greetingOf, saintNameOf, prayerLabel, prayerPath, lastReadTimes, placeCards, recentBookmarks,
     bookmarkSnippet, _walkBookmarks };`, ctx, { filename: "home.js" });
 const F = ctx.fns;
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -54,40 +54,18 @@ test("homeDateLabel: 「12월 23일 수요일」", () => {
 });
 
 test("greetingOf: 세례명, 없으면 앱 안의 이름, 둘 다 없으면 앱의 이름(ADR-094 §7)", () => {
-  assert.equal(F.greetingOf("요한", "Via Media", "홍길동"), "주님께서 요한과 함께", "세례명이 앞선다");
-  assert.equal(F.greetingOf("", "Via Media", "홍길동"), "주님께서 홍길동과 함께");
+  assert.equal(F.greetingOf("요한", "Via Media", "홍길동"), "주님께서 요한님과 함께", "세례명이 앞선다");
+  assert.equal(F.greetingOf("", "Via Media", "홍길동"), "주님께서 홍길동님과 함께");
   assert.equal(F.greetingOf("", "Via Media", ""), "Via Media");
   assert.equal(F.greetingOf("  ", "Via Media", " "), "Via Media", "공백만 있으면 이름이 없다");
 });
 
-test("greetingOf: 이름이 있으면 「주님께서 ○○과 함께」이고 문장 부호가 없다. 없으면 앱의 이름(ADR-090 §5)", () => {
-  assert.equal(F.greetingOf("마리아", "Via Media"), "주님께서 마리아와 함께");
-  assert.equal(F.greetingOf("Maria", "Via Media"), "주님께서 Maria\u00a0님과 함께", "이름과 「님」 사이는 줄을 바꾸지 않는 공백");
+test("greetingOf: 이름이 있으면 「주님께서 ○○님과 함께」이고 문장 부호가 없다. 없으면 앱의 이름(ADR-090 §5)", () => {
+  // 조사를 고르지 않는다: 받침이 없는 이름, 한글이 아닌 이름도 「님과」를 붙여 쓴다(사용자 결정 2026-12-24)
+  assert.equal(F.greetingOf("마리아", "Via Media"), "주님께서 마리아님과 함께");
+  assert.equal(F.greetingOf("Maria", "Via Media"), "주님께서 Maria님과 함께");
+  assert.equal(F.greetingOf(" 요한 ", "Via Media"), "주님께서 요한님과 함께", "앞뒤 공백은 지운다");
   assert.equal(F.greetingOf("", "Via Media"), "Via Media");
-});
-
-test("withGwaWa: 한글 음절은 받침으로 「과」와 「와」를 고른다(ADR-090 §5)", () => {
-  assert.equal(F.withGwaWa("요한"), "요한과", "받침 ㄴ");
-  assert.equal(F.withGwaWa("마리아"), "마리아와", "받침 없음");
-  assert.equal(F.withGwaWa("바실"), "바실과", "ㄹ 받침도 「과」");
-  assert.equal(F.withGwaWa("바르톨로메오"), "바르톨로메오와");
-  assert.equal(F.withGwaWa("가"), "가와", "범위의 처음");
-  assert.equal(F.withGwaWa("힣"), "힣과", "범위의 끝");
-  assert.equal(F.withGwaWa("김 요셉"), "김 요셉과", "띄어 쓴 이름은 끝 글자만 본다");
-});
-
-test("withGwaWa: 한글 음절이 아니면 「님」을 붙이고 늘 「과」다(ADR-090 §5)", () => {
-  assert.equal(F.withGwaWa("Maria"), "Maria\u00a0님과", "로마자");
-  assert.equal(F.withGwaWa("John"), "John\u00a0님과");
-  assert.equal(F.withGwaWa("요셉2"), "요셉2\u00a0님과", "숫자");
-  assert.equal(F.withGwaWa("요한!"), "요한!\u00a0님과", "기호");
-  assert.equal(F.withGwaWa("요한🙏"), "요한🙏\u00a0님과", "그림 문자(서로게이트 쌍)");
-  assert.equal(F.withGwaWa("요ㅎ"), "요ㅎ\u00a0님과", "낱자는 음절이 아니다");
-});
-
-test("withGwaWa: 앞뒤 공백은 지우고 끝 글자를 본다", () => {
-  assert.equal(F.withGwaWa("  요한 "), "요한과");
-  assert.equal(F.withGwaWa(" Maria\t"), "Maria\u00a0님과");
 });
 
 test("saintNameOf: 세례명으로 고른 성인의 이름, 이름이 비면 호칭의 괄호 앞, 없거나 표가 깨졌으면 빈 문자열", () => {

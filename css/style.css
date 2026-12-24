@@ -5884,6 +5884,8 @@ html.home-view #app-header { background: var(--home-top); }
   width: 1.5rem;
   height: 1.5rem;
 }
+/* 비둘기가 있을 때 인사말이 한 줄에 들어가지 않으면 숨긴다(ADR-090 §5). 판정은 home.js의 fitDove가 한다 */
+.home-greeting--no-dove .home-dove { display: none; }
 .home-dove g {
   fill: none;
   stroke: currentColor;
@@ -5899,7 +5901,7 @@ html.home-view #app-header { background: var(--home-top); }
   font-size: var(--font-lg);
   font-weight: 700;
   line-height: 1.3;
-  /* 글자가 크거나 이름이 길어 두 줄이 되면 두 줄의 길이를 고르게 나눈다(「주님께서 / 바르톨로메오와 함께」, 「함께」만 홀로 남지 않게, 이슈 #1175).
+  /* 글자가 크거나 이름이 길어 두 줄이 되면 두 줄의 길이를 고르게 나눈다(「주님께서 / 바르톨로메오님과 함께」, 「함께」만 홀로 남지 않게, 이슈 #1175).
      낱말 가운데서 끊지 않는 것은 .home의 keep-all이다. 지원하지 않는 브라우저는 앞줄을 채우고 넘친 낱말만 다음 줄로 보낸다 */
   text-wrap: balance;
 }

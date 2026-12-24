@@ -51,23 +51,8 @@ function homeDateLabel(now) {
 }
 
 /**
- * 이름에 조사 「과」나 「와」를 붙인다(ADR-090 §5, 사용자 결정 2026-12-24). 끝 글자가 한글 음절이면 받침이 있을 때 「과」(ㄹ 받침도),
- * 없을 때 「와」다. 한글 음절이 아니면(로마자, 숫자, 기호, 그림 문자) 한 칸 띄어 「님」을 붙이고 늘 「과」다(「Maria 님과」).
- * 그 칸은 줄을 바꾸지 않는 공백(U+00A0)이라, 두 줄이 되어도 「님과」가 이름과 떨어져 다음 줄 첫머리에 오지 않는다.
- * @param {string} name @returns {string}
- */
-function withGwaWa(name) {
-  const who = name.trim();
-  // The last code point, not the last UTF-16 unit, so an emoji at the end is one character, not half a surrogate pair.
-  const last = [...who].pop()?.codePointAt(0) ?? 0;
-  if (last < 0xac00 || last > 0xd7a3) return `${who}\u00a0님과`;
-  // A precomposed syllable is 0xAC00 + (initial × 21 + medial) × 28 + final; final 0 is no final consonant.
-  return (last - 0xac00) % 28 === 0 ? `${who}와` : `${who}과`;
-}
-
-/**
- * 인사말(ADR-090 §5, ADR-094 §7). 세례명이 있으면 세례명, 없으면 앱 안의 이름(정하지 않았으면 계정의 이름)으로 「주님께서 요한과 함께」이고
- * 문장 부호는 붙이지 않는다(사용자 결정 2026-12-23, 12-24). 둘 다 없으면 앱의 이름이다.
+ * 인사말(ADR-090 §5, ADR-094 §7). 세례명이 있으면 세례명, 없으면 앱 안의 이름(정하지 않았으면 계정의 이름)으로 「주님께서 요한님과 함께」다.
+ * 조사를 고르지 않고 모든 이름에 「님과」를 붙이며, 문장 부호는 붙이지 않는다(사용자 결정 2026-12-23, 12-24). 둘 다 없으면 앱의 이름이다.
  * @param {string} name  세례명으로 고른 성인의 이름. 없으면 빈 문자열
  * @param {string} appName
  * @param {string} [profileName]  앱 안의 이름(없으면 계정의 이름). 없으면 빈 문자열
@@ -75,7 +60,7 @@ function withGwaWa(name) {
  */
 function greetingOf(name, appName, profileName = "") {
   const who = name.trim() || profileName.trim();
-  return who ? `주님께서 ${withGwaWa(who)} 함께` : appName;
+  return who ? `주님께서 ${who}님과 함께` : appName;
 }
 
 /**
@@ -306,6 +291,43 @@ function buildWeekLine(reading, today) {
 }
 
 /**
+ * 비둘기가 있을 때 인사말이 한 줄에 들어가지 않으면 비둘기를 숨긴다(ADR-090 §5, 사용자 결정 2026-12-24). 판정은 비둘기가 있을 때의
+ * 줄 수로만 한다. 숨긴 뒤 넓어진 자리에 한 줄로 들어가도 숨긴 채 둔다.
+ * @param {HTMLElement} text  `.home-greeting-text`
+ */
+function fitDove(text) {
+  const row = text.closest(".home-greeting");
+  if (!row || !text.isConnected) return;
+  // Judge with the dove shown: hiding it widens the text, and judging that layout would bring the dove back. Both class
+  // changes land before the next paint, so the dove does not flicker.
+  row.classList.remove("home-greeting--no-dove");
+  const style = getComputedStyle(text);
+  const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.3;
+  row.classList.toggle("home-greeting--no-dove", text.getBoundingClientRect().height > line * 1.5);
+}
+
+// Re-judges when the text's box changes size: the window's width, the font size setting, or a name that wraps differently.
+// Judging restores the size the observer last reported, so it does not start another round.
+const doveObserver = typeof ResizeObserver === "function"
+  ? new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      if (target.isConnected) fitDove(/** @type {HTMLElement} */ (target));
+      else doveObserver?.unobserve(target);
+    }
+  })
+  : null;
+// A web font that arrives late can change the wrap without changing the text's box (one line before and after, dove hidden).
+document.fonts?.addEventListener?.("loadingdone", () => {
+  for (const text of document.querySelectorAll(".home-greeting-text")) fitDove(/** @type {HTMLElement} */ (text));
+});
+
+/** @param {HTMLElement} text @param {string} greeting */
+function setGreeting(text, greeting) {
+  text.textContent = greeting;
+  fitDove(text);
+}
+
+/**
  * 인사말 줄. 세례명이 있으면 목록을 받은 뒤 이름을 적고, 그동안 글은 비어 있다(줄의 높이는 그대로다). 받지 못하면 앱의 이름이다.
  * @returns {HTMLElement}
  */
@@ -314,15 +336,17 @@ function buildGreeting() {
   const row = el("div", { className: "home-greeting" });
   // 인사말 줄 끝의 프로필 단추(ADR-092 §1). 큰 화면은 상단 바에 같은 단추가 있어 CSS가 숨긴다
   row.append(buildDove(), text, makeProfileButton());
+  // The first judgment comes from the observer once the row is on the page and has a size.
+  doveObserver?.observe(text);
   const saint = loadBaptismalSaint();
   if (!saint) {
     text.dataset.saint = "";
-    text.textContent = greetingOf("", APP_NAME, currentGreetingName());
+    setGreeting(text, greetingOf("", APP_NAME, currentGreetingName()));
   } else {
     loadSaints().then((table) => saintNameOf(table, saint), () => "")
       .then((name) => {
         text.dataset.saint = name;
-        text.textContent = greetingOf(name, APP_NAME, currentGreetingName());
+        setGreeting(text, greetingOf(name, APP_NAME, currentGreetingName()));
       });
   }
   return row;
@@ -333,7 +357,7 @@ onProfileChange(() => {
   for (const text of document.querySelectorAll(".home-greeting-text")) {
     const saint = /** @type {HTMLElement} */ (text).dataset.saint;
     if (saint === undefined) continue;   // 세례명 목록을 받는 중
-    text.textContent = greetingOf(saint, APP_NAME, currentGreetingName());
+    setGreeting(/** @type {HTMLElement} */ (text), greetingOf(saint, APP_NAME, currentGreetingName()));
   }
 });
 
@@ -528,4 +552,4 @@ function watchPrayers(day) {
 /** The visibility listener of the home screen shown last, removed before the next is added. @type {() => void} */
 let _onShown = () => {};
 
-export { renderHome, greetingOf, withGwaWa, prayerPath, placeCards, recentBookmarks, bookmarkSnippet };
+export { renderHome, greetingOf, prayerPath, placeCards, recentBookmarks, bookmarkSnippet };

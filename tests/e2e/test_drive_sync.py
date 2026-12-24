@@ -3110,7 +3110,7 @@ def test_sign_in_asks_for_profile_and_keeps_the_account_photo_on_the_device(brow
         _enable_sync(page)
         assert "profile" in fake_oauth.auth_scopes[-1].split()
         assert "https://www.googleapis.com/auth/drive.appdata" in fake_oauth.auth_scopes[-1].split()
-        page.wait_for_function("() => document.querySelector('.home-greeting-text')?.textContent === '주님께서 김요셉과 함께'", timeout=10_000)
+        page.wait_for_function("() => document.querySelector('.home-greeting-text')?.textContent === '주님께서 김요셉님과 함께'", timeout=10_000)
         page.wait_for_selector(".home-greeting .profile-btn img.profile-photo", timeout=10_000)
         assert calls == ["https://lh3.googleusercontent.com/a/e2e-account=s256-c"]
         record = _google_record(page)
@@ -3146,7 +3146,7 @@ def test_import_asks_for_consent_when_the_token_has_no_profile(browser, fake_dri
         _enable_sync(page)
         _wait_idle(page)
         page.evaluate("() => { window.syncStoreV2.saveProfileEntry('name', '별명'); window.appProfile.refresh(); }")
-        assert _greeting(page) == "주님께서 별명과 함께"
+        assert _greeting(page) == "주님께서 별명님과 함께"
         # 범위 없이 받은 사진은 그대로 보인다.
         page.wait_for_selector(".home-greeting .profile-btn img.profile-photo", timeout=10_000)
         assert len(calls) == 1
@@ -3160,7 +3160,7 @@ def test_import_asks_for_consent_when_the_token_has_no_profile(browser, fake_dri
         assert len(fake_oauth.auth_scopes) == 2, "동의 화면을 한 번 더 열었다"
         assert "profile" in fake_oauth.auth_scopes[-1].split()
         page.goto(BASE_URL)
-        page.wait_for_function("() => document.querySelector('.home-greeting-text')?.textContent === '주님께서 김요셉과 함께'", timeout=10_000)
+        page.wait_for_function("() => document.querySelector('.home-greeting-text')?.textContent === '주님께서 김요셉님과 함께'", timeout=10_000)
         page.wait_for_selector(".home-greeting .profile-btn img.profile-photo", timeout=10_000)
         assert _google_record(page)["hasProfile"] is True
     finally:
@@ -3219,7 +3219,7 @@ def test_profile_set_on_one_device_shows_on_another(browser, fake_drive, fake_oa
         _enable_sync(page_b)
         _wait_idle(page_b)
         page_b.goto(BASE_URL)
-        page_b.wait_for_function("() => document.querySelector('.home-greeting-text')?.textContent === '주님께서 요셉과 함께'", timeout=15_000)
+        page_b.wait_for_function("() => document.querySelector('.home-greeting-text')?.textContent === '주님께서 요셉님과 함께'", timeout=15_000)
     finally:
         page_a.context.close()
         page_b.context.close()
