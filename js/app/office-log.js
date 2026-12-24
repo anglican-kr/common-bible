@@ -4,7 +4,10 @@
 // 그날의 전례독서를 그날 읽은 기록(ADR-103, 설계 docs/design/office-days-week-line.md). 읽기 기록(`reading`)의 `offices`는
 // 날짜마다 그날 읽은 기도의 글자를 담는다(`{ "2026-12-24": "emv" }`, 설계 §4). 이 모듈은 그 값을 쓰고 읽는 순수 함수를 둔다.
 // 병합은 js/sync/store-v2.js의 `_mergeOffices`가 맡는다(그 파일은 앱의 모듈을 가져올 수 없어 형식 검사를 따로 둔다. 둘을 함께 고친다).
-// Leaf module: no imports. Nothing here reads storage or the clock on its own; dates come in as "YYYY-MM-DD" keys.
+// 판정(설계 §5): 전례독서 화면의 한 탭에서 그 탭의 그날 시편과 독서(판정의 대상 줄)를 모두 읽으면, 그날의 전례독서를 그날 연 화면일 때만 그날의
+// 글자를 저장한다. reading-progress.js의 측정이 측정마다 `judgeOffice`를 부른다(재는 루프는 그 모듈의 것 하나다).
+// Leaf module: no imports (reading-progress.js imports this one). The pure block reads no storage, DOM or clock; dates
+// come in as "YYYY-MM-DD" keys.
 
 /** @typedef {import("../types.js").ReadingRecord} ReadingRecord */
 /** @typedef {"eucharist" | "morning" | "midday" | "evening" | "compline"} OfficeTab */
@@ -192,9 +195,132 @@ function monthOffices(reading, year, month) {
 function sameDay(date, openedDay) {
   return isOfficeDate(date) && date === openedDay;
 }
+
+/**
+ * A line of the lectionary screen as the judgement sees it (설계 §5 「재는 줄과 판정의 대상」): `target` the mark of the
+ * section or line it belongs to (`data-office-target`), null when it is no target; `optional` an optional verse or a line
+ * of an optional psalm; `verse` a Bible line (`.verse[data-vkey]`) with its book, chapter and key, else a rite line with
+ * its text.
+ * @typedef {{ target: string | null, optional: boolean, verse: boolean, book: string, chapter: string, vkey: string, text: string }} OfficeLine
+ */
+
+/**
+ * 줄마다 판정의 대상 이름. 대상이 아니거나 생략할 수 있는 줄은 null이다. 이름은 칸의 표시, 책과 장, 줄의 `data-vkey`를 잇고, 예식문의 줄(성서소구)은
+ * 칸의 표시, 그 칸 안의 차례, 글을 잇는다. 같은 날짜와 탭을 다시 그려도 같은 줄은 같은 이름이고, 고른 독서가 바뀌면 이름이 달라진다(설계 §5
+ * 「읽은 대상 줄의 기억」).
+ * @param {ReadonlyArray<OfficeLine>} lines @returns {Array<string | null>}
+ */
+function officeTargetNames(lines) {
+  /** @type {Map<string, number>} */
+  const seen = new Map();
+  return lines.map((line) => {
+    if (line.target === null) return null;
+    if (line.verse) return line.optional ? null : `${line.target}|${line.book}:${line.chapter}|${line.vkey}`;
+    const k = seen.get(line.target) ?? 0;
+    seen.set(line.target, k + 1);
+    return line.optional ? null : `${line.target}|${k}|${line.text}`;
+  });
+}
+
+/**
+ * 이번 측정에서 읽은 대상 줄을 그 날짜와 탭의 기억에 더한다(`memory`를 고친다). 대상이 모두 기억에 있으면 참이다. 대상이 없으면 거짓이다.
+ * @param {Map<string, Set<string>>} memory  "날짜|탭|화면을 연 날" → 읽은 대상 줄의 이름
+ * @param {string} key @param {ReadonlyArray<string | null>} names @param {ReadonlyArray<boolean>} read
+ * @returns {boolean}
+ */
+function rememberTargets(memory, key, names, read) {
+  const targets = names.filter((n) => n !== null);
+  if (!targets.length) return false;
+  let got = memory.get(key);
+  names.forEach((name, i) => {
+    if (name === null || !read[i]) return;
+    if (!got) memory.set(key, (got = new Set()));
+    got.add(name);
+  });
+  return !!got && targets.every((n) => /** @type {Set<string>} */ (got).has(n));
+}
+
+/**
+ * 오늘보다 이틀 넘게 앞선 날짜의 기억을 지운다(설계 §5). 키의 날짜를 읽지 못하면 지운다.
+ * @param {Map<string, Set<string>>} memory @param {string} today "YYYY-MM-DD"
+ */
+function pruneTargets(memory, today) {
+  const t = _dayNumber(today);
+  if (t === null) return;
+  for (const key of [...memory.keys()]) {
+    const n = _dayNumber(key.split("|")[0]);
+    if (n === null || n < t - 2) memory.delete(key);
+  }
+}
 // ── END OFFICE_LOG ──
+
+// ── Judgement (DOM) ──
+
+/** 읽은 대상 줄의 기억. 앱을 쓰는 동안만 둔다(저장하지 않는다). @type {Map<string, Set<string>>} */
+const _targetsRead = new Map();
+/**
+ * 판정을 마친 방문("추적기 번호|화면을 연 날"). 같은 방문에서는 다시 판정하지 않는다. 화면을 연 날을 함께 두는 까닭: 가려진 동안 날이 바뀌어
+ * `openedDay`가 오늘로 바뀐 화면(reading-progress.js `reopenedDay`)은 그날 새로 연 화면이라, 전날 판정을 마쳤어도 다시 판정한다(설계 §5 「기록하는 날」).
+ */
+let _judgedVisit = "";
+
+/** The device's date. Same as lectionary.js `todayKey` (this leaf module imports nothing) — keep them in step. @param {Date} now @returns {string} */
+function _todayKey(now) {
+  return String(now.getFullYear()).padStart(4, "0") + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" +
+    String(now.getDate()).padStart(2, "0");
+}
+
+/** @param {Element} el @returns {OfficeLine} */
+function _officeLine(el) {
+  const mark = el.closest("[data-office-target]");
+  const article = el.closest("article.chapter-text");
+  return {
+    target: mark ? mark.getAttribute("data-office-target") : null,
+    optional: !!el.closest(".lect-optional, [data-optional-psalm]"),
+    verse: el.matches(".verse[data-vkey]"),
+    book: article?.getAttribute("data-book-id") ?? article?.getAttribute("data-book") ?? "",
+    chapter: article?.getAttribute("data-chapter") ?? "",
+    vkey: el.getAttribute("data-vkey") ?? "",
+    text: el.textContent ?? "",
+  };
+}
+
+/**
+ * 전례독서 화면의 한 측정을 판정한다(설계 §5 「판정」). reading-progress.js의 측정이 측정마다 부른다. 대상 줄을 모두 읽었으면 그 방문의 판정을 마치고,
+ * 그날의 전례독서를 그날 연 화면이면 그날의 글자를 새로 읽은 읽기 기록에 더해 저장하고 동기화를 요청한다. 화면에는 아무것도 보이지 않는다(설계 §10).
+ * @param {{ id: number, date: string, tab: string, openedDay: string, lines: Element[], read: boolean[] } | null} visit
+ * @returns {void}
+ */
+function judgeOffice(visit) {
+  if (!visit || !Object.hasOwn(OFFICE_MARK, visit.tab)) return;
+  const judgedKey = `${visit.id}|${visit.openedDay}`;
+  if (judgedKey === _judgedVisit) return;
+  // 받지 못한 본문이 있는 탭은 기록하지 않는다. 실패 문구를 그린 탭은 대상 칸이 없다(설계 §5 「기록하지 않는 화면」)
+  if (document.querySelector("#app .lect-missing")) {
+    _judgedVisit = judgedKey;
+    return;
+  }
+  const names = officeTargetNames(visit.lines.map(_officeLine));
+  if (!names.some((n) => n !== null)) {
+    _judgedVisit = judgedKey;
+    return;
+  }
+  pruneTargets(_targetsRead, _todayKey(new Date()));
+  // 화면을 연 날도 키에 넣는다. 전날 미리 끝까지 읽은 줄이 그날 연 화면의 첫 측정에서 곧바로 판정을 채우지 않게 한다(ADR-103 §2 「그날 읽으면」)
+  if (!rememberTargets(_targetsRead, `${visit.date}|${visit.tab}|${visit.openedDay}`, names, visit.read)) return;
+  _judgedVisit = judgedKey;
+  if (!sameDay(visit.date, visit.openedDay)) return;
+  const store = window.syncStoreV2;
+  if (!store) return;
+  // 저장 직전에 새로 읽고, 사이에 await 없이 저장한다. 같은 기기의 다른 탭이 그사이 저장한 것을 덮지 않는다(설계 §5의 3-5)
+  const reading = store.loadReading();
+  if (!addOffice(reading, visit.date, visit.tab)) return;
+  if (store.saveReading(reading) !== "saved") return;
+  window.driveSync?.scheduleUpload("office");
+}
 
 export {
   OFFICE_MARK, ALL_OFFICES, DOT_OFFICES, BONUS_OFFICES, normalizeMarks,
-  addOffice, officesOn, weekOf, weekDays, weekLabel, monthOffices, sameDay,
+  addOffice, officesOn, weekOf, weekDays, weekLabel, monthOffices, sameDay, officeTargetNames, rememberTargets, pruneTargets,
+  judgeOffice,
 };
