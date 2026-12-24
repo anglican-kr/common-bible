@@ -43,3 +43,7 @@ title: "feat: 홈 히어로의 이번 주 줄"
 - `docs/design/office-days-week-line.md` §9: 상자의 폭과 기준을 rem으로 정한 것.
 - `docs/architecture.md`: 모듈 지도의 `office-log.js`와 `home.js`.
 - `docs/roadmap.md`: 「지금」 3의 이번 주 줄.
+
+## 리뷰 반영
+
+- 1회차(`/code-review high --fix --include-pre-existing`): important 둘, 모두 고쳤다. 넓은 히어로의 격자에서 날짜 링크가 두 열에 걸친 줄 전체로 늘어나 빈 곳을 눌러도 캘린더로 가던 것을 글자 폭으로 두었다(e2e에 폭 확인을 더함). 강제 색상(Windows 고대비)에서 점이 페이지 색으로 칠해져 사라지던 것을 글자의 시스템 색으로 그리게 했다(예식문 기호와 같은 처리).

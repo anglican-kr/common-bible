@@ -174,11 +174,13 @@ def test_데스크톱은_히어로_오른쪽_아래의_상자다(browser):
           const week = document.querySelector('.home-week'), w = week.getBoundingClientRect(), ws = getComputedStyle(week);
           const prayers = document.querySelector('.home-prayers').getBoundingClientRect();
           const rule = document.querySelector('.home-week-rule');
-          return { width: w.width, right: hero.right - w.right, bottom: Math.round(w.bottom - prayers.bottom),
+          const date = document.querySelector('.home-date').getBoundingClientRect();
+          return { dateWide: date.width > hero.width / 2, width: w.width, right: hero.right - w.right, bottom: Math.round(w.bottom - prayers.bottom),
             beside: w.left > prayers.right, rule: getComputedStyle(rule).display, radius: ws.borderTopLeftRadius,
             pad: [ws.paddingTop, ws.paddingLeft, ws.paddingBottom], bg: ws.backgroundColor };
         }""")
         assert m["width"] == 320, m
+        assert not m["dateWide"], m   # 날짜 링크는 글자만큼이다(격자 칸 폭으로 늘어나지 않는다)
         assert abs(m["right"]) < 1, m
         assert m["bottom"] == 0, m
         assert m["beside"], m
