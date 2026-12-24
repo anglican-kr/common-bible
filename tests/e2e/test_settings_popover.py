@@ -227,6 +227,12 @@ def test_다른_곳에서_연_팝오버에는_뒤로_단추가_없고_닫으면_
       document.querySelector('main#app').prepend(a); a.focus(); window.openSettings(true, a); }""")
     page.locator(SETTINGS).wait_for(state="visible")
     assert page.locator(".settings-popover-back").is_hidden()
+    # Without ‹ and 「닫기」 the head keeps its height and 「설정」 starts where the body's section titles do
+    head = page.evaluate("""() => { const p = document.getElementById('settings-panel'), h = p.querySelector('.side-panel-head'),
+      t = h.querySelector('.side-panel-title'), sec = p.querySelector('.settings-section-title'), left = p.getBoundingClientRect().left;
+      const text = (e) => e.getBoundingClientRect().left - left + parseFloat(getComputedStyle(e).paddingLeft);
+      return { h: h.getBoundingClientRect().height, title: text(t), section: text(sec) }; }""")
+    assert head["h"] >= 60 and abs(head["title"] - head["section"]) <= 1, head
     page.keyboard.press("Escape")
     page.locator(SETTINGS).wait_for(state="hidden")
     assert page.evaluate("() => document.activeElement?.id") == "probe-link"

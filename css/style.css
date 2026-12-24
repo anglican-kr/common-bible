@@ -879,6 +879,10 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
 }
 html.vv-shifted #settings-panel { translate: 0 var(--vv-shift); }
 #settings-panel > .side-panel-head { padding-inline-start: var(--space-1); gap: var(--space-1); }
+/* Without 「닫기」 the title holds the head's height, also when ‹ is hidden (opened from the lectionary's ⓘ link): then it
+   starts where the body's section titles do. */
+#settings-panel .side-panel-title { min-height: var(--icon-btn-touch); display: flex; align-items: center; }
+#settings-panel .settings-popover-back[hidden] + .side-panel-title { padding-inline-start: calc(var(--space-4) + var(--space-1)); }
 .settings-popover-back {
   display: inline-flex;
   align-items: center;
