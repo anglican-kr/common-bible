@@ -398,11 +398,11 @@ def test_citations_opened_from_the_keyboard_close_the_bookmark_popover(browser):
     (390, 844, True, 0.65),     # 휴대폰은 그대로
 ])
 def test_the_citations_sheet_is_lower_on_the_large_layout(browser, width, height, touch, share):
-    """⑦ 1180px 아래의 큰 화면에서 인용 시트는 창 높이의 45%, 휴대폰은 65%다. 긴 인용은 시트 안에서 스크롤된다(사용자 결정
-    2026-12-24, #1166)."""
+    """⑦ 1180px 아래의 큰 화면에서 인용 시트는 창 높이의 45%, 휴대폰은 65%다. 긴 인용(마태 21장의 이사 62:11과 즈가 9:9)은 시트
+    안에서 스크롤된다(사용자 결정 2026-12-24, #1166)."""
     ctx = _ctx(browser, width, height, touch)
     page = ctx.new_page()
-    page.goto(f"{BASE}/matt/16")
+    page.goto(f"{BASE}/matt/21")
     page.wait_for_selector(".cite-chip", timeout=10_000)
     page.click(".cite-chip")
     page.wait_for_selector(f"{CITE}:not([hidden])")
@@ -411,9 +411,9 @@ def test_the_citations_sheet_is_lower_on_the_large_layout(browser, width, height
     box = _box(page, CITE)
     assert abs((box["bottom"] - box["top"]) - height * share) <= 2, (box, height * share)
     assert abs(box["bottom"] - height) <= 1
-    body = page.evaluate("""() => { const b = document.getElementById('cite-sheet-body'); const cs = getComputedStyle(b);
-        return { scrolls: b.scrollHeight > b.clientHeight, overflow: cs.overflowY }; }""")
-    assert body["overflow"] in ("auto", "scroll"), body
+    body = page.evaluate("""() => { const b = document.getElementById('cite-sheet-body');
+        const tall = b.scrollHeight > b.clientHeight; b.scrollTop = 120; return { tall, moved: b.scrollTop > 0 }; }""")
+    assert body == {"tall": True, "moved": True}, body
     ctx.close()
 
 

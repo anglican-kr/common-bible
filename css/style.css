@@ -6965,8 +6965,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   max-height: 85vh;
 }
 /* On the large layout below two columns the citations open as this sheet (ADR-105 §5), lower than the phone's: 45% of the
-   window shows a little more of the chapter than of the sheet, and the lowest large window still holds about seven lines of
-   the cited verses (사용자 결정 2026-12-24, #1166). The sheet has no handle there, so this is its height. */
+   window shows a little more of the chapter than of the sheet, and a 700px-high window still holds about seven lines of the
+   cited verses (the lowest large window, 600px high, five and a half) (사용자 결정 2026-12-24, #1166). The sheet has no handle there, so this is its height. */
 @media (min-width: 700px) and (min-height: 600px) {
   #cite-sheet:not([data-side-mode]) {
     height: 45vh;
