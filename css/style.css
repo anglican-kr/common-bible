@@ -10931,7 +10931,7 @@ body.bm-select-active .bm-reading-folder a {
   --side-panel-out-duration: var(--duration-slow);   /* 0.4s: going out is slower than coming in (user decision 2026-12-23) */
   --side-panel-out-ease: var(--ease-standard);
 }
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode] {
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode] {
   position: fixed;
   /* Under the PC's docked player when it is there (ADR-100 §6, `--player-dock-stack`). A covering panel covers it. */
   top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap) + var(--player-dock-stack, 0px));
@@ -10956,7 +10956,7 @@ body.bm-select-active .bm-reading-folder a {
 /* Dark: the season's background alone left only a thin border between the panel and the screen (over the month table it
    read as one surface). The panel takes the floating layers' colour instead, the season's background with 10% white
    (ADR-088 §4, ADR-097 §3). */
-[data-theme="dark"] :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode] {
+[data-theme="dark"] :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode] {
   background: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
   --bg: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
 }
@@ -10970,11 +10970,11 @@ body.bm-select-active .bm-reading-folder a {
 }
 /* Docked, the panel stands where overlay.js `placeTwoColumns` put it: at the window's edge, or with the screen in the middle.
    It slides in and out over that distance too, so it starts and ends out of the window. */
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode="dock"] {
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode="dock"] {
   right: calc(var(--two-col-panel-right, var(--side-panel-gap)) + env(safe-area-inset-right));
   --side-panel-off: var(--two-col-panel-right, var(--side-panel-gap));
 }
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode="dock"][data-side-at="left"] {
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode="dock"][data-side-at="left"] {
   /* A panel placed left (ADR-104 §3): beside the screen on its left, and in and out over the left edge. The PC's docked
      player stands in the right column only, so nothing stands above it. */
   left: calc(var(--two-col-panel-left, var(--side-panel-gap)) + env(safe-area-inset-left));
@@ -10983,16 +10983,16 @@ body.bm-select-active .bm-reading-folder a {
   --side-panel-off: var(--two-col-panel-left, var(--side-panel-gap));
   --side-panel-dir: -1;
 }
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode="cover"] {
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode="cover"] {
   top: calc(var(--side-panel-gap) + env(safe-area-inset-top));
   z-index: 72;   /* over its scrim (71) and the top bar */
 }
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:not([hidden]) {
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode]:not([hidden]) {
   animation: side-panel-in var(--side-panel-in-duration) var(--side-panel-in-ease) both;
 }
 /* Sliding out it takes no press (overlay.js makes it inert too). The settings and the profile editor slide out with
    overlay.js's `side-panel-closing`, the other five with their sheets' closing classes. */
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:is(.side-panel-closing, .drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .type-sheet-closing, .book-filter-closing) {
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode]:is(.side-panel-closing, .drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .type-sheet-closing, .book-filter-closing) {
   animation: side-panel-out var(--side-panel-out-duration) var(--side-panel-out-ease) both;
   pointer-events: none;
 }
@@ -11007,8 +11007,8 @@ body.bm-select-active .bm-reading-folder a {
 /* Reduced motion: no slide either way. The exit still ends at once: the sheets' closing waits for `animationend` (an
    `animation: none` would leave the panel standing still until their fallback timer), so it runs for a millisecond. */
 @media (prefers-reduced-motion: reduce) {
-  :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:not([hidden]) { animation: none; }
-  :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:is(.side-panel-closing, .drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .type-sheet-closing, .book-filter-closing) {
+  :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode]:not([hidden]) { animation: none; }
+  :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode]:is(.side-panel-closing, .drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .type-sheet-closing, .book-filter-closing) {
     animation: side-panel-out 1ms linear both;
   }
 }
@@ -11072,7 +11072,7 @@ body.bm-select-active .bm-reading-folder a {
   pointer-events: none;
 }
 /* A resize switched the panel to or from the popover: neither one's entry plays (overlay.js `side-panel-instant`). */
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel.side-panel-instant[data-side-mode]:not([hidden]) {
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel.side-panel-instant[data-side-mode]:not([hidden]) {
   animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -11080,7 +11080,7 @@ body.bm-select-active .bm-reading-folder a {
   #bookmark-drawer.side-panel[data-side-mode="popover"].drawer-closing { animation: bm-popover-out 1ms linear both; }
   #type-sheet.side-panel[data-side-mode="popover"].type-sheet-closing { animation: bm-popover-out 1ms linear both; }
 }
-/* The head of a panel built in script (helpers.js `buildSidePanel`: the settings, the profile editor), as the sheets' heads
+/* The head of a panel built in script (helpers.js `buildSidePanel`: the settings and profile-editor popovers), as the sheets' heads
    (#cite-sheet-header). */
 .side-panel-head {
   flex: 0 0 auto;

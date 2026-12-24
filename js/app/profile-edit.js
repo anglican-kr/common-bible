@@ -269,6 +269,9 @@ async function openCropper(file) {
 
   const overlay = window.appOverlay.createOverlay({
     panel, scrim, initialFocus: () => zoom,
+    // 「선택」 redraws the editor (a new photo key), taking the camera the dialog opened from out of the page: focus goes to
+    // the redrawn camera, so it stays inside the editor (the popover traps Tab only while focus is in it).
+    returnFocusFallback: () => document.querySelector(".profile-edit-camera"),
     onOpen: () => window.addEventListener("resize", layout),
     onClose: () => {
       window.removeEventListener("resize", layout);
@@ -469,7 +472,7 @@ function renderProfileView() {
   };
 }
 
-// ── The large layout's right panel (ADR-097 §3) ──
+// ── The large layout's popover in the profile menu's place (ADR-105 §5) ──
 
 /** @type {HTMLElement | null} */
 let _popover = null;
@@ -517,8 +520,10 @@ function openProfileEdit(focusFirst = false) {
     popover.addEventListener("click", (e) => e.stopPropagation());
     document.body.appendChild(popover);
     // A press outside closes it. The photo menu and the crop dialog it opens are outside it in the page, and the file inputs
-    // are clicked by script: none of them counts. Focus the press moved elsewhere stays there.
-    const outside = outsidePressCloser(popover, () => overlay.close({ fromOutside: true }),
+    // are clicked by script: none of them counts. Focus the press moved elsewhere stays there. With the photo menu open a
+    // press closes only the menu, as Escape does: the menu (no aria-modal) would otherwise outlive the editor where no click
+    // follows the press (iOS on text), or hand focus back to its camera inside the fading popover.
+    const outside = outsidePressCloser(popover, () => { if (!closePhotoMenu()) overlay.close({ fromOutside: true }); },
       ".profile-photo-menu, .profile-photo-input, .profile-crop, .profile-crop-scrim");
     const onResize = () => {
       if (!overlay.isOpen) return;

@@ -78,13 +78,12 @@ document.addEventListener("keydown", (e) => {
     // 달력이 열린 채면 아래의 「aria-expanded」 정리도 건너뛴다. 달력 아이콘이 열린 상태를 그대로 알려야 한다
     if (document.querySelector("#note-tooltip:not([hidden])") && document.querySelector(".drop-panel:not([hidden]):not(.drop-closing)")) return;
     if (window.closeCalendarPicker?.()) return;
-    // The profile menu and the chapter picker open over the profile-editor panel, which no longer blocks the screen
-    // (ADR-097 §9), so they close first. Neither can open over the editor's crop dialog or photo menu. Neither is open
-    // with the settings popover either: it takes the menu's place, and opening it closes the picker (ADR-092 §3).
+    // The profile menu and the chapter picker are never open with the settings or profile-editor popover: those take the
+    // menu's place, trap focus, close on a press outside, and close the picker when they open (ADR-092 §3, ADR-105 §5).
     if (window.closeProfileMenu?.()) return;
     if (document.querySelector(".chapter-popover:not([hidden])")) { window.closeChapterPopover?.(); return; }
-    // The 글자 panel (ADR-101 §6). On the large layout a popover hanging over any open right panel (the settings, the
-    // profile editor, the bookmark list, the citations, the propers), so it closes before them; those panels' own Escape
+    // The 글자 panel (ADR-101 §6). On the large layout a popover hanging over any open right panel (the bookmark list,
+    // the citations, the propers), so it closes before them; those panels' own Escape
     // handlers let this key pass while it is open (`typePopoverOpen`); one that listens after this one finds it closed
     // already, so this one stops the key here. The profile menu and the chapter picker above close it.
     if (window.closeTypePanel?.()) { e.stopImmediatePropagation(); return; }

@@ -136,8 +136,8 @@ onProfileChange(refreshProfile);
 
 /**
  * A menu item that opens a screen (ADR-092 §3, #1053): on the phone the screen at `path`, entered with the mark its ‹
- * button goes back by (`enterScreen`); on the large layout the right panel `openPanel` opens. A new menu item is wired
- * with this, and its screen's title bar gets `makeBackButton(path)`.
+ * button goes back by (`enterScreen`); on the large layout the popover `openPanel` opens in the menu's place. A new menu
+ * item is wired with this, and its screen's title bar gets `makeBackButton(path)`.
  * @param {HTMLElement} link  the item, an `<a href={path}>`
  * @param {string} path
  * @param {(byKeyboard: boolean) => void} openPanel
@@ -153,7 +153,8 @@ function wireMenuScreen(link, path, openPanel) {
 }
 
 /**
- * The profile editor's entry (ADR-094 §4): the `/profile` screen on the phone, the right panel on the large layout.
+ * The profile editor's entry (ADR-094 §4): the `/profile` screen on the phone, a popover in the menu's place on the large
+ * layout (ADR-105 §5).
  * @param {HTMLElement} link
  */
 function wireProfileEdit(link) {
@@ -216,7 +217,7 @@ function fillMenu(panel) {
 
   const settings = el("a", { className: "profile-menu-item", href: "/settings" },
     strokeIcon(GEAR_PATHS, "profile-menu-icon"), el("span", { className: "profile-menu-label" }, "설정"));
-  // 큰 화면의 설정은 떠 있는 오른쪽 패널이다(ADR-092 §3, ADR-097 §3). 휴대폰은 설정 화면으로 가고, 화면을 옮기는 route()가 메뉴를 닫는다.
+  // 큰 화면의 설정은 메뉴 자리의 팝오버다(ADR-092 §3). 휴대폰은 설정 화면으로 가고, 화면을 옮기는 route()가 메뉴를 닫는다.
   // 메뉴에서 들어왔다는 표시를 방문 기록에 남겨 그 화면의 ‹ 단추가 메뉴가 열린 홈으로 돌아온다(`enterScreen`, #1053)
   wireMenuScreen(settings, "/settings", (byKeyboard) => window.openSettings?.(byKeyboard));
   panel.appendChild(el("div", { className: "profile-menu-items" }, ...(editRow ? [editRow] : []), settings));
@@ -279,10 +280,8 @@ function positionMenu() {
  */
 function openProfileMenu(trigger, byKeyboard) {
   if (!_panel || !_overlay) return;
-  // The profile-editor panel stays open under the menu (ADR-097 §9): beside or over a usable screen it does not close on
-  // a press outside, and a covering editor leaves no button to press. The menu's 「프로필 편집」 swaps the panel (one
-  // right panel at a time); its 「설정」 turns into the settings popover in the menu's place (ADR-092 §3). A press on
-  // this button closes an open settings popover first (a press outside it).
+  // The menu's 「프로필 편집」 and 「설정」 turn into the profile-editor and settings popovers in the menu's place (ADR-105
+  // §5, ADR-092 §3). A press on this button closes an open popover first (a press outside it).
   _trigger = trigger;
   _openScrollY = window.scrollY;
   fillMenu(_panel);
