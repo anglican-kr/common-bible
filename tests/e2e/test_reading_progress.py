@@ -227,6 +227,10 @@ def test_쓸어내렸다가_되올린_장은_세지_않는다(any_context):
         page.clock.run_for(1_000)
         if not page.evaluate(SCROLL_BY, -step):
             break
+    # 장의 처음에 오면 작은 화면의 오디오 바가 다음 프레임에 펴지고, 그 움직임은 실제 시간으로 흐른다. 펴지기를 기다리지 않으면 1초마다
+    # 재는 동안 바의 자리가 바뀌어, 마지막에 센 보이는 줄의 수와 그동안 읽힌 줄의 수가 부하에 따라 달라졌다(이슈 #1063, 9 <= 8)
+    page.clock.run_for(100)
+    _settle(page)
     page.clock.run_for(20_000)   # 장의 처음으로 돌아와 기다린다
     seen_now = page.evaluate(SEEN_COUNT)
     _go(page, "/gen/2")
