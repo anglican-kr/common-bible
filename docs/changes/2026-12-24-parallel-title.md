@@ -1,7 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/parallel-title-1170
-pr:
+pr: 1174
 title: "feat: 병행 본문 ※에서 연 시트와 패널의 제목을 「병행 본문」으로"
 ---
 
