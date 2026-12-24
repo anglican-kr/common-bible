@@ -31,8 +31,8 @@ title: "feat: 큰 화면의 장 고르기를 제목 아래의 팝오버로"
 
 ## 검증
 
-- 유닛 `node --test tests/unit/*.test.js`: 3,493개 통과. `npx tsc -p tsconfig.json --noEmit` 통과.
-- e2e(작업 폴더의 사본, 포트 8401): `test_chapter_title.py`, `test_dock_sides.py`, `test_side_panel.py`, `test_fonts.py` 156개 통과, 1개 건너뜀(왼쪽 자리가 없는 1000px 창). 고친 시험이 있는 다른 파일의 관련 시험(`test_navigation.py`, `test_season_background.py`, `test_audio_large_player.py`, `test_settings_popover.py`, 달력과 전례독서의 날짜 고르기, `test_top_bar.py`, `test_liturgical_render.py`, `test_auto_update.py`의 장 고르기 시험 33개)도 통과했다. 그 묶음의 첫 실행에서 `test_prologue_title_opens_the_chapter_picker`(휴대폰) 하나가 한 번 실패했고, 다시 다섯 번 돌려 모두 통과했다.
+- 유닛 `node --test tests/unit/*.test.js`: 3,500개 통과. `npx tsc -p tsconfig.json --noEmit` 통과.
+- e2e(작업 폴더의 사본, 포트 8401): `test_chapter_title.py`, `test_dock_sides.py`, `test_side_panel.py`, `test_fonts.py` 156개 통과, 1개 건너뜀(왼쪽 자리가 없는 1000px 창). 마지막 실행에서 `test_dock_sides.py`의 「창이 좁아지면 포커스가 든 패널이 남는다」(북마크와 인용된 구절)가 한 번 실패했다. 창을 줄이고 30ms 뒤 나가는 패널의 상자를 재는데, 상자가 나가는 움직임과 함께 옮겨 가 첫 프레임이 언제 오느냐에 따라 1-2px 모자랐다(이 브랜치에서 여섯 번에 한 번, 바꾸기 전 빌드에서 다섯 번 모두 통과). 상자 대신 패널을 고정한 자리(계산된 `left`, `right`)를 비교하게 고쳤고 여덟 번 모두 통과했다. 리뷰 서브에이전트도 같은 실패를 부하 아래에서 한 번 보았다. 고친 시험이 있는 다른 파일의 관련 시험(`test_navigation.py`, `test_season_background.py`, `test_audio_large_player.py`, `test_settings_popover.py`, 달력과 전례독서의 날짜 고르기, `test_top_bar.py`, `test_liturgical_render.py`, `test_auto_update.py`의 장 고르기 시험 33개)도 통과했다. 그 묶음의 첫 실행에서 `test_prologue_title_opens_the_chapter_picker`(휴대폰) 하나가 한 번 실패했고, 다시 다섯 번 돌려 모두 통과했다.
 - 새 시험: 폭마다의 자리(820, 1180, 1280, 1440px: 제목 단추 아래 8px, 가운데, 창 안, 10칸, 맨 위, 밀지 않음), 좌우 패널(두 열의 세 경우와 떠 있는 패널, 왼쪽에 둔 북마크)과 붙인 플레이어가 열린 때, 시편 150편과 책 75칸의 스크롤, 가장 큰 글자, 장을 고르면 다음 프레임에 이미 숨고 초점이 새 제목 단추로 감(마우스, 키보드), 책을 고르면 남음, 바깥 누르기(글과 단추), Esc, 제목 단추와 장 단추로 닫기, 태블릿의 북마크 팝오버와 글자 팝오버와 함께 열리지 않음, 화면 읽기 프로그램의 이름(`region`, 「장 선택」, 「책 선택」, 「편 선택」, `aria-expanded`), 「/」와 「?」로 닫힘.
 - 그림: `common-bible-newdesign/chapter-picker-float.png`(고치기 전과 뒤: 1920px 왼쪽 북마크를 연 채, 1440px, 1180px, 820px의 장의 격자와 책의 격자, 시편 150편. 폭과 머리 모양의 세 안).
 
