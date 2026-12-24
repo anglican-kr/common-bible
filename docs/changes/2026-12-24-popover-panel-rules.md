@@ -1,7 +1,7 @@
 ---
 date: 2026-12-24
 branch: docs/popover-rules-1147
-pr:
+pr: 1152
 title: "docs: 큰 화면의 팝오버와 패널 규칙(ADR-105)과 점검표"
 ---
 
