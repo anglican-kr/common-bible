@@ -10,6 +10,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { loadStoreV2 } from "./harness.js";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/app/reading-progress.js"), "utf8");
 
@@ -22,29 +24,37 @@ function extractBlock(name, source) {
   return source.slice(startIdx, endIdx + end.length);
 }
 
-const ctx = { Object, Array, Number, String, Math, Infinity, console };
-vm.createContext(ctx);
-vm.runInContext(
-  `${extractBlock("READING_CALC", SOURCE)}
-   this.fns = { chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, readingPlace, readingHref, bookListHref,
-     addChapterRead, setPartial, partialSeconds, addReadLog, placeRecord };`,
-  ctx,
-  { filename: "reading-progress.js" },
-);
-const { chapterCount, bookRounds, readThroughs, cheerLines, cheerMessage, readingPlace, readingHref, bookListHref, addChapterRead,
-  setPartial, partialSeconds, addReadLog, placeRecord } = ctx.fns;
+// A fresh sandbox per call: the block keeps the unit counts it learned (rememberUnitCount) in module state.
+function loadCalc() {
+  const c = { Object, Array, Number, String, Math, Infinity, Map, Set, console };
+  vm.createContext(c);
+  vm.runInContext(
+    `${extractBlock("READING_CALC", SOURCE)}
+     this.fns = { chapterCount, unitReadCounts, rememberUnitCount, parseUnitEntry, bookRounds, readThroughs, cheerLines,
+       cheerMessage, readingPlace, readingHref, bookListHref, addChapterRead, addUnitReads, removeUnitReads, partialCompletes,
+       formatUnitRanges, setPartial, partialSeconds, addReadLog, placeRecord };`,
+    c,
+    { filename: "reading-progress.js" },
+  );
+  return c.fns;
+}
+const { chapterCount, unitReadCounts, parseUnitEntry, bookRounds, readThroughs, cheerLines, cheerMessage, readingPlace,
+  readingHref, bookListHref, addChapterRead, addUnitReads, removeUnitReads, partialCompletes, formatUnitRanges, setPartial,
+  partialSeconds, addReadLog, placeRecord } = loadCalc();
 
 // The tracker's pure timing rules (설계 reading-progress §5) run in their own sandbox: the block takes measurements
 // only, no DOM.
-const timingCtx = { Math, Number, Array, Infinity };
+const timingCtx = { Math, Number, Array, String, Infinity };
 vm.createContext(timingCtx);
 vm.runInContext(
   `${extractBlock("READING_TIMING", SOURCE)}
-   this.fns = { isSeen, addSeenTime, readPrefix, initialTimes, seenNeeds, visitPrefix, tickTime, wholeSeconds, SEEN_MS };`,
+   this.fns = { isSeen, tickTime, wholeSeconds, lineNeed, allotReading, linesRead, initialFilled, leadingCount, unitsRead,
+     READ_RATE, VISIT_MIN_MS };`,
   timingCtx,
   { filename: "reading-progress.js" },
 );
-const { isSeen, addSeenTime, readPrefix, initialTimes, seenNeeds, visitPrefix, tickTime, wholeSeconds, SEEN_MS } = timingCtx.fns;
+const { isSeen, tickTime, wholeSeconds, lineNeed, allotReading, linesRead, initialFilled, leadingCount, unitsRead, READ_RATE,
+  VISIT_MIN_MS } = timingCtx.fns;
 
 const heardCtx = { Math, Number, Array, Object, Infinity };
 vm.createContext(heardCtx);
@@ -110,6 +120,12 @@ test("읽던 위치의 절은 그 장의 멈춘 기록이 이번 회차의 것�
   assert.equal(readingPlace(mk({ 1: { r: 0, n: 4, v: 0 } }), gen).verse, null);
   const r3 = rec([1, 1, 0, 1, 0], { partial: { gen: { 3: { r: 0, n: 4, v: 7 } } } });
   assert.deepEqual(plain(readingPlace(r3, gen)), { chapter: 3, verse: 7, rounds: 0, started: true });
+});
+
+test("장의 가운데만 읽은 기록(verses)만 있어도 읽기 시작한 것이다", () => {
+  assert.equal(readingPlace({ verses: { A: { gen: { 2: [31, 0, 20, 25, 1] } } } }, gen).started, true);
+  assert.equal(readingPlace({ verses: { A: { gen: { 2: [31, 0, 25, 20, 1] } } } }, gen).started, false, "어긋난 값은 기록이 아니다");
+  assert.equal(readingPlace({ verses: { A: { gen: { 9: [31, 0, 20, 25, 1] } } } }, gen).started, false, "책의 장 밖");
 });
 
 test("멈춘 기록만 있어도 읽기 시작한 것이고, 책의 장 밖의 기록은 세지 않는다", () => {
@@ -205,29 +221,39 @@ test("멈춘 기록의 걸린 시간은 이번 회차의 기록에서만 읽고,
   assert.equal(partialSeconds({}, "gen", 2), 0);
 });
 
-test("장을 셀 때 센 시각과 걸린 시간을 한 건 남기고, 오디오로 센 건은 끝에 1을 단다", () => {
+test("읽은 때의 새 건: 시각, 책, 장, 걸린 시간, 곳, 새로 다 읽은 단위의 구간, 장의 단위 수(ADR-078 §4)", () => {
   const r = {};
-  addReadLog(r, "gen", 3, 1796461200, 312, false);
-  addReadLog(r, "gen", 4, 1796461500, 95, true);
-  assert.deepEqual(plain(r.log), [[1796461200, "gen", 3, 312], [1796461500, "gen", 4, 95, 1]]);
+  addReadLog(r, "matt", 5, 1796461200, 312, 0, "0-11", 48);
+  addReadLog(r, "matt", 6, 1796461500, 95, 1, "0-33", 34);
+  assert.deepEqual(plain(r.log), [[1796461200, "matt", 5, 312, 0, "0-11", 48], [1796461500, "matt", 6, 95, 1, "0-33", 34]]);
   assert.equal(Object.hasOwn(r, "log"), true);
+});
+
+test("구간이나 단위 수가 없으면 옛 건이다: 화면은 값 넷, 오디오는 끝에 1", () => {
+  const r = {};
+  addReadLog(r, "gen", 3, 1796461200, 312, 0);
+  addReadLog(r, "gen", 4, 1796461500, 95, 1);
+  addReadLog(r, "gen", 5, 1796461600, 9, 0, "", 31);
+  addReadLog(r, "gen", 6, 1796461700, 9, 0, "0-1", 0);
+  assert.deepEqual(plain(r.log), [[1796461200, "gen", 3, 312], [1796461500, "gen", 4, 95, 1], [1796461600, "gen", 5, 9],
+    [1796461700, "gen", 6, 9]]);
 });
 
 test("addReadLog returns the entry it added, and null when it adds none", () => {
   const r = {};
-  assert.deepEqual(plain(addReadLog(r, "gen", 3, 1796461200, 312, false)), [1796461200, "gen", 3, 312], "화면으로 센 건을 돌려준다");
-  assert.deepEqual(plain(addReadLog(r, "gen", 4, 1796461500, 95, true)), [1796461500, "gen", 4, 95, 1], "오디오로 센 건은 끝에 1이 있다");
-  assert.equal(addReadLog(r, "gen", 1, NaN, 10, false), null, "어긋난 시각이면 null이다");
+  assert.deepEqual(plain(addReadLog(r, "gen", 3, 1796461200, 312, 0, "0-30", 31)), [1796461200, "gen", 3, 312, 0, "0-30", 31]);
+  assert.deepEqual(plain(addReadLog(r, "gen", 4, 1796461500, 95, 1)), [1796461500, "gen", 4, 95, 1], "오디오로 센 옛 건은 끝에 1이 있다");
+  assert.equal(addReadLog(r, "gen", 1, NaN, 10, 0), null, "어긋난 시각이면 null이다");
   assert.equal(r.log.length, 2);
 });
 
 test("읽은 때의 기록: 어긋난 걸린 시간은 0으로 적고, 어긋난 시각이면 건을 남기지 않으며, 배열이 아닌 log는 새로 만든다", () => {
   const r = { log: "x" };
-  addReadLog(r, "gen", 1, 100, NaN, false);
-  addReadLog(r, "gen", 1, 101, -5, false);
-  addReadLog(r, "gen", 1, 102, 7.6, false);
+  addReadLog(r, "gen", 1, 100, NaN, 0);
+  addReadLog(r, "gen", 1, 101, -5, 0);
+  addReadLog(r, "gen", 1, 102, 7.6, 0);
   assert.deepEqual(plain(r.log), [[100, "gen", 1, 0], [101, "gen", 1, 0], [102, "gen", 1, 8]]);
-  for (const bad of [NaN, -1, 1.5, "100", undefined]) addReadLog(r, "gen", 1, bad, 10, false);
+  for (const bad of [NaN, -1, 1.5, "100", undefined]) addReadLog(r, "gen", 1, bad, 10, 0);
   assert.equal(r.log.length, 3);
 });
 
@@ -282,87 +308,6 @@ test("보였다고 치는 요소의 경계: 꼭 절반이면 보인 것이고, �
   assert.equal(isSeen(200, 700, 300, 700), true);  // 보이는 자리(400)의 절반 이상(400)을 덮는다
 });
 
-test("한 번에 더하는 시간은 2초까지다", () => {
-  const t = [0, 0]; addSeenTime(t, [true, false], 60000); assert.deepEqual(plain(t), [2000, 0]);
-});
-
-test("보인 요소에만 흐른 시간을 더하고, 음수나 숫자가 아닌 시간은 0이다", () => {
-  const t = [500, 0, 100];
-  addSeenTime(t, [true, true, false], 1000);
-  assert.deepEqual(plain(t), [1500, 1000, 100]);
-  addSeenTime(t, [true, true, true], -3000);
-  addSeenTime(t, [true, true, true], NaN);
-  assert.deepEqual(plain(t), [1500, 1000, 100]);
-});
-
-test("앞에서부터 이어서 10초를 넘긴 요소만 센다", () => {
-  assert.equal(readPrefix([10000, 11000, 3000, 20000]), 2);
-  assert.equal(readPrefix([]), 0);
-  assert.equal(readPrefix([9999]), 0);
-  assert.equal(readPrefix([3000, 3000], 2000), 2);
-  assert.equal(SEEN_MS, 10000);
-});
-
-test("모든 요소가 10초를 넘으면 다 읽은 것이다", () => {
-  const t = [0, 0];
-  for (let i = 0; i < 4; i++) addSeenTime(t, [true, true], 2000);
-  addSeenTime(t, [true, true], 1000);
-  assert.equal(readPrefix(t) === t.length, false);   // 9초
-  addSeenTime(t, [true, true], 1000);
-  assert.equal(readPrefix(t) === t.length, true);    // 10초
-});
-
-test("이어 읽기: 멈춘 기록의 앞 n개는 이미 10초를 넘긴 것으로 두되, 마지막 요소는 이 방문에서 재야 한다", () => {
-  assert.deepEqual(plain(initialTimes(4, 2)), [SEEN_MS, SEEN_MS, 0, 0]);
-  assert.deepEqual(plain(initialTimes(3, 0)), [0, 0, 0]);
-  assert.deepEqual(plain(initialTimes(3, 9)), [SEEN_MS, SEEN_MS, 0]);   // 지금 데이터보다 긴 기록
-  assert.deepEqual(plain(initialTimes(0, 2)), []);
-  assert.equal(readPrefix(initialTimes(4, 2)), 2);
-});
-
-// ── 장을 연 때 보이던 요소의 채울 시간(ADR-069 §1) ──
-
-test("장을 연 때 보이던 요소의 채울 시간은 본문 자리의 위 끝에서 요소 가운데까지의 거리에 비례한다", () => {
-  // 본문 자리 100-900(높이 800). 가운데가 180(10분의 1), 500(절반), 900(맨 아래)인 요소
-  const needs = seenNeeds([[160, 200], [480, 520], [880, 920]], 100, 900);
-  assert.deepEqual(plain(needs), [1000, 5000, 10000]);
-});
-
-test("장을 연 때 보이지 않던 요소의 채울 시간은 10초다: 본문 자리 아래, 위, 상자가 없는 요소", () => {
-  assert.deepEqual(plain(seenNeeds([[950, 990], [20, 60], [0, 0], [NaN, 40]], 100, 900)), [10000, 10000, 10000, 10000]);
-  assert.deepEqual(plain(seenNeeds([[160, 200]], 500, 500)), [10000]);   // 본문 자리가 없다
-});
-
-test("본문 자리의 위 끝에 걸친 요소도 한 번은 재어져야 한다: 채울 시간은 0이 되지 않는다", () => {
-  const [need] = seenNeeds([[80, 120]], 100, 900);   // 가운데가 위 끝이다
-  assert.equal(need > 0, true);
-  assert.equal(readPrefix([0], [need]), 0);
-  assert.equal(readPrefix([1000], [need]), 1);
-});
-
-test("화면보다 긴 요소의 채울 시간은 10초를 넘지 않는다", () => {
-  assert.deepEqual(plain(seenNeeds([[50, 2000]], 100, 900)), [10000]);
-});
-
-test("본문 자리의 절반보다 길고 자리보다 짧은 요소의 채울 시간은 가운데까지의 거리를 쓴다", () => {
-  // 본문 자리 0-800. 요소 100-700(높이 600)은 절반(300)이 보이는 동안, 곧 400px을 올라가는 동안 보인다
-  assert.deepEqual(plain(seenNeeds([[100, 700]], 0, 800)), [5000]);
-  assert.equal(isSeen(100 - 400, 700 - 400, 0, 800), true);
-  assert.equal(isSeen(100 - 401, 700 - 401, 0, 800), false);
-});
-
-test("본문 자리보다 긴 요소의 채울 시간은 아래 끝이 자리의 가운데에 올 때까지의 거리에 비례한다", () => {
-  // 본문 자리 0-800. 요소 -500-900은 아래 끝이 400(자리의 절반)에 올 때까지 500px을 올라가는 동안 보인다
-  assert.deepEqual(plain(seenNeeds([[-500, 900]], 0, 800)), [6250]);
-  assert.equal(isSeen(-500 - 500, 900 - 500, 0, 800), true);
-  assert.equal(isSeen(-500 - 501, 900 - 501, 0, 800), false);
-});
-
-test("요소마다 채울 시간이 다르면 앞에서부터 제 시간을 넘긴 요소만 센다", () => {
-  assert.equal(readPrefix([2000, 5000, 5000, 20000], [1000, 4000, 7500, 10000]), 2);
-  assert.equal(readPrefix([1000, 20000], [1500, 10000]), 0);
-});
-
 test("한 번의 측정이 더하는 시간: 흐른 시간이고, 2초까지이며, 음수나 숫자가 아니면 0이다", () => {
   assert.equal(tickTime(1000), 1000);
   assert.equal(tickTime(60000), 2000);
@@ -370,40 +315,412 @@ test("한 번의 측정이 더하는 시간: 흐른 시간이고, 2초까지이�
   assert.equal(tickTime(NaN), 0);
 });
 
-test("장을 연 뒤 화면이 보인 시간이 10초가 되기 전에는 읽은 요소가 없다", () => {
-  const times = [6000, 6000, 6000], needs = [1000, 4000, 10000];
-  assert.equal(visitPrefix(times, needs, 9999), 0);
-  assert.equal(visitPrefix(times, needs, 10000), 2);
-  assert.equal(visitPrefix([10000, 10000], [1000, 10000], 0), 0);   // 이어 읽는 장도 10초 전에는 세지 않는다
+// ── 읽었는지 재는 규칙(ADR-078 §2, 설계 verse-reading-progress §5) ──
+
+test("기준 속도는 초당 33음절이고, 방문이 3초가 되기 전에는 기록하지 않는다", () => {
+  assert.equal(READ_RATE, 33);
+  assert.equal(VISIT_MIN_MS, 3000);
 });
 
-test("읽으며 조금씩 올리는 사람: 1초에 10px씩 올리면 10초 뒤 첫 화면의 요소가 읽은 요소다", () => {
-  // 작은 화면의 창세기 1장: 본문 자리 60-780, 절 높이 62, 1절의 위가 97
-  const boxes = Array.from({ length: 30 }, (_, i) => [97 + i * 62, 159 + i * 62]);
-  const needs = seenNeeds(boxes, 60, 780);
-  const times = boxes.map(() => 0);
-  let shown = 0;
-  for (let s = 1; s <= 10; s++) {
-    const seen = boxes.map(([top, bottom]) => isSeen(top - s * 10, bottom - s * 10, 60, 780));
-    addSeenTime(times, seen, 1000);
-    shown += 1000;
-  }
-  assert.equal(times[0] < SEEN_MS, true);            // 1절은 6초만 보였다
-  assert.equal(visitPrefix(times, needs, shown) >= 9, true);
+test("줄마다 필요한 몫은 한글 음절 수이고, 한글이 없는 줄은 1이다", () => {
+  assert.equal(lineNeed("¶ 한처음에 하느님께서 하늘과 땅을 지어내셨다."), 19);
+  assert.equal(lineNeed("(24) Amen."), 1);
+  assert.equal(lineNeed(""), 1);
+  assert.equal(lineNeed("ABC 가나"), 2);
+  assert.equal(lineNeed(undefined), 1);
 });
 
-test("한 번에 쓸어내리는 사람: 1초에 한 화면씩 내리면 그 뒤 17초를 기다려도 읽은 요소가 없다", () => {
-  const boxes = Array.from({ length: 30 }, (_, i) => [97 + i * 62, 159 + i * 62]);
-  const needs = seenNeeds(boxes, 60, 780);
-  const times = boxes.map(() => 0);
-  let shown = 0, y = 0;
-  for (let s = 1; s <= 20; s++) {
-    if (s <= 3) y = s * 576;   // 본문 자리의 80%씩 세 번
-    const seen = boxes.map(([top, bottom]) => isSeen(top - y, bottom - y, 60, 780));
-    addSeenTime(times, seen, 1000);
-    shown += 1000;
+test("1초마다 33음절을 보이는 줄에 위에서부터 나눠 주고 남은 것은 버린다", () => {
+  const needs = [20, 20, 20];
+  const filled = [0, 0, 0];
+  allotReading(filled, needs, [true, true, true], 1000);
+  assert.deepEqual(plain(filled), [20000, 13000, 0]);
+  allotReading(filled, needs, [true, true, true], 1000);
+  assert.deepEqual(plain(filled), [20000, 20000, 20000]);   // 둘째 줄이 7, 셋째 줄이 20을 받고 6이 남아 버린다
+  // 다 채운 줄은 더 받지 않고, 남은 몫은 다음 측정으로 넘어가지 않는다
+  const one = [0];
+  allotReading(one, [5], [true], 1000);
+  allotReading(one, [5], [true], 1000);
+  assert.deepEqual(plain(one), [5000]);
+});
+
+test("보이지 않는 줄은 받지 않고, 함께 보이는 줄에 같은 시간을 겹쳐 주지 않는다", () => {
+  const filled = [0, 0, 0];
+  allotReading(filled, [10, 10, 10], [false, true, true], 1000);
+  assert.deepEqual(plain(filled), [0, 10000, 10000]);
+  // 짧은 줄 스무 개가 보이는 화면도 33음절씩만 읽는다(ADR-078 「검토한 대안」)
+  const many = new Array(20).fill(0);
+  allotReading(many, new Array(20).fill(10), new Array(20).fill(true), 1000);
+  assert.equal(linesRead(many, new Array(20).fill(10)).filter(Boolean).length, 3);
+});
+
+test("350음절이 보이는 화면은 10.6초쯤 걸린다: 10초로는 모자라고 11초면 다 읽는다", () => {
+  const needs = new Array(35).fill(10);
+  const filled = new Array(35).fill(0);
+  const seen = new Array(35).fill(true);
+  for (let s = 0; s < 10; s++) allotReading(filled, needs, seen, 1000);
+  assert.equal(linesRead(filled, needs).every(Boolean), false);
+  allotReading(filled, needs, seen, 1000);
+  assert.equal(linesRead(filled, needs).every(Boolean), true);
+});
+
+test("한 번의 측정은 2초까지만 더하고, 음수나 숫자가 아닌 시간은 아무것도 더하지 않는다", () => {
+  const filled = [0, 0];
+  allotReading(filled, [100, 100], [true, true], 60000);
+  assert.deepEqual(plain(filled), [66000, 0]);
+  allotReading(filled, [100, 100], [true, true], -1000);
+  allotReading(filled, [100, 100], [true, true], NaN);
+  assert.deepEqual(plain(filled), [66000, 0]);
+  // 1밀리초 단위의 시간도 정수로 나눈다
+  const f = [0];
+  allotReading(f, [100], [true], 1003.7);
+  assert.equal(f[0], Math.floor(1003.7 * 33));
+});
+
+test("이어 읽기: 멈춘 기록의 앞 n줄은 이미 읽은 것으로 두되, 마지막 줄은 이 방문에서 재야 한다", () => {
+  assert.deepEqual(plain(initialFilled([3, 4, 5], 2)), [3000, 4000, 0]);
+  assert.deepEqual(plain(initialFilled([3, 4, 5], 9)), [3000, 4000, 0]);
+  assert.deepEqual(plain(initialFilled([3, 4, 5], 0)), [0, 0, 0]);
+  assert.deepEqual(plain(initialFilled([], 3)), []);
+  assert.equal(leadingCount(linesRead(initialFilled([3, 4, 5], 2), [3, 4, 5])), 2);
+});
+
+test("앞에서부터 이어서 참인 수", () => {
+  assert.equal(leadingCount([true, true, false, true]), 2);
+  assert.equal(leadingCount([]), 0);
+  assert.equal(leadingCount([false]), 0);
+});
+
+test("단위는 그 단위의 줄이 모두 읽혔을 때 읽은 것이다: 운문의 여러 줄, 단위가 없는 줄, 줄이 없는 단위", () => {
+  // 단위 0은 두 줄(운문), 단위 1은 한 줄, 단위 2는 줄이 없다. 넷째 줄은 이 장의 단위가 아니다
+  const unitOf = [0, 0, 1, -1];
+  assert.deepEqual(plain(unitsRead([true, false, true, false], unitOf, 3)), [false, true, false]);
+  assert.deepEqual(plain(unitsRead([true, true, true, false], unitOf, 3)), [true, true, false]);
+  assert.deepEqual(plain(unitsRead([true, true, true, true], [0, 0, 9, 1.5], 2)), [true, false]);
+});
+
+test("빨리 넘기면 화면마다 아래쪽 줄이 빠진다: 48절의 장을 화면(350음절)마다 머물며 초당 11, 22, 30음절은 다 읽고 36, 50음절은 못 읽는다", () => {
+  // 절의 길이는 공동번역 본문의 분포(중간값 43음절, 5% 20, 95% 86, 설계 §12)를 따르는 정해진 수열이다. 공개 CI는 데이터를 받지
+  // 않으므로(tests/README.md §1) 실제 장은 e2e의 속도 시험이 본다
+  const needs = Array.from({ length: 48 }, (_, i) => 20 + ((i * 37 + 11) % 67));
+  // 화면: 앞에서부터 350음절을 넘지 않게 담은 줄들. 다음 화면은 그다음 줄에서 시작한다
+  const screens = [];
+  for (let a = 0; a < needs.length;) {
+    let b = a, sum = 0;
+    while (b < needs.length && (b === a || sum + needs[b] <= 350)) sum += needs[b++];
+    screens.push([a, b, sum]);
+    a = b;
   }
-  assert.equal(visitPrefix(times, needs, shown), 0);
+  const run = (speed) => {
+    const filled = needs.map(() => 0);
+    for (const [a, b, sum] of screens) {
+      const seen = needs.map((_, i) => i >= a && i < b);
+      for (let s = 0; s < Math.ceil(sum / speed); s++) allotReading(filled, needs, seen, 1000);
+    }
+    return linesRead(filled, needs);
+  };
+  for (const speed of [11, 22, 30]) assert.equal(run(speed).every(Boolean), true, String(speed));
+  for (const speed of [36, 50]) {
+    const read = run(speed);
+    assert.equal(read.every(Boolean), false, String(speed));
+    // 빠진 줄은 그 화면의 아래쪽이다: 화면마다 읽은 줄이 앞에서부터 이어지고 그 뒤는 모두 빠진다
+    for (const [a, b] of screens) {
+      const part = read.slice(a, b);
+      assert.equal(part.slice(leadingCount(part)).some(Boolean), false, `${speed} ${a}-${b}`);
+    }
+    assert.equal(read[0], true, "첫 화면의 첫 줄은 읽었다");
+  }
+});
+
+// ── 절 단위의 기록(ADR-078 §1, §3, 설계 verse-reading-progress §6) ──
+
+const matt = { id: "matt", name_ko: "마태오의 복음서", chapter_count: 28, division: "new_testament" };
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+
+test("verses 값의 형식: [n, c, 시작, 끝, k, …]이고, 어긋나면 없는 것이다", () => {
+  assert.deepEqual(plain(parseUnitEntry([48, 0, 0, 11, 1])), { n: 48, c: 0, ranges: [[0, 11, 1]] });
+  assert.deepEqual(plain(parseUnitEntry([10, 2, 0, 1, 1, 3, 3, 2])), { n: 10, c: 2, ranges: [[0, 1, 1], [3, 3, 2]] });
+  const bad = [
+    undefined, null, "x", {}, [], [10, 0], [10, 0, 0, 1], [10, 0, 0, 1, 1, 2],   // 길이
+    [0, 0, 0, 0, 1], [4097, 0, 0, 0, 1], [1.5, 0, 0, 0, 1], [10, -1, 0, 0, 1], [10, 0.5, 0, 0, 1], [10, 2 ** 21, 0, 0, 1],
+    [10, 0, 0, 1, 0], [10, 0, 0, 1, -1], [10, 0, 0, 1, 1.5], [10, 0, 0, 1, 2 ** 21],   // k
+    [10, 0, 3, 2, 1], [10, 0, 0, 10, 1], [10, 0, -1, 2, 1], [10, 0, "0", 2, 1],          // 구간
+    [10, 0, 2, 4, 1, 4, 5, 1], [10, 0, 5, 6, 1, 1, 2, 1],                                  // 겹침, 차례
+  ];
+  for (const x of bad) assert.equal(parseUnitEntry(x), null, JSON.stringify(x));
+  // 같은 k로 맞닿은 구간은 쓸 때 합치지만, 읽을 때는 받는다
+  assert.notEqual(parseUnitEntry([10, 0, 0, 1, 1, 2, 3, 1]), null);
+});
+
+test("단위마다 읽은 횟수: 기기마다 장 횟수와 c + k 가운데 큰 값을 더한다", () => {
+  const r = {
+    counts: { A: { matt: [0, 0, 0, 0, 1] }, B: { matt: [0, 0, 0, 0, 0] } },
+    verses: { B: { matt: { 5: [6, 0, 0, 2, 1, 4, 4, 2] } } },
+  };
+  assert.deepEqual(plain(unitReadCounts(r, "matt", 5, 6)), [2, 2, 2, 1, 3, 1]);
+  assert.equal(chapterCount(r, "matt", 5, 6), 1);
+  // 장 횟수가 c보다 크면(같은 기기에서 옛 버전으로 장을 셌다) 큰 값이다
+  const old = { counts: { B: { matt: [0, 0, 0, 0, 2] } }, verses: { B: { matt: { 5: [6, 1, 0, 0, 2, 1, 1, 1] } } } };
+  assert.deepEqual(plain(unitReadCounts(old, "matt", 5, 6)), [3, 2, 2, 2, 2, 2]);
+  // verses에만 있는 기기도 센다
+  assert.deepEqual(plain(unitReadCounts({ verses: { C: { matt: { 5: [3, 0, 1, 1, 1] } } } }, "matt", 5, 3)), [0, 1, 0]);
+});
+
+test("단위 수가 지금 데이터와 다른 값과 어긋난 값은 더 읽은 횟수가 없는 것이고, 장 횟수는 그대로다", () => {
+  const r = { counts: { A: { matt: [0, 0, 0, 0, 1] } }, verses: { A: { matt: { 5: [47, 1, 0, 46, 1] } }, B: { matt: { 5: [48, 0, 0, 99, 1] } } } };
+  assert.deepEqual(plain(unitReadCounts(r, "matt", 5, 48)), new Array(48).fill(1));
+  assert.equal(chapterCount(r, "matt", 5, 48), 1);
+  assert.deepEqual(plain(unitReadCounts(r, "matt", 5, 0)), []);
+  assert.deepEqual(plain(unitReadCounts(r, "matt", 5, 1.5)), []);
+  // 내장 속성 이름의 기기, 책, 장은 읽지 않는다
+  const proto = JSON.parse('{"verses": {"__proto__": {"matt": {"5": [3, 0, 0, 2, 1]}}, "A": {"matt": {"__proto__": [3, 0, 0, 2, 1]}}}}');
+  assert.deepEqual(plain(unitReadCounts(proto, "matt", 5, 3)), [0, 0, 0]);
+});
+
+test("단위 수를 주지 않으면: 이번 실행에서 연 장의 수, 아니면 값에 적힌 n이 모두 같을 때 그 값, 다르면 장 횟수만", () => {
+  const fns = loadCalc();
+  const r = { counts: { A: { matt: [0, 0, 0, 0, 0] } }, verses: { A: { matt: { 5: [3, 0, 0, 1, 1] } }, B: { matt: { 5: [3, 0, 2, 2, 1] } } } };
+  assert.equal(fns.chapterCount(r, "matt", 5), 1, "적힌 n 3으로 센다: 두 기기가 장을 나눠 읽었다");
+  const differ = { verses: { A: { matt: { 5: [3, 0, 0, 2, 1] } }, B: { matt: { 5: [4, 0, 0, 3, 1] } } } };
+  assert.equal(fns.chapterCount(differ, "matt", 5), 0, "적힌 n이 다르면 더 읽은 횟수를 모두 없는 것으로 본다");
+  fns.rememberUnitCount("matt", 5, 4);
+  assert.equal(fns.chapterCount(differ, "matt", 5), 1, "연 장의 단위 수 4와 맞는 B의 값으로 센다");
+  assert.equal(fns.chapterCount(r, "matt", 5), 0, "연 장의 단위 수와 다른 값은 세지 않는다");
+  assert.equal(fns.chapterCount({ counts: { A: { matt: [0, 0, 0, 0, 2] } } }, "matt", 5), 2);
+});
+
+test("멈춘 기록의 u는 이번 회차의 것이고 단위 수보다 작을 때만 단위마다의 횟수에 1을 더한다", () => {
+  const mk = (p, extra = {}) => ({ counts: { A: { matt: [0, 0, 0, 0, 0] } }, partial: { matt: { 5: p } }, ...extra });
+  assert.deepEqual(plain(unitReadCounts(mk({ r: 0, n: 4, v: 3, u: 2 }), "matt", 5, 4)), [1, 1, 0, 0]);
+  assert.deepEqual(plain(unitReadCounts(mk({ r: 0, n: 4, v: 3 }), "matt", 5, 4)), [0, 0, 0, 0], "u가 없는 옛 기록");
+  assert.deepEqual(plain(unitReadCounts(mk({ r: 1, n: 4, v: 3, u: 2 }), "matt", 5, 4)), [0, 0, 0, 0], "지난 회차");
+  assert.deepEqual(plain(unitReadCounts(mk({ r: 0, n: 4, v: 3, u: 4 }), "matt", 5, 4)), [0, 0, 0, 0], "u가 단위 수 이상");
+  assert.deepEqual(plain(unitReadCounts(mk({ r: 0, n: 4, v: 3, u: 1.5 }), "matt", 5, 4)), [0, 0, 0, 0]);
+  // 멈춘 기록과 다른 기기의 더 읽은 횟수가 함께 장을 덮으면 장을 다 읽은 것이다. 회차는 멈춘 기록을 빼고 센다
+  const both = mk({ r: 0, n: 4, v: 3, u: 2 }, { verses: { B: { matt: { 5: [4, 0, 2, 3, 1] } } } });
+  assert.deepEqual(plain(unitReadCounts(both, "matt", 5, 4)), [1, 1, 1, 1]);
+  assert.equal(chapterCount(both, "matt", 5, 4), 1);
+});
+
+test("이 기기의 단위를 더하고, 모든 단위에 더 읽은 횟수가 있으면 장 횟수로 올린다", () => {
+  const r = {};
+  assert.equal(addUnitReads(r, "D", "matt", 5, 6, [0, 1, 2]), 0);
+  assert.deepEqual(plain(r), { counts: { D: { matt: [0, 0, 0, 0, 0] } }, verses: { D: { matt: { 5: [6, 0, 0, 2, 1] } } } });
+  addUnitReads(r, "D", "matt", 5, 6, [2, 3]);
+  assert.deepEqual(plain(r.verses.D.matt[5]), [6, 0, 0, 1, 1, 2, 2, 2, 3, 3, 1]);
+  r.partial = { matt: { 5: { r: 0, n: 2, v: 2 }, 6: { r: 0, n: 1, v: 1 } } };
+  assert.equal(addUnitReads(r, "D", "matt", 5, 6, [4, 5]), 1, "올렸다");
+  assert.deepEqual(plain(r.counts.D.matt), [0, 0, 0, 0, 1]);
+  assert.deepEqual(plain(r.verses.D.matt[5]), [6, 1, 2, 2, 1], "2절만 한 번 더 읽었다");
+  assert.deepEqual(plain(r.partial), { matt: { 6: { r: 0, n: 1, v: 1 } } }, "올리면 그 장의 멈춘 기록을 지운다");
+  assert.deepEqual(plain(unitReadCounts(r, "matt", 5, 6)), [1, 1, 2, 1, 1, 1]);
+  // 남은 더 읽은 횟수가 없으면 값을 지우고 빈 칸도 지운다
+  addUnitReads(r, "D", "matt", 5, 6, [0, 1, 3, 4, 5]);
+  assert.deepEqual(plain(r.counts.D.matt), [0, 0, 0, 0, 2]);
+  assert.equal(Object.hasOwn(r, "verses"), false);
+});
+
+test("단위를 더할 때: 단위 수가 다른 옛 값은 버리고, 범위 밖과 겹친 단위는 무시하고, 단위가 없으면 아무것도 바꾸지 않는다", () => {
+  const r = { verses: { D: { matt: { 5: [47, 0, 0, 46, 1] }, gen: { 1: [3, 0, 0, 0, 1] } } } };
+  addUnitReads(r, "D", "matt", 5, 48, [0, 0, 1, 48, -1, 1.5, "2"]);
+  assert.deepEqual(plain(r.verses.D.matt[5]), [48, 0, 0, 1, 1]);
+  const before = JSON.stringify(r);
+  assert.equal(addUnitReads(r, "D", "matt", 5, 48, []), 0);
+  assert.equal(addUnitReads(r, "D", "matt", 5, 48, [99]), 0);
+  assert.equal(addUnitReads(r, "D", "matt", 5, 0, [0]), 0);
+  assert.equal(JSON.stringify(r), before);
+  // 다른 기기의 값은 건드리지 않는다
+  const two = { verses: { E: { matt: { 5: [4, 0, 0, 3, 1] } } } };
+  addUnitReads(two, "D", "matt", 5, 4, [0, 1, 2, 3]);
+  assert.deepEqual(plain(two.verses), { E: { matt: { 5: [4, 0, 0, 3, 1] } } });
+  assert.deepEqual(plain(two.counts.D.matt), [0, 0, 0, 0, 1]);
+});
+
+test("이 기기의 값을 고칠 때 c를 지금의 장 횟수로 맞춘다(옛 버전으로 그 장을 센 경우)", () => {
+  // c 0으로 적은 뒤 옛 버전이 장 횟수를 1 올렸다: 0-1의 c + k = 1은 장 횟수 1에 들어가 더 읽은 횟수가 없다
+  const r = { counts: { D: { matt: [0, 0, 0, 0, 1] } }, verses: { D: { matt: { 5: [4, 0, 0, 1, 1, 2, 2, 3] } } } };
+  addUnitReads(r, "D", "matt", 5, 4, [3]);
+  assert.deepEqual(plain(r.verses.D.matt[5]), [4, 1, 2, 2, 2, 3, 3, 1]);
+  assert.deepEqual(plain(unitReadCounts(r, "matt", 5, 4)), [1, 1, 3, 2]);
+});
+
+test("장을 읽으면 이 기기의 값의 c도 올려 더 읽은 횟수를 그대로 둔다", () => {
+  const r = { counts: { D: { matt: [0, 0, 0, 0, 0] } }, verses: { D: { matt: { 5: [4, 0, 0, 1, 1] } } } };
+  addChapterRead(r, "D", "matt", 5);
+  assert.deepEqual(plain(r.verses.D.matt[5]), [4, 1, 0, 1, 1]);
+  assert.deepEqual(plain(unitReadCounts(r, "matt", 5, 4)), [2, 2, 1, 1]);
+  // 어긋난 값은 지운다
+  const bad = { verses: { D: { matt: { 5: [4, 0, 3, 1, 1] } } } };
+  addChapterRead(bad, "D", "matt", 5);
+  assert.equal(Object.hasOwn(bad, "verses"), false);
+});
+
+test("읽던 위치 (나): 마태오 4장까지 읽고 전례독서로 5:1-12와 6장 전체를 읽으면 5장 처음, 5장을 읽으면 7장이다(ADR-078 §3)", () => {
+  const fns = loadCalc();
+  const r = { counts: { D: { matt: [1, 1, 1, 1] } } };
+  fns.addUnitReads(r, "D", "matt", 5, 48, range(0, 11));
+  assert.equal(fns.addUnitReads(r, "D", "matt", 6, 34, range(0, 33)), 1, "6장 전체는 장 횟수가 된다");
+  assert.deepEqual(plain(fns.readingPlace(r, matt)), { chapter: 5, verse: null, rounds: 0, started: true });
+  assert.equal(fns.readingHref(r, matt), "/matt/5");
+  fns.addChapterRead(r, "D", "matt", 5);
+  assert.deepEqual(plain(fns.readingPlace(r, matt)), { chapter: 7, verse: null, rounds: 0, started: true });
+  // 5장의 1-12절은 두 번 읽었다
+  assert.deepEqual(plain(fns.unitReadCounts(r, "matt", 5, 48)), [...new Array(12).fill(2), ...new Array(36).fill(1)]);
+});
+
+test("읽던 위치 (나): 일부만 읽은 장은 처음부터 다시 연다", () => {
+  const fns = loadCalc();
+  const r = { counts: { D: { matt: [1, 1, 1, 1] } } };
+  fns.addUnitReads(r, "D", "matt", 5, 48, range(0, 46));
+  assert.equal(fns.readingHref(r, matt), "/matt/5");
+  assert.equal(fns.chapterCount(r, "matt", 5), 0);
+});
+
+test("멈춘 기록의 u를 적고, r은 멈춘 기록을 빼고 센 장의 회차다", () => {
+  const r = { counts: { A: { matt: [0, 0, 0, 0, 0] } }, verses: { B: { matt: { 5: [4, 0, 0, 3, 1] } } } };
+  setPartial(r, "matt", 5, 6, 3, 40, 2, 4);
+  assert.deepEqual(plain(r.partial.matt[5]), { r: 1, n: 6, v: 3, d: 40, u: 2 });
+  setPartial(r, "matt", 5, 6, 3, 40, 0, 4);
+  assert.deepEqual(plain(r.partial.matt[5]), { r: 1, n: 6, v: 3, d: 40 }, "u가 1 미만이면 적지 않는다");
+});
+
+test("멈춘 기록과 이 기기의 더 읽은 횟수가 함께 장을 덮는지 본다(올림에 멈춘 기록을 넣는 때)", () => {
+  const r = { verses: { D: { x: { 1: [6, 0, 3, 5, 1] } } } };
+  assert.equal(partialCompletes(r, "D", "x", 1, 6, 3, []), true);
+  assert.equal(partialCompletes(r, "D", "x", 1, 6, 2, []), false, "단위 2가 비었다");
+  assert.equal(partialCompletes(r, "D", "x", 1, 6, 2, [2]), true, "이번 방문이 단위 2를 읽었다");
+  assert.equal(partialCompletes({}, "D", "x", 1, 6, 3, [3, 4]), false);
+  assert.equal(partialCompletes(r, "E", "x", 1, 6, 3, []), false, "다른 기기의 더 읽은 횟수는 이 기기의 올림에 들지 않는다");
+  assert.equal(partialCompletes(r, "D", "x", 1, 6, 0, []), false);
+  assert.equal(partialCompletes(r, "D", "x", 1, 0, 3, []), false);
+});
+
+test("장 횟수가 맡게 된 더 읽은 횟수를 뺀다: 0 밑으로 가지 않고, 다 빠지면 값을 지운다", () => {
+  const r = { counts: { D: { x: [1] } }, verses: { D: { x: { 1: [4, 1, 0, 1, 2, 3, 3, 1] } } } };
+  removeUnitReads(r, "D", "x", 1, 4, [0, 3, 2]);
+  assert.deepEqual(plain(r.verses.D.x[1]), [4, 1, 0, 0, 1, 1, 1, 2]);
+  removeUnitReads(r, "D", "x", 1, 4, [0, 1, 0, 1]);   // 같은 단위는 한 번만 뺀다
+  assert.deepEqual(plain(r.verses.D.x[1]), [4, 1, 1, 1, 1]);
+  removeUnitReads(r, "D", "x", 1, 4, [1, 2]);
+  assert.equal(Object.hasOwn(r, "verses"), false);
+  const other = { verses: { D: { x: { 1: [4, 0, 0, 3, 1] } } } };
+  removeUnitReads(other, "D", "x", 1, 5, [0]);
+  assert.deepEqual(plain(other.verses.D.x[1]), [4, 0, 0, 3, 1], "단위 수가 다른 값은 그대로다");
+});
+
+test("장의 횟수: 4096이 넘는 단위 수는 장 횟수만 본다", () => {
+  assert.equal(chapterCount({}, "x", 1, 1e9), 0);
+  assert.equal(chapterCount({ counts: { A: { x: [2] } } }, "x", 1, 5000), 2);
+});
+
+test("단위 번호를 기록의 구간으로 쓴다", () => {
+  assert.equal(formatUnitRanges([0, 1, 2, 3, 11, 15, 16]), "0-3,11,15-16");
+  assert.equal(formatUnitRanges([5, 3, 4, 4]), "3-5");
+  assert.equal(formatUnitRanges([]), "");
+  assert.equal(formatUnitRanges([-1, 1.5, 2]), "2");
+});
+
+test("읽던 위치를 정하는 기록에는 verses와 멈춘 기록의 u가 들어간다", () => {
+  const a = { counts: { A: { gen: [1] } }, verses: { A: { gen: { 2: [3, 0, 0, 1, 1] } } }, partial: { gen: { 2: { r: 0, n: 5, v: 12, d: 40, u: 2 } } } };
+  assert.deepEqual(plain(placeRecord(a)), { counts: { A: { gen: [1] } }, verses: { A: { gen: { 2: [3, 0, 0, 1, 1] } } }, partial: { gen: { 2: { r: 0, n: 5, v: 12, u: 2 } } } });
+  assert.notDeepEqual(plain(placeRecord(a)), plain(placeRecord({ ...a, verses: { A: { gen: { 2: [3, 0, 0, 2, 1] } } } })));
+});
+
+// ── 동기화 병합과 함께(store-v2.js mergeReading, 설계 §6) ──
+
+const { store } = loadStoreV2();
+const merge = (a, b) => JSON.parse(JSON.stringify(store.mergeReading(a, b)));
+// 옛 버전(verses를 모른다)의 병합: 장 횟수는 기기마다 큰 값, verses는 한쪽을 통째로 옮긴다(_copyUnknown). 어느 쪽인지 정한다
+const oldMerge = (a, b, keep) => {
+  const out = merge({ counts: a.counts }, { counts: b.counts });
+  const v = (keep === "a" ? a : b).verses ?? (keep === "a" ? b : a).verses;
+  return v ? { ...out, verses: JSON.parse(JSON.stringify(v)) } : out;
+};
+
+test("병합: 기기마다 장마다 값이 큰 것을 남기고, 장 횟수가 이미 담은 값은 지운다", () => {
+  const a = { verses: { A: { matt: { 5: [4, 0, 0, 1, 1] } } } };
+  const b = { verses: { A: { matt: { 5: [4, 0, 0, 2, 1] } }, B: { matt: { 5: [4, 0, 3, 3, 1] } } } };
+  assert.deepEqual(merge(a, b).verses, { A: { matt: { 5: [4, 0, 0, 2, 1] } }, B: { matt: { 5: [4, 0, 3, 3, 1] } } });
+  assert.deepEqual(merge(b, a).verses, merge(a, b).verses);
+  // 올림 뒤의 장 횟수가 있으면 올림 전의 값은 지운다
+  const promoted = { counts: { A: { matt: [0, 0, 0, 0, 1] } } };
+  const before = { verses: { A: { matt: { 5: [4, 0, 0, 2, 1] } } } };
+  assert.equal(merge(promoted, before).verses, undefined);
+  // 값이 같은 크기면 JSON 문자열이 뒤에 오는 쪽(어느 차례로 합쳐도 같다)
+  const x = { verses: { A: { matt: { 5: [4, 0, 0, 0, 2] } } } };
+  const y = { verses: { A: { matt: { 5: [4, 0, 0, 1, 1] } } } };
+  assert.deepEqual(merge(x, y).verses, merge(y, x).verses);
+  // 어긋난 값은 버린다
+  assert.equal(merge({ verses: { A: { matt: { 5: [4, 0, 3, 1, 1], x: [4, 0, 0, 0, 1] } } } }, {}).verses, undefined);
+  assert.equal(merge({ verses: { A: "x", B: { matt: [1] } } }, { verses: 3 }).verses, undefined);
+});
+
+test("verses는 이 빌드가 아는 필드라 정리를 막지 않는다", () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(store.unknownReadingFields({ counts: {}, verses: {} }))), []);
+});
+
+test("병합은 합치는 차례와 상관없다: 세 사본의 여섯 차례와 묶는 방법이 모두 같은 결과다", () => {
+  const p = {
+    counts: { A: { matt: [0, 0, 0, 0, 1] }, B: { matt: [0, 0, 0, 0, 0], gen: [2] } },
+    verses: { A: { matt: { 5: [4, 0, 0, 1, 1] } }, B: { matt: { 5: [4, 0, 0, 0, 1] }, gen: { 1: [3, 2, 1, 1, 1] } } },
+    partial: { matt: { 5: { r: 0, n: 2, v: 2, u: 1 } } },
+  };
+  const q = {
+    counts: { A: { matt: [0, 0, 0, 0, 0] }, C: { matt: [0, 0, 0, 0, 0] } },
+    verses: { A: { matt: { 5: [4, 0, 0, 3, 1] } }, B: { matt: { 5: [4, 0, 0, 1, 1] } }, C: { matt: { 5: [4, 0, 2, 3, 2] } } },
+  };
+  const r = {
+    counts: { A: { matt: [0, 0, 0, 0, 1] }, B: { gen: [1] } },
+    verses: { A: { matt: { 5: [4, 1, 0, 2, 1] } }, B: { matt: { 5: [4, 0, 0, 0, 1, 2, 2, 1] }, gen: { 1: [3, 1, 0, 2, 3] } }, C: { matt: { 5: [4, 0, 2, 3, 1] } } },
+  };
+  const copies = { p, q, r };
+  // 키의 차례는 보지 않는다(동기화도 sameReading으로 키 차례와 상관없이 비교한다)
+  const stable = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x)
+    ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
+  const orders = [["p", "q", "r"], ["p", "r", "q"], ["q", "p", "r"], ["q", "r", "p"], ["r", "p", "q"], ["r", "q", "p"]];
+  const results = new Set();
+  for (const [x, y, z] of orders) {
+    results.add(stable(merge(merge(copies[x], copies[y]), copies[z])));
+    results.add(stable(merge(copies[x], merge(copies[y], copies[z]))));
+  }
+  assert.equal(results.size, 1, [...results].join("\n"));
+  const m = JSON.parse([...results][0]);
+  assert.equal(stable(merge(m, m)), stable(m), "같은 사본을 다시 합쳐도 그대로다");
+  assert.ok(m.verses.A && m.verses.B && m.verses.C, "세 기기의 값이 모두 남는다");
+});
+
+test("옛 버전이 옮긴 지난 사본과 섞여도 한 번 읽은 것이 두 번이 되지 않는다(c를 함께 적는 까닭)", () => {
+  const fns = loadCalc();
+  // A(새 버전)가 1-5절을 읽고, 옛 버전 O가 그 사본을 받는다
+  const A1 = {};
+  fns.addUnitReads(A1, "A", "x", 1, 10, range(0, 4));
+  const O1 = oldMerge({}, A1, "b");
+  // A가 나머지를 읽어 장 횟수로 올린다. O는 장 횟수를 받지만 verses는 제 지난 사본을 남긴다
+  const A2 = JSON.parse(JSON.stringify(A1));
+  assert.equal(fns.addUnitReads(A2, "A", "x", 1, 10, range(5, 9)), 1);
+  const O2 = oldMerge(O1, A2, "a");
+  assert.deepEqual(O2.counts.A.x, [1]);
+  assert.deepEqual(O2.verses.A.x[1], [10, 0, 0, 4, 1], "옛 버전의 파일에는 지난 사본과 늘어난 장 횟수가 함께 있다");
+  // 새 기기 B가 두 파일을 어느 차례로 합치든 모든 절이 한 번이다
+  for (const m of [merge(A2, O2), merge(O2, A2), merge(merge({}, O2), A2)]) {
+    assert.deepEqual(fns.unitReadCounts(m, "x", 1, 10), new Array(10).fill(1), JSON.stringify(m));
+    assert.equal(fns.chapterCount(m, "x", 1, 10), 1);
+  }
+  // O의 파일만 받아도(A의 파일이 아직 없다) 지난 사본은 c 0의 상태로 읽힌다: 줄지도, 두 배가 되지도 않는다
+  assert.deepEqual(fns.unitReadCounts(merge({}, O2), "x", 1, 10), new Array(10).fill(1));
+  assert.deepEqual(fns.unitReadCounts(merge({}, O1), "x", 1, 10), [1, 1, 1, 1, 1, 0, 0, 0, 0, 0]);
+});
+
+test("옛 버전과 함께 써도 완독과 읽던 위치가 뒤로 가지 않는다: 옛 버전은 verses를 지우지 않고 장 횟수를 줄이지 않는다", () => {
+  const fns = loadCalc();
+  const N = { counts: { N: { matt: [1, 1, 1, 1] } } };
+  fns.addUnitReads(N, "N", "matt", 5, 48, range(0, 11));
+  // 옛 버전이 4장까지의 장 횟수와 이 값을 받아 제 기록과 합치고(자기 장 하나를 더 읽었다) 다시 올린다
+  const O = oldMerge({ counts: { O: { matt: [0, 0, 0, 0, 0, 0, 1] } } }, N, "b");
+  const back = merge(N, O);
+  assert.deepEqual(fns.unitReadCounts(back, "matt", 5, 48), [...new Array(12).fill(1), ...new Array(36).fill(0)]);
+  assert.equal(fns.readingHref(back, matt), "/matt/5");
+  assert.equal(fns.bookRounds(back, matt), 0);
 });
 
 test("들은 구간: 나눠 들은 구간과 겹친 구간을 합친다", () => {
