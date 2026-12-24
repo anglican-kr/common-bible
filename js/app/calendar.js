@@ -2284,8 +2284,9 @@ function attachPeek(list, signal) {
     const cell = cellOf(e.target);
     if (!(cell instanceof HTMLElement)) return;
     clearTimeout(closeTimer);
-    if (cell === shownFor) return;
+    // 옆 칸에 들어갔다가 0.15초 안에 돌아오면 그 칸으로 바꾸려던 것을 거둔다
     clearTimeout(openTimer);
+    if (cell === shownFor) return;
     // 창이 열린 동안 다른 칸으로 옮기면 잠깐 기다렸다가 바꾼다
     openTimer = window.setTimeout(() => show(cell), shownFor ? PEEK_CLOSE_MS : PEEK_OPEN_MS);
   }, { signal });

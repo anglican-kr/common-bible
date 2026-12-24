@@ -313,6 +313,11 @@ def test_peek_lets_the_mouse_reach_the_cells_it_covers(desktop_context, width):
     page.mouse.move(cell["x"], cell["y"])
     page.wait_for_function(shown_for, arg="2027-03-03")
     assert page.evaluate("getComputedStyle(document.getElementById('cal-peek')).pointerEvents") == "none"
+    # 4일 칸에 잠깐 들어갔다가 0.15초 안에 돌아오면 3일의 창 그대로다
+    page.mouse.move(nxt["x"], nxt["y"])
+    page.mouse.move(cell["x"], cell["y"])
+    page.wait_for_timeout(400)
+    assert page.evaluate(PEEK_STATE)["described"] == ["2027-03-03"]
     page.mouse.move(nxt["x"], nxt["y"], steps=4)
     page.wait_for_function(shown_for, arg="2027-03-04")
     # 3일로 돌아가 그 창이 4일 칸을 덮게 한 뒤, 창 안의 그 자리를 바로 누른다(칸을 바꾸는 0.15초 안)
