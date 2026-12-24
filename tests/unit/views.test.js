@@ -895,6 +895,11 @@ function makeRichDom() {
       return c;
     }
     append(...cs) { for (const c of cs) this.appendChild(c); }
+    prepend(c) {
+      if (c?.parentNode) c.parentNode.removeChild(c);
+      this.children.unshift(c);
+      if (c) c.parentNode = this;
+    }
     remove() { this.parentNode?.removeChild(this); }
     get nextElementSibling() {
       const sibs = this.parentNode?.children ?? [];
@@ -1218,7 +1223,7 @@ test("setTitleWithChapterPicker: 장 고르기 판은 제목 칸 밖(상단 바 
   assert.equal(h.panel().className, "chapter-popover drop-panel");
   assert.equal(h.panel().hidden, true);
   // 다시 그린 제목의 장으로 채운다
-  const grid = h.open().children[0];
+  const grid = h.open().children.at(-1);
   assert.equal(grid.children[3].className, "popover-item current");
 });
 
@@ -1261,7 +1266,7 @@ test("setTitleWithChapterPicker: 송가는 송가 이름이고, 고르기 목록
   assert.equal(h.dom.document.title, "하느님 찬미송가 — Via Media");
   const popover = h.open();
   assert.equal(popover.getAttribute("aria-label"), "송가 선택");
-  const grid = popover.children[0];
+  const grid = popover.children.at(-1);
   assert.equal(grid.className, "popover-grid popover-names");
   assert.deepEqual(grid.children.map((a) => a.textContent), ["모세송가", "하느님 찬미송가", "창조송가"]);
   assert.deepEqual(grid.children.map((a) => a.getAttribute("href")), ["/cant/1", "/cant/2", "/cant/3"]);
@@ -1275,7 +1280,7 @@ test("setTitleWithChapterPicker: 1번에만 이름이 없어도 이름 칸이고
     titles: { 2: "하느님 찬미송가", 3: "창조송가" },
   };
   h.setTitleWithChapterPicker(book, 3);
-  const grid = h.open().children[0];
+  const grid = h.open().children.at(-1);
   assert.equal(grid.className, "popover-grid popover-names");
   assert.deepEqual(grid.children.map((a) => a.textContent), ["1", "하느님 찬미송가", "창조송가"]);
 });
@@ -1285,7 +1290,7 @@ test("setTitleWithChapterPicker: 송가 이름이 없으면 번호만 보이고 
   const book = { id: "cant", name_ko: "성무일과 송가", chapter_count: 3, has_prologue: false, division: "liturgical" };
   h.setTitleWithChapterPicker(book, 2);
   assert.equal(h.btn().textContent, "성무일과 송가 2");
-  const grid = h.open().children[0];
+  const grid = h.open().children.at(-1);
   assert.equal(grid.className, "popover-grid");
   assert.equal(grid.children[1].textContent, "2");
 });
@@ -1304,7 +1309,7 @@ test("setTitleWithChapterPicker: popover grid has chapter_count items", () => {
   const h = loadPopover();
   const book = { id: "gen", name_ko: "창세기", chapter_count: 5, has_prologue: false, division: "old_testament" };
   h.setTitleWithChapterPicker(book, 2);
-  const grid = h.open().children[0];
+  const grid = h.open().children.at(-1);
   assert.equal(grid.children.length, 5);
   // Each is an <a>
   for (let i = 0; i < 5; i++) {
@@ -1317,7 +1322,7 @@ test("setTitleWithChapterPicker: marks current chapter with 'current' class", ()
   const h = loadPopover();
   const book = { id: "gen", name_ko: "창세기", chapter_count: 3, has_prologue: false, division: "old_testament" };
   h.setTitleWithChapterPicker(book, 2);
-  const grid = h.open().children[0];
+  const grid = h.open().children.at(-1);
   assert.equal(grid.children[0].className, "popover-item");
   assert.equal(grid.children[1].className, "popover-item current");
   assert.equal(grid.children[2].className, "popover-item");
@@ -1327,7 +1332,7 @@ test("setTitleWithChapterPicker: prepends '머리말' link when has_prologue", (
   const h = loadPopover();
   const book = { id: "sir", name_ko: "집회서", chapter_count: 51, has_prologue: true, division: "deuterocanon" };
   h.setTitleWithChapterPicker(book, 1);
-  const grid = h.open().children[0];
+  const grid = h.open().children.at(-1);
   // prologue link first, then 51 chapter links = 52 total
   assert.equal(grid.children.length, 52);
   assert.equal(grid.children[0].textContent, "머리말");
@@ -1348,15 +1353,15 @@ test("setTitleWithChapterPicker: 머리말 화면의 제목도 장 고르기를 
   assert.equal(btn.textContent, "집회서 머리말");
   assert.equal(btn.getAttribute("aria-label"), "집회서 머리말, 장 선택");
   assert.equal(h.dom.document.title, "집회서 머리말 — Via Media");
-  const grid = h.open().children[0];
+  const grid = h.open().children.at(-1);
   assert.equal(grid.children[0].className, "popover-item popover-prologue current");
   assert.equal(grid.children[0].getAttribute("aria-current"), "true");
   assert.equal(grid.children[1].className, "popover-item");
   assert.equal(grid.children[1].getAttribute("aria-current"), null);
 });
 
-test("setTitleWithChapterPicker: btn click opens the panel, which traps no focus on any layout (ADR-099 §3)", () => {
-  const h = loadPopover();
+for (const large of [false, true]) test(`setTitleWithChapterPicker: btn click opens the panel, a region that traps no focus, ${large ? "큰 화면" : "휴대폰"}(ADR-099 §3)`, () => {
+  const h = loadPopover({ large });
   const book = { id: "gen", name_ko: "창세기", chapter_count: 5, has_prologue: false, division: "old_testament" };
   h.setTitleWithChapterPicker(book, 1);
   const btn = h.btn();
@@ -1366,7 +1371,8 @@ test("setTitleWithChapterPicker: btn click opens the panel, which traps no focus
   assert.equal(btn.getAttribute("aria-expanded"), "true");
   assert.equal(h.trapFocusCalls.length, 0);
   assert.equal(popover.getAttribute("role"), "region");
-  assert.deepEqual(h.dropCalls.find(([c]) => c === "push"), ["push", popover]);
+  // 휴대폰의 패널은 본문을 밀어 내고, 큰 화면의 팝오버는 밀지 않는다(이슈 #1142)
+  assert.deepEqual(h.dropCalls.find(([c]) => c === "push"), large ? undefined : ["push", popover]);
 });
 
 test("setTitleWithChapterPicker: opening focuses + marks the current chapter", () => {
@@ -1388,30 +1394,61 @@ test("setTitleWithChapterPicker: clicking a grid <a> closes popover", () => {
   const btn = h.btn();
   btn._dispatch("click", {});
   const popover = h.panel();
-  const link = popover.children[0].children[1]; // chapter 2
+  const link = popover.children.at(-1).children[1]; // chapter 2
   popover._dispatch("click", { target: link });
   assert.equal(popover.hidden, true);
 });
 
-for (const large of [false, true]) test(`setTitleWithChapterPicker: 판은 본문을 밀어 내고 Tab을 가두지 않는다, ${large ? "큰 화면" : "휴대폰"}(ADR-099 §3)`, () => {
-  const h = loadPopover({ large });
+test("setTitleWithChapterPicker: 휴대폰의 판은 본문을 밀어 내고, 바깥을 눌러도 닫지 않으며 제목을 다시 누르면 접힌다(ADR-099 §3)", () => {
+  const h = loadPopover({ large: false });
   const book = { id: "gen", name_ko: "창세기", chapter_count: 5, has_prologue: false, division: "old_testament" };
   h.setTitleWithChapterPicker(book, 1);
   const btn = h.btn();
   const panel = h.open();
-  assert.equal(panel.hidden, false);
-  assert.equal(btn.getAttribute("aria-expanded"), "true");
-  assert.equal(h.trapFocusCalls.length, 0);
   assert.deepEqual(h.dropCalls.find(([c]) => c === "push"), ["push", panel]);
   // 바깥(밀려난 본문)을 눌러도 닫지 않는다
   const verse = new h.dom.RichElement("span");
-  h.dom.document._dispatch("click", { target: verse, composedPath: () => [verse] });
+  for (const type of ["pointerdown", "pointerup", "click"]) h.dom.document._dispatch(type, { target: verse, composedPath: () => [verse] });
   assert.equal(panel.hidden, false);
   // 제목을 다시 누르면 접혀 올라간다
   btn._dispatch("click", {});
   assert.equal(panel.hidden, true);
   assert.equal(btn.getAttribute("aria-expanded"), "false");
   assert.deepEqual(h.dropCalls.find(([c]) => c === "foldUp"), ["foldUp", "drop-closing"]);
+});
+
+test("setTitleWithChapterPicker: 큰 화면의 팝오버는 밀지 않고, 바깥을 누르면 닫히며, 장을 고르면 움직임 없이 닫힌다(이슈 #1142)", () => {
+  const h = loadPopover({ large: true });
+  const book = { id: "gen", name_ko: "창세기", chapter_count: 5, has_prologue: false, division: "old_testament" };
+  h.setTitleWithChapterPicker(book, 1);
+  const btn = h.btn();
+  const panel = h.open();
+  assert.equal(h.dropCalls.find(([c]) => c === "push"), undefined);
+  // 머리: 두 단추와 오른쪽 끝의 「닫기」(사용자 결정 2026-12-24)
+  const head = panel.children[0];
+  assert.equal(head.className, "picker-head");
+  assert.deepEqual(head.children.map((c) => c.getAttribute("data-pick")), ["book", "chapter", null]);
+  assert.equal(head.children[1].textContent, "1장");
+  assert.equal(head.children[2].textContent, "닫기");
+  head.children[2]._dispatch("click", {});
+  assert.equal(panel.hidden, true);
+  h.open();
+  // 바깥(본문)을 눌렀다 떼면 닫히고, 포커스는 누른 곳에 둔다
+  const verse = new h.dom.RichElement("span");
+  h.dom.document._dispatch("pointerdown", { target: verse, composedPath: () => [verse] });
+  h.dom.document._dispatch("pointerup", { target: verse, composedPath: () => [verse] });
+  assert.equal(panel.hidden, true);
+  assert.equal(btn.getAttribute("aria-expanded"), "false");
+  assert.deepEqual(h.dropCalls.find(([c]) => c === "foldUp"), ["foldUp", "drop-closing"]);
+  // 다시 열어 장을 누르면 접히는 움직임 없이 바로 닫힌다. 장의 칸은 제목 단추와 같은 포커스 자리다
+  const folds = () => h.dropCalls.filter(([c]) => c === "foldUp").length;
+  const before = folds();
+  h.open();
+  const link = panel.children.at(-1).children[2];
+  assert.equal(link.getAttribute("data-focus-key"), "picker");
+  panel._dispatch("click", { target: link });
+  assert.equal(panel.hidden, true);
+  assert.equal(folds(), before);
 });
 
 test("setTitleWithChapterPicker: 판을 drop-panel.js `track`에 맡겨, 열린 채 상단 바의 크기만 바뀌면 자리를 다시 잡게 한다(known-issues §98)", () => {
@@ -1557,7 +1594,7 @@ test("장 고르기: 책 단추는 책의 격자를 보이고, 큰 화면은 탭
   assert.ok(panel.querySelectorAll(".picker-book").find((c) => c.getAttribute("data-book-id") === "lps").className.includes("is-wide"));
   // 채워진 책 단추를 다시 누르면 장의 격자로 돌아온다
   bookChip._dispatch("click", {});
-  assert.equal(panel.children[0].className, "popover-grid");
+  assert.equal(panel.children.at(-1).className, "popover-grid");
 });
 
 test("장 고르기: 휴대폰의 책의 격자는 구분 탭이고, 구약에 든 외경은 「외경」을 읽는다(ADR-099 §3, §5)", () => {
@@ -1588,7 +1625,7 @@ test("장 고르기: 책을 고르면 그 책의 장 격자이고, 장 단추는
   const lps = panel.querySelectorAll(".picker-book").find((c) => c.getAttribute("data-book-id") === "lps");
   panel._dispatch("click", { target: lps });
   assert.equal(panel.hidden, false);
-  const grid = panel.children[0];
+  const grid = panel.children.at(-1);
   assert.equal(grid.children.length, 150);
   assert.equal(grid.querySelector(".popover-item.current"), null);
   assert.equal(bookChip.textContent, "전례시편");

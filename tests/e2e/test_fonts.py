@@ -359,7 +359,7 @@ _POPOVER = """() => { const t = document.getElementById('type-sheet'), b = docum
     // 8px under the button, or right under the top bar where the bar reaches lower (the lectionary's tab row, overlay.js `placePopover`)
     under: Math.round(tr.top - Math.max(br.bottom + 8, parseFloat(getComputedStyle(root).getPropertyValue('--top-bar-h')) || 0)),
     bodyH: Math.round(document.getElementById('type-sheet-body').scrollHeight), room: Math.round(innerHeight - tr.top),
-    docked: root.classList.contains('side-docked'), aside: root.classList.contains('side-aside'),
+    docked: root.classList.contains('side-docked'),
     scrim: !!document.querySelector('.side-panel-scrim:not([hidden])'), expanded: b.getAttribute('aria-expanded'),
     focus: a ? (a.id || a.className) : null }; }"""
 
@@ -388,7 +388,7 @@ def test_큰_화면의_글자_패널은_글자_단추_아래의_팝오버이고_
     assert st["open"] and st["mode"] == "popover" and st["role"] == "region", st
     assert st["right"] == 0 and st["gap"] == 8 and st["w"] == 368, st
     assert st["h"] < st["room"] - 12, st   # as tall as its rows, not down to the window's bottom
-    assert not st["docked"] and not st["aside"] and not st["scrim"], st
+    assert not st["docked"] and not st["scrim"], st
     assert st["expanded"] == "true" and page.locator("#type-sheet").get_attribute("aria-labelledby") == "type-sheet-title"
     page.keyboard.press("Escape")
     page.locator("#type-sheet").wait_for(state="hidden")

@@ -82,7 +82,8 @@ document.addEventListener("keydown", (e) => {
     // (ADR-097 §9), so they close first. Neither can open over the editor's crop dialog or photo menu. Neither is open
     // with the settings popover either: it takes the menu's place, and opening it closes the picker (ADR-092 §3).
     if (window.closeProfileMenu?.()) return;
-    if (document.querySelector(".chapter-popover:not([hidden])")) { window.closeChapterPopover?.(); return; }
+    // Closing, it is closed already (ADR-097 §11): this key goes to the layer under it (the large layout's popover fades for 0.4s).
+    if (document.querySelector(".chapter-popover:not([hidden]):not(.drop-closing)")) { window.closeChapterPopover?.(); return; }
     // The 글자 panel (ADR-101 §6). On the large layout a popover hanging over any open right panel (the settings, the
     // profile editor, the bookmark list, the citations, the propers), so it closes before them; those panels' own Escape
     // handlers let this key pass while it is open (`typePopoverOpen`); one that listens after this one finds it closed
