@@ -8838,13 +8838,13 @@ body.bm-select-active .bm-select-allbtn { display: inline-flex; }
 .title-action-menu-item[aria-disabled="true"] { cursor: not-allowed; }
 .title-action-menu-item[aria-disabled="true"] .title-action-menu-label { opacity: 0.4; }
 
-.title-action-menu-item[aria-disabled="true"]:active,
+.title-action-menu-item[aria-disabled="true"]:not(:focus-visible):active,
 .title-action-menu-item:disabled:active {
   background: none;
 }
 
 @media (hover: hover) {
-  .title-action-menu-item[aria-disabled="true"]:hover,
+  .title-action-menu-item[aria-disabled="true"]:not(:focus-visible):hover,
   .title-action-menu-item:disabled:hover {
     background: none;
   }
