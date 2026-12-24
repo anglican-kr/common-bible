@@ -1384,6 +1384,28 @@ test("isDevHost: sw.js의 IS_DEV 호스트만 dev다(설정의 화면 진단 단
   for (const host of ["bible.anglican.kr", "", "dev.anglican.kr.evil.example", "anglican.kr"]) assert.equal(isDevHost(host), false, host);
 });
 
+// ── roomBesidePanels (ADR-104, #1143, #1153) ─────────────────────
+
+const helpersForRoom = loadAppHelpers();
+// Copied into this realm's object: the vm context's objects have another prototype, which deepEqual tells apart.
+const roomBesidePanels = (...args) => ({ ...helpersForRoom.roomBesidePanels(...args) });
+const box = (left, right) => ({ left, right, width: right - left });
+
+test("roomBesidePanels: 패널이 없으면 받은 폭 그대로다", () => {
+  assert.deepEqual(roomBesidePanels(800, 210, 1294, 8, []), { left: 210, right: 1294 });
+});
+
+test("roomBesidePanels: 오른쪽 패널은 그 왼쪽 끝 8px 앞에서, 왼쪽 패널은 오른쪽 끝 8px 뒤에서 폭을 끝낸다", () => {
+  // 1920px에 오른쪽에 붙은 프로필 편집 패널(e2e에서 잰 값): 표는 210-1294, 패널은 1326-1726
+  assert.deepEqual(roomBesidePanels(1216, 210, 1294, 8, [box(1326, 1726)]), { left: 210, right: 1294 });
+  assert.deepEqual(roomBesidePanels(1216, 210, 1912, 8, [box(1326, 1726)]), { left: 210, right: 1318 });
+  assert.deepEqual(roomBesidePanels(600, 8, 1912, 8, [box(147, 548), box(1326, 1726)]), { left: 556, right: 1318 });
+});
+
+test("roomBesidePanels: 가운데를 덮는 패널과 폭이 없는 패널은 세지 않는다", () => {
+  assert.deepEqual(roomBesidePanels(700, 8, 1172, 8, [box(600, 1000), box(900, 900)]), { left: 8, right: 1172 });
+});
+
 // ── revealScrollLeft (ADR-068 §1 「탭 줄이 화면보다 넓을 때」) ─────────────────────
 
 const { revealScrollLeft } = loadAppHelpers();

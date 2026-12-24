@@ -697,6 +697,32 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     return isLargeLayout() && window.matchMedia(TWO_COLUMN_QUERY).matches;
   }
 
+  // A window placed beside what it explains (the note tooltip, citations.js; the month table's preview, calendar.js) stays out
+  // of an open side panel that leaves the screen usable (ADR-104, #1143, #1153). Under two columns (700-1179px) a floating
+  // panel or the tablet's popover stands over the screen, whose box is then the window's width (ADR-097 §5). A covering one
+  // blocks the screen, so nothing there can be hovered or pressed.
+  const OPEN_SIDE_PANELS = ":is([data-side-mode='dock'], [data-side-mode='float'], [data-side-mode='popover']):not([hidden])";
+
+  /**
+   * Narrow the span [left, right] across the window to what the open side panels leave around `x`, each kept `gap` away:
+   * a panel whose left edge is at or right of `x` ends the span, one whose right edge is at or left of `x` starts it.
+   * A panel across `x` (it covers the thing explained) and one with no width are left out.
+   * @param {number} x  the middle of the thing explained, in px from the window's left
+   * @param {number} left @param {number} right  the span before the panels
+   * @param {number} gap
+   * @param {ReadonlyArray<{ left: number, right: number, width: number }>} [panels]  defaults to the open panels' boxes now
+   * @returns {{ left: number, right: number }}
+   */
+  function roomBesidePanels(x, left, right, gap, panels) {
+    const boxes = panels ?? Array.from(document.querySelectorAll(OPEN_SIDE_PANELS), (p) => p.getBoundingClientRect());
+    for (const r of boxes) {
+      if (!r.width) continue;
+      if (r.left >= x) right = Math.min(right, r.left - gap);
+      else if (r.right <= x) left = Math.max(left, r.right + gap);
+    }
+    return { left, right };
+  }
+
   // Touch input (ADR-050 §3): the primary pointer is a finger and cannot hover. What is made for fingers follows this
   // as well as the layout, so an iPad keeps it in the large layout (the bookmark swipe: small layout OR touch).
   const TOUCH_INPUT_QUERY = "(hover: none) and (pointer: coarse)";
@@ -1198,7 +1224,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   return {
     _$, chUnit, chUnitNoun, chapterTitle, chapterSource, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, wrapQuoteRuns, missingQuotes, verseRuns, fillMissingQuotes, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, headerIcon,
     HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, revealScrollLeft, revealTopTab, SCROLL_ANCHORING,
-    isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TWO_COLUMN_QUERY, isTwoColumn, buildSidePanel, TOUCH_INPUT_QUERY, isTouchInput,
+    isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TWO_COLUMN_QUERY, isTwoColumn, roomBesidePanels, buildSidePanel, TOUCH_INPUT_QUERY, isTouchInput,
     SHEET_INERT_SELECTORS, APP_NAME,
     DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger, versionFooter, versionLabel, shownVersion, isDevHost, releaseUrl,
   };
