@@ -480,6 +480,19 @@ function _paintSide() {
 }
 
 /**
+ * The headphone button follows the PC's player docked on the right, also while it is hidden (ADR-104 §5, user decision
+ * 2026-12-24, #1158): `player-dock-right` on the root puts it at the title row's right end (css/style.css), and the row
+ * measures its ends again. Floating, docked left, or on the tablet, it stays at the left end.
+ */
+function _paintHeadphoneSide() {
+  const right = _placeNow() === "dock" && window.appOverlay.playerSide() === "right";
+  const root = document.documentElement;
+  if (root.classList.contains("player-dock-right") === right) return;
+  root.classList.toggle("player-dock-right", right);
+  window.applyTitleCompactness?.();
+}
+
+/**
  * The move handle's name (ADR-100 §5): on the PC it opens the place menu (「플레이어 자리」, as a panel's handle, ADR-104
  * §10); on the tablet it says where a press moves the bar.
  */
@@ -531,7 +544,9 @@ function _applyPlace() {
     sheet.setAttribute("role", "region");
     sheet.setAttribute("aria-label", "오디오 플레이어");
     sheet.removeAttribute("aria-labelledby");
-    close?.setAttribute("aria-label", "플레이어 숨기기");
+    // Docked, the visible 「닫기」 is its name, as a panel's (WCAG 2.5.3); the floating bar's cross says what it does.
+    if (place === "float") close?.setAttribute("aria-label", "플레이어 숨기기");
+    else close?.removeAttribute("aria-label");
   } else {
     delete sheet.dataset.place;
     sheet.setAttribute("role", "dialog");
@@ -548,11 +563,13 @@ function _applyPlace() {
   _syncDock();
   _positionFloat();
   _paintMoveLabel();
+  _paintHeadphoneSide();
 }
 
 /** Remember the large layout's player shown or hidden, and show the headphone button's state (ADR-100 §2). */
 function _paintHeadphone() {
   _headphone()?.setAttribute("aria-expanded", String(!!_overlay?.isOpen));
+  _paintHeadphoneSide();
 }
 
 /**
@@ -952,11 +969,15 @@ window.addEventListener("resize", () => {
   _resizeFrame = requestAnimationFrame(() => {
     _resizeFrame = 0;
     if (_overlay?.isOpen) { _positionFloat(); _paintMoveLabel(); }
+    _paintHeadphoneSide();
   });
 });
 // The docked player's side changed without a press: the window came to hold both sides or no longer does, or the search's
 // book choice, which stands on the right only, opened or closed (overlay.js `notePlayerSide`, ADR-104 §8).
-window.addEventListener("player-side:change", () => { if (_overlay?.isOpen && _placeNow() === "dock") _paintSide(); });
+window.addEventListener("player-side:change", () => {
+  if (_overlay?.isOpen && _placeNow() === "dock") _paintSide();
+  _paintHeadphoneSide();
+});
 // A panel docked or closed on either side (ADR-104), or the columns moved: a moved bar keeps out of the panels and returns
 // to its place once they close (#1144). Its first place and the top follow by CSS. The root's class and style change for
 // other reasons too, so only a change of the panels' edges re-places it.

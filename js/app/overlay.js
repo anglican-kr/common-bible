@@ -256,9 +256,12 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
   /** @type {"left" | "right" | null} */
   let _playerSideSeen = null;
-  /** `player-side:change` when the docked player's side changes (a resize, the book choice, its menu): audio-sheet.js moves it. */
+  /**
+   * `player-side:change` when the side a docked player stands on changes (a resize, the book choice, its menu): audio-sheet.js
+   * moves the player, and the headphone button that follows it, also while the player is hidden (#1158).
+   */
   function notePlayerSide() {
-    const now = _playerDocked ? playerSide() : null;
+    const now = playerSide();
     if (now === _playerSideSeen) return;
     _playerSideSeen = now;
     window.dispatchEvent?.(new CustomEvent("player-side:change"));

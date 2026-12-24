@@ -1331,7 +1331,10 @@ const TITLE_END_BASE = [".title-type-btn", ".title-bookmark-btn", ".title-action
  */
 function titleEndSelector(end) {
   const left = window.appOverlay?.dockButtons?.("left") ?? [];
-  const list = end === "start" ? [...TITLE_START_BASE, ...left] : TITLE_END_BASE.filter((s) => !left.includes(s));
+  // The headphone button (`.title-start`) stands at the right end while the PC's player is docked there (#1158).
+  const headRight = document.documentElement.classList.contains("player-dock-right");
+  const list = end === "start" ? [...TITLE_START_BASE.filter((s) => !(headRight && s === ".title-start")), ...left]
+    : [...TITLE_END_BASE.filter((s) => !left.includes(s)), ...(headRight ? [".title-start"] : [])];
   return `:scope > :is(${list.join(", ")})`;
 }
 

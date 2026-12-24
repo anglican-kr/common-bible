@@ -932,3 +932,68 @@ def test_창의_폭이_바뀌면_북마크가_플레이어_쪽과_기억한_쪽�
     assert abs(1920 - _box(page, _DRAWER)["right"] - 147.5) < 1
     assert page.locator("#bookmark-drawer .dock-handle").is_visible()
     ctx.close()
+
+
+def _title_row(page):
+    """The title row's buttons by their left edge: the headphone, the list, the 글자 button, the title in the middle."""
+    return page.evaluate("""() => { const q = (s) => document.querySelector('#page-title ' + s)?.getBoundingClientRect();
+      const b = (r) => r && r.width ? Math.round(r.left) : null;
+      return { headphone: b(q('.title-audio-btn')), list: b(q('> .title-bookmark-btn')), type: b(q('.title-type-btn')),
+        title: q('.title-picker-btn') && [Math.round(q('.title-picker-btn').left), Math.round(q('.title-picker-btn').right)] }; }""")
+
+
+def test_헤드폰_단추는_오른쪽에_붙인_플레이어를_따라간다(browser):
+    """사용자 결정 2026-12-24(#1158, ADR-104 §5): 헤드폰 단추는 붙인 플레이어의 쪽에 선다. 같은 쪽에서는 목록 단추가 바깥, 헤드폰이 한 칸 안,
+    글자 단추가 그 안이다. 숨겨도 그 쪽에 남고, 떠 있으면 왼쪽 끝이다."""
+    ctx, page = _open(browser, viewport={"width": 1920, "height": 900})
+    before = _title_row(page)
+    assert before["headphone"] < 100, before
+    _dock(page, "right")
+    page.wait_for_timeout(400)
+    row = _title_row(page)
+    assert row["list"] > row["headphone"] > row["type"] > 1700, ("right end: list, headphone, 글자 from the edge", row)
+    assert row["list"] - row["headphone"] == row["headphone"] - row["type"] == 44, row
+    assert row["title"][1] < row["type"] - 8, ("the title stays clear of the right end", row)
+    # Hidden, it stays where the player will come back (ADR-104 §5: the same place opens and closes).
+    page.locator(HEADPHONE).click()
+    page.wait_for_timeout(500)
+    expect(page.locator(SHEET)).to_be_hidden()
+    assert _title_row(page)["headphone"] == row["headphone"]
+    page.locator(HEADPHONE).click()
+    page.wait_for_timeout(400)
+    # Docked left, or floating: the left end.
+    page.locator(MOVE).click()
+    page.click(".dock-menu-item[data-side='left']")
+    page.wait_for_timeout(400)
+    assert _title_row(page)["headphone"] < 100
+    _undock(page)
+    page.wait_for_timeout(300)
+    assert _title_row(page) == before
+    ctx.close()
+
+
+def test_북마크가_왼쪽이고_플레이어가_오른쪽이면_헤드폰이_오른쪽_끝_바깥이다(browser):
+    ctx, page = _open(browser, viewport={"width": 1920, "height": 900}, sides={"bookmarks": "left"})
+    _dock(page, "right")
+    page.wait_for_timeout(400)
+    row = _title_row(page)
+    assert row["list"] < 100, row
+    assert row["headphone"] > row["type"] and row["headphone"] - row["type"] == 44 and row["headphone"] > 1800, row
+    ctx.close()
+
+
+def test_붙인_플레이어의_머리_끝은_닫기_글자이고_떠_있는_바는_가위표다(browser):
+    """ADR-105 §2의 패널 머리(#1158): 붙이면 「닫기」 글자가 이름이고, 떠 있는 바는 ×와 「플레이어 숨기기」다."""
+    ctx, page = _open(browser)
+    close = page.locator("#audio-sheet-close")
+    expect(close).to_have_attribute("aria-label", "플레이어 숨기기")
+    assert page.locator("#audio-sheet-close .audio-sheet-close-icon").is_visible()
+    _dock(page)
+    page.wait_for_timeout(400)
+    expect(close).not_to_have_attribute("aria-label", "플레이어 숨기기")
+    expect(close).to_have_accessible_name("닫기")
+    assert page.locator("#audio-sheet-close .audio-sheet-close-text").is_visible()
+    assert page.locator("#audio-sheet-close .audio-sheet-close-icon").is_hidden()
+    close.click()
+    expect(page.locator(SHEET)).to_be_hidden()
+    ctx.close()
