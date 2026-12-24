@@ -16,6 +16,7 @@ Covers:
   - 밤기도와 낮기도는 고른 시편과 성서소구를 읽으면 `c`, `d`를 저장하고, 시므온송가는 넘겨도 된다. 성서소구를 읽지 않으면 저장하지 않는다
   - 「또는」의 칩을 눌러 다시 그려도 앞에서 읽은 독서를 기억해, 새로 고른 시편만 읽으면 저장한다
   - 받지 못한 장이 있는 탭은 다 읽어도 저장하지 않는다
+  - 전날 열어 둔 화면은 가려졌거나 기기가 잠들었다가(측정이 30분 넘게 멈춤) 다음 날 마저 읽어도 저장하지 않는다
 """
 
 import datetime
@@ -331,6 +332,18 @@ def test_전날_열어_둔_화면을_다음_날_돌아와_마저_읽어도_전�
     assert _offices(page) == {}
 
 
+def test_화면이_보이는_채_기기가_잠들었다_다음_날_깨어나_마저_읽어도_전날로_적지_않는다(desktop_context):
+    page = desktop_context.new_page()
+    _open(page, "/lectionary/2026-12-24?office=evening", "2026-12-24T21:00:00")
+    page.clock.run_for(3_000)
+    # 노트북을 덮은 것처럼 가려짐 이벤트 없이 측정만 멈췄다가 다음 날 아침에 이어진다
+    page.clock.set_system_time(datetime.datetime.fromisoformat("2026-12-25T08:00:00"))
+    page.clock.run_for(1_000)
+    assert page.evaluate("() => window.readingProgress.lectionaryVisit().openedDay") == "2026-12-25"
+    _read_at(page, 22)
+    assert _offices(page) == {}
+
+
 def test_전날_끝까지_읽은_내일의_화면을_가려_둔_채_그날_아침에_돌아와_다시_읽으면_저장한다(desktop_context):
     page = desktop_context.new_page()
     _open(page, "/lectionary/2026-12-24?office=morning", "2026-12-23T21:00:00")
@@ -342,6 +355,22 @@ def test_전날_끝까지_읽은_내일의_화면을_가려_둔_채_그날_아�
     page.evaluate(SHOW)
     assert page.evaluate("() => window.readingProgress.lectionaryVisit().openedDay") == "2026-12-24"
     page.clock.run_for(3_000)
+    assert _offices(page) == {}
+    page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
+    _settle(page)
+    _read_at(page, 22)
+    assert _offices(page) == {"2026-12-24": "m"}
+
+
+def test_전날_끝까지_읽은_내일의_화면에서_기기가_잠들었다_그날_아침에_깨어나도_다시_읽어야_저장한다(desktop_context):
+    page = desktop_context.new_page()
+    _open(page, "/lectionary/2026-12-24?office=morning", "2026-12-23T21:00:00")
+    _read_at(page, 22)
+    assert _offices(page) == {}
+    # 가려짐 이벤트 없이 측정만 멈췄다가 그날 아침에 이어진다: 잠들기 전에 읽은 줄로 곧바로 저장하지 않는다
+    page.clock.set_system_time(datetime.datetime.fromisoformat("2026-12-24T07:00:00"))
+    page.clock.run_for(3_000)
+    assert page.evaluate("() => window.readingProgress.lectionaryVisit().openedDay") == "2026-12-24"
     assert _offices(page) == {}
     page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
     _settle(page)

@@ -1376,6 +1376,7 @@ function noteLectionaryDrawn(info) {
  * @property {number} place  the read log's place (LECTIONARY_PLACES, PSALTER_PLACE)
  * @property {LectionaryVisitInfo | null} info  the lectionary screen's date and tab; null on the psalter screen
  * @property {number} hiddenAt  wall-clock ms when the app was last hidden (0: not hidden since the screen was drawn)
+ * @property {number} lastWall  Date.now() of the last measurement or of the app shown again (a long gap is a sleep, reopenedDay)
  * @property {Element[]} items  every text line, document order
  * @property {number[]} needs
  * @property {Array<string | null>} keyOf  per line, the chapter key ("matt:5", "lps:23") of a Bible line, else null
@@ -1394,7 +1395,7 @@ function noteLectionaryDrawn(info) {
 /** @type {PassageTracker | null} */
 let _passage = null;
 let _passageSeq = 0;
-/** @type {{ key: string, recorded: Map<string, Set<number>>, at: number, openedDay: string | null } | null} */
+/** @type {{ key: string, recorded: Map<string, Set<number>>, at: number, openedDay: string | null, hiddenAt: number } | null} */
 let _stoppedPassage = null;
 
 const PASSAGE_LINES = ".verse[data-vkey], .rite-line, .rite-rubric, .lect-collect-text";
@@ -1445,7 +1446,20 @@ function measurePassage(t) {
   const now = performance.now();
   const elapsed = now - t.last;
   t.last = now;
+  const wall = Date.now();
+  const lastWall = t.lastWall;
+  t.lastWall = wall;
   if (document.visibilityState !== "visible" || t.ended) return;
+  // 화면이 보이는 채 기기가 잠들면(노트북을 덮음) 가려짐 이벤트 없이 측정만 멈춘다. 측정 사이가 길면 그동안 가려진 것으로 보고, 가려졌다
+  // 다시 보일 때처럼 방문을 끝내고 새로 시작한다. 잠들기 전에 읽은 줄이 새 방문(다음 날 아침이면 그날 연 화면)의 판정에 들어가지 않는다
+  // (ADR-103 설계 §5 「기록하는 날」)
+  if (!t.hiddenAt && lastWall && wall - lastWall > REOPEN_HIDDEN_MS) {
+    endPassageVisit(t, false);
+    t.hiddenAt = lastWall;
+    reopenedDay(t);
+    startPassageVisit(t);
+    return;
+  }
   const viewTop = window.appBars?.barBottom() ?? 0;
   const viewBottom = window.appBars?.bottomBarsTop() ?? window.innerHeight;
   const seen = t.items.map((el) => {
@@ -1536,7 +1550,7 @@ function endPassageVisit(t, leaving) {
 /**
  * Start measuring a passage screen whose lines are drawn: hidden lines (a folded rite part) stay in the list and take
  * time once shown (ADR-103 설계 §5).
- * @param {Omit<PassageTracker, "id" | "items" | "needs" | "filled" | "shown" | "last" | "ended" | "interval" | "listeners" | "recorded" | "hiddenAt">} base
+ * @param {Omit<PassageTracker, "id" | "items" | "needs" | "filled" | "shown" | "last" | "ended" | "interval" | "listeners" | "recorded" | "hiddenAt" | "lastWall">} base
  * @param {Element[]} items
  */
 function startPassage(base, items) {
@@ -1550,14 +1564,18 @@ function startPassage(base, items) {
   if (redraw && _stoppedPassage?.openedDay && base.info && _stoppedPassage.openedDay === base.info.date) {
     base = { ...base, info: { ...base.info, openedDay: _stoppedPassage.openedDay } };
   }
+  // 가려진 채 다시 그린 화면(가려지기 직전에 시작한 동기화가 받은 설정 등)도 가려진 때를 이어받아, 다시 보일 때 화면을 연 날을 다시 본다(reopenedDay)
+  const hiddenAt = redraw && _stoppedPassage?.hiddenAt ? _stoppedPassage.hiddenAt : document.visibilityState !== "visible" ? Date.now() : 0;
   /** @type {PassageTracker} */
   const t = {
-    ...base, id: ++_passageSeq, items, needs: items.map(visibleNeed), recorded: kept, filled: [], shown: 0, last: performance.now(), ended: false, hiddenAt: 0,
+    ...base, id: ++_passageSeq, items, needs: items.map(visibleNeed), recorded: kept, filled: [], shown: 0, last: performance.now(), ended: false, hiddenAt, lastWall: Date.now(),
     interval: null, listeners: new AbortController(),
   };
   for (const target of t.targets.values()) rememberUnitCount(target.bookId, target.chapter, target.n);
   startPassageVisit(t);
   _passage = t;
+  // 가려진 때를 이어받았는데 이미 다시 보이면 보임 이벤트가 더 오지 않는다. 지금 화면을 연 날을 다시 본다
+  if (t.hiddenAt && document.visibilityState === "visible") reopenedDay(t);
   // 셀 장이 없는 탭(대조표가 없는 데이터의 낮기도와 밤기도)도 전례독서 화면이면 잰다. 이번 주 줄의 판정이 같은 측정을 읽는다
   if (!items.length || (!t.targets.size && t.kind !== "lectionary")) return;
   t.interval = setInterval(() => measurePassage(t), TICK_MS);
@@ -1594,6 +1612,7 @@ const REOPEN_HIDDEN_MS = 30 * 60 * 1000;
 function reopenedDay(t) {
   const hiddenAt = t.hiddenAt;
   t.hiddenAt = 0;
+  t.lastWall = Date.now();
   if (!t.info || !hiddenAt || Date.now() - hiddenAt <= REOPEN_HIDDEN_MS) return;
   /** @param {Date} d */
   const dayKey = (d) => String(d.getFullYear()).padStart(4, "0") + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" +
@@ -1689,7 +1708,7 @@ function stopPassageTracker() {
   if (!t) return;
   _passage = null;
   endPassageVisit(t, true);
-  _stoppedPassage = { key: t.key, recorded: t.recorded, at: performance.now(), openedDay: t.info?.openedDay ?? null };
+  _stoppedPassage = { key: t.key, recorded: t.recorded, at: performance.now(), openedDay: t.info?.openedDay ?? null, hiddenAt: t.hiddenAt };
   if (t.interval !== null) clearInterval(t.interval);
   t.interval = null;
   t.listeners.abort();
