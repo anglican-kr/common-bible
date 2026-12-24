@@ -63,8 +63,9 @@ def _current_tab(page):
 # ── ① 시각표 ──
 
 @pytest.mark.parametrize(("hour", "minute", "rite", "address", "current"), [
-    pytest.param(0, 30, True, "/lectionary?office=compline", "밤기도", id="0030-rite"),
-    pytest.param(4, 59, True, "/lectionary?office=compline", "밤기도", id="0459-rite"),
+    # 5시 전의 밤기도는 전날(12월 2일)의 밤기도이고 주소에 그 날짜를 적는다(ADR-074 §1, 이슈 #1187)
+    pytest.param(0, 30, True, "/lectionary/2026-12-02?office=compline", "밤기도", id="0030-rite"),
+    pytest.param(4, 59, True, "/lectionary/2026-12-02?office=compline", "밤기도", id="0459-rite"),
     pytest.param(5, 0, True, "/lectionary?office=morning&rite=1", "아침기도", id="0500-rite"),
     pytest.param(0, 30, False, "/lectionary?office=morning", "아침기도", id="0030-readings"),
 ])
@@ -174,12 +175,28 @@ def test_12월_25일_7시부터_성탄_새벽(seoul_context, when, rite):
     assert "성탄 새벽" in page.title()
 
 
+def test_5시_전에_캘린더에서_오늘의_줄을_누르면_그날의_밤기도이고_오늘이_보인다(seoul_context):
+    """날짜를 적은 시각의 주소(캘린더 목록의 줄)는 그 날짜를 연다. 「오늘」은 전날의 밤기도를 열므로 이 화면에서는 보인다(ADR-074 §1, ADR-084 §1,
+    이슈 #1187의 PM 기본값)."""
+    page = seoul_context.new_page()
+    _set_rite(page)
+    _at(page, 2026, 12, 3, 1, 0)
+    page.goto(f"{BASE}/lectionary/2026-12-03?office=auto")
+    page.wait_for_url(f"{BASE}/lectionary/2026-12-03?office=compline", timeout=20_000)
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    assert page.locator("#page-title a.lect-today").count() == 1
+    page.locator("#page-title a.lect-today").click()
+    page.wait_for_url(f"{BASE}/lectionary/2026-12-02?office=compline", timeout=20_000)
+    page.wait_for_selector(".lect-reading .verse", timeout=20_000)
+    assert page.locator("#page-title a.lect-today").count() == 0
+
+
 @pytest.mark.parametrize(("when", "address", "current"), [
     pytest.param((2026, 12, 25, 5, 0), "/lectionary?office=morning&rite=1", "아침기도", id="1225-0500"),
     pytest.param((2026, 12, 25, 6, 59), "/lectionary?office=morning&rite=1", "아침기도", id="1225-0659"),
     # 감사성찬례 탭도 설정 「전례/예식문 보기」를 따른다(ADR-086 §1, 2026-12-16에 한 설정이 되었다)
     pytest.param((2026, 12, 25, 10, 0), "/lectionary?rite=1", "감사성찬례", id="1225-1000"),
-    pytest.param((2026, 12, 26, 0, 30), "/lectionary?office=compline", "밤기도", id="1226-0030"),
+    pytest.param((2026, 12, 26, 0, 30), "/lectionary/2026-12-25?office=compline", "밤기도", id="1226-0030"),
     pytest.param((2026, 12, 26, 7, 0), "/lectionary?office=morning&rite=1", "아침기도", id="1226-0700"),
 ])
 def test_성탄_감사성찬례_밖의_시간은_시각표대로(seoul_context, when, address, current):

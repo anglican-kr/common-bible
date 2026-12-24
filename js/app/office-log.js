@@ -209,11 +209,26 @@ function monthOffices(reading, year, month) {
 }
 
 /**
- * 화면의 날짜가 그 화면을 연 때의 기기 날짜와 같으면 참(설계 §5 「기록하는 날」). 둘 다 "YYYY-MM-DD"이고, 형식에 맞지 않으면 거짓.
+ * 화면의 날짜가 그 화면을 연 때의 그 기도의 날(`officeDayOf`)과 같으면 참(설계 §5 「기록하는 날」). 둘 다 "YYYY-MM-DD"이고, 형식에 맞지 않으면 거짓.
  * @param {string} date @param {string} openedDay @returns {boolean}
  */
 function sameDay(date, openedDay) {
   return isOfficeDate(date) && date === openedDay;
+}
+
+// 밤기도가 전날의 것인 때의 끝(자정부터의 분). 아침기도를 여는 5시와 같다(sunset.js `officeTabAt`, ADR-074 §1)
+const COMPLINE_NIGHT_END = 5 * 60;
+
+/**
+ * 그 탭의 기도의 날(ADR-103 §3, ADR-074 §1). 기기의 날짜이고, 밤기도는 기기 시각이 5시 전이면 전날이다. 아침기도가 그날의 시작이라 밤기도만
+ * 다음 날 새벽 4시 59분까지 전날의 것으로 본다(사용자 결정 2026-12-25, 이슈 #1187). 날짜가 형식에 맞지 않으면 그대로 돌려준다.
+ * @param {string} tab  전례독서 탭("eucharist"나 성무일과 탭) @param {string} today  기기의 날짜 "YYYY-MM-DD"
+ * @param {number} minutes  기기 시각(자정부터의 분) @returns {string}
+ */
+function officeDayOf(tab, today, minutes) {
+  if (tab !== "compline" || !(minutes >= 0 && minutes < COMPLINE_NIGHT_END)) return today;
+  const n = _dayNumber(today);
+  return n === null ? today : _dayKey(n - 1) || today;
 }
 
 /**
@@ -341,6 +356,6 @@ function judgeOffice(visit) {
 
 export {
   OFFICE_MARK, ALL_OFFICES, DOT_OFFICES, BONUS_OFFICES, normalizeMarks,
-  addOffice, officesOn, weekOf, weekDays, weekLabel, weekMarksKey, monthOffices, sameDay, officeTargetNames, rememberTargets, pruneTargets,
+  addOffice, officesOn, weekOf, weekDays, weekLabel, weekMarksKey, monthOffices, sameDay, officeDayOf, officeTargetNames, rememberTargets, pruneTargets,
   judgeOffice,
 };

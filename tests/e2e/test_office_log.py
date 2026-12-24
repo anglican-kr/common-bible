@@ -416,3 +416,63 @@ def test_전날_연_내일의_화면을_자정_뒤에_곧바로_다시_열면_�
     assert page.evaluate("() => window.readingProgress.lectionaryVisit().openedDay") == "2026-12-25"
     _read_at(page, 22)
     assert _offices(page) == {"2026-12-25": "m"}
+
+
+# ── 5시 전의 밤기도는 전날의 것(이슈 #1187) ──
+
+
+def test_5시_전에_연_전날의_밤기도는_전날에_저장한다(desktop_context):
+    page = desktop_context.new_page()
+    _open(page, "/lectionary/2026-12-24?office=compline", "2026-12-25T01:06:00")
+    assert page.evaluate("() => window.readingProgress.lectionaryVisit().openedDay") == "2026-12-24"
+    _read_at(page, 22)
+    assert _offices(page) == {"2026-12-24": "c"}
+
+
+def test_5시_전에_연_오늘의_밤기도는_아직_오지_않은_밤이라_저장하지_않는다(desktop_context):
+    page = desktop_context.new_page()
+    _open(page, "/lectionary/2026-12-25?office=compline", "2026-12-25T01:06:00")
+    _read_at(page, 22)
+    assert _offices(page) == {}
+
+
+def test_5시_전에_연_아침기도는_새_날에_저장한다(desktop_context):
+    page = desktop_context.new_page()
+    _open(page, "/lectionary/2026-12-25?office=morning", "2026-12-25T00:30:00")
+    assert page.evaluate("() => window.readingProgress.lectionaryVisit().openedDay") == "2026-12-25"
+    _read_at(page, 22)
+    assert _offices(page) == {"2026-12-25": "m"}
+
+
+def test_4시_59분에_연_전날의_밤기도를_5시_뒤에_끝내도_전날에_저장한다(desktop_context):
+    page = desktop_context.new_page()
+    _open(page, "/lectionary/2026-12-24?office=compline", "2026-12-25T04:59:00")
+    page.clock.run_for(2 * 60_000)   # 5시를 넘긴다
+    _read_at(page, 22)
+    assert _offices(page) == {"2026-12-24": "c"}
+
+
+def test_자정_전에_연_밤기도를_자정_뒤에_다시_열어_끝내도_전날에_저장한다(desktop_context):
+    page = desktop_context.new_page()
+    _open(page, "/lectionary/2026-12-24?office=compline", "2026-12-24T23:58:00")
+    page.evaluate("() => navigate('/')")
+    page.wait_for_function("() => location.pathname === '/'")
+    page.clock.set_system_time(datetime.datetime.fromisoformat("2026-12-25T00:05:00"))
+    page.evaluate("() => navigate('/lectionary/2026-12-24?office=compline')")
+    _wait_tracked(page)
+    assert page.evaluate("() => window.readingProgress.lectionaryVisit().openedDay") == "2026-12-24"
+    _read_at(page, 22)
+    assert _offices(page) == {"2026-12-24": "c"}
+
+
+def test_가려진_밤기도를_5시가_지나_다시_켜면_전날로_적지_않는다(desktop_context):
+    page = desktop_context.new_page()
+    _open(page, "/lectionary/2026-12-24?office=compline", "2026-12-24T23:58:00")
+    page.evaluate(HIDE)
+    page.clock.set_system_time(datetime.datetime.fromisoformat("2026-12-25T05:30:00"))
+    page.evaluate(SHOW)
+    assert page.evaluate("() => window.readingProgress.lectionaryVisit().openedDay") == "2026-12-25"
+    page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
+    _settle(page)
+    _read_at(page, 22)
+    assert _offices(page) == {}
