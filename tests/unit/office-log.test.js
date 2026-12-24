@@ -30,7 +30,7 @@ function load(DateImpl = Date) {
   vm.runInContext(
     `${BLOCK}
      this.fns = { OFFICE_MARK, ALL_OFFICES, DOT_OFFICES, BONUS_OFFICES, normalizeMarks, addOffice, officesOn, weekOf, weekDays,
-       weekLabel, monthOffices, sameDay };`,
+       weekLabel, monthOffices, sameDay, officeTargetNames, rememberTargets, pruneTargets };`,
     ctx,
     { filename: "office-log.js" },
   );
@@ -279,4 +279,71 @@ test("store-v2.js의 병합과 같은 형식 검사를 쓴다", () => {
   assert.equal(pat(store, "_OFFICE_DATE_RE"), pat(SOURCE, "OFFICE_DATE_RE"));
   assert.equal(pat(store, "_OFFICE_VALUE_RE"), pat(SOURCE, "OFFICE_VALUE_RE"));
   assert.ok(pat(SOURCE, "OFFICE_DATE_RE"));
+});
+
+// ── 판정의 대상과 읽은 줄의 기억(설계 §5) ──
+
+const verse = (target, book, chapter, vkey, optional = false) => ({ target, optional, verse: true, book, chapter, vkey, text: "" });
+const rite = (target, text, optional = false) => ({ target, optional, verse: false, book: "", chapter: "", vkey: "", text });
+
+test("officeTargetNames: 대상 칸의 줄만 이름을 받고, 생략할 수 있는 줄과 대상 밖의 줄은 null이다", () => {
+  const names = plain(fns.officeTargetNames([
+    rite(null, "○ 주님, 제 입술을 열어 주소서."),
+    verse(null, "lps", "95", "1/0"),           // 초대 시편(대상 밖)
+    verse("psalm", "lps", "121", "1/0"),
+    verse("psalm", "lps", "121", "2/0"),
+    verse("psalm", "lps", "126", "1/0", true),  // 생략할 수 있는 시편
+    verse("first", "isa", "35", "3/0", true),   // 〔 〕 선택 구절
+    verse("first", "isa", "35", "4/0"),
+    rite("lesson", "주님의 말씀"),
+    rite("lesson", "하느님, 감사합니다."),
+  ]));
+  assert.deepEqual(names, [
+    null, null, "psalm|lps:121|1/0", "psalm|lps:121|2/0", null, null, "first|isa:35|4/0", "lesson|0|주님의 말씀", "lesson|1|하느님, 감사합니다.",
+  ]);
+});
+
+test("officeTargetNames: 같은 줄을 다시 그려도 같은 이름이고, 고른 독서가 바뀌면 이름이 달라진다", () => {
+  const a = fns.officeTargetNames([verse("second", "rom", "8", "1/0"), rite("lesson", "가")]);
+  const again = fns.officeTargetNames([verse("second", "rom", "8", "1/0"), rite("lesson", "가")]);
+  const other = fns.officeTargetNames([verse("second", "heb", "8", "1/0"), rite("lesson", "나")]);
+  assert.deepEqual(plain(a), plain(again));
+  assert.notEqual(a[0], other[0]);
+  assert.notEqual(a[1], other[1]);
+});
+
+test("rememberTargets: 대상을 모두 읽어야 참이고, 다시 그린 방문에서도 읽은 줄을 이어 간다", () => {
+  const memory = new Map();
+  const key = "2026-12-24|evening";
+  const names = ["psalm|a", "psalm|b", null, "second|c"];
+  assert.equal(fns.rememberTargets(memory, key, names, [true, false, true, false]), false);
+  assert.equal(fns.rememberTargets(memory, key, names, [false, true, false, false]), false, "앞에서 읽은 줄을 기억한다");
+  // 서신의 「또는」을 골라 다시 그림: 서신의 이름이 바뀌고 시편은 그대로다
+  const redrawn = ["psalm|a", "psalm|b", null, "second|d"];
+  assert.equal(fns.rememberTargets(memory, key, redrawn, [false, false, false, true]), true);
+  // 대상 밖의 줄(null)은 읽었어도 기억에 넣지 않는다
+  assert.deepEqual([...memory.get(key)].sort(), ["psalm|a", "psalm|b", "second|d"]);
+});
+
+test("rememberTargets: 대상이 없으면 거짓이고 기억을 만들지 않는다. 날짜와 탭이 다르면 따로 기억한다", () => {
+  const memory = new Map();
+  assert.equal(fns.rememberTargets(memory, "2026-12-24|morning", [null, null], [true, true]), false);
+  assert.equal(memory.size, 0);
+  assert.equal(fns.rememberTargets(memory, "2026-12-24|morning", ["x"], [true]), true);
+  assert.equal(fns.rememberTargets(memory, "2026-12-24|eucharist", ["x"], [false]), false);
+  assert.equal(fns.rememberTargets(memory, "2026-12-23|morning", ["x"], [false]), false);
+});
+
+test("pruneTargets: 오늘보다 이틀 넘게 앞선 날짜와 읽을 수 없는 키를 지운다", () => {
+  const memory = new Map([
+    ["2026-12-24|morning", new Set(["a"])],
+    ["2026-12-22|evening", new Set(["a"])],
+    ["2026-12-21|evening", new Set(["a"])],
+    ["2026-12-25|eucharist", new Set(["a"])],
+    ["bad|morning", new Set(["a"])],
+  ]);
+  fns.pruneTargets(memory, "2026-12-24");
+  assert.deepEqual([...memory.keys()].sort(), ["2026-12-22|evening", "2026-12-24|morning", "2026-12-25|eucharist"]);
+  fns.pruneTargets(memory, "bad");
+  assert.equal(memory.size, 3, "오늘을 읽지 못하면 지우지 않는다");
 });

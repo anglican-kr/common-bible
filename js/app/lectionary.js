@@ -3312,7 +3312,7 @@ function cutLineText(span, text, keepTail) {
  * @param {LectionaryModel} m @param {ReadingSlot} slot @param {Map<string, BibleChapter | null>} chapters
  */
 function buildReading(m, slot, chapters) {
-  return buildReadingSection(slot, chapters, { shortSlot: shortSlotOf(m, slot) });
+  return buildReadingSection(slot, chapters, { shortSlot: shortSlotOf(m, slot), target: true });
 }
 
 /**
@@ -3364,6 +3364,7 @@ function buildOfficeReading(reading, chapters, o = {}) {
     psalmHeads: officePsalmHeads(piece, reading.slot),
     choice: o.bare ? null : nav,
     idTag: o.idTag || reading.slot,
+    target: true,
   }));
   return out;
 }
@@ -3402,16 +3403,18 @@ function buildChoiceNav(name, titles, selected, hrefOf, focusKey, className, lab
  *   isOptional?: ((chapter: number, n: number) => boolean) | null, optionalNote?: string | null,
  *   psalmHeads?: Array<{ text: string, optional: boolean }> | null, idTag?: string, optionalNoun?: string,
  *   bare?: boolean, gloriaEach?: boolean, gloriaPrinted?: { role: "leader" | "people" | null, mark: string | null } | null,
- *   choice?: HTMLElement | null, gloriaEnd?: boolean,
+ *   choice?: HTMLElement | null, gloriaEnd?: boolean, target?: boolean,
  * }} [o]  `shortSlot`은 괄호 선택 구절 세트의 짧은 바탕이고(감사성찬례), `isOptional`과 `optionalNote`는 데이터가 적은 생략할 수 있는 절과 그 안내다
  *   (성무일과). `psalmHeads`는 조각(`refs`)마다 다는 시편 제목이다. `idTag`는 절 `id`의 접두에 쓰는 자리 이름이다.
  *   `bare`는 예식문 안의 본문이다(ADR-059 §3). 자리 이름, 표기, 송가 이름을 머리에 적지 않고(예식문의 소제목 줄과 제목이 맡는다. ADR-059 §5)
  *   머리에 적을 것이 없으면 머리를 두지 않으며, 영광송을 붙이지 않는다. `choice`는 「또는」이 있는 칸의 칩이고 머리 아래에 둔다(ADR-060 §1).
  *   `gloriaEach`는 성무일과의 시편처럼 시편 한 편이 끝날 때마다 영광송을 붙인다. `gloriaEnd`는 예식문 안에서도(`bare`) 감사성찬례 탭의 시편처럼
- *   끝에 한 번 붙인다(감사성찬례 예식문의 시편, 설계 docs/design/eucharist-rite.md §6).
+ *   끝에 한 번 붙인다(감사성찬례 예식문의 시편, 설계 docs/design/eucharist-rite.md §6). `target`은 그 탭이 그날 읽는 시편과 독서의 칸이다. 이번 주
+ *   줄의 판정이 이 칸의 줄을 모두 읽었는지 본다(`data-office-target`, ADR-103 설계 §5 「재는 줄과 판정의 대상」).
  */
 function buildReadingSection(slot, chapters, o = {}) {
   const section = el("section", { className: "lect-section lect-reading", "data-slot": slot.slot });
+  if (o.target) section.setAttribute("data-office-target", slot.slot);
   // 복사 출처(copyCitation)가 읽는 표지 — 전례시편 · 송가는 기도서 번역이라 「(대한성공회 기도서)」로 적는다(ADR-037 §1 · §3 · 사용자 결정 2026-10-13)
   if (slot.bookId === "lps" || slot.bookId === "cant") section.setAttribute("data-liturgical", "");
   const head = el("div", { className: "lect-section-head" });
@@ -3458,6 +3461,8 @@ function buildReadingSection(slot, chapters, o = {}) {
     // `data-chapter-last` = 그 장의 실제 마지막 절(병합 절은 끝 번호) — 복사 참조가 장 경계에서 정말 이어지는지 가리는 기준
     const chapterLast = run.data.verses.reduce((mx, v) => Math.max(mx, Number(v.range_end) || v.number), 0);
     const article = el("article", { className: "chapter-text", lang: "ko", "data-chapter": String(run.chapter), "data-chapter-last": String(chapterLast), "data-book": run.data.book_name_ko || slot.bookId });
+    // 생략할 수 있는 시편 한 편은 판정의 대상에서 뺀다. 줄에는 표시가 없어 그 시편의 글에 표시를 둔다(ADR-103 설계 §5)
+    if (psalm?.optional) article.setAttribute("data-optional-psalm", "");
     // 이 번역에 없는 절 번호(장 전체 기준 — 발췌가 건너뛴 절과 다르다) — 복사 출처가 그 자리에서 구간을 끊지 않게(사용자 결정 2026-10-14)
     const absent = absentVerseNumbers(run.data.verses);
     if (absent.length) article.setAttribute("data-absent", absent.join(","));
@@ -3928,6 +3933,10 @@ function buildRiteBody(blocks, chapters, collects, pickHref, picks = NO_PICKS, e
   let container = null;
   /** @type {Map<string, number>} */
   const partSeen = new Map();
+  // 낮기도와 밤기도의 고른 시편(시편 칩 바로 뒤의 송가 블록)과 고른 성서소구(성서소구 칩 뒤의 줄, 다음 소제목 전까지)는 판정의 대상이다
+  // (ADR-103 설계 §5). 초대 시편과 시므온송가는 칩이 없거나 다른 칩 뒤라 대상이 아니다
+  /** @type {"psalm" | "lesson" | null} */
+  let picked = null;
   /** @param {HTMLElement} node */
   const add = (node) => {
     const target = section || container;
@@ -3966,7 +3975,9 @@ function buildRiteBody(blocks, chapters, collects, pickHref, picks = NO_PICKS, e
       container = body;
       section = null;
       head = null;
+      picked = null;
     } else if (b.kind === "section") {
+      picked = null;
       section = el("section", { className: "rite-section" });
       head = el("div", { className: "lect-section-head rite-head" });
       head.appendChild(el(container ? "h4" : "h3", { className: "lect-slot rite-h" }, b.title));
@@ -3982,7 +3993,9 @@ function buildRiteBody(blocks, chapters, collects, pickHref, picks = NO_PICKS, e
     } else if (b.kind === "rubric") {
       add(buildRiteRubric(b.text, eu ? eu.propers : null));
     } else if (b.kind === "line") {
-      add(buildRiteLine(b));
+      const line = buildRiteLine(b);
+      if (picked === "lesson") line.setAttribute("data-office-target", "lesson");
+      add(line);
     } else if (b.kind === "title" && head && section && section.lastElementChild === head) {
       // 소제목 바로 뒤의 송가(독서 후 송가)는 소제목 줄에 이름과 기도서에 인쇄된 출처를 적는다(「독서 후 송가  즈가리야송가 루가 1:68-79」.
       // ADR-059 §5, 사용자 결정 2026-12-01)
@@ -3996,7 +4009,8 @@ function buildRiteBody(blocks, chapters, collects, pickHref, picks = NO_PICKS, e
     } else if (b.kind === "song") {
       /** @type {ReadingSlot} */
       const slot = { slot: "psalm", bookId: b.ref.bookId, label: "", refs: [{ chapter: b.ref.chapter, verseSpec: b.ref.verseSpec }] };
-      add(buildReadingSection(slot, chapters, { bare: true, idTag: `rite${i}` }));
+      add(buildReadingSection(slot, chapters, { bare: true, idTag: `rite${i}`, target: picked === "psalm" }));
+      if (picked === "psalm") picked = null;
     } else if (b.kind === "verses") {
       const box = el("div", { className: "rite-verses chapter-text", lang: "ko" });
       for (const v of b.verses) {
@@ -4011,6 +4025,7 @@ function buildRiteBody(blocks, chapters, collects, pickHref, picks = NO_PICKS, e
       add(box);
     } else if (b.kind === "choice") {
       add(buildChoiceNav(b.name, b.titles, b.selected, (k) => pickHref(b.param, k), b.param, "rite-choice", b.labels));
+      picked = b.param === "psalm" || b.param === "lesson" ? b.param : null;
     } else if (b.kind === "numbers") {
       // 번호 단추는 화면의 폭과 상관없이 늘 안내 아래 줄의 왼쪽이다(ADR-068 §3 「번호 단추의 자리」, 사용자 결정 2026-12-06)
       const row = el("div", { className: "rite-pick" });
@@ -4041,13 +4056,13 @@ function buildRiteBody(blocks, chapters, collects, pickHref, picks = NO_PICKS, e
           kind: "line", role: "leader", mark: "○", lines: [riteAnnounce(b.announce, b.n, officeBookName(slot, chapters))], continues: false, gap: false, gloria: false,
         }));
       }
-      add(buildReadingSection(slot, chapters, { bare: true, idTag: `rite${i}`, shortSlot: eu.shortOf(slot) }));
+      add(buildReadingSection(slot, chapters, { bare: true, idTag: `rite${i}`, shortSlot: eu.shortOf(slot), target: true }));
     } else if (b.kind === "eupsalm" && eu) {
       const slot = eu.readings.psalm;
       if (!slot) return;
       addSlotRef(slot.label);
       // 성 목요일과 성 금요일은 시편 끝의 송영을 생략한다(`gloria: false`, 120쪽)
-      add(buildReadingSection(slot, chapters, { bare: true, gloriaEnd: b.gloria !== false, idTag: `rite${i}`, shortSlot: eu.shortOf(slot) }));
+      add(buildReadingSection(slot, chapters, { bare: true, gloriaEnd: b.gloria !== false, idTag: `rite${i}`, shortSlot: eu.shortOf(slot), target: true }));
     } else if (b.kind === "eulesson") {
       add(buildReadingSection(b.reading, chapters, { bare: true, idTag: `rite${i}` }));
     }

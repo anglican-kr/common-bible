@@ -13,8 +13,7 @@
 
 import { openNoticeModal } from "./bookmark-modals.js";
 import { verseInstanceKeys } from "./verse-spec.js";
-// 전례독서를 그날 읽은 기록(ADR-103). 판정 단계에서 이 모듈의 측정이 그 판정을 부른다. 지금은 셸과 부팅 그래프에 넣으려고만 불러온다.
-import "./office-log.js";
+import { judgeOffice } from "./office-log.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 /** @typedef {import("../types.js").ReadingRecord} ReadingRecord */
@@ -1371,6 +1370,7 @@ function noteLectionaryDrawn(info) {
 
 /**
  * @typedef {object} PassageTracker
+ * @property {number} id  this tracker's number, new for every screen drawn (the judgement's visit, ADR-103 설계 §5)
  * @property {"lectionary" | "psalter"} kind
  * @property {string} key  a redraw of the same screen within REDRAW_MS keeps what was written ("lect|place|date", "lps|n")
  * @property {number} place  the read log's place (LECTIONARY_PLACES, PSALTER_PLACE)
@@ -1392,6 +1392,7 @@ function noteLectionaryDrawn(info) {
 
 /** @type {PassageTracker | null} */
 let _passage = null;
+let _passageSeq = 0;
 /** @type {{ key: string, recorded: Map<string, Set<number>>, at: number } | null} */
 let _stoppedPassage = null;
 
@@ -1452,8 +1453,11 @@ function measurePassage(t) {
   });
   allotReading(t.filled, t.needs, seen, elapsed);
   t.shown += tickTime(elapsed);
-  // 이번 주 줄의 판정(ADR-103 설계 §5)이 같은 측정을 읽는다. 판정은 그 단계가 더한다
-  if (t.kind === "lectionary") window.dispatchEvent(new CustomEvent("reading-measured"));
+  // 이번 주 줄의 판정(ADR-103 설계 §5)이 같은 측정을 읽는다
+  if (t.kind === "lectionary") {
+    judgeOffice(lectionaryVisit());
+    window.dispatchEvent(new CustomEvent("reading-measured"));
+  }
 }
 
 /**
@@ -1526,7 +1530,7 @@ function endPassageVisit(t, leaving) {
 /**
  * Start measuring a passage screen whose lines are drawn: hidden lines (a folded rite part) stay in the list and take
  * time once shown (ADR-103 설계 §5).
- * @param {Omit<PassageTracker, "items" | "needs" | "filled" | "shown" | "last" | "ended" | "interval" | "listeners" | "recorded">} base
+ * @param {Omit<PassageTracker, "id" | "items" | "needs" | "filled" | "shown" | "last" | "ended" | "interval" | "listeners" | "recorded">} base
  * @param {Element[]} items
  */
 function startPassage(base, items) {
@@ -1535,7 +1539,7 @@ function startPassage(base, items) {
     ? new Map([..._stoppedPassage.recorded].map(([k, v]) => [k, new Set(v)])) : new Map();
   /** @type {PassageTracker} */
   const t = {
-    ...base, items, needs: items.map(visibleNeed), recorded: kept, filled: [], shown: 0, last: performance.now(), ended: false,
+    ...base, id: ++_passageSeq, items, needs: items.map(visibleNeed), recorded: kept, filled: [], shown: 0, last: performance.now(), ended: false,
     interval: null, listeners: new AbortController(),
   };
   for (const target of t.targets.values()) rememberUnitCount(target.bookId, target.chapter, target.n);
@@ -1645,13 +1649,14 @@ function stopPassageTracker() {
 
 /**
  * The lectionary visit being measured, for the week line's judgement (ADR-103 설계 §5): the screen's date and tab, and
- * per text line (document order) whether it was read in this visit. null on any other screen.
- * @returns {(LectionaryVisitInfo & { lines: Element[], read: boolean[] }) | null}
+ * per text line (document order) whether it was read in this visit, and the tracker's number (`id`, new for every screen
+ * drawn). null on any other screen.
+ * @returns {(LectionaryVisitInfo & { id: number, lines: Element[], read: boolean[] }) | null}
  */
 function lectionaryVisit() {
   const t = _passage;
   if (!t || t.kind !== "lectionary" || !t.info) return null;
-  return { ...t.info, lines: [...t.items], read: linesRead(t.filled, t.needs) };
+  return { ...t.info, id: t.id, lines: [...t.items], read: linesRead(t.filled, t.needs) };
 }
 
 // ── Window facade ──
