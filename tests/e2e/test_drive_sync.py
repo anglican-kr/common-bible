@@ -2792,7 +2792,7 @@ def _read_log(page: Page) -> dict:
 
 def _count_heard(page: Page, path: str) -> list:
     """Open the chapter and count it as heard to the end (`chapterHeard`, the audio path), which also asks for a sync.
-    Returns the entry it added, from the DB or the old field: [t in UTC seconds, bookId, chapter, 95, 1]."""
+    Returns the entry it added, from the DB or the old field: [t in UTC seconds, bookId, chapter, 95, 1, units, n]."""
     _open_chapter(page, path)
     book, ch = path.strip("/").split("/")
     # false until the tracker runs on the chapter; true once it counted it
@@ -3150,3 +3150,64 @@ def test_profile_set_on_one_device_shows_on_another(browser, fake_drive, fake_oa
     finally:
         page_a.context.close()
         page_b.context.close()
+
+
+# ── 절 단위 읽기 기록과 옛 형식의 기기(ADR-078 §3, 설계 verse-reading-progress §6, §11) ──
+
+def test_verse_reads_sync_with_a_device_of_the_old_format(browser, fake_drive, fake_oauth):
+    """일부만 읽은 절(`verses`)을 아는 이 기기와, 장 횟수만 아는 옛 형식의 기기(2.4.x)가 한 드라이브에서 서로의 기록을 모두 갖는다.
+    옛 기기는 `verses`를 모르는 칸이라 받은 사본 하나를 통째로 옮기며 장 횟수만 큰 값으로 합친다. 그 파일에 이 기기의 지난 `verses`
+    사본과 그 뒤 올림으로 늘어난 장 횟수가 함께 있어도, 한 번 읽은 절이 두 번이 되지 않는다(값에 그때의 장 횟수 c를 적는 까닭)."""
+    page = _make_page(browser, fake_drive, fake_oauth)
+    try:
+        _load(page)
+        _enable_sync(page)
+        _wait_idle(page)
+        me = _device_id(page)
+        # 이 기기가 마태 5장(48단위)의 1-12절을 읽었다(전례독서로 읽은 것과 같은 기록)
+        page.evaluate("""() => {
+            const s = window.syncStoreV2, r = s.loadReading();
+            window.readingProgress.addUnitReads(r, s.getDeviceId(), 'matt', 5, 48, Array.from({ length: 12 }, (_, i) => i));
+            s.saveReading(r);
+        }""")
+        _sync_now(page)
+        assert _own_data(fake_drive, page, "progress")["verses"] == {me: {"matt": {"5": [48, 0, 0, 11, 1]}}}
+
+        # 옛 형식의 기기: 제 장 횟수와 옛 건(값 넷)만 있다. 이 기기의 값을 받아 그대로 옮겨 두었다
+        old_entry = [1796000000, "gen", 1, 300]
+        fake_drive.put(f"{PREFIX}progress-{OTHER_DEVICE}.json", _wrapped(OTHER_DEVICE, {
+            "counts": {OTHER_DEVICE: {"gen": [1]}},
+            "verses": {me: {"matt": {"5": [48, 0, 0, 11, 1]}}},
+        }))
+        fake_drive.put(_log_name(OTHER_DEVICE, old_entry), _wrapped(OTHER_DEVICE, [old_entry]))
+        fake_drive.put(f"{PREFIX}device-{OTHER_DEVICE}.json", _wrapped(OTHER_DEVICE, {
+            "platform": {"os": "android", "browser": "chrome", "standalone": True},
+            "firstConnected": "2026-12-01", "appVersion": "2.4.2"}))
+        _sync_now(page)
+        reading = page.evaluate("() => window.syncStoreV2.loadReading()")
+        assert reading["counts"][OTHER_DEVICE]["gen"] == [1]
+        assert reading["verses"] == {me: {"matt": {"5": [48, 0, 0, 11, 1]}}}
+        _wait_moved(page, [old_entry])
+
+        # 이 기기가 나머지를 읽어 마태 5장을 다 읽었다: 장 횟수가 1이 되고 더 읽은 횟수는 지운다
+        assert page.evaluate("""() => {
+            const s = window.syncStoreV2, r = s.loadReading();
+            const up = window.readingProgress.addUnitReads(r, s.getDeviceId(), 'matt', 5, 48, Array.from({ length: 36 }, (_, i) => 12 + i));
+            s.saveReading(r);
+            return up;
+        }""") == 1
+        _sync_now(page)
+        assert "verses" not in _own_data(fake_drive, page, "progress")
+
+        # 옛 기기가 이 기기의 새 장 횟수를 받아 합쳤지만 verses는 제 지난 사본을 남겨 올렸다
+        fake_drive.put(f"{PREFIX}progress-{OTHER_DEVICE}.json", _wrapped(OTHER_DEVICE, {
+            "counts": {OTHER_DEVICE: {"gen": [1]}, me: {"matt": [0, 0, 0, 0, 1]}},
+            "verses": {me: {"matt": {"5": [48, 0, 0, 11, 1]}}},
+        }))
+        _sync_now(page)
+        counts = page.evaluate("() => window.readingProgress.unitReadCounts(window.syncStoreV2.loadReading(), 'matt', 5, 48)")
+        assert counts == [1] * 48, "1-12절도 한 번이다"
+        assert "verses" not in page.evaluate("() => window.syncStoreV2.loadReading()")
+        assert "verses" not in _own_data(fake_drive, page, "progress")
+    finally:
+        page.context.close()

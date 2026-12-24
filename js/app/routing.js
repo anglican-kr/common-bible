@@ -1079,7 +1079,7 @@ async function route(opts) {
       saveReadingPosition(bookId, chapter, keptVerse ?? (resumeShown ? resumeVerse : null));
       startScrollTracking(bookId, chapter);
       // 73권의 장만 읽은 횟수를 센다. 전례시편과 송가는 통독의 장이 아니다(ADR-069 §1). 머리말 갈래는 위에서 끝났다
-      if (book.division !== "liturgical") startReadingTracker(bookId, chapter);
+      if (book.division !== "liturgical") startReadingTracker(bookId, chapter, data.verses);
       holdReadingPlace("#app .verse[data-vref]");
       // 조각으로 받는 본문 글꼴이면 다음 장의 글에 드는 조각을 쉬는 때에 미리 받는다(ADR-101 §7). 책의 마지막 장에서는 하지 않는다
       if (chapter < book.chapter_count) prefetchBodySlices(() => loadChapter(bookId, chapter + 1));
