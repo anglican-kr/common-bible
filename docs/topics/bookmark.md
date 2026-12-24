@@ -1,6 +1,6 @@
 # 북마크, 절 선택, 모아 읽기, 읽기 기록
 
-소유 코드: `js/app/bookmark*.js`, `js/app/verse-spec.js`, `js/app/reading-progress.js`, `js/app/office-log.js`, `js/app/reading-rounds.js`
+소유 코드: `js/app/bookmark*.js`, `js/app/verse-spec.js`, `js/app/reading-progress.js`, `js/app/office-log.js`, `js/app/reading-rounds.js`, `js/app/reading-grid.js`
 
 북마크 저장과 폴더, 가져오기와 내보내기, 합치기, 절 선택 모드, 폴더 모아 읽기(`/read/<folderId>`)를 다룬다. 읽기 기록(장과 절마다 읽은 횟수, 완독과 통독, 책마다의 읽던 위치)과 북마크 목록 끝의 「읽던 위치」 폴더, 통독 축하도 다룬다. Drive 동기화와 읽기 기록의 병합은 동기화 주제 문서(`topics/sync.md`)가, 주소의 절 범위와 성서 목록의 책 링크는 라우팅 주제 문서(`topics/routing.md`)가, 오디오의 들은 구간은 오디오 주제 문서(`topics/audio.md`)가 다룬다.
 
@@ -69,6 +69,7 @@
   - 받지 못한 본문(`.lect-missing`)이 있거나 대상 칸이 없는 탭(실패 문구, 독서 없는 전례일)은 적지 않는다. 저장이 거절되면 그 방문에서는 다시 쓰지 않고 알리지 않는다.
   - 판정은 화면에 아무것도 보이지 않는다. 애널리틱스 이벤트를 더하지 않는다. 앱에서 이 기록을 지우는 기능은 두지 않는다(사용자 결정 2026-12-24).
   - 테스트: 유닛 `office-log.test.js`(대상의 이름, 읽은 줄의 기억, 형식), `store-v2.test.js`(병합), e2e `test_office_log.py`.
+- **독서 통계의 절 격자 계산** (2026-12-25, ADR-102 §2, §3, 설계 `docs/design/reading-grid.md` §3, §4, §13). 화면은 아직 없다(통계 화면 단계에서 만든다). `js/app/reading-grid.js`의 순수 블록이 `bible-units.json`을 검사해 격자의 배치(가로 157칸, 장마다 첫 칸의 누적 합)를 만들고(`gridLayout`), 칸 번호의 장(`chapterOfCell`, 이분 탐색), 책과 장의 경계선(`bookBoundaries`, `chapterBoundaries`), 이번 회차에 읽은 칸(`readCells`: 장마다 `unitReadCounts`의 값이 이번 회차 이상인 절 항목), 칸의 색(`paintCells`, `coverColor`)을 계산한다. 통계 화면이 생길 때까지 `routing.js`가 이 모듈을 가져와 모듈 그래프와 셸 목록에 둔다. 테스트: 유닛 `reading-grid.test.js`, 실데이터 `reading-grid.data.test.js`.
 - **통독 축하** (2026-12-04, ADR-069 §3). 장을 세어 횟수를 더한 뒤와, 동기화가 병합 결과를 저장한 뒤에 통독 횟수가 축하한 횟수(`reading.cheered`)보다 크면, 축하한 횟수를 그 값으로 저장하고 대화상자를 연다(`reading-progress.js cheerIfDue`). 저장이 거절되면 열지 않으므로 같은 횟수에 다시 뜨지 않는다. 축하한 횟수는 올린 뒤 바로 동기화되어 다른 기기에서도 다시 뜨지 않는다(ADR-079 §1).
   - 새로 마친 회차마다 그 회차의 완독 시각(`reading.rounds[회차].done`, 이 기기의 시각)을 올린 축하 횟수와 같은 저장에 넣는다(2026-12-24, ADR-102 §4). 그림을 받은 회차를 옛 버전 기기가 마치고 축하해 완독 시각이 없으면, 축하의 판단보다 앞에서 확인한 때의 시각을 따로 저장한다. 이 기능 전에 마친 회차에는 적지 않는다. 적을 회차는 `reading-rounds.js`의 `roundsToFinish`가 정한다. 통계 화면의 「최근 완독일」(ADR-102 §9)이 이 값을 보인다.
   - 뒤를 막는 창(지우기 확인, 저장 대화상자 등)이 열려 있으면 축하는 그 창이 닫힌 뒤에 뜬다(`appOverlay.whenNoOverlayOpen`, 코드 리뷰 2026-12-04). 축하 대화상자가 확인 대화상자를 빌려 쓰므로, 바로 열면 열린 확인 창의 제목과 확인 동작을 바꾸어 「삭제」를 눌러도 지우지 않았다. 동기화 병합이 다른 기기에서 마친 장을 받아 통독이 오를 때 생길 수 있다.

@@ -902,6 +902,52 @@ test("매니페스트: 16자리 매니페스트만 매니페스트로 받는다(
   assert.deepEqual(server.requests, ["/data/bible-manifest-v2.json", "/data/audio-manifest-v2.json"], "network first, no query");
 });
 
+// ── 독서 통계 격자의 데이터(ADR-102 §8, 설계 reading-grid §8 「앱: 서비스 워커」) ─────────────────────────────
+// 그림 목록(art.json)과 그림(art/<식별자>.json)은 앱이 받아 사용자 자료 DB에 두므로 서비스 워커가 답하지 않는다. 장마다 절 항목 수
+// (bible-units.json)는 data-version.json처럼 네트워크를 먼저 쓰고 사본을 DATA_CACHE에 둔다.
+
+test("격자의 그림: /data/art.json과 /data/art/ 아래는 서비스 워커가 답하지 않는다 — 셸 캐시에 넣지 않는다", () => {
+  for (const host of ["bible.anglican.kr", "dev.anglican.kr", "localhost"]) {
+    const listener = loadSwFetch(host);
+    for (const p of ["/data/art.json", "/data/art/acfc50e8f88c2429.json", "/data/art/x.json"]) {
+      assert.equal(swAnswer(listener, ORIGIN + p), null,
+        `${host} ${p}: the cache-first branch kept the first answer in the shell cache until the next app update`);
+    }
+    // The harness does reach the worker: a neighbouring data path is still answered.
+    assert.notEqual(swAnswer(listener, ORIGIN + "/data/books.json"), null);
+    assert.notEqual(swAnswer(listener, ORIGIN + "/data/artist.json"), null, "only art.json and the art/ folder");
+  }
+  assert.ok(!SHELL_SET.has("/data/art.json") && !SHELL_SET.has("/data/bible-units.json"), "neither is precached");
+});
+
+test("격자의 절 항목 수: bible-units.json은 네트워크 먼저, 사본은 DATA_CACHE. 오프라인이면 사본을 내고, 앱 업데이트 뒤에도 남는다", async () => {
+  const storage = new FakeCacheStorage();
+  const files = buildFiles("A");
+  files.set("/data/bible-units.json", '{"format":1,"units":{"gen":[31]}}');
+  const { server, sw } = await installBuild(storage, "A", files);
+  server.requests.length = 0;
+  const online = await sw.get("/data/bible-units.json");
+  assert.equal(await online.text(), files.get("/data/bible-units.json"));
+  assert.deepEqual(server.requests, ["/data/bible-units.json"], "network first, no query");
+  assert.ok(storage.stores.get("data").text("/data/bible-units.json"), "stored in DATA_CACHE");
+  assert.equal(storage.stores.get("shell-A").text("/data/bible-units.json"), undefined, "not in the shell cache");
+
+  // A data-only deploy changes the file: the next request sees it although the worker is the same.
+  files.set("/data/bible-units.json", '{"format":1,"units":{"gen":[32]}}');
+  assert.equal(await (await sw.get("/data/bible-units.json")).text(), files.get("/data/bible-units.json"));
+
+  const B = await installBuild(storage, "B", buildFiles("B", ["/js/app.js"]));
+  await B.sw.activate();
+  B.server.offline = true;
+  const offline = await B.sw.get("/data/bible-units.json");
+  assert.equal(offline.status, 200);
+  assert.equal(await offline.text(), '{"format":1,"units":{"gen":[32]}}');
+
+  // Turning off 「오프라인 저장」 deletes DATA_CACHE and the copy with it; offline there is then nothing to show.
+  await storage.delete("data");
+  assert.equal((await B.sw.get("/data/bible-units.json")).status, 504);
+});
+
 test("매니페스트: activate가 매니페스트 캐시에 남은 64자리 매니페스트의 사본을 지우고 16자리 사본은 둔다", async () => {
   const storage = new FakeCacheStorage();
   const manifests = await storage.open("manifests");

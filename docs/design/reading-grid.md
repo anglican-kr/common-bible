@@ -77,7 +77,7 @@ ADR-069 §2의 「절 35,483개」는 다른 기준으로 센 값이다. 격자�
 }
 ```
 
-- `units`는 책 식별자마다 장 차례의 절 항목 수 배열이다(예는 줄였다). 73권만 담고 전례 구분은 담지 않는다. 크기는 압축 전 8KB 안팎이다.
+- `units`는 책 식별자마다 장 차례의 절 항목 수 배열이다(예는 줄였다). 73권만 담고 전례 구분은 담지 않는다. 크기는 압축 전 5,068바이트다(데이터 커밋 `17f7ca4`).
 - 앱은 책마다 배열의 길이가 `books.json`의 `chapter_count`와 같은지, 원소가 1 이상의 정수인지 확인한다. 맞지 않으면 격자를 그리지 않고 「통계를 불러오지 못했습니다.」를 보인다.
 - 데이터 저장소의 `scripts/gen_manifests.py`가 `bible-sizes.json`과 함께 만든다(그 스크립트가 이미 `bible/*.json`을 모두 읽는다). 형식 번호(`data-version.json`)는 그대로다. 파일을 더하는 변경이라 ADR-061 §3의 번호를 올리는 경우가 아니다.
 
@@ -324,7 +324,7 @@ pickPicture(pictures, firstId, rounds, random)
 
 ### 서버 저장소
 
-- 데이터 배포 목록 `scripts/data-deploy-manifest.txt`에 `bible-units.json`, `art.json`, `art/`를 더한다. 목록에 있는 파일이 데이터 커밋에 없으면 데이터 빌드가 멈추므로, 이 서버 PR을 머지한 직후 데이터 PR을 머지하고 그 사이에는 데이터를 배포하지 않는다(`docs/workflow.md` 「배포 목록」).
+- 데이터 배포 목록 `scripts/data-deploy-manifest.txt`에 `bible-units.json`, `art.json`, `art/`를 더한다. 목록에 있는 파일이 데이터 커밋에 없으면 데이터 빌드가 멈추고, 데이터에만 있고 목록에 없는 파일은 빌드가 조용히 빼고 성공한다. 그래서 데이터 PR을 먼저 머지하고 서버 PR을 나중에 머지한다(2026-12-25, PM의 판단. 이 차례에서는 빌드가 멈추는 구간이 없다). 서버 PR 머지 뒤 데이터 빌드를 한 번 더 실행해야 새 파일이 dev.anglican.kr에 올라간다. `docs/workflow.md` 「배포 목록」의 「서버 PR을 머지한 직후 데이터 PR」은 이 차례와 다르다(§17).
 - nginx는 바꾸지 않는다. `/data/art.json`, `/data/art/<식별자>.json`, `/data/bible-units.json`은 지금의 규칙 `location ~* ^/data/.+\.json$`(`root $data_root`, `Cache-Control: no-cache, must-revalidate`, gzip)을 따른다(서버 저장소 `nginx/cache-policy.example.conf`).
 - `scripts/deploy-data.sh`의 `verify_data`가 배포 뒤에 받아 보는 경로에 `/data/art.json`과 `/data/bible-units.json`을 더할지는 서버 PR이 정한다.
 - 앱 저장소의 `.github/server-commit`을 새 서버 커밋으로 올린다. 운영 데이터 배포(`deploy-data-prod.yml`)는 `dev` 브랜치에서 실행되고 그 커밋의 배포 목록을 쓰므로 **`dev` 브랜치**에 올려야 한다(`dev`로 가는 PR). `release/3.0`에도 같은 값을 둔다.
@@ -378,8 +378,19 @@ pickPicture(pictures, firstId, rounds, random)
 | 어두운 회색 `#55535c` | 1.8% | 0.052 |
 | 검정 `#000000` | 0% | 0.126 |
 
+데이터 저장소의 `gen_art.py`로 3b의 그림(데이터 커밋 `17f7ca4`의 「돌아온 탕자」)을 다시 잰 값이다(2026-12-25, 데이터 세션. 표의 칸 비율은 거리 0.10 이하의 칸). 실제 기기의 확인은 5단계 뒤에 한다.
+
+| 가림 색 후보 | 거리 0.10 이하의 칸 | 가장 가까운 칸의 거리 |
+| --- | --- | --- |
+| 옅은 회색 `#e6e2da`(밝은 테마) | 0.00% | 0.1491 |
+| 검정 `#000000`(다크 테마) | 0.00% | 0.1275 |
+| `#020203` | 29.82% | |
+| `#050506` | 50.30% | |
+| `#0a0a0c` | 63.24% | |
+| 다크 카드 `#2e2d35` | 33.31% | |
+
 - **밝은 테마**: 카드(`#ffffff`) 위의 옅은 회색(`#e6e2da` 안팎)으로 가린다. 어두운 칸과도 밝은 칸과도 구별된다.
-- **다크 테마**: 카드와 비슷한 차콜로 가리면 「돌아온 탕자」의 칸 12%가 가림 색과 구별되지 않는다. 검정에 가까운 색(`#000000`-`#0a0a0c`)으로 가린다. 그림의 가장 어두운 칸보다 어둡다.
+- **다크 테마**: 카드와 비슷한 차콜로 가리면 「돌아온 탕자」의 칸 12%가 가림 색과 구별되지 않는다. 검정 `#000000`으로 가린다. 처음 범위로 둔 `#000000`-`#0a0a0c` 가운데 「구별되지 않는 칸 1%」 기준을 통과하는 값은 `#000000`뿐이다(위 둘째 표, 2026-12-25). 데이터의 상수(`gen_art.py`의 `COVER_DARK`)와 5단계의 토큰(`--grid-cover`)이 모두 `#000000`이다.
 - **그림마다 재기.** `gen_art.py`가 그림마다 두 테마의 가림 색과 거리 0.10 안의 칸 비율을 재고, 1%를 넘으면 그 그림의 `cover`에 다른 색을 적게 한다(시험이 실패한다). 아주 밝은 그림이나 회색이 넓은 그림에서 생길 수 있다.
 - 값은 구현 단계에서 카드와의 대비(WCAG 1.4.11의 3:1은 그림 안의 구별에 대한 것이라 칸과 카드 사이에는 적용하지 않는다)와 실제 기기의 미리보기로 정하고, `DESIGN.md`에 토큰으로 적는다(§13).
 
@@ -495,14 +506,14 @@ pickPicture(pictures, firstId, rounds, random)
 ### 테마와 절기 바탕색
 
 - 그림의 색은 테마와 절기에 따라 바꾸지 않는다. 그림은 카드의 바탕 위에 두므로 절기 바탕색(ADR-088 §1)은 카드 바깥에만 보인다.
-- 새 디자인 토큰(이름과 값은 구현이 `DESIGN.md`와 `docs/design/seasonal-visual-system.md`에 더한다): `--grid-cover`(가림 색. §9 「읽지 않은 칸의 색」. 밝은 테마는 옅은 회색, 다크 테마는 검정에 가까운 색), `--grid-read`(그림이 없을 때의 읽은 칸. 본문 색 계열), `--grid-line`(경계선), `--grid-label`(책 이름과 절 번호). 그림의 `cover`가 있으면 그 값이 `--grid-cover`를 대신한다.
+- 새 디자인 토큰(이름과 값은 구현이 `DESIGN.md`와 `docs/design/seasonal-visual-system.md`에 더한다): `--grid-cover`(가림 색. §9 「읽지 않은 칸의 색」. 밝은 테마는 옅은 회색 `#e6e2da`, 다크 테마는 검정 `#000000`), `--grid-read`(그림이 없을 때의 읽은 칸. 본문 색 계열), `--grid-line`(경계선), `--grid-label`(책 이름과 절 번호). 그림의 `cover`가 있으면 그 값이 `--grid-cover`를 대신한다.
 - 읽지 않은 칸을 흐린 흑백이나 흐린 색으로 바꾸는 안(ADR-102 「검토한 대안」)은 칠하는 함수의 한 갈래(`UNREAD_STYLE`)로 둔다. 「한 가지 색」, 「흐린 흑백」(그 칸의 그림 색의 밝기를 옅게), 「흐린 색」(그 칸의 그림 색을 바탕과 섞음) 셋 가운데 하나를 상수로 고른다.
 
 ### 성능
 
 - 확대와 옮기기는 `requestAnimationFrame` 한 번에 한 번 그린다. 한 번 그리기는 비트맵 확대 한 번과 보이는 범위의 선과 글자다. 칸 40px에서 390 × 700 화면에 보이는 칸은 200개 안팎이다.
 - 기록이 바뀔 때의 다시 계산은 장마다 `unitReadCounts`를 한 번(1,328번) 부르고 35,482칸의 색을 쓰는 것이다.
-- 통계 화면을 처음 열 때 받는 것은 `bible-units.json`(8KB 안팎)과, 그림을 처음 받는 회차에만 그림(압축해 80KB 안팎)이다.
+- 통계 화면을 처음 열 때 받는 것은 `bible-units.json`(5KB 안팎)과, 그림을 처음 받는 회차에만 그림(압축해 80KB 안팎)이다.
 
 ## 14. 모듈 나누기
 
@@ -522,7 +533,7 @@ pickPicture(pictures, firstId, rounds, random)
 
 - 새 모듈은 모두 `js/` 아래라 타입 검사(`tsconfig.json`의 `include: js/**/*.js`, `checkJs: true`)에 들어간다. 첫 줄에 `// @ts-check`를 둔다.
 - 새 모듈 셋(`reading-rounds.js`, `reading-grid.js`, `stats.js`)은 읽기 기록의 주제 문서 `docs/topics/bookmark.md`의 「소유 코드:」 줄에 더한다. 어느 주제에도 속하지 않으면 `tests/unit/docs-wiki.test.js`가 실패한다(`docs/topics/README.md`).
-- 새 모듈은 서비스 워커의 셸 목록(`sw.js`의 `/js/app/...` 목록)에 더한다. 서버의 앱 배포 목록(`scripts/deploy-manifest.txt`)은 `js/`를 디렉터리로 담으므로 고칠 것이 없다. 구현 PR에서 확인한다.
+- 새 모듈은 서비스 워커의 셸 목록(`sw.js`의 `/js/app/...` 목록)에 더한다. 셸 목록의 스크립트는 모두 앱의 모듈 그래프에서 닿아야 하므로(`sw.test.js`, `tsconfig.test.js`), 통계 화면이 없는 4단계에서는 `js/app/routing.js`가 `reading-grid.js`를 가져온다(`import "./reading-grid.js"`). 5단계의 `stats.js`가 가져오면 그 줄을 지운다. 서버의 앱 배포 목록(`scripts/deploy-manifest.txt`)은 `js/`를 디렉터리로 담으므로 고칠 것이 없다. 구현 PR에서 확인한다.
 - 기존 모듈을 다시 쓴다: 사용자 자료 DB는 `js/idb.js`(`globalThis.bibleIdb.withStore`)와 `window.readingLog.USER_DATA_DB`, 계정 사진을 받아 저장하는 `js/app/profile.js`의 방식(받아서 `meta` 저장소의 키 하나에 둔다)을 따른다. 데이터를 받는 일은 `js/app/data-fetch.js`의 함수를 쓴다. 매니페스트 비교(`js/manifest-sync.js`)는 쓰지 않는다. 그림의 식별자가 그림마다 다르고, 줄 수가 바뀐 경우는 `height`로 판단한다.
 
 ## 15. 시험 계획
@@ -559,16 +570,16 @@ PR 하나로 검증할 수 있는 크기로 나눈다. 앱의 PR은 `release/3.0
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 앱 | 이 설계 문서와 ADR-102 | `docs/` | 머지 | 없음 | 머지는 PM |
 | 2 | 앱 | 회차 기록과 병합, `done` 적기, `pickPicture`(순수 함수만). 화면은 바뀌지 않는다 | `js/sync/store-v2.js`, `js/types.d.ts`, `js/app/reading-rounds.js`(순수 블록만), `js/app/reading-progress.js`, `sw.js`(셸 목록), `privacy.html`(마친 때), `docs/topics/sync.md`(「읽기 기록을 동기화한다」), `docs/topics/bookmark.md`(소유 코드), 유닛, e2e(`done`을 적는 때) | 유닛과 타입 검사 통과. `done`이 축하와 함께 저장된다 | 1 | 머지는 PM |
-| 3a | 서버 | 데이터 배포 목록 세 줄, (선택) `verify_data` | `scripts/data-deploy-manifest.txt`, README | 머지 | 1 | **머지는 사용자 확인. 머지한 뒤 바로 3b를 머지한다** |
-| 3b | 데이터 | `bible-units.json` 생성, `art-sources.json`, `art-src/`, `scripts/gen_art.py`, `scripts/add_art.py`, 「돌아온 탕자」(미리보기를 보고 `focus`를 정한다), `build.yml`의 `paths`와 `git add`, 시험, README의 「그림을 더하는 절차」(§11) | 데이터 저장소 | 데이터 CI가 dev.anglican.kr에 배포하고 `/data/art.json`, `/data/art/<식별자>.json`, `/data/bible-units.json`이 200 | 3a | **커밋 메시지는 사용자에게 먼저 보인다. 머지는 사용자 확인** |
+| 3a | 서버 | 데이터 배포 목록 세 줄, (선택) `verify_data` | `scripts/data-deploy-manifest.txt`, README | 머지. 그 뒤 데이터 빌드를 한 번 더 실행해 dev.anglican.kr에서 `/data/art.json`, `/data/art/<식별자>.json`, `/data/bible-units.json`이 200. <3A_STATUS> | 1, 3b | **머지는 사용자 확인. 3b를 먼저 머지하고 이 PR을 나중에 머지한다(아래)** |
+| 3b | 데이터 | `bible-units.json` 생성, `art-sources.json`, `art-src/`, `scripts/gen_art.py`, `scripts/add_art.py`, 「돌아온 탕자」(미리보기를 보고 `focus`를 정한다), `build.yml`의 `paths`와 `git add`, 시험, README의 「그림을 더하는 절차」(§11) | 데이터 저장소 | 머지(2026-12-25, data#123, 데이터 `main` `17f7ca4`). 새 파일은 3a를 머지하고 데이터 빌드를 다시 실행해야 dev.anglican.kr에 올라간다 | 1 | **커밋 메시지는 사용자에게 먼저 보인다. 머지는 사용자 확인** |
 | 3c | 앱 | `.github/server-commit`을 3a의 커밋으로(`dev`로 가는 PR, 그다음 `release/3.0`에도) | `.github/server-commit` | 운영 데이터 배포가 새 목록을 쓴다 | 3a | 머지는 사용자 확인. **`.github/server-commit`은 빌드를 바꾸는 파일이라(`deploy-paths.yml`, `docs/workflow.md` 「dev 배포」) `dev`에 머지하면 `deploy-dev.yml`이 dev.anglican.kr에 `dev`의 빌드(2.4.x)를 배포한다. dev.anglican.kr이 3.0을 보이고 있었으면 바뀌므로, PM은 머지를 물을 때 이 일을 함께 알리고 머지한 뒤 `release/3.0`을 다시 배포할지 묻는다** |
-| 4 | 앱 | 격자 계산(`reading-grid.js` 순수 블록), 서비스 워커의 경로, 데이터 포인터를 3b의 커밋으로(`release/3.0`은 손으로) | `js/app/reading-grid.js`, `sw.js`, `data`, 유닛 | 유닛, 실데이터 유닛, 타입 검사 통과 | 2, 3b | 머지는 PM |
+| 4 | 앱 | 격자 계산(`reading-grid.js` 순수 블록), 서비스 워커의 경로, 데이터 포인터를 3b의 커밋으로(`release/3.0`은 손으로) | `js/app/reading-grid.js`, `sw.js`, `js/app/routing.js`(모듈을 가져오는 줄, §14), `data`, 유닛, 실데이터 유닛을 실행하는 워크플로(`engine-data.yml`, `sync-data.yml`) | 유닛, 실데이터 유닛, 타입 검사 통과 | 2, 3b | 머지는 PM |
 | 5 | 앱 | 통계 화면, 메뉴의 줄, 경로, 정하기와 받기, 기기의 저장, 동기화를 기다리는 함수, 두 가지 색의 격자와 그림(확대 없이 전체 보기), 숫자, 상태, 접근성의 대체 글과 목록, 가림 색 토큰, 개인정보 처리방침, ADR-102 상태와 주제 문서 | `js/app/stats.js`, `js/app/reading-rounds.js`, `js/app/reading-grid.js`(그리기), `js/app/profile-menu.js`, `js/app/routing.js`, `js/app/tab-history.js`, `js/sync/state-machine.js`, `js/drive-sync.js`, `css/`, `privacy.html`, `DESIGN.md`, 주제 문서, e2e | 휴대폰과 큰 화면에서 메뉴로 들어가 그림을 보고 돌아온다. e2e 통과 | 4 | 머지는 PM. dev.anglican.kr 배포 뒤 실제 아이폰 확인을 사용자에게 부탁 |
 | 6 | 앱 | 확대와 옮기기, 확대 단추, 칸 누르기, 단계별 선과 글자, 키보드 | `js/app/reading-grid.js`, `css/`, e2e | 실제 아이폰에서 두 손가락 확대와 스크롤이 함께 동작 | 5 | 머지는 PM. 실제 아이폰 확인 |
 | 운영 | 앱, 데이터 | 3b의 데이터를 운영에 배포(`deploy-data-prod.yml`), 그 뒤 3.0 운영 배포 | 없음 | 운영에서 그림이 보인다 | 3c, 6 | **사용자 승인(환경 `data-prod`, `prod`)** |
 
 - 2는 3과 함께 진행할 수 있다. 4는 3b의 데이터 포인터가 있어야 실데이터 시험이 돈다.
-- 3a와 3b는 묶어서 다룬다. 3a를 머지하고 3b를 머지하기 전에 데이터 저장소의 다른 PR이 머지되면, 그 빌드가 목록의 `art.json`이 없어 멈춘다.
+- 3a와 3b는 묶어서 다룬다. 데이터 PR(3b)을 먼저 머지하고 서버 PR(3a)을 나중에 머지한다(2026-12-25, PM의 판단). 서버 PR 머지 뒤 데이터 빌드를 한 번 더 실행한다. 데이터 빌드는 데이터에만 있고 서버의 배포 목록에 없는 파일을 조용히 빼고 성공하므로, 이 차례에서는 빌드가 멈추는 구간이 없다. 거꾸로 서버 PR을 먼저 머지하면 3b를 머지하기 전에 머지된 데이터 저장소의 다른 PR의 빌드가 목록의 `art.json`이 없어 멈춘다. 새 파일은 서버 PR 머지 뒤의 데이터 빌드에서야 dev.anglican.kr에 올라간다.
 - 사용자가 찾은 그림은 3b 뒤에 §11의 절차로 데이터 PR마다 더한다. 앱 단계와 상관없다.
 - ADR-078 2단계(절 단위 기록)는 2026-12-24에 먼저 구현되어 `unitReadCounts`가 이미 절마다의 횟수를 돌려준다(§4). 「기도와 독서」, 사용자 그림, 지난 회차의 그림 모음은 따로 설계한다.
 
