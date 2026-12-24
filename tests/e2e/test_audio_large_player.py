@@ -510,6 +510,27 @@ def test_위에_둔_바가_있으면_위에_뜬_인용된_구절은_그_아래�
     ctx.close()
 
 
+def test_두_열이_아닌_창에서_붙인_플레이어가_있으면_위에_뜬_인용된_구절은_그_아래에_선다(browser):
+    """창 1000×800의 PC에서 플레이어를 오른쪽에 붙이고 인용된 구절을 위로 옮기면, 패널은 붙인 플레이어 아래에서 시작해 그 조작 단추를
+    덮지 않고, 창 안에 들도록 그만큼 낮아진다(#1169, 북마크 팝오버와 같다)."""
+    ctx, page = _open(browser, viewport={"width": 1000, "height": 800}, path="matt/21")
+    _dock(page)
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    page.wait_for_timeout(400)
+    page.evaluate("() => { const c = document.querySelector('.cite-chip'); window.scrollBy({ top: c.getBoundingClientRect().top - 150, behavior: 'instant' }); }")
+    page.wait_for_timeout(200)
+    page.locator(".cite-chip").first.click()
+    page.wait_for_selector("#cite-sheet:not([hidden])")
+    page.wait_for_timeout(500)
+    page.click("#cite-sheet-move")   # to the top
+    page.wait_for_selector("#cite-sheet[data-at='top']")
+    page.wait_for_timeout(300)
+    player, panel = _box(page, SHEET), _box(page, "#cite-sheet")
+    assert panel["top"] >= player["bottom"] + 11, (player, panel)
+    assert panel["bottom"] <= 800 - 11, panel   # shorter, inside the window
+    ctx.close()
+
+
 def test_타이머_고르기의_바탕은_플레이어의_바탕이다(browser):
     ctx, page = _open(browser)
     page.locator("#audio-sheet .audio-sheet-timer").click()

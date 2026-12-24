@@ -530,3 +530,24 @@ def test_reopening_while_it_closes_keeps_the_place_the_chip_gave(browser):
         assert page.evaluate(_FLOAT_STATE)["at"] == "top"
     finally:
         ctx.close()
+
+
+def test_close_reopen_close_in_quick_succession_hides_the_panel(browser):
+    """닫고, 닫히는 도중에 다시 열고, 들어오는 도중에 다시 닫아도 패널은 끝내 숨는다(휴대폰과 큰 화면이 같은 닫기를 쓴다)."""
+    ctx, page = _ctx_at(browser, 1000, 800)
+    try:
+        page.goto(f"{BASE}/matt/21")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _put_chip_at(page, 160)
+        page.locator(".cite-chip").first.click()
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(600)
+        page.evaluate("""() => new Promise((done) => {
+            document.getElementById('cite-sheet-close').click();
+            setTimeout(() => { document.querySelector('.cite-chip').click();
+              setTimeout(() => { document.getElementById('cite-sheet-close').click(); done(); }, 80); }, 120);
+        })""")
+        page.locator("#cite-sheet").wait_for(state="hidden", timeout=3000)
+    finally:
+        ctx.close()

@@ -7015,12 +7015,20 @@ body.cites-shown .note-anchor--variant:focus-visible {
   /* Over the chip it was opened from, or moved there (citations.js `_placeFloat`): under the title row, where the floating
      player bar stands when put at the top, and under that bar when it is there (사용자 결정 2026-12-24, #1169). */
   #cite-sheet:not([data-side-mode])[data-at="top"] {
-    top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap) + var(--cite-float-drop, 0px));
+    --cite-float-top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap) + var(--cite-float-drop, 0px));
+    top: var(--cite-float-top);
     bottom: auto;
+    /* Under a bar or a docked player it is shorter where the window would end below it */
+    height: min(calc(45vh - var(--side-panel-gap)), calc(100dvh - var(--cite-float-top) - var(--side-panel-gap) - env(safe-area-inset-bottom)));
     --player-enter: translateY(calc(-1 * var(--space-3)));
   }
   html:has(#audio-sheet[data-place="float"][data-at="top"]:not([hidden])) #cite-sheet:not([data-side-mode])[data-at="top"] {
     --cite-float-drop: calc(var(--player-float-h, 0px) + var(--side-panel-gap));
+  }
+  /* Under the PC's docked player too (it stands under the title row on the right below two columns, ADR-100 §6): the panel
+     at the top starts below it, so it covers none of its controls, as the bookmark popover does (#1147) */
+  html.player-docked #cite-sheet:not([data-side-mode])[data-at="top"] {
+    --cite-float-drop: calc(var(--player-dock-h, 0px) + var(--side-panel-gap));
   }
   /* The handle moves it up and down: shown only on the floating panel (the panel's own handle is overlay.js's) */
   #cite-sheet:not([data-side-mode]) #cite-sheet-move { display: flex; cursor: grab; touch-action: none; }

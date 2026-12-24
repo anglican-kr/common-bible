@@ -757,6 +757,8 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   let _citeSheetOverlay = null;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let _citeSheetCloseTimer = null;
+  /** The pending close's end handler, taken off when a reopen cancels that exit. @type {(() => void) | null} */
+  let _citeSheetCloseDone = null;
   // Monotonic render token: a slow fetch from an older cite-sheet context must
   // not append into the body after the user opened another citation.
   let _sheetRenderSeq = 0;
@@ -1516,16 +1518,19 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
         initialFocus: () => document.getElementById("cite-sheet-close"),
         onOpen: () => {
           if (_citeSheetCloseTimer) { clearTimeout(_citeSheetCloseTimer); _citeSheetCloseTimer = null; }
+          // A cancelled exit sends no animationend: its listener would otherwise fire at the end of a later animation and
+          // undo this open's place (#1169) or swallow the next close's end.
+          if (_citeSheetCloseDone) { sheet.removeEventListener("animationend", _citeSheetCloseDone); _citeSheetCloseDone = null; }
           sheet.classList.remove("cite-sheet-closing"); // cancel any in-flight close anim
         },
         onClose: () => { _sheetState = null; _sheetRenderSeq++; },
         closeTransition: (panel, finalizeHide) => {
           panel.classList.add("cite-sheet-closing");
+          if (_citeSheetCloseDone) panel.removeEventListener("animationend", _citeSheetCloseDone);
           const done = () => {
             if (_citeSheetCloseTimer) { clearTimeout(_citeSheetCloseTimer); _citeSheetCloseTimer = null; }
-            // Reopened before the exit ended (onOpen took the class off): this listener outlived the cancelled exit and
-            // would fire at the end of the new entry, undoing the place `_placeFloat` just gave it.
-            if (!panel.classList.contains("cite-sheet-closing")) return;
+            panel.removeEventListener("animationend", done);
+            if (_citeSheetCloseDone === done) _citeSheetCloseDone = null;
             finalizeHide(); // no-op if reopened (seq guard)
             panel.classList.remove("cite-sheet-closing", "cite-sheet-dragging");
             panel.style.height = "";
@@ -1533,6 +1538,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
             panel.style.translate = "";
             delete panel.dataset.at;   // the next open places the floating panel by its chip again (#1169)
           };
+          _citeSheetCloseDone = done;
           panel.addEventListener("animationend", done, { once: true });
           _citeSheetCloseTimer = setTimeout(done, 500); // fallback, past the large layout's 0.4s slide
         },
