@@ -1,7 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/settings-popover-head-1131
-pr:
+pr: 1146
 title: "feat: 설정 팝오버의 머리를 「‹ 설정」으로, 닫기 단추 없애기"
 ---
 
