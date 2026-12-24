@@ -2819,6 +2819,45 @@ def test_go_lines_for_the_psalter_and_a_latin_name_in_the_popover(desktop_contex
     page.wait_for_url("**/lps/23", timeout=10_000)
 
 
+def test_delete_at_the_end_clears_the_header_field(desktop_context):
+    """큰 화면의 검색 창에서 커서가 글 끝에 있을 때 Delete를 누르면 검색어를 모두 지운다. 포커스는 검색 창에 남고 팝오버는 빈 입력의
+    모습이다. 커서가 가운데면 원래대로 한 글자만 지운다(ADR-091 §9, 사용자 결정 2026-12-24)."""
+    page = desktop_context.new_page()
+    page.goto(f"{BASE_URL}/")
+    wait_app_ready(page)
+    field = page.locator("#search-input")
+    field.click()
+    page.keyboard.type("이사야")
+    page.wait_for_selector("#search-panel a.search-go-row", timeout=20_000)
+    assert "Del" in page.locator("#search-panel .search-keys").inner_text()
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("Delete")
+    assert field.input_value() == "이사"
+    page.keyboard.press("End")
+    page.keyboard.press("Delete")
+    assert field.input_value() == ""
+    assert page.evaluate("document.activeElement.id") == "search-input"
+    page.wait_for_function("() => !document.querySelector('#search-panel a.search-go-row')", timeout=10_000)
+    assert page.locator("#search-panel:not([hidden]) .search-book-row").count() == 1
+    assert page.locator("#search-clear").is_hidden()
+
+
+def test_delete_at_the_end_clears_the_results_field_and_keeps_focus(mobile_context):
+    """휴대폰의 결과 화면에서 Delete(바깥 키보드)는 검색어를 지우고 최근 검색 화면으로 돌아가되, ⊗와 달리 포커스는 입력창에 남는다."""
+    page = mobile_context.new_page()
+    _type_in_page(page, "사랑")
+    page.keyboard.press("Enter")
+    page.wait_for_function("() => new URLSearchParams(location.search).get('q') === '사랑'", timeout=10_000)
+    page.wait_for_selector(".search-pick-btn", timeout=20_000)
+    page.locator("#search-inpage-input").click()
+    page.keyboard.press("End")
+    page.keyboard.press("Delete")
+    page.wait_for_function("() => !new URLSearchParams(location.search).get('q')", timeout=10_000)
+    page.wait_for_selector("#search-inpage-panel .search-book-row", timeout=10_000)
+    page.wait_for_function("() => document.activeElement?.id === 'search-inpage-input'", timeout=10_000)
+    assert page.locator("#search-inpage-input").input_value() == ""
+
+
 def test_go_lines_leave_out_a_date_that_does_not_exist(mobile_context):
     """없는 날짜(「2월 30일」)는 줄을 두지 않는다(ADR-091 §6)."""
     page = mobile_context.new_page()

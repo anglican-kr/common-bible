@@ -1380,6 +1380,20 @@ function goCanticles(query, titles, titlesLa) {
     .filter((n) => Number.isInteger(n) && n > 0)
     .sort((a, b) => a - b);
 }
+
+/**
+ * Delete가 검색어를 모두 지우는가(ADR-091 §9, 사용자 결정 2026-12-24): 커서가 글의 맨 끝에 있고 고른 글이 없을 때, 곧 Delete가 원래
+ * 아무 일도 하지 않을 때만이다. 한글 조합 중(Safari는 isComposing 없이 keyCode 229로 알린다)과 보조 키를 함께 누른 때는 원래대로다.
+ * @param {{ key: string, isComposing?: boolean, keyCode?: number, shiftKey?: boolean, ctrlKey?: boolean, altKey?: boolean, metaKey?: boolean }} e
+ * @param {{ value: string, selectionStart: number | null, selectionEnd: number | null }} input
+ * @returns {boolean}
+ */
+function deleteClearsAll(e, input) {
+  if (e.key !== "Delete" || e.isComposing || e.keyCode === 229) return false;
+  if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return false;
+  const end = input.value.length;
+  return end > 0 && input.selectionStart === end && input.selectionEnd === end;
+}
 // ── END SEARCH_GO ──
 
 /**
@@ -1826,6 +1840,12 @@ function buildInPageSearchInput(query) {
       if (document.activeElement === input) input.blur();
       return;
     }
+    // Delete with the caret at the end empties the field, as ⊗ does, but focus stays (ADR-091 §9)
+    if (deleteClearsAll(e, input)) {
+      e.preventDefault();
+      clearField({ preventScroll: true }, true);
+      return;
+    }
     if (e.key !== "Enter" || e.isComposing) return;
     e.preventDefault();
     commitTopSearch(input.value);
@@ -1837,24 +1857,32 @@ function buildInPageSearchInput(query) {
   // in helpers.js). With a keyboard press the ring shows where focus went. pointerdown's default is prevented so the
   // input keeps focus until click moves it in one step.
   clear.addEventListener("pointerdown", (e) => e.preventDefault());
-  clear.addEventListener("click", (e) => {
+  /**
+   * Empty the field and go back to the recents view, keeping the chosen books (ADR-033). `keepFocus` (Delete, ADR-091 §9)
+   * leaves focus in the input, which the redraw gives back to the new input; otherwise focus moves as ⊗ moves it.
+   * @param {FocusOptions & { focusVisible?: boolean }} options @param {boolean} keepFocus
+   */
+  const clearField = (options, keepFocus) => {
     input.value = "";
     clear.hidden = true;
     hint.hidden = false;
-    /** @type {FocusOptions & { focusVisible?: boolean }} */
-    const options = e.detail > 0 ? { preventScroll: true, focusVisible: false } : { preventScroll: true };
-    const pick = shownPickControl();
-    const focused = focusPickOrHome(pick, options);
-    if (document.activeElement === input) input.blur();
+    const pick = keepFocus ? null : shownPickControl();
+    const focused = keepFocus ? null : focusPickOrHome(pick, options);
+    if (!keepFocus && document.activeElement === input) input.blur();
     _searchFields.find((f) => f.input === input)?.panel.cleared();
-    // Drop the query (back to the recents/empty view) but keep the book-picker
-    // scope so a cleared field doesn't silently reset the filter (ADR-033).
     if (window.parsePath().view === "search") {
       navigateSearch({ q: "" });
+      if (keepFocus) {
+        _inpageFocusAfterRender = { seq: window.routeSeq?.() ?? 0, target: "input", options: { preventScroll: true } };
+        return;
+      }
       // The home tab only stands in until the redraw: the new 「책 선택」 row takes focus back from it.
       const standIn = focused && focused !== pick ? focused : null;
       _inpageFocusAfterRender = { seq: window.routeSeq?.() ?? 0, target: "pick", options, standIn };
     }
+  };
+  clear.addEventListener("click", (e) => {
+    clearField(e.detail > 0 ? { preventScroll: true, focusVisible: false } : { preventScroll: true }, false);
   });
 
   wrap.appendChild(input);
@@ -2887,7 +2915,9 @@ function createSearchPanel({ input, host, container, popover, results = false, f
       keys.appendChild(kbd("Enter"));
       keys.appendChild(document.createTextNode(" 열기 "));
       keys.appendChild(kbd("Esc"));
-      keys.appendChild(document.createTextNode(" 닫기"));
+      keys.appendChild(document.createTextNode(" 닫기 "));
+      keys.appendChild(kbd("Del"));
+      keys.appendChild(document.createTextNode(" 지우기"));
       wrap.appendChild(keys);
     }
     parent.appendChild(wrap);
@@ -4347,6 +4377,12 @@ function goSearch(q, filterBooks, askKeyword) {
 // Enter searches, as before the 「바로 가기」 lines (ADR-091 §5): a line is opened by moving to it (the arrow keys) or
 // pressing it. Mid-composition the key is the IME's.
 $searchInput.addEventListener("keydown", (e) => {
+  // Delete with the caret at the end empties the field, as ⊗ does (ADR-091 §9)
+  if (deleteClearsAll(e, $searchInput)) {
+    e.preventDefault();
+    clearHeaderField();
+    return;
+  }
   if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
   e.preventDefault();
   commitTopSearch($searchInput.value);
@@ -4358,7 +4394,8 @@ $searchInput.addEventListener("input", () => {
   $searchBar.dataset.clearHidden = String(!has);
 });
 
-$searchClear.addEventListener("click", () => {
+/** Empty the top bar's field (⊗ and Delete, ADR-091 §9): focus stays in it and the popover shows the recents. */
+function clearHeaderField() {
   $searchInput.value = "";
   $searchClear.hidden = true;
   $searchBar.dataset.clearHidden = "true";
@@ -4368,7 +4405,8 @@ $searchClear.addEventListener("click", () => {
   // recents view) but keep the book-picker scope so clearing the field doesn't
   // silently reset the filter or exit search to "/" (ADR-033, Bugbot).
   if (window.parsePath().view === "search") navigateSearch({ q: "" });
-});
+}
+$searchClear.addEventListener("click", clearHeaderField);
 
 // ── BEGIN IS_MOBILE ──
 function isMobile() {

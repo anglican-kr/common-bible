@@ -269,6 +269,7 @@ function loadPureHelpers() {
     buildSearchPagination: ctx.buildSearchPagination,
     pageWindow: ctx.pageWindow,
     goCanticles: ctx.goCanticles,
+    deleteClearsAll: ctx.deleteClearsAll,
     goDates: ctx.goDates,
     buildSearchUrl: ctx.buildSearchUrl,
     formatSearchDate: ctx.formatSearchDate,
@@ -2554,4 +2555,21 @@ test("goCanticles: 책 목록이 없거나 이름이 비면 빈 배열이다", (
   assert.deepStrictEqual(Array.from(h.goCanticles("모세", undefined, undefined)), []);
   assert.deepStrictEqual(Array.from(h.goCanticles("Magnificat", undefined, CANT_LA)), [12]);
   assert.deepStrictEqual(Array.from(h.goCanticles("constructor", {}, {})), []);
+});
+
+// ── deleteClearsAll (ADR-091 §9, #1116) ──────────────────────────────────────
+
+test("deleteClearsAll: 커서가 글 끝에 있고 고른 글이 없을 때 Delete만 모두 지운다", () => {
+  const h = loadPureHelpers();
+  const at = (value, start, end = start) => ({ value, selectionStart: start, selectionEnd: end });
+  assert.equal(h.deleteClearsAll({ key: "Delete" }, at("이사야", 3)), true);
+  assert.equal(h.deleteClearsAll({ key: "Delete" }, at("이사야", 1)), false, "가운데면 원래대로 한 글자");
+  assert.equal(h.deleteClearsAll({ key: "Delete" }, at("이사야", 0, 3)), false, "고른 글이 있으면 원래대로");
+  assert.equal(h.deleteClearsAll({ key: "Delete" }, at("", 0)), false);
+  assert.equal(h.deleteClearsAll({ key: "Backspace" }, at("이사야", 3)), false);
+  assert.equal(h.deleteClearsAll({ key: "Delete", isComposing: true }, at("이사야", 3)), false);
+  assert.equal(h.deleteClearsAll({ key: "Delete", keyCode: 229 }, at("이사야", 3)), false);
+  for (const mod of ["shiftKey", "ctrlKey", "altKey", "metaKey"]) {
+    assert.equal(h.deleteClearsAll({ key: "Delete", [mod]: true }, at("이사야", 3)), false, mod);
+  }
 });
