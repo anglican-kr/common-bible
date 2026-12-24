@@ -1,7 +1,8 @@
 ---
 date: 2026-12-24
 branch: feat/book-progress-1134
-title: "feat: 성서 목록에서 읽기 시작한 책에 장마다 나눈 선과 독서율"
+title: "feat: 성서 목록에서 읽기 시작한 책에 독서율과 읽은 장의 선"
+pr: 1139
 ---
 
 ## 요약
