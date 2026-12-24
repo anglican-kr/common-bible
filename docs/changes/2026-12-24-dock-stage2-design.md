@@ -1,4 +1,5 @@
 ---
+pr: 1163
 date: 2026-12-24
 branch: docs/dock-stage2-1112
 title: "docs: 큰 화면의 패널을 한쪽에 둘까지 두는 설계(ADR-106)"
