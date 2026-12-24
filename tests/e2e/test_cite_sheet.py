@@ -607,3 +607,27 @@ def test_the_sheet_from_a_parallel_mark_is_titled_parallel_passage(browser, widt
             assert _title_state(page)["handle"] == "인용된 구절 패널 자리"
     finally:
         ctx.close()
+
+
+def test_the_late_click_after_a_short_drag_does_not_send_the_panel_across(browser):
+    """손잡이를 조금(8px) 끌다 놓으면 패널은 그 쪽에 남는다. 터치가 그 뒤에 늦게 보내는 click도 누르기로 치지 않는다(#1169)."""
+    ctx, page = _ctx_at(browser, 1000, 800)
+    try:
+        page.goto(f"{BASE}/matt/21")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _put_chip_at(page, 160)
+        page.locator(".cite-chip").first.click()
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(800)
+        box = page.locator("#cite-sheet-move").bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x, y - 8, steps=2)
+        page.mouse.up()
+        page.evaluate("() => new Promise((r) => setTimeout(() => { document.getElementById('cite-sheet-move').click(); r(); }, 60))")
+        page.wait_for_timeout(200)
+        assert page.evaluate(_FLOAT_STATE)["at"] is None
+    finally:
+        ctx.close()
