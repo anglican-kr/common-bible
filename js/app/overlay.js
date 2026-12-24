@@ -299,9 +299,30 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     refit();
   }
 
+  /**
+   * A right panel kept as the large layout's bottom sheet (`asSheet`: the citations below two columns, ADR-105 §5) still
+   * replaces a right panel shown as a popover (the bookmark list, the 글자 popover), as the panel it stands for would: the
+   * blocking sheet would leave it hanging beside it, out of reach of a press outside it and of Tab (#1147). The dialogs a
+   * popover opens itself are not right panels and leave it open.
+   * @param {unknown} sheet
+   */
+  function closePopoversBesideSheet(sheet) {
+    for (const entry of [..._overlayRegistry]) {
+      if (entry.controller !== sheet && entry.controller.isOpen && entry.relayout && entry.controller.sideMode === "popover") {
+        entry.controller.close({ fromOutside: true });
+      }
+    }
+  }
+
   /** Set every open panel's mode and side again, close one of two that no longer fit, and place the columns. */
   function refit(animate = false) {
     for (const entry of [..._overlayRegistry]) if (entry.relayout && entry.controller.isOpen && entry.panel.isConnected) entry.relayout();
+    // A panel beside the bookmark list that becomes the sheet below two columns (the window narrowed from 1180px) takes no
+    // column, so enforceFit does not see the two (#1147).
+    if (isLargeLayout()) {
+      const sheet = _overlayRegistry.find((e) => e.relayout && e.controller.isOpen && e.panel.isConnected && !e.controller.sideMode);
+      if (sheet) closePopoversBesideSheet(sheet.controller);
+    }
     enforceFit();
     for (const entry of [..._overlayRegistry]) if (entry.dock && entry.controller.isOpen && entry.panel.isConnected) entry.relayout?.();
     syncDockedRoot(animate);
@@ -842,15 +863,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
         // panel opened then stands on the player's side (ADR-104 §8).
         if (dock) _side = sideNow();
       } else if (sidePanel && isLargeLayout()) {
-        // A right panel kept as the large layout's bottom sheet (`asSheet`: the citations below two columns, ADR-105 §5)
-        // still replaces a right panel shown as a popover (the bookmark list), as the panel it stands for would: a chip
-        // pressed from the keyboard leaves no press outside the popover, and the blocking sheet would leave it hanging
-        // beside it, out of reach (#1147). The dialogs a popover opens itself are not right panels and leave it open.
-        for (const entry of _overlayRegistry) {
-          if (entry.controller !== controller && entry.controller.isOpen && entry.relayout && entry.controller.sideMode === "popover") {
-            entry.controller.close({ fromOutside: true });
-          }
-        }
+        // A chip pressed from the keyboard leaves no press outside the popover (#1147).
+        closePopoversBesideSheet(controller);
       }
       // One layer at a time: a blocking overlay closes any open non-blocking one first. The small layout's drop-down
       // calendar sits above every sheet and scrim, so a sheet opened from the screen it pushed down (a citation chip in

@@ -469,3 +469,19 @@ def test_손잡이_메뉴의_글자는_화면_글꼴이다(browser):
         body: getComputedStyle(document.body).fontFamily })""")
     assert fonts["item"] == fonts["head"] and fonts["item"] != fonts["body"], fonts
     ctx.close()
+
+
+def test_양쪽의_패널을_연_채_1180px_아래로_줄이면_인용_시트가_북마크_팝오버를_닫는다(browser):
+    """북마크를 왼쪽, 인용된 구절을 오른쪽에 연 채 창을 1000px로 줄이면 북마크는 팝오버, 인용된 구절은 뒤를 막는 시트가 된다. 열 때와
+    같이 시트가 팝오버를 닫는다. 남으면 바깥 누르기도 Tab도 닿지 않는다(ADR-105 §5, #1147)."""
+    ctx = _ctx(browser, 1920, sides={"bookmarks": "left"})
+    page = _page(ctx)
+    _open_list(page)
+    _open_cite(page)
+    assert _open_now(page, DRAWER) and _open_now(page, CITE)
+    page.set_viewport_size({"width": 1000, "height": 1000})
+    page.wait_for_timeout(450)
+    assert _open_now(page, CITE)
+    assert page.get_attribute(CITE, "role") == "dialog"
+    page.locator(DRAWER).wait_for(state="hidden")
+    ctx.close()
