@@ -26,7 +26,7 @@ import { showAudioPlayer, hideAudioBar } from "./audio-player.js";
 import { readingStep, spotPath, chapterOrder } from "./audio-engine.js";
 import { getBooksCache } from "./data-fetch.js";
 // The book list links each book to its reading place (ADR-069 §4).
-import { bookListHref } from "./reading-progress.js";
+import { bookListHref, bookProgress } from "./reading-progress.js";
 import { buildTypeButton } from "./type-panel.js";
 import { settleBodyFont } from "./fonts.js";
 // The copy citation — its verse part and translation label — shared with the lectionary view and the verse-select bar,
@@ -329,7 +329,8 @@ function syncPickerChips(picker) {
 }
 
 /**
- * 오른쪽 열이 열린 동안(뿌리의 `side-aside`, overlay.js) 큰 화면의 격자 칸 수를 좁아진 폭에 들어가는 만큼으로 적는다(ADR-099 §3, 이슈 #1078).
+ * 오른쪽 열이나 왼쪽 열이 열린 동안(뿌리의 `side-aside`, `side-aside-left`, overlay.js) 큰 화면의 격자 칸 수를 좁아진 폭에 들어가는 만큼으로
+ * 적는다(ADR-099 §3, 이슈 #1078, ADR-104 §9).
  * 칸(`--pick-cell`)과 틈으로 몇 칸이 들어가는지 세어 6칸부터 그 창의 칸 수(CSS의 12칸이나 20칸)까지로 둔다. 패널의 폭은 이미 새 폭이어야 한다
  * (overlay.js가 오른쪽 끝을 옮기기 전에 알린다). 칸이 바뀌는 것은 그 한 번이고, 오른쪽 끝이 옮겨 가는 동안에는 바뀌지 않는다.
  * 오른쪽 열이 닫혀 있거나 휴대폰이면 적은 값을 지워 CSS의 칸 수로 돌아간다.
@@ -337,7 +338,8 @@ function syncPickerChips(picker) {
  */
 function fitPickerColumns(panel, large) {
   panel.style?.removeProperty?.("--pick-cols");
-  if (!large || !document.documentElement?.classList?.contains("side-aside")) return;
+  const rootClasses = document.documentElement?.classList;
+  if (!large || !(rootClasses?.contains("side-aside") || rootClasses?.contains("side-aside-left"))) return;
   const style = getComputedStyle(panel);
   const most = parseInt(style.getPropertyValue("--pick-cols"), 10);
   const cellRaw = style.getPropertyValue("--pick-cell").trim();
@@ -772,9 +774,10 @@ const NT_MOBILE_NAME = {
   rev:    "요한묵시록",
 };
 
-// Returns the `<li>` for a book-list entry: a row (ADR-099 §5) whose name column (`.book-row-main`) stacks the name and,
-// later, a per-chapter gauge under it (이슈 #1087 「정하지 않은 것」), and at the end the chapter it opens when that is not
-// chapter 1. When a NT mobile-shortened name exists, the name is two spans (.book-name-full / .book-name-mobile) and the
+// Returns the `<li>` for a book-list entry: a row (ADR-099 §5) with the name (`.book-row-main`) and at the end the chapter
+// it opens when that is not chapter 1. A book with a chapter read whole instead ends with its reading rate and draws over
+// the row's line the ink of the chapters read (`.book-row-gauge`, 이슈 #1134).
+// When a NT mobile-shortened name exists, the name is two spans (.book-name-full / .book-name-mobile) and the
 // anchor's aria-label carries the canonical name so screen readers always speak the formal title regardless of which
 // span is visually shown.
 // 책을 누르면 장 목록을 거치지 않고 1장으로 간다. 머리말이 있는 집회서도 1장이다(ADR-024 §1, 사용자 결정 2026-11-30).
@@ -786,11 +789,15 @@ const NT_MOBILE_NAME = {
 function buildBookListItem(b, reading, lastRead) {
   const mobile = NT_MOBILE_NAME[b.id];
   const href = bookListHref(reading, b, lastRead);
-  const place = bookListPlace(b, href);
+  const progress = bookProgress(reading, b);
+  // 읽기 시작한 책(다 읽은 장이 있는 책)은 줄 끝에 읽던 장 대신 독서율을 적는다(ADR-099 §5, 이슈 #1134)
+  const place = progress ? null : bookListPlace(b, href);
+  const rate = progress ? bookRateText(b, progress) : null;
   const a = el("a", { className: "book-row", href, "data-book-id": b.id });
   const name = el("span", { className: "book-row-name" });
   if (mobile) {
-    a.setAttribute("aria-label", place ? `${b.name_ko}, 읽던 곳 ${place}` : b.name_ko);
+    a.setAttribute("aria-label", rate ? `${b.name_ko}, 독서율 ${rate.shown}, ${rate.spoken}`
+      : place ? `${b.name_ko}, 읽던 곳 ${place}` : b.name_ko);
     name.appendChild(el("span", { className: "book-name-full" }, b.name_ko));
     name.appendChild(el("span", { className: "book-name-mobile" }, mobile));
   } else {
@@ -808,8 +815,85 @@ function buildBookListItem(b, reading, lastRead) {
     mark.appendChild(document.createTextNode(place));
     a.appendChild(mark);
   }
+  if (progress && rate) {
+    // The rate takes the place mark's slot and style, so the name's room (applyBookListCompactness) counts it the same.
+    const mark = el("span", { className: "book-row-place book-row-rate" });
+    if (!mobile) mark.appendChild(el("span", { className: "sr-only" }, ", 독서율 "));
+    mark.appendChild(document.createTextNode(rate.shown));
+    if (!mobile) mark.appendChild(el("span", { className: "sr-only" }, `, ${rate.spoken}`));
+    a.appendChild(mark);
+    // The ink over the row's line is one element with one background (bookGaugeImage); style.css fades its top.
+    // Custom properties, so forced colors can take the hard-edged image instead.
+    // Set through CSSOM: the CSP has no 'unsafe-inline' for style attributes.
+    const gauge = el("span", { className: "book-row-gauge", "aria-hidden": "true" });
+    const image = bookGaugeImage(progress.flags);
+    gauge.style.setProperty("--book-gauge-ink", image.soft);
+    gauge.style.setProperty("--book-gauge-hard", image.hard);
+    a.classList.add("has-progress");
+    a.appendChild(gauge);
+  }
   return el("li", null, a);
 }
+
+// ── BEGIN BOOK_GAUGE ──
+// Exercised by tests/unit/views.test.js.
+/**
+ * The reading rate a book-list row shows and what a screen reader hears after it (ADR-099 §5): 「24%」 and
+ * 「50장 가운데 12장 읽음」 (psalms 「150편 가운데 3편 읽음」).
+ * @param {BookEntry} b @param {{ read: number, total: number, rate: number }} progress
+ * @returns {{ shown: string, spoken: string }}
+ */
+function bookRateText(b, progress) {
+  const unit = chUnit(b.id) || "장";
+  return { shown: `${progress.rate}%`, spoken: `${progress.total}${unit} 가운데 ${progress.read}${unit} 읽음` };
+}
+
+/** How far the ink fades out past each end of a run, in percent of the line (ADR-099 §5). */
+const BOOK_GAUGE_FADE = 8;
+
+/**
+ * The ink of a book's reading line (ADR-099 §5, 사용자 결정 2026-12-24: 이어진 선, 끝이 부드럽게 풀린다): per run of chapters read
+ * in a row, the read colour over the run fading linearly to nothing `fade` percent of the line past each end. Where the
+ * fades of two runs meet before reaching nothing (a short gap), the ink only pales to the strength where the two slopes
+ * cross, so scattered reading reads as a line that darkens and pales rather than as dashes. Returns the soft image and a
+ * hard-edged one (forced colors, style.css).
+ * @param {ReadonlyArray<boolean>} flags  per chapter, read whole
+ * @param {number} [fade]  percent of the line
+ * @returns {{ soft: string, hard: string }}
+ */
+function bookGaugeImage(flags, fade = BOOK_GAUGE_FADE) {
+  const n = flags.length;
+  const num = (/** @type {number} */ x) => `${Number(x.toFixed(4))}%`;
+  /** @type {Array<[number, number]>} */
+  const runs = [];
+  for (let i = 0; i < n; i++) {
+    if (!flags[i] || (i > 0 && flags[i - 1])) continue;
+    let j = i;
+    while (j < n && flags[j]) j++;
+    runs.push([(i / n) * 100, (j / n) * 100]);
+  }
+  if (!runs.length) return { soft: "none", hard: "none" };
+  const ink = "var(--book-gauge-read)";
+  const soft = [`transparent ${num(runs[0][0] - fade)}`];
+  /** @type {string[]} */
+  const hard = [];
+  runs.forEach(([s, e], k) => {
+    soft.push(`${ink} ${num(s)} ${num(e)}`);
+    hard.push(`transparent ${num(s)}`, `${ink} ${num(s)} ${num(e)}`, `transparent ${num(e)}`);
+    const next = runs[k + 1];
+    if (!next) {
+      soft.push(`transparent ${num(e + fade)}`);
+    } else if (next[0] - e >= 2 * fade) {
+      soft.push(`transparent ${num(e + fade)}`, `transparent ${num(next[0] - fade)}`);
+    } else {
+      // The two slopes cross halfway, at 1 - gap / (2 × fade) of the ink
+      const strength = Math.round((1 - (next[0] - e) / (2 * fade)) * 100);
+      soft.push(`color-mix(in srgb, ${ink} ${strength}%, transparent) ${num((e + next[0]) / 2)}`);
+    }
+  });
+  return { soft: `linear-gradient(to right, ${soft.join(", ")})`, hard: `linear-gradient(to right, ${hard.join(", ")})` };
+}
+// ── END BOOK_GAUGE ──
 
 // ── BEGIN BOOK_LIST_PLACE ──
 // Exercised by tests/unit/views.test.js.
@@ -934,7 +1018,7 @@ function applyTitleCompactness() {
     _titleResizeObs.observe($title.parentElement ?? $title);
     // The cells themselves change width without the window changing: a web font arriving after the first
     // measure, the font-size setting, a tab's weight when the destination changes.
-    for (const cell of [$title, document.getElementById("header-nav"), document.getElementById("header-end")]) {
+    for (const cell of [$title, document.getElementById("header-start"), document.getElementById("header-end")]) {
       if (cell) _titleResizeObs.observe(cell);
     }
     // On a phone the title row keeps its size when a web font arrives late, so the observer above does not see it — and
@@ -1227,8 +1311,17 @@ function pickerNaturalWidth(picker) {
 }
 
 /** The title row's ends (ADR-097 §2): what stands at its left and right edges, out of the middle's flow. */
-const TITLE_START = ":scope > :is(.title-back-btn, .title-start)";
-const TITLE_END = ":scope > :is(.title-type-btn, .title-bookmark-btn, .title-actions, .lect-bar-end, .bm-select-allbtn, .title-end)";
+const TITLE_START_BASE = [".title-back-btn", ".title-start"];
+const TITLE_END_BASE = [".title-type-btn", ".title-bookmark-btn", ".title-actions", ".lect-bar-end", ".bm-select-allbtn", ".title-end"];
+/**
+ * The title row's two ends. A panel placed on the left takes its opening button to the left end (ADR-104 §5,
+ * `appOverlay.dockButtons`). @param {"start" | "end"} end @returns {string}
+ */
+function titleEndSelector(end) {
+  const left = window.appOverlay?.dockButtons?.("left") ?? [];
+  const list = end === "start" ? [...TITLE_START_BASE, ...left] : TITLE_END_BASE.filter((s) => !left.includes(s));
+  return `:scope > :is(${list.join(", ")})`;
+}
 
 /**
  * Fit the large layout's top bar and title row (ADR-097 §1, §2, ADR-043 §8).
@@ -1247,7 +1340,7 @@ function fitTopBar(bar, barStyle) {
   // The top bar: each side cell gets half of what the search field leaves.
   bar.classList.remove("tight");
   const side = () => (bar.clientWidth - widthOf("search-bar")) / 2 - gap;
-  if (Math.max(widthOf("header-nav"), widthOf("header-end")) > side() + 0.5) bar.classList.add("tight");
+  if (Math.max(widthOf("header-start"), widthOf("header-end")) > side() + 0.5) bar.classList.add("tight");
   syncTabTitles(bar);
   $title.classList.remove("compact");
   // The home and the book list have no title row (ADR-097 §2): their heading is only for screen readers, not fitted.
@@ -1269,6 +1362,8 @@ function fitTopBar(bar, barStyle) {
     return far ? far - near : 0;
   };
   // A hidden 「오늘」 (ADR-084 §1) is counted as drawn, so the middle keeps its room and length on every day.
+  const TITLE_START = titleEndSelector("start");
+  const TITLE_END = titleEndSelector("end");
   const titleSide = Math.max(endWidth(TITLE_START, false), endWidth(TITLE_END, true) + hiddenTodayWidth());
   const sideGap = titleSide ? parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.5 : 0;
   $title.style.setProperty("--title-side", `${Math.ceil(titleSide + sideGap)}px`);
@@ -1366,6 +1461,8 @@ function commitBookListTitle() {
   // 상단 바의 것과 `book-list-view`를 거둔다(routing.js)
   $title.appendChild(buildBookmarkHeaderBtn());
   document.getElementById("header-list-slot")?.replaceChildren(buildBookmarkHeaderBtn());
+  // 북마크 패널을 왼쪽에 두면 상단 바 왼쪽 칸(주 내비게이션 뒤)의 것이 보인다(ADR-104 §5). CSS가 둘 가운데 하나를 감춘다
+  document.getElementById("header-list-slot-start")?.replaceChildren(buildBookmarkHeaderBtn());
   document.documentElement.classList.add("book-list-view");
   hideAudioBar();
 }
@@ -2856,6 +2953,15 @@ const appViewsRouting = {
 window.appViewsRouting = appViewsRouting;
 
 window.setTitle = setTitle;
+// A panel placed on the other side takes its opening button there (ADR-104 §5): the title row measures its ends again, and
+// focus on the book list's button that just hid goes to the one now shown.
+window.addEventListener("panel-side:change", () => {
+  applyTitleCompactness();
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active.classList.contains("title-bookmark-btn") && !active.getClientRects().length) {
+    window.visibleBookmarkListBtn?.()?.focus();
+  }
+});
 window.applyTitleCompactness = applyTitleCompactness;   // audio-player.js — the headphone button joins the title row's left end
 window.setTitleWithChapterPicker = setTitleWithChapterPicker;
 window.refreshChapterSteps = refreshChapterSteps;   // routing.js — a synced 외경 setting changes the ‹ › targets (ADR-099 §2)
