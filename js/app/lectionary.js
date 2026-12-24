@@ -2431,7 +2431,7 @@ function buildColorMark(/** @type {string} */ color, /** @type {boolean} */ alt)
 
 /**
  * 탭 줄을 그린다(ADR-060 §1). 상단 바의 둘째 줄이고 탭은 글자만 있는 링크다. 고른 탭은 `aria-current`로 알리고 아래에 짧은 밑줄을 둔다
- * (style.css `.top-tab`. 성서 목록의 구분 탭과 같은 모양이다, ADR-024 §1). `lect-tabs`와 `lect-tab`은 이 줄을 찾는 이름이다(`markTab`, e2e).
+ * (style.css `.top-tab`. 검색의 책 선택 시트의 탭과 같은 모양이다, ADR-060 §1). `lect-tabs`와 `lect-tab`은 이 줄을 찾는 이름이다(`markTab`, e2e).
  * 다시 그린 뒤 포커스는 누른 탭으로 돌아온다(`data-focus-key`, 라우터). 밑줄은 앞 탭 줄에서 잰 자리(`underlineFrom`)에서 미끄러진다.
  * 누른 탭으로 미끄러지는 중이면(`markTab`) 그 움직임을 이어 간다(helpers.js `slideTabUnderline`, ADR-024 §1).
  * 탭 줄이 화면보다 넓으면 앞 줄이 밀려 있던 자리에서 시작해, 밑줄과 함께 고른 탭이 보이는 자리로 옮겨 간다(helpers.js `revealTopTab`, ADR-068 §1).
