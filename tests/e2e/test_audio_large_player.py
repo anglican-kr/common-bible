@@ -1154,3 +1154,22 @@ def test_붙인_플레이어의_머리_끝은_닫기_글자이고_떠_있는_바
     close.click()
     expect(page.locator(SHEET)).to_be_hidden()
     ctx.close()
+
+
+def test_위에_선_인용된_구절은_플레이어가_붙어_너무_낮아지면_아래로_옮긴다(browser):
+    """창 1000×600에서 플레이어를 숨긴 채 인용된 구절을 위에 둔 뒤 플레이어를 붙여 위의 자리가 120px보다 낮아지면, 패널은 아래로
+    옮겨 읽을 수 있는 높이를 지킨다(#1169)."""
+    ctx, page = _open(browser, viewport={"width": 1000, "height": 600}, path="matt/21")
+    _dock(page)
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    page.wait_for_timeout(400)
+    page.locator(".cite-chip").first.click()
+    page.wait_for_selector("#cite-sheet:not([hidden])")
+    page.wait_for_timeout(500)
+    # Grow the docked player's content as a taller player would, with the panel at the top
+    page.evaluate("() => { const s = document.getElementById('cite-sheet'); s.dataset.at = 'top'; document.documentElement.style.setProperty('--player-dock-h', '520px'); }")
+    page.wait_for_timeout(500)
+    panel = _box(page, "#cite-sheet")
+    assert page.get_attribute("#cite-sheet", "data-at") is None, panel
+    assert panel["bottom"] - panel["top"] >= 120, panel
+    ctx.close()

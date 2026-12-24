@@ -1581,7 +1581,11 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     }
     // The sheet's size (a drag, a window resize) and the floating player bar's (shown, hidden, another height) move its top
     if (sheet && typeof ResizeObserver === "function") {
-      const ro = new ResizeObserver(() => _syncSheetRoom(sheet));
+      const ro = new ResizeObserver(() => {
+        _syncSheetRoom(sheet);
+        // A player docked (or grown) while the panel stands at the top can leave it too short there: it goes down
+        if (_floating(sheet) && sheet.dataset.at === "top" && sheet.offsetHeight < FLOAT_MIN_H) _moveFloat(sheet, null);
+      });
       ro.observe(sheet);
       const bar = document.getElementById("audio-sheet");
       if (bar) ro.observe(bar);
