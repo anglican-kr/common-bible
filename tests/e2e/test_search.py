@@ -2739,7 +2739,8 @@ def test_go_line_for_the_canticles_opens_the_first_listed_canticle(mobile_contex
     줄 끝에 그 송가의 이름을 적는다(ADR-047 §6)."""
     page = mobile_context.new_page()
     _type_in_page(page, "성무일과")
-    page.wait_for_selector("#search-inpage-panel a.search-go-row", timeout=20_000)
+    page.wait_for_function("""() => [...document.querySelectorAll('#search-inpage-panel a.search-go-row .search-go-label')]
+      .some((n) => n.textContent === '성무일과 송가')""", timeout=20_000)
     lines = [l for l in _go_lines(page, "#search-inpage-panel") if l["label"] == "성무일과 송가"]
     assert lines == [{"label": "성무일과 송가", "end": "성모 마리아 송가", "href": "/cant/12"}], lines
 
