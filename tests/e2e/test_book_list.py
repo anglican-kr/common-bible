@@ -1,0 +1,260 @@
+"""E2E: 성서 목록의 줄 모양, 구획 단추, 제목 「성서 & 성시」, 읽던 장, 큰 화면의 배치 (ADR-099 §5, 이슈 #1087).
+
+  ① 휴대폰: 제목 「성서 & 성시」, 두 열의 줄(아래 1px 선, 왼쪽 정렬, 48px), 읽던 책의 줄 끝에 읽던 장, 신약의 짧은 이름
+  ② 휴대폰의 「성시」: 두 열을 차지하는 전례시편 한 줄(편 수와 ›), 「성무일과 송가」 머리 아래 두 열
+  ③ PC: 1040px의 두 열(구약 네 칸과 성시 세 칸 / 신약 두 칸), 줄 40px, 「외경 7권 포함」
+  ④ 태블릿: 720px 한 열(구약 다섯 칸, 신약 세 칸, 성시 다섯 칸), 터치라 줄 44px
+  ⑤ 배치는 화면의 폭으로 고른다: 오른쪽 패널이 화면을 좁히면 태블릿의 배치
+  ⑥ 폭 320px에 가장 큰 글자, 외경을 따로 보이는 외경 탭
+
+실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
+"""
+import json
+
+import pytest
+
+from .conftest import CLEAR_APP_STORAGE, IPHONE_UA
+
+BASE = "http://localhost:8080"
+
+PHONE = {"width": 402, "height": 874}
+TABLET = {"width": 820, "height": 1180}
+PC = {"width": 1280, "height": 820}
+
+# 창세기 1-11장, 신명기 1-5장, 시편 1-22편, 마태오 1-4장, 전례시편 1-22편을 한 번 읽었다. 출애굽기는 읽은 기록이 없다
+READ = {"reading": {"counts": {"dev-e2e": {"gen": [1] * 11, "deut": [1] * 5, "ps": [1] * 22, "matt": [1] * 4, "lps": [1] * 22}}}}
+SEED_READING = f"try {{ localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(READ))}); }} catch (_) {{}}"
+
+
+@pytest.fixture
+def open_list(browser):
+    """`open_list(path, viewport, touch=False, init="")` — 앱 저장소를 비운 새 창에서 성서 목록을 연다."""
+    contexts = []
+
+    def _open(path, viewport, touch=False, init=""):
+        opts = {"viewport": viewport}
+        if touch:
+            opts.update(has_touch=True, is_mobile=True, user_agent=IPHONE_UA)
+        ctx = browser.new_context(**opts)
+        ctx.add_init_script(CLEAR_APP_STORAGE + init)
+        contexts.append(ctx)
+        page = ctx.new_page()
+        page.goto(f"{BASE}{path}")
+        page.wait_for_selector("#app .book-list a", timeout=20_000)
+        return page
+
+    yield _open
+    for ctx in contexts:
+        ctx.close()
+
+
+ROW = """(id) => {
+  const a = document.querySelector(`.book-list a[data-book-id="${id}"]`), r = a.getBoundingClientRect(), cs = getComputedStyle(a);
+  const name = a.querySelector('.book-row-name').getBoundingClientRect(), place = a.querySelector('.book-row-place');
+  return { left: Math.round(name.left - r.left), height: Math.round(r.height), line: cs.borderBottomWidth + ' ' + cs.borderBottomStyle,
+           place: place ? place.textContent.replace(', 읽던 곳 ', '') : null, placeEnd: place ? Math.round(r.right - place.getBoundingClientRect().right) : null,
+           width: Math.round(r.width) };
+}"""
+
+# 묶음마다 줄의 열 수(그 묶음의 첫 줄과 같은 높이에 선 줄의 수)
+COLUMNS = """(div) => {
+  const rows = [...document.querySelectorAll(`.book-group[data-div="${div}"] a.book-row`)].filter((a) => a.getClientRects().length);
+  const top = rows[0].getBoundingClientRect().top;
+  return rows.filter((a) => Math.abs(a.getBoundingClientRect().top - top) < 1).length;
+}"""
+
+
+def _name(page, book_id):
+    """스크린 리더가 읽는 이름: aria-label이 있으면 그것, 없으면 글(숨긴 글 포함)."""
+    return page.evaluate("""(id) => { const a = document.querySelector(`.book-list a[data-book-id="${id}"]`);
+      return a.getAttribute('aria-label') ?? a.textContent; }""", book_id)
+
+
+# ── ① 휴대폰의 줄 ────────────────────────────────────────────────────────────
+
+def test_휴대폰의_성서_목록은_제목이_성서_성시이고_책은_두_열의_줄이며_읽던_책에_읽던_장을_적는다(open_list):
+    page = open_list("/old_testament", PHONE, touch=True, init=SEED_READING)
+    assert page.evaluate("() => document.getElementById('page-title').firstChild.textContent") == "성서 & 성시"
+    assert page.evaluate(COLUMNS, "old_testament") == 2
+    gen, exod = page.evaluate(ROW, "gen"), page.evaluate(ROW, "exod")
+    assert gen["left"] == 0 and gen["height"] >= 48 and gen["line"] == "1px solid", gen
+    # 읽던 장은 줄의 오른쪽 끝, 가는 곳과 같다
+    assert gen["place"] == "12장" and gen["placeEnd"] == 0, gen
+    assert page.get_attribute('.book-list a[data-book-id="gen"]', "href") == "/gen/12"
+    assert exod["place"] is None and page.get_attribute('.book-list a[data-book-id="exod"]', "href") == "/exod/1"
+    assert page.evaluate(ROW, "ps")["place"] == "23편"
+    assert _name(page, "gen") == "창세기, 읽던 곳 12장"
+    assert _name(page, "exod") == "출애굽기"
+    # 줄을 누르면 적힌 장으로 간다
+    page.click('.book-list a[data-book-id="gen"]')
+    page.wait_for_url(f"{BASE}/gen/12")
+
+
+def test_휴대폰의_신약은_짧은_이름이고_읽던_장은_스크린_리더가_정식_이름과_함께_읽는다(open_list):
+    page = open_list("/new_testament", PHONE, touch=True, init=SEED_READING)
+    shown = page.evaluate("""() => [...document.querySelectorAll('.book-list a .book-row-name')].slice(0, 2)
+      .map((n) => n.innerText)""")
+    assert shown == ["마태오", "마르코"]
+    assert page.evaluate(ROW, "matt")["place"] == "5장"
+    assert _name(page, "matt") == "마태오의 복음서, 읽던 곳 5장"
+    assert _name(page, "mark") == "마르코의 복음서"
+
+
+def test_마우스를_올린_모습은_hover_미디어_쿼리_안에만_있다(open_list):
+    """터치 기기에서 누른 뒤 남는 모습이 없게, 줄과 구획 단추의 :hover 규칙은 `@media (hover: hover)` 안에만 둔다(DESIGN.md)."""
+    page = open_list("/old_testament", PHONE, touch=True)
+    outside = page.evaluate("""() => {
+      const bad = [];
+      const walk = (rules, inHover) => { for (const r of rules) {
+        if (r.cssRules && r.media) walk(r.cssRules, inHover || r.media.mediaText.includes('hover: hover'));
+        else if (r.cssRules && !r.selectorText) walk(r.cssRules, inHover);
+        else if (r.selectorText && /(book-row|seg-tab)[^,]*:hover/.test(r.selectorText) && !inHover) bad.push(r.selectorText);
+      } };
+      for (const s of document.styleSheets) { try { walk(s.cssRules, false); } catch (_) {} }
+      return bad;
+    }""")
+    assert outside == []
+
+
+# ── ② 휴대폰의 「성시」 ───────────────────────────────────────────────────────
+
+def test_휴대폰의_성시는_전례시편_한_줄과_송가의_두_열이다(open_list):
+    page = open_list("/liturgical", PHONE, touch=True)
+    lps = page.evaluate(ROW, "lps")
+    list_width = page.evaluate("() => Math.round(document.querySelector('.book-group[data-div=liturgical] .book-list').getBoundingClientRect().width)")
+    assert lps["width"] == list_width, (lps, list_width)   # 두 열을 모두 차지한다
+    assert page.inner_text('.book-list a[data-book-id="lps"] .book-row-total').split()[-1] == "150편"
+    assert page.locator('.book-list a[data-book-id="lps"] .book-row-more').is_visible()
+    assert _name(page, "lps") == "전례시편, 150편"
+    assert page.locator('.book-group[data-div="liturgical"] .book-sub-head').is_visible()
+    assert page.evaluate("""() => { const rows = [...document.querySelectorAll('.book-list-named a.book-row')];
+      return rows.filter((a) => Math.abs(a.getBoundingClientRect().top - rows[0].getBoundingClientRect().top) < 1).length; }""") == 2
+
+
+def test_전례시편을_읽던_중이면_편_수_대신_읽던_편을_적는다(open_list):
+    page = open_list("/liturgical", PHONE, touch=True, init=SEED_READING)
+    assert page.locator('.book-list a[data-book-id="lps"] .book-row-total').count() == 0
+    assert page.evaluate(ROW, "lps")["place"] == "23편"
+    assert _name(page, "lps") == "전례시편, 읽던 곳 23편"
+
+
+# ── ③ PC ────────────────────────────────────────────────────────────────────
+
+def test_PC의_성서_목록은_1040px의_두_열이다(open_list):
+    page = open_list("/old_testament", PC, init=SEED_READING)
+    box = page.locator(".division-panel").bounding_box()
+    assert round(box["width"]) == 1040 and abs(box["x"] + box["width"] / 2 - PC["width"] / 2) <= 1, box
+    ot = page.locator('.book-group[data-div="old_testament"]').bounding_box()
+    nt = page.locator('.book-group[data-div="new_testament"]').bounding_box()
+    assert round(ot["width"]) == 520 and round(nt["x"] - (ot["x"] + ot["width"])) == 48, (ot, nt)
+    assert [page.evaluate(COLUMNS, d) for d in ("old_testament", "new_testament", "liturgical")] == [4, 2, 3]
+    gen = page.evaluate(ROW, "gen")
+    assert gen["height"] == 40 and gen["line"] == "1px solid" and gen["place"] == "12장", gen
+    assert page.inner_text('.book-group[data-div="old_testament"] .book-group-note') == "외경 7권 포함"
+    assert page.inner_text('.book-group[data-div="liturgical"] .book-group-count') == "전례시편과 성무일과 송가 13"
+    # 성시는 전례시편과 송가 열셋이 한 목록이다(옛 WebKit에서도 목록으로 읽힌다). 송가의 머리와 편 수, ›는 없다
+    assert page.locator('.book-group[data-div="liturgical"] ul.book-list').count() == 1
+    assert page.locator('.book-group[data-div="liturgical"] ul.book-list > li').count() == 14
+    assert page.locator('.book-group[data-div="liturgical"] .book-sub-head').count() == 0
+    assert not page.locator('.book-list a[data-book-id="lps"] .book-row-more').is_visible()
+    assert page.evaluate(ROW, "lps")["place"] == "23편"
+    # 넘치는 이름은 없다(긴 신약 이름은 그 칸에 들어간다)
+    assert page.evaluate("() => [...document.querySelectorAll('.book-row-name')].filter((n) => n.scrollWidth > n.clientWidth + 0.5).length") == 0
+
+
+# ── ④ 태블릿 ────────────────────────────────────────────────────────────────
+
+def test_태블릿의_성서_목록은_720px의_한_열이고_터치라_줄이_44px이다(open_list):
+    page = open_list("/old_testament", TABLET, touch=True)
+    box = page.locator(".division-panel").bounding_box()
+    assert round(box["width"]) == 720, box
+    groups = [page.locator(f'.book-group[data-div="{d}"]').bounding_box() for d in ("old_testament", "new_testament", "liturgical")]
+    assert all(abs(g["x"] - box["x"]) < 1 for g in groups) and groups[0]["y"] < groups[1]["y"] < groups[2]["y"], groups
+    assert [page.evaluate(COLUMNS, d) for d in ("old_testament", "new_testament", "liturgical")] == [5, 3, 5]
+    assert page.evaluate(ROW, "gen")["height"] >= 44
+    sizes = page.evaluate("""() => ['gen', 'matt'].map((id) => parseFloat(getComputedStyle(document.querySelector(`.book-list a[data-book-id="${id}"]`)).fontSize))""")
+    assert sizes[1] < sizes[0], sizes   # 신약은 한 단계 작은 글자
+
+
+# ── ⑤ 화면의 폭으로 고르는 배치 ─────────────────────────────────────────────
+
+def test_오른쪽_패널이_화면을_좁히면_PC에서도_태블릿의_배치가_되고_닫으면_돌아온다(open_list):
+    page = open_list("/old_testament", PC)
+    page.wait_for_timeout(300)
+    assert page.evaluate(COLUMNS, "old_testament") == 4
+    page.click("#header-list-slot .title-bookmark-btn")
+    page.wait_for_selector("#bookmark-drawer:not([hidden])")
+    page.wait_for_function("() => document.documentElement.dataset.twoCol === 'beside'")
+    page.wait_for_timeout(700)
+    assert page.evaluate(COLUMNS, "old_testament") == 5
+    panel = page.locator(".division-panel").bounding_box()
+    drawer = page.locator("#bookmark-drawer").bounding_box()
+    assert panel["x"] + panel["width"] <= drawer["x"], (panel, drawer)
+    page.keyboard.press("Escape")
+    page.locator("#bookmark-drawer").wait_for(state="hidden")
+    page.wait_for_timeout(700)
+    assert page.evaluate(COLUMNS, "old_testament") == 4
+
+
+# ── ⑥ 좁은 폭과 큰 글자, 외경 탭 ────────────────────────────────────────────
+
+def test_폭_320px에_가장_큰_글자에서도_제목과_줄과_구획_단추가_넘치지_않는다(open_list):
+    page = open_list("/new_testament", {"width": 320, "height": 700}, touch=True, init="localStorage.setItem('bible-font-size', '24');")
+    page.wait_for_timeout(300)
+    over = page.evaluate("""() => ({
+      doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      tabs: [...document.querySelectorAll('.seg-tab')].filter((t) => t.scrollWidth > t.clientWidth).length,
+      cut: [...document.querySelectorAll('.book-row-name')].filter((n) => n.scrollWidth > n.clientWidth + 0.5).map((n) => n.innerText),
+    })""")
+    assert over == {"doc": 0, "tabs": 0, "cut": []}, over
+    # 제목 「성서 & 성시」는 한 줄로 다 보이고 북마크 목록 단추와 겹치지 않는다
+    title = page.evaluate("""() => { const t = document.getElementById('page-title'), r = document.createRange();
+      r.selectNodeContents(t.firstChild); const text = r.getBoundingClientRect();
+      const btn = t.querySelector('.title-bookmark-btn').getBoundingClientRect();
+      return { gap: Math.round(btn.left - text.right), lines: r.getClientRects().length, size: parseFloat(getComputedStyle(t).fontSize) }; }""")
+    assert title["gap"] >= 0 and title["lines"] == 1, title
+
+
+def test_폭_320px에_가장_큰_글자에서_이름과_읽던_장이_한_줄에_들지_않으면_장이_이름_아래로_간다(open_list):
+    """마카베오상과 마카베오하를 둘 다 읽던 중이면 이름이 장 때문에 잘려 둘이 같아 보이지 않는다(사전 리뷰 2026-12-24)."""
+    doc = {"reading": {"counts": {"dev-e2e": {"1macc": [1] * 11, "2macc": [1] * 11, "gen": [1] * 11}}}}
+    seed = f"try {{ localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))}); localStorage.setItem('bible-font-size', '24'); }} catch (_) {{}}"
+    page = open_list("/old_testament", {"width": 320, "height": 700}, touch=True, init=seed)
+    page.wait_for_timeout(300)
+    rows = page.evaluate("""() => ['1macc', '2macc', 'gen'].map((id) => {
+      const a = document.querySelector(`.book-list a[data-book-id="${id}"]`), n = a.querySelector('.book-row-name'), p = a.querySelector('.book-row-place');
+      const r = a.getBoundingClientRect(), nr = n.getBoundingClientRect(), pr = p.getBoundingClientRect();
+      return { cut: n.scrollWidth > n.clientWidth + 0.5, below: pr.top >= nr.bottom - 0.5, end: Math.round(r.right - pr.right), inside: pr.bottom <= r.bottom + 0.5 };
+    })""")
+    for row in rows[:2]:
+        assert row == {"cut": False, "below": True, "end": 0, "inside": True}, rows
+    assert rows[2]["below"] is False, rows   # 들어가면 한 줄이다
+
+
+def test_외경을_따로_보이면_외경_탭의_책도_같은_줄이다(open_list):
+    page = open_list("/deuterocanon", PHONE, touch=True, init="localStorage.setItem('bible-book-order', 'canonical');")
+    tob = page.evaluate(ROW, "tob")
+    assert tob["left"] == 0 and tob["height"] >= 48 and tob["line"] == "1px solid", tob
+    assert page.evaluate(COLUMNS, "deuterocanon") == 2
+
+
+# ── 절 단위 읽기 기록의 읽던 위치(ADR-078 §3, 사용자 결정 (나)) ──
+
+def test_읽던_장의_표시와_책의_링크는_사용자_결정_나의_읽던_위치를_따른다(open_list):
+    """마태오 4장까지 읽고 전례독서로 5:1-12(더 읽은 횟수)와 6장 전체(장 횟수로 올라감)를 읽으면 읽던 위치는 5장 처음이다. 줄 끝의
+    읽던 장, 스크린 리더의 「읽던 곳」, 누르면 가는 곳이 모두 5장이다. 5장을 마저 읽고 6장을 두 기기가 나눠 다 읽었으면 6장을
+    건너뛰어 7장이다."""
+    dev = "dev-e2e"
+    first = {"reading": {"counts": {dev: {"matt": [1, 1, 1, 1, 0, 1]}}, "verses": {dev: {"matt": {"5": [48, 0, 0, 11, 1]}}}}}
+    seed = lambda doc: f"try {{ localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))}); }} catch (_) {{}}"
+    page = open_list("/new_testament", PHONE, touch=True, init=seed(first))
+    assert page.get_attribute('.book-list a[data-book-id="matt"]', "href") == "/matt/5"
+    assert page.evaluate(ROW, "matt")["place"] == "5장"
+    assert _name(page, "matt") == "마태오의 복음서, 읽던 곳 5장"
+
+    # 6장은 두 기기가 나눠 읽었다(어느 기기의 장 횟수도 아니다). 장 횟수만 보던 앞 규칙이면 6장으로 간다
+    done = {"reading": {"counts": {dev: {"matt": [1, 1, 1, 1, 1]}},
+                        "verses": {dev: {"matt": {"6": [34, 0, 0, 16, 1]}}, "other": {"matt": {"6": [34, 0, 17, 33, 1]}}}}}
+    page = open_list("/new_testament", PHONE, touch=True, init=seed(done))
+    assert page.get_attribute('.book-list a[data-book-id="matt"]', "href") == "/matt/7"
+    assert page.evaluate(ROW, "matt")["place"] == "7장"
