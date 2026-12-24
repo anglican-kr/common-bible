@@ -23,7 +23,7 @@
 import { loadBooks, loadChapter, loadPrologue } from "./data-fetch.js";
 import { isWellFormedSpec } from "./verse-spec.js";
 import { pageViewAddress } from "./masked-address.js";
-import { startReadingTracker, stopReadingTracker, placeRecord } from "./reading-progress.js";
+import { startReadingTracker, stopReadingTracker, startLectionaryTracker, startPsalterTracker, placeRecord } from "./reading-progress.js";
 import {
   renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, findVerseAnchor, renderPrologue,
   renderLoading, renderBibleFailure, divisionOrder, DIVISION_LABELS, listTabLabel, renderLiturgicalLoadFailure,
@@ -914,7 +914,11 @@ async function route(opts) {
         : await openLazyView("lectionary", loadLectionaryView, parsed, isStale);
       if (shown === null) return;
       // 전례독서는 독서의 절 말고도 제목, 본기도, 독서 이름이 있다. 캘린더 목록은 스스로 맨 위 줄을 지킨다(calendar.js `holdTopRow`)
-      if (view === "lectionary") holdReadingPlace("#app :is(h2, h3, p, .verse[data-vref])");
+      if (view === "lectionary") {
+        holdReadingPlace("#app :is(h2, h3, p, .verse[data-vref])");
+        // 독서 칸에서 읽은 성서 본문도 센다(ADR-078 §5). 그린 화면의 날짜와 탭이 없으면(실패 화면) 재지 않는다
+        startLectionaryTracker();
+      }
       const { title, pageViewTitle } = typeof shown === "string" ? { title: shown, pageViewTitle: undefined } : shown;
       updatePageMeta({ title, description: LAZY_VIEW_DESCRIPTIONS[view] });
       trackPageView(pageView, pageViewTitle);
@@ -1078,8 +1082,10 @@ async function route(opts) {
       const resumeShown = resumeVerse != null && findVerseAnchor(document, resumeVerse) != null;
       saveReadingPosition(bookId, chapter, keptVerse ?? (resumeShown ? resumeVerse : null));
       startScrollTracking(bookId, chapter);
-      // 73권의 장만 읽은 횟수를 센다. 전례시편과 송가는 통독의 장이 아니다(ADR-069 §1). 머리말 갈래는 위에서 끝났다
+      // 73권의 장은 장 화면의 추적기로 잰다. 전례시편은 대조표로 시편의 단위로 바꿔 세고 멈춘 곳은 쓰지 않는다(ADR-078 §5). 송가는
+      // 통독의 장이 아니라 재지 않는다(ADR-069 §1). 머리말 갈래는 위에서 끝났다
       if (book.division !== "liturgical") startReadingTracker(bookId, chapter, data.verses);
+      else if (bookId === "lps") startPsalterTracker(chapter, data);
       holdReadingPlace("#app .verse[data-vref]");
       // 조각으로 받는 본문 글꼴이면 다음 장의 글에 드는 조각을 쉬는 때에 미리 받는다(ADR-101 §7). 책의 마지막 장에서는 하지 않는다
       if (chapter < book.chapter_count) prefetchBodySlices(() => loadChapter(bookId, chapter + 1));

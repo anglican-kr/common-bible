@@ -582,15 +582,23 @@ def test_다_들었다는_알림은_지금_장의_이번_방문에만_센다(des
     assert _count(page, "ps", 117) == 1
 
 
-def test_전례시편과_머리말은_세지_않는다(desktop_context):
-    """통독은 73권의 장을 읽는 일이다. 전례시편과 집회서 머리말은 열어 두어도 기록하지 않는다(ADR-069 §1)."""
+def test_전례시편은_시편으로_세고_송가와_머리말은_세지_않는다(desktop_context):
+    """통독은 73권의 장을 읽는 일이다. 전례시편은 장 파일의 대조표로 시편의 단위로 바꿔 세고(ADR-078 §5) 멈춘 곳을 쓰지 않는다.
+    송가와 집회서 머리말은 열어 두어도 기록하지 않는다(ADR-069 §1)."""
     page = desktop_context.new_page()
     _open(page, "/lps/117")
+    page.clock.run_for(20_000)
+    page.evaluate("(p) => navigate(p)", "/cant/1")
+    page.wait_for_function("() => location.pathname === '/cant/1' && !!document.querySelector('#app .verse[data-vkey]')")
+    after_lps = _reading(page)
+    assert _count(page, "ps", 117) == 1
+    assert "lps" not in json.dumps(after_lps) and "partial" not in after_lps
     page.clock.run_for(20_000)
     page.evaluate("(p) => navigate(p)", "/sir/prologue")
     page.wait_for_function("() => location.pathname === '/sir/prologue' && !!document.querySelector('#app a[href=\"/sir/1\"]')")
     page.clock.run_for(20_000)
-    assert _reading(page) == {}
+    page.evaluate("(p) => navigate(p)", "/")
+    assert _reading(page) == after_lps
 
 
 def test_화면이_가려진_동안은_세지_않는다(desktop_context):
