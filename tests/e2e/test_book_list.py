@@ -6,7 +6,7 @@
   ④ 태블릿: 720px 한 열(구약 다섯 칸, 신약 세 칸, 성시 다섯 칸), 터치라 줄 44px
   ⑤ 배치는 화면의 폭으로 고른다: 오른쪽 패널이 화면을 좁히면 태블릿의 배치
   ⑥ 폭 320px에 가장 큰 글자, 외경을 따로 보이는 외경 탭
-  ⑦ 장별 독서 표시: 다 읽은 장이 있는 책은 장의 수만큼 나눈 3px 선과 줄 끝의 독서율, 읽지 않은 책은 1px 선(이슈 #1134)
+  ⑦ 장별 독서 표시: 다 읽은 장이 있는 책은 줄의 선 위에 읽은 장을 짙게 칠한 이어진 선과 줄 끝의 독서율, 읽지 않은 책은 1px 선(이슈 #1134)
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
@@ -315,20 +315,21 @@ GAUGE = """(id) => {
   const r = a.getBoundingClientRect(), cs = getComputedStyle(a);
   if (!g) return { gauge: false, line: cs.borderBottomWidth, lineColor: cs.borderBottomColor, height: Math.round(r.height) };
   const gr = g.getBoundingClientRect(), gs = getComputedStyle(g);
-  return { gauge: true, hidden: g.getAttribute('aria-hidden'), n: g.style.getPropertyValue('--n'), h: gr.height,
-           bottom: gr.bottom - r.bottom, width: Math.round(gr.width) === Math.round(r.width), lineColor: cs.borderBottomColor,
+  return { gauge: true, hidden: g.getAttribute('aria-hidden'), h: gr.height, bottom: gr.bottom - r.bottom,
+           width: Math.round(gr.width) === Math.round(r.width), line: cs.borderBottomWidth, lineColor: cs.borderBottomColor,
            height: Math.round(r.height), image: gs.backgroundImage.startsWith('linear-gradient'), mask: gs.maskImage !== 'none' };
 }"""
 
 
-def test_읽기_시작한_책은_줄의_선_자리에_장의_수만큼_나눈_3px_선이_있고_읽지_않은_책은_1px_선_그대로다(open_list):
+def test_읽기_시작한_책은_줄의_선_위에_읽은_장을_짙게_칠하고_읽지_않은_책은_1px_선_그대로다(open_list):
     page = open_list("/old_testament", PHONE, touch=True, init=SEED_PROGRESS)
     gen, obad, exod = (page.evaluate(GAUGE, i) for i in ("gen", "obad", "exod"))
-    # 선은 줄의 1px 선 자리에서 3px이고 줄의 폭이며 줄 높이는 그대로다. 선은 화면 읽기 프로그램에 숨긴다(같은 뜻의 글이 이름에 있다)
-    assert gen["gauge"] and gen["hidden"] == "true" and gen["n"] == "50" and gen["h"] == 3, gen
-    assert gen["bottom"] == 0 and gen["width"] and gen["height"] >= 48 and gen["lineColor"] == "rgba(0, 0, 0, 0)", gen
+    # 줄의 1px 선은 그대로이고, 짙은 선은 그 위에서 아래 끝을 맞춰 2px 솟는다(3px). 줄의 폭이고 줄 높이는 그대로다.
+    # 선은 화면 읽기 프로그램에 숨긴다(같은 뜻의 글이 이름에 있다)
+    assert gen["gauge"] and gen["hidden"] == "true" and gen["h"] == 3 and gen["bottom"] == 0 and gen["width"], gen
+    assert gen["line"] == "1px" and gen["lineColor"] != "rgba(0, 0, 0, 0)" and gen["height"] >= 48, gen
     assert gen["image"] and gen["mask"], gen
-    assert obad["gauge"] and obad["n"] == "1", obad
+    assert obad["gauge"], obad
     assert page.evaluate(ROW, "obad")["place"] == "100%"
     assert exod == {**exod, "gauge": False, "line": "1px"} and exod["lineColor"] != "rgba(0, 0, 0, 0)", exod
     assert page.evaluate(ROW, "exod")["place"] is None
@@ -338,34 +339,63 @@ def test_읽기_시작한_책은_줄의_선_자리에_장의_수만큼_나눈_3p
     assert page.evaluate("() => document.querySelectorAll('.book-row-gauge, .book-row-rate').length") == 0
 
 
-def test_한_칸이_4px보다_좁아지는_책은_틈_없이_잇고_넓은_책은_칸_사이에_틈이_있다(open_list):
-    """칸 사이의 틈은 마스크로 비운다. 휴대폰 402px의 한 열(약 173px)에서 출애굽기(40장, 약 4.3px)는 틈이 있고, 이사야(66장)와
-    시편(150편)은 틈 없이 잇는다. 오바디야(1장)는 한 칸이다. 줄의 바탕을 희게 칠해 선을 찍고, 틈으로 비친 흰 세로줄을 센다."""
-    doc = {"reading": {"counts": {"dev-e2e": {"exod": [1], "isa": [1], "ps": [1], "obad": [1]}}}}
-    seed = f"try {{ localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))}); }} catch (_) {{}}"
-    page = open_list("/old_testament", PHONE, touch=True, init=seed)
-    page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)   # 시작 화면이 목록을 덮은 동안은 흐리게 찍힌다
-    # CSP가 <style>을 막으므로 요소의 style로 칠한다
-    page.evaluate("""() => {
-      for (const n of [document.body, document.getElementById('app'), ...document.querySelectorAll('.book-row')])
-        n.style.setProperty('background', '#fff', 'important');
-    }""")
+def _ink(page, book_id):
+    """선의 픽셀(2배 해상도): 줄마다 가로의 밝기 목록. 바탕을 희게 칠해 먹의 농담만 남긴다."""
     from io import BytesIO
     from PIL import Image
 
-    def gaps(book_id):
-        loc = page.locator(f'.book-list a[data-book-id="{book_id}"] > .book-row-gauge')
-        loc.evaluate("(g) => g.scrollIntoView({ block: 'center' })")   # 화면 아래의 탭 바에 가리지 않게
-        page.wait_for_timeout(100)
-        img = Image.open(BytesIO(loc.screenshot(scale="device"))).convert("L")
-        w, h = img.size
-        light = [img.getpixel((x, h // 2)) > 240 for x in range(w)]   # 선의 두 색(글자 색, 선 색)보다 밝다
-        inner = light[3:-3]   # 양 끝의 반 칸 틈은 세지 않는다
-        return sum(1 for i, v in enumerate(inner) if v and (i == 0 or not inner[i - 1]))
+    loc = page.locator(f'.book-list a[data-book-id="{book_id}"] > .book-row-gauge')
+    loc.evaluate("(g) => g.scrollIntoView({ block: 'center' })")   # 화면 아래의 탭 바에 가리지 않게
+    page.wait_for_timeout(100)
+    box = loc.bounding_box()
+    shot = page.screenshot(clip={"x": box["x"], "y": box["y"] - 2, "width": box["width"], "height": box["height"] + 4}, scale="device")
+    img = Image.open(BytesIO(shot)).convert("L")
+    return [[img.getpixel((x, y)) for x in range(img.width)] for y in range(img.height)]
 
-    assert gaps("exod") >= 35, gaps("exod")
-    assert gaps("isa") == 0 and gaps("ps") == 0
-    assert gaps("obad") == 0
+
+def test_짙은_선은_아래가_또렷하고_위와_양_끝이_부드럽게_풀리며_띄엄띄엄_읽어도_끊기지_않는다(browser):
+    """사용자 결정(2026-12-24): 장마다 나눈 칸이 아니라 이어진 선이고, 아래 끝은 바탕 선과 맞춰 또렷하며 위와 좌우 끝은 부드럽게
+    풀린다. 세 장마다 한 장을 읽은 사무엘상도 점선이 아니라 짙어졌다 옅어지는 선이다."""
+    doc = {"reading": {"counts": {"dev-e2e": {"gen": [1] * 12, "1sam": [1 if i % 3 == 0 else 0 for i in range(31)]}}}}
+    seed = f"try {{ localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))}); }} catch (_) {{}}"
+    ctx = browser.new_context(viewport=PHONE, device_scale_factor=2, has_touch=True, is_mobile=True, user_agent=IPHONE_UA)
+    try:
+        ctx.add_init_script(CLEAR_APP_STORAGE + seed)
+        page = ctx.new_page()
+        page.goto(f"{BASE}/old_testament")
+        page.wait_for_selector("#launch-screen", state="detached", timeout=20_000)   # 시작 화면이 덮은 동안은 흐리게 찍힌다
+        page.evaluate("""() => { for (const n of [document.body, document.getElementById('app'), ...document.querySelectorAll('.book-row')])
+          n.style.setProperty('background', '#fff', 'important'); }""")
+        gen = _ink(page, "gen")
+        rows = len(gen)          # 위아래로 2px씩 더 찍었고, 2배 해상도라 2px은 4줄이다
+        bottom = gen[rows - 5]   # 선의 맨 아랫줄
+        below = gen[rows - 2]    # 선 아래(다음 줄의 위)
+        top = gen[4]             # 선의 맨 윗줄
+        x = 10                   # 창세기 1-12장 안
+        assert bottom[x] < 80, bottom[:20]                 # 아래는 짙고
+        assert below[x] > 230, below[:20]                  # 바로 아래에는 번지지 않는다(또렷한 아래 끝)
+        assert bottom[x] + 40 < top[x] < 250, (bottom[x], top[x])   # 위는 옅게 풀린다
+        # 오른쪽 끝은 몇 픽셀에 걸쳐 바탕 선으로 풀린다: 짙음과 바탕 선 사이의 중간 밝기가 여럿이다
+        line = bottom[-5]
+        middle = [v for v in bottom if bottom[x] + 25 < v < line - 25]
+        assert len(middle) >= 4, (bottom, line)
+        # 사무엘상: 읽은 장 사이에서도 바탕 선 색까지 옅어지지 않는다(끊기지 않는다)
+        sam = _ink(page, "1sam")
+        sam_bottom = sam[len(sam) - 5]
+        assert max(sam_bottom[4: len(sam_bottom) * 9 // 10]) < line - 20, (sam_bottom, line)
+    finally:
+        ctx.close()
+
+
+def test_동기화로_받은_기록이_바뀌면_열린_목록의_독서율이_바뀐다(open_list):
+    page = open_list("/old_testament", PHONE, touch=True, init=SEED_PROGRESS)
+    assert page.evaluate(ROW, "gen")["place"] == "22%"
+    page.evaluate("""() => { const r = window.syncStoreV2.loadReading();
+      r.counts['other-device'] = { gen: Array(25).fill(1), exod: [1] }; window.syncStoreV2.saveReading(r);
+      window.redrawIfSyncedSettingsChanged(); }""")
+    page.wait_for_function("""() => document.querySelector('.book-list a[data-book-id="gen"] .book-row-rate')?.textContent.includes('50%')""")
+    assert page.evaluate(ROW, "exod")["place"] == "3%"
+    assert page.evaluate(GAUGE, "exod")["gauge"]
 
 
 def test_장을_읽고_돌아오면_독서율과_선이_바뀐다(open_list):
@@ -381,4 +411,4 @@ def test_장을_읽고_돌아오면_독서율과_선이_바뀐다(open_list):
       return p && p.textContent.includes('24%'); }""")
     assert _name(page, "gen") == "창세기, 독서율 24%, 50장 가운데 12장 읽음"
     assert "24%" in page.evaluate("""() => document.querySelector('.book-list a[data-book-id="gen"] > .book-row-gauge')
-      .style.backgroundImage""")
+      .style.getPropertyValue('--book-gauge-ink')""")

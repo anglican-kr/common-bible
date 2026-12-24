@@ -5980,8 +5980,8 @@ html.home-view #app-header { background: var(--home-top); }
 
 /* ── Book List ── */
 /* 성서 목록(ADR-099 §5). 책은 카드가 아니라 줄이다. 줄마다 아래에 1px 선이 있고 이름은 왼쪽 정렬, 넘치면 말줄임표다. 1장이 아닌 곳으로
-   가는 책은 줄의 오른쪽 끝에 그 장을 적는다(.book-row-place). 다 읽은 장이 있는 책은 그 자리에 독서율을 적고, 1px 선 대신 장의 수만큼 나눈
-   3px 선을 둔다(.book-row-gauge, 이슈 #1134). 휴대폰은 두 열, 줄 높이 48px이다. 큰 화면의 배치는 아래 「성서 목록의 묶음」이다. */
+   가는 책은 줄의 오른쪽 끝에 그 장을 적는다(.book-row-place). 다 읽은 장이 있는 책은 그 자리에 독서율을 적고, 줄의 선 위에 읽은 장을
+   짙게 칠한다(.book-row-gauge, 이슈 #1134). 휴대폰은 두 열, 줄 높이 48px이다. 큰 화면의 배치는 아래 「성서 목록의 묶음」이다. */
 .division-panel {
   font-family: var(--font-ui);
 }
@@ -6038,34 +6038,37 @@ html.home-view #app-header { background: var(--home-top); }
   font-weight: 400;
   color: var(--text-secondary);
 }
-/* A started book's line (ADR-099 §5): 3px over where the row's 1px line was (the row keeps its height), read chapters in
-   the text colour over the line colour. The background (views.js bookGaugeImage) paints the read runs; the mask cuts a
-   1px gap between chapters, half at each end of a chapter, so whatever is behind the row shows through. The gap is
-   clamp(0, (chapter width - 4px) * 1000, 0.5px) a side: a book whose chapter would be narrower than 4px is drawn
-   without gaps (Psalms, Isaiah on a phone), and the switch follows the row's width without script. */
+/* A started book's reading line (ADR-099 §5, 사용자 결정 2026-12-24: 이어진 선, 수묵의 농담). The row keeps its 1px line;
+   the ink (views.js bookGaugeImage: dark over the chapters read, fading at both ends) sits on it, its bottom on the line's
+   bottom and its top --book-gauge-rise above. The vertical mask keeps the bottom 1px solid (a clean bottom edge, like
+   the line's) and fades the rise to nothing, so the top edge is soft. One element and one background per book. */
 .book-row.has-progress {
   position: relative;
-  border-bottom-color: transparent;
+  isolation: isolate;
 }
 .book-row-gauge {
   --book-gauge-read: var(--text);
-  --book-gauge-cell: calc(100% / var(--n, 1));
-  --book-gauge-gap: clamp(0px, (var(--book-gauge-cell) - 4px) * 1000, 0.5px);
+  --book-gauge-rise: 2px;
   position: absolute;
   inset-inline: 0;
   bottom: -1px;
-  height: 3px;
-  background-color: var(--border);
+  height: calc(1px + var(--book-gauge-rise));
+  z-index: -1;   /* under the keyboard focus ring (outline-offset: -2px), above the row's own background and line */
   pointer-events: none;
-  -webkit-mask-image: repeating-linear-gradient(to right, transparent 0 var(--book-gauge-gap),
-    #000 var(--book-gauge-gap) calc(var(--book-gauge-cell) - var(--book-gauge-gap)),
-    transparent calc(var(--book-gauge-cell) - var(--book-gauge-gap)) var(--book-gauge-cell));
-  mask-image: repeating-linear-gradient(to right, transparent 0 var(--book-gauge-gap),
-    #000 var(--book-gauge-gap) calc(var(--book-gauge-cell) - var(--book-gauge-gap)),
-    transparent calc(var(--book-gauge-cell) - var(--book-gauge-gap)) var(--book-gauge-cell));
+  background-image: var(--book-gauge-ink);
+  -webkit-mask-image: linear-gradient(to top, #000 1px, transparent);
+  mask-image: linear-gradient(to top, #000 1px, transparent);
 }
+/* High contrast: the read runs as a solid 3px line with hard ends over the row's 1px line, no fades, so read and unread
+   differ in thickness and not only in colour. */
 @media (forced-colors: active) {
-  .book-row-gauge { --book-gauge-read: CanvasText; background-color: GrayText; forced-color-adjust: none; }
+  .book-row-gauge {
+    --book-gauge-read: CanvasText;
+    background-image: var(--book-gauge-hard);
+    forced-color-adjust: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
 }
 /* ADR-031: the book we were just reading, marked after pop-to-root. Programmatic focus() doesn't trigger
    :focus-visible, so this gives an explicit highlight. */

@@ -773,8 +773,8 @@ const NT_MOBILE_NAME = {
 };
 
 // Returns the `<li>` for a book-list entry: a row (ADR-099 §5) with the name (`.book-row-main`) and at the end the chapter
-// it opens when that is not chapter 1. A book with a chapter read whole instead ends with its reading rate and draws, in
-// place of the row's line, a line cut into its chapters (`.book-row-gauge`, 이슈 #1134). When a NT mobile-shortened name exists, the name is two spans (.book-name-full / .book-name-mobile) and the
+// it opens when that is not chapter 1. A book with a chapter read whole instead ends with its reading rate and draws over
+// the row's line the ink of the chapters read (`.book-row-gauge`, 이슈 #1134). When a NT mobile-shortened name exists, the name is two spans (.book-name-full / .book-name-mobile) and the
 // anchor's aria-label carries the canonical name so screen readers always speak the formal title regardless of which
 // span is visually shown.
 // 책을 누르면 장 목록을 거치지 않고 1장으로 간다. 머리말이 있는 집회서도 1장이다(ADR-024 §1, 사용자 결정 2026-11-30).
@@ -819,11 +819,13 @@ function buildBookListItem(b, reading, lastRead) {
     mark.appendChild(document.createTextNode(rate.shown));
     if (!mobile) mark.appendChild(el("span", { className: "sr-only" }, `, ${rate.spoken}`));
     a.appendChild(mark);
-    // The line is one element: its chapters are a gradient (read runs) over the track colour, the gaps a mask (style.css).
+    // The ink over the row's line is one element with one background (bookGaugeImage); style.css fades its top.
+    // Custom properties, so forced colors can take the hard-edged image instead.
     // Set through CSSOM: the CSP has no 'unsafe-inline' for style attributes.
     const gauge = el("span", { className: "book-row-gauge", "aria-hidden": "true" });
-    gauge.style.setProperty("--n", String(progress.total));
-    gauge.style.backgroundImage = bookGaugeImage(progress.flags);
+    const image = bookGaugeImage(progress.flags);
+    gauge.style.setProperty("--book-gauge-ink", image.soft);
+    gauge.style.setProperty("--book-gauge-hard", image.hard);
     a.classList.add("has-progress");
     a.appendChild(gauge);
   }
@@ -843,24 +845,50 @@ function bookRateText(b, progress) {
   return { shown: `${progress.rate}%`, spoken: `${progress.total}${unit} 가운데 ${progress.read}${unit} 읽음` };
 }
 
+/** How far the ink fades out past each end of a run, in percent of the line (ADR-099 §5). */
+const BOOK_GAUGE_FADE = 8;
+
 /**
- * The background of a book's chapter line: one hard-edged stretch of the read colour per run of chapters read in a row,
- * transparent elsewhere (the track colour shows). Positions are percent of the line, so it scales with the row.
+ * The ink of a book's reading line (ADR-099 §5, 사용자 결정 2026-12-24: 이어진 선, 끝이 부드럽게 풀린다): per run of chapters read
+ * in a row, the read colour over the run fading linearly to nothing `fade` percent of the line past each end. Where the
+ * fades of two runs meet before reaching nothing (a short gap), the ink only pales to the strength where the two slopes
+ * cross, so scattered reading reads as a line that darkens and pales rather than as dashes. Returns the soft image and a
+ * hard-edged one (forced colors, style.css).
  * @param {ReadonlyArray<boolean>} flags  per chapter, read whole
- * @returns {string}
+ * @param {number} [fade]  percent of the line
+ * @returns {{ soft: string, hard: string }}
  */
-function bookGaugeImage(flags) {
+function bookGaugeImage(flags, fade = BOOK_GAUGE_FADE) {
   const n = flags.length;
-  const at = (/** @type {number} */ i) => `${Number(((i / n) * 100).toFixed(4))}%`;
-  /** @type {string[]} */
-  const stops = [];
+  const num = (/** @type {number} */ x) => `${Number(x.toFixed(4))}%`;
+  /** @type {Array<[number, number]>} */
+  const runs = [];
   for (let i = 0; i < n; i++) {
     if (!flags[i] || (i > 0 && flags[i - 1])) continue;
     let j = i;
     while (j < n && flags[j]) j++;
-    stops.push(`transparent ${at(i)}`, `var(--book-gauge-read) ${at(i)} ${at(j)}`, `transparent ${at(j)}`);
+    runs.push([(i / n) * 100, (j / n) * 100]);
   }
-  return stops.length ? `linear-gradient(to right, ${stops.join(", ")})` : "none";
+  if (!runs.length) return { soft: "none", hard: "none" };
+  const ink = "var(--book-gauge-read)";
+  const soft = [`transparent ${num(runs[0][0] - fade)}`];
+  /** @type {string[]} */
+  const hard = [];
+  runs.forEach(([s, e], k) => {
+    soft.push(`${ink} ${num(s)} ${num(e)}`);
+    hard.push(`transparent ${num(s)}`, `${ink} ${num(s)} ${num(e)}`, `transparent ${num(e)}`);
+    const next = runs[k + 1];
+    if (!next) {
+      soft.push(`transparent ${num(e + fade)}`);
+    } else if (next[0] - e >= 2 * fade) {
+      soft.push(`transparent ${num(e + fade)}`, `transparent ${num(next[0] - fade)}`);
+    } else {
+      // The two slopes cross halfway, at 1 - gap / (2 × fade) of the ink
+      const strength = Math.round((1 - (next[0] - e) / (2 * fade)) * 100);
+      soft.push(`color-mix(in srgb, ${ink} ${strength}%, transparent) ${num((e + next[0]) / 2)}`);
+    }
+  });
+  return { soft: `linear-gradient(to right, ${soft.join(", ")})`, hard: `linear-gradient(to right, ${hard.join(", ")})` };
 }
 // ── END BOOK_GAUGE ──
 

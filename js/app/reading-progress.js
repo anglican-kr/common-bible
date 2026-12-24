@@ -316,13 +316,16 @@ function partialSeconds(reading, bookId, chapter) {
 function readingPlace(reading, book) {
   const n = chapterTotal(book);
   if (n < 1) return { chapter: 1, verse: null, rounds: 0, started: false };
-  const rounds = bookRounds(reading, book);
+  // One pass over the chapters' counts (the same minimum as bookRounds): the book list asks this for every book.
+  const counts = [];
+  for (let c = 1; c <= n; c++) counts.push(chapterCount(reading, book.id, c));
+  const rounds = Math.min(...counts);
   let chapter = 0;
   let started = false;
   for (let c = 1; c <= n; c++) {
-    const k = chapterCount(reading, book.id, c);
+    const k = counts[c - 1];
     if (!chapter && k === rounds) chapter = c;
-    if (k >= 1 || validPartial(reading, book.id, c) || hasUnitEntry(reading, book.id, c)) started = true;
+    if (!started && (k >= 1 || validPartial(reading, book.id, c) || hasUnitEntry(reading, book.id, c))) started = true;
   }
   const partial = validPartial(reading, book.id, chapter);
   return { chapter, verse: partial ? partial.v : null, rounds, started };
