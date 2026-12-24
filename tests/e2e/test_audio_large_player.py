@@ -1173,3 +1173,24 @@ def test_위에_선_인용된_구절은_플레이어가_붙어_너무_낮아지�
     assert page.get_attribute("#cite-sheet", "data-at") is None, panel
     assert panel["bottom"] - panel["top"] >= 120, panel
     ctx.close()
+
+
+def test_조금_끌다_놓은_뒤_늦게_오는_click에_바가_반대쪽으로_옮겨지지_않는다(browser):
+    """태블릿(가로로 든 아이패드 mini)에서 바의 손잡이를 조금(12px) 끌다 놓으면 바는 그 자리에 남는다. 터치가 그 뒤에 늦게 보내는
+    click도 누르기로 치지 않아, 바가 위로 건너가지 않는다(#1191, 인용 패널과 같다 #1169). 끌기 없이 누르면 그대로 위아래를 오간다."""
+    ctx, page = _open(browser, viewport={"width": 1133, "height": 744}, touch=True)
+    expect(page.locator(SHEET)).not_to_have_attribute("data-at", "top")
+    box = page.locator(MOVE).bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x, y - 12, steps=3)
+    page.mouse.up()
+    page.evaluate("(s) => new Promise((r) => setTimeout(() => { document.querySelector(s).click(); r(); }, 60))", MOVE)
+    page.wait_for_timeout(300)
+    assert page.get_attribute(SHEET, "data-at") != "top"
+    # A press with no drag still sends it across
+    page.wait_for_timeout(500)
+    page.locator(MOVE).click()
+    expect(page.locator(SHEET)).to_have_attribute("data-at", "top")
+    ctx.close()

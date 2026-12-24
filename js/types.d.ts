@@ -1752,6 +1752,9 @@ export interface AppHelpers {
   // Two columns (ADR-097 §4) — a large layout at least 1180px wide, where an open right panel stands beside the screen.
   TWO_COLUMN_QUERY: string;
   isTwoColumn: () => boolean;
+  // 끌기도 하고 누르기도 하는 손잡이(떠 있는 플레이어 바, 인용된 구절의 떠 있는 패널)에서, 끌기 뒤에 터치가 늦게 보내는 click을 누르기로
+  // 치지 않는다(#1169, #1191). pointerdown마다 down(), 끌기가 끝나면 dragged(), click에서 afterDrag()가 참이면 무시한다.
+  dragClickGuard: (ms?: number) => { down: () => void; dragged: () => void; afterDrag: () => boolean };
   // The span [left, right] across the window narrowed to what open side panels (dock, float, popover) leave around x, each
   // kept gap away (ADR-104, #1143, #1153). The note tooltip and the month table's preview stay inside it.
   roomBesidePanels: (x: number, left: number, right: number, gap: number,

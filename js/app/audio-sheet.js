@@ -623,8 +623,8 @@ function syncLargePlayer() {
   _paintHeadphone();
 }
 
-/** @type {boolean} A drag of the move handle has just ended: the click that follows it is not a press. */
-let _dragged = false;
+/** The click a touch fires after a drag of the handle is not a press (helpers.js `dragClickGuard`, #1191). */
+const _afterDrag = window.appHelpers.dragClickGuard();
 
 /**
  * Dock the PC's player on a side, or take it off (ADR-100 §6): remembered on the device, and the new place shows its
@@ -695,7 +695,7 @@ function _focusMove() {
 
 /** Press the move handle (ADR-100 §5): the tablet's bar goes to the other half; on the PC the place menu opens. */
 function _pressMove() {
-  if (_dragged) return;
+  if (_afterDrag.afterDrag()) return;
   const place = _placeNow();
   if (!place) return;
   const move = document.getElementById("audio-sheet-move");
@@ -732,6 +732,7 @@ function _dockZone(x) {
 function _attachMoveDrag(move) {
   move.addEventListener("pointerdown", (e) => {
     if (!_placeNow() || e.button !== 0) return;
+    _afterDrag.down();
     const sheet = _sheetEl();
     const startX = e.clientX;
     const startY = e.clientY;
@@ -772,8 +773,7 @@ function _attachMoveDrag(move) {
       if (!dragging) return;
       sheet.classList.remove("audio-sheet-dragging", "audio-sheet-dock-hint");
       // The click this pointerup fires is not a press.
-      _dragged = true;
-      setTimeout(() => { _dragged = false; }, 0);
+      _afterDrag.dragged();
       const zone = ev.type === "pointerup" ? _dockZone(ev.clientX) : null;
       if (zone) {
         _dockOn(zone);   // the dock shows its coming in
