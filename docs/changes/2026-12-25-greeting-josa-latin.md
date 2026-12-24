@@ -53,7 +53,7 @@ title: "feat: 인사말에서 「님」을 빼고 이름의 끝소리로 조사�
 ## 검증
 
 - `node --test tests/unit/*.test.js`(3554개)와 `npm run typecheck` 통과. `josaOf`의 새 유닛은 한글의 받침(ㄹ 받침, 음절 범위의 처음과 끝, 풀어 쓴 낱자), 로마자의 규칙마다(알고 받아들인 오류 Jacob 포함), 대소문자, 전각, 발음 구별 부호, 숫자 0-9와 여러 자리 수, 건너뛰는 끝 글자, 다른 문자 체계, 빈 이름을 본다.
-- e2e: 인사말을 보는 파일(`test_home.py`, `test_profile_menu.py`, `test_drive_sync.py`의 프로필 시험)의 기대값을 고쳤다. 비둘기를 숨겨 한 줄이 되는 예와 글자 크기를 바꾸는 시험은 바르톨로메오에 폭 390px, 글자 18px과 20px로 옮겼다. 실행 결과는 아래 「리뷰 반영」에 적는다.
+- e2e: 인사말을 보는 파일(`test_home.py`, `test_profile_menu.py`, `test_drive_sync.py`의 프로필 시험)의 기대값을 고쳤다. 비둘기를 숨겨 한 줄이 되는 예와 글자 크기를 바꾸는 시험은 바르톨로메오에 폭 390px, 글자 18px과 20px로 옮겼다. `test_home.py`와 `test_profile_menu.py` 전체, `test_drive_sync.py`의 프로필 시험 넷이 통과했다(97개).
 
 ## 갱신한 문서
 
@@ -62,3 +62,5 @@ title: "feat: 인사말에서 「님」을 빼고 이름의 끝소리로 조사�
 - `DESIGN.md` 「인사말 줄」: 세 줄이 되는 글자 크기.
 
 ## 리뷰 반영
+
+- PR 뒤 `/code-review high --fix --include-pre-existing` 1회차에서 고칠 것이 나오지 않았다. 리뷰에서 특이한 끝 글자(로마 숫자 「Ⅱ」, 키캡 그림 문자 「1️⃣」, 「ß」, 전각 공백, 폭 없는 공백, 이음표가 든 이름, 둥근 아포스트로피)를 `josaOf`에 넣어 보고 모두 오류 없이 규칙대로 고르는 것을 확인했다.
