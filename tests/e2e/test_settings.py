@@ -140,7 +140,8 @@ def test_rows_are_as_roomy_as_ios_settings(browser, width, font, pad):
         assert abs(f["titleIndent"]) <= 1, f
         assert f["info"] and all(i["inside"] for i in f["info"]), f["info"]
         if font >= 18:
-            assert all(i["h"] == 44 for i in f["info"]), f["info"]
+            # 단축키 줄의 ⓘ는 제 줄과 아래 여백만큼이다(ADR-041 §7, #1122)
+            assert all(i["h"] == 44 for i in f["info"] if i["name"] != "단축키 목록"), f["info"]
     finally:
         ctx.close()
 
@@ -496,6 +497,7 @@ HIT_AREA_FACTS = """([root, only]) => {
     const control = label ? label.closest('.settings-row').querySelector('select, .settings-action-btn, .switch') : null;
     return {
       name: btn.getAttribute('aria-label'),
+      lh: label ? parseFloat(getComputedStyle(label).lineHeight) : null,
       info: btn.classList.contains('settings-drive-info-btn'),
       width: hit.r - hit.l,
       height: hit.b - hit.t,
@@ -505,7 +507,8 @@ HIT_AREA_FACTS = """([root, only]) => {
       overText: lines.length ? Math.max(...lines.map((l) => overlap(hit, l))) : null,
       // 다른 컨트롤의 상자와, 다른 ⓘ 단추의 누르는 영역
       covered: [
-        ...controls.filter((el) => el !== btn && overlap(hit, box(el)) > 0.05),
+        // 줄마다의 상자로 본다: 두 줄로 감긴 라벨(<label>)을 감싼 상자 하나로 재면 그 옆의 빈 자리까지 덮는 것으로 셌다(#1122)
+        ...controls.filter((el) => el !== btn && [...el.getClientRects()].some((r) => overlap(hit, { l: r.left, t: r.top, r: r.right, b: r.bottom }) > 0.05)),
         ...buttons.filter((el) => el !== btn && overlap(hit, area(el)) > 0.05),
       ].map((el) => el.getAttribute('aria-label') || el.textContent.trim().slice(0, 12)),
       corners: [[hit.l + 1, hit.t + 1], [hit.r - 1, hit.t + 1], [hit.l + 1, hit.b - 1], [hit.r - 1, hit.b - 1]]
@@ -558,7 +561,10 @@ def test_info_buttons_have_a_hit_area_wider_than_the_glyph_that_covers_nothing_e
                     where = (case, f["name"])
                     assert f["info"], where
                     if f["info"]:
-                        assert abs(f["width"] - info_w) < 0.2 and abs(f["height"] - info_h) < 0.2, (where, f["width"], f["height"])
+                        # 「‘/’와 ‘?’로 검색, 스페이스 재생」의 ⓘ는 두 줄 이름의 아랫줄에 있을 수 있어, 영역이 제 줄의 위 끝에서 행의 아래 여백(8px)까지다
+                        # (ADR-041 §7, #1122). 44px로 두면 윗줄 글자를 덮는다
+                        want_h = min(44, f["lh"] + 8) if f["name"] == "단축키 목록" else info_h
+                        assert abs(f["width"] - info_w) < 0.2 and abs(f["height"] - want_h) < 0.2, (where, f["width"], f["height"])
                         # 폭 320px 글자 24px에서는 스위치가 63px로 넓어져(#1070) 「해 질 때 저녁기도」의 칸에 이름과 ⓘ가 다 들어가지 않는다(3px).
                         # 이름은 첫 줄에 남고 ⓘ가 둘째 줄로 내려간다. 브라우저는 단추 앞에서 줄을 바꾸므로 마지막 낱말과 함께 내려가게 할 수 없다
                         narrowest_sunset = f["name"] == "해 질 때 저녁기도 안내" and (options.get("viewport") or {}).get("width") == 320 and font == 24
@@ -570,7 +576,10 @@ def test_info_buttons_have_a_hit_area_wider_than_the_glyph_that_covers_nothing_e
                         sunset_on_label_line = None if narrowest_sunset else True
                         on_label_line = {"백업 및 동기화 안내": action_on_label_line, "오프라인 저장 안내": True,
                                          "자동 업데이트 안내": True, "해 질 때 저녁기도 안내": sunset_on_label_line, "디버그 모드 안내": True,
-                                         "화면 꺼짐 방지 안내": None}.get(
+                                         "화면 꺼짐 방지 안내": None,
+                                         # 「‘/’와 ‘?’로 검색, 스페이스 재생」의 스위치는 두 줄로 감긴 이름의 가운데 높이라(#1048) 아랫줄 끝의
+                                         # ⓘ와 같은 줄인지는 줄 수에 따른다. 스위치의 자리는 긴 이름 줄의 시험이 본다(#1122)
+                                         "단축키 목록": None}.get(
                             f["name"], select_on_label_line)
                         assert on_label_line is None or f["controlOnLabelLine"] is on_label_line, where
                     assert f["covered"] == [], (where, f["covered"])

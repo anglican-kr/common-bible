@@ -3386,6 +3386,13 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
    한 줄이면 줄의 최소 높이(52px)가 정하므로 높이는 그대로다 */
 .settings-label-tail { white-space: nowrap; }
 .key-shortcuts-row { padding-bottom: calc(var(--space-2) + 1px); }
+/* 아랫줄의 ⓘ에 다른 ⓘ처럼 44px 영역(제 줄의 위아래로 8px씩)을 두면 윗줄 글자의 아래쪽을 3-6px 덮는다. 이 줄의 ⓘ 영역은 제 줄의 위 끝에서
+   줄의 아래 여백까지다(ADR-041 §7: 영역은 라벨의 글자에 닿기 전에 멈춘다). 한 줄일 때도 같다 */
+.key-shortcuts-row .settings-drive-info-btn::after {
+  top: calc(50% - var(--leading-relaxed) * 0.5em);
+  height: min(var(--touch-target), calc(var(--leading-relaxed) * 1em + var(--space-2)));
+  transform: none;
+}
 /* 「‘/’와 ‘?’로 검색, 스페이스 재생」의 ⓘ 목록(#1122): 스위치로 끄는 키와 늘 동작하는 키의 두 목록. 키는 검색 창의 키 표시와 같은 모양이다 */
 .key-list-head {
   margin: var(--space-3) 0 var(--space-1);
