@@ -823,6 +823,12 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   let _sunsetAsking = 0;
   // The turn of a 「위치 다시 확인」 still on its way (0 when none): rows drawn meanwhile show it as asking too.
   let _sunsetRefreshing = 0;
+  // 「확인했습니다」 on the refresh button for 2.5 s after a refresh found the place. One timer for all rows: a press or a
+  // switch change meanwhile ends it, so a late timer never cuts the next result short.
+  let _sunsetRefreshed = false;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let _sunsetRefreshedTimer;
+  const endSunsetRefreshed = () => { _sunsetRefreshed = false; clearTimeout(_sunsetRefreshedTimer); };
   const showSunsetRows = () => {
     for (const r of _sunsetRows) {
       if (r.row.isConnected) r.show();
@@ -872,7 +878,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       const refreshing = _sunsetRefreshing !== 0 && _sunsetRefreshing === _sunsetAsking;
       input.checked = !!place;
       refreshWrap.hidden = !place;
-      refreshBtn.disabled = refreshing;
+      // Not `disabled` while asking: a disabled button drops the focus it has to <body> (the press is ignored instead)
+      refreshBtn.setAttribute("aria-disabled", String(refreshing));
+      refreshBtn.textContent = _sunsetRefreshed && !refreshing ? SUNSET_REFRESHED : SUNSET_REFRESH;
       caption.textContent = refreshing && place ? SUNSET_ASKING : eveningCaption(eveningStartOf(place, new Date(), zoneNow()));
     };
     show();
@@ -888,7 +896,13 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const askPlace = (refresh) => {
       const turn = ++_sunsetAsking;
       _sunsetRefreshing = refresh ? turn : 0;
-      if (refresh) showSunsetRows(); else caption.textContent = SUNSET_ASKING;
+      endSunsetRefreshed();
+      if (refresh) {
+        showSunsetRows();
+        announce(SUNSET_ASKING);
+      } else {
+        caption.textContent = SUNSET_ASKING;
+      }
       const done = () => {
         if (_sunsetRefreshing === turn) _sunsetRefreshing = 0;
         show();
@@ -912,7 +926,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
           const back = () => {
             const r = onScreen();
             if (!r) return null;
-            return refresh && r.refreshBtn.getClientRects().length > 0 && !r.refreshBtn.disabled ? r.refreshBtn : r.input;
+            return refresh && r.refreshBtn.getClientRects().length > 0 ? r.refreshBtn : r.input;
           };
           window.appBookmark.openNoticeModal({ ...notice, returnTo: back });
         } else {
@@ -927,9 +941,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         done();
         if (!refresh) { announce(`${SUNSET_LABEL} 켜기`); return; }
         // 새 위치가 앞과 같아 시각이 그대로여도 끝났다는 것이 보이게 단추의 글을 잠시 바꾼다(설정 「업데이트」의 「지금 확인」과 같다)
-        const btn = onScreen()?.refreshBtn ?? refreshBtn;
-        btn.textContent = SUNSET_REFRESHED;
-        setTimeout(() => { btn.textContent = SUNSET_REFRESH; }, 2500);
+        _sunsetRefreshed = true;
+        showSunsetRows();
+        _sunsetRefreshedTimer = setTimeout(() => { _sunsetRefreshed = false; showSunsetRows(); }, 2500);
         const time = eveningCaption(eveningStartOf(loadSunsetPlace(), new Date(), zone));
         announce(`위치를 새로 확인했습니다. ${time}`);
       }, fail, { enableHighAccuracy: false, timeout: 15000, maximumAge: refresh ? 0 : 600000 });
@@ -939,6 +953,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       if (!input.checked) {
         ++_sunsetAsking;
         _sunsetRefreshing = 0;
+        endSunsetRefreshed();
         saveSunsetPlace(null);
         show();
         showSunsetRows();
@@ -948,7 +963,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       askPlace(false);
     });
     refreshBtn.addEventListener("click", () => {
-      if (!loadSunsetPlace() || refreshBtn.disabled) return;
+      if (!loadSunsetPlace() || refreshBtn.getAttribute("aria-disabled") === "true") return;
       askPlace(true);
     });
     // role="switch" toggles on Enter as well as Space (same as makeToggleRow).

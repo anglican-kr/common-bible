@@ -847,7 +847,7 @@ def test_위치_다시_확인은_켜_둔_동안만_안내에_있다(browser):
         _open_settings(page)
         _open_info(page)
         info = page.locator(".settings-view .sunset-row + .settings-drive-info-row")
-        assert info.get_by_role("button").count() == 0 or info.locator(".sunset-refresh").is_hidden()
+        assert info.locator(".sunset-refresh").is_hidden()
         _toggle(page)
         page.wait_for_function(f"() => document.querySelector(\"{CAPTION}\").textContent === '오후 5시 14분부터'", timeout=20_000)
         assert _refresh_btn(page).is_visible()
@@ -871,23 +871,32 @@ def test_위치_다시_확인은_새_위치로_바꾸고_끝났다고_알린다(
         _open_info(page)
         page.evaluate("""() => {
           const real = navigator.geolocation.getCurrentPosition.bind(navigator.geolocation);
+          window.__geoCalls = 0;
           navigator.geolocation.getCurrentPosition = (ok, fail, opts) => {
+            window.__geoCalls++;
             window.__geoOpts = opts;
             window.__releaseGeo = () => real(ok, fail, opts);
           };
         }""")
         ctx.set_geolocation(BUSAN_CITY_HALL)
+        page.evaluate(RECORD_ANNOUNCEMENTS)
         _refresh_btn(page).click()
         assert _caption(page) == "위치를 확인하는 중…"
-        assert _refresh_btn(page).is_disabled()
+        _said(page, "위치를 확인하는 중…")
+        # 누를 수 없다는 표시만 하고 포커스는 단추에 그대로다(disabled는 포커스를 잃게 한다)
+        assert _refresh_btn(page).get_attribute("aria-disabled") == "true"
+        assert page.evaluate("() => document.activeElement === document.querySelector('.settings-view .sunset-refresh')")
+        _refresh_btn(page).click(force=True)
         # 다시 확인할 때는 기기에 남은 앞의 위치를 쓰지 않는다
         assert page.evaluate("() => window.__geoOpts.maximumAge") == 0
+        assert page.evaluate("() => window.__geoCalls") == 1, "받는 동안 다시 눌러도 한 번만 받는다"
         page.evaluate("() => window.__releaseGeo()")
         page.wait_for_function(f"() => localStorage.getItem('{PLACE_KEY}')?.includes('35.2')", timeout=20_000)
         assert json.loads(_stored(page)) == {"lat": 35.2, "lon": 129.1, "zone": "Asia/Seoul"}
         busan = _caption(page)
         assert busan.startswith("오후 5시") and busan != "오후 5시 14분부터", busan
-        assert _refresh_btn(page).count() == 0 or page.locator(".sunset-refresh").inner_text() == "확인했습니다"
+        assert page.locator(".settings-view .sunset-refresh").inner_text() == "확인했습니다"
+        assert page.locator(".settings-view .sunset-refresh").get_attribute("aria-disabled") == "false"
         _said(page, f"위치를 새로 확인했습니다. {busan}")
         page.wait_for_function("() => document.querySelector('.settings-view .sunset-refresh').textContent === '위치 다시 확인'", timeout=5_000)
         assert page.locator(SWITCH).is_checked() is True
@@ -928,6 +937,79 @@ def test_위치_다시_확인에서_받지_못하면_앞의_위치를_그대로_
         page.locator("#bm-confirm-ok").click()
         page.locator(NOTICE).wait_for(state="hidden")
         page.wait_for_function("() => document.activeElement === document.querySelector('.settings-view .sunset-refresh')")
+    finally:
+        ctx.close()
+
+
+def test_확인했습니다는_곧바로_다시_눌러도_다음_결과에서_2초_넘게_보인다(browser):
+    """「확인했습니다」가 보이는 동안 다시 누르면 받는 동안의 모습으로 돌아가고, 다음 결과의 「확인했습니다」는 앞의 타이머에 잘리지 않고
+    2.5초 보인다(#1118 리뷰)."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        _set_place(page)
+        _open_settings(page)
+        _open_info(page)
+        page.evaluate("""() => { navigator.geolocation.getCurrentPosition = (ok) => {
+            window.__releaseGeo = () => ok({ coords: { latitude: 37.5665, longitude: 126.978 } }); }; }""")
+        btn = page.locator(".settings-view .sunset-refresh")
+        btn.click()
+        page.evaluate("() => window.__releaseGeo()")
+        page.wait_for_function("() => document.querySelector('.settings-view .sunset-refresh').textContent === '확인했습니다'")
+        page.wait_for_timeout(1500)
+        btn.click()
+        assert btn.inner_text() == "위치 다시 확인"
+        assert _caption(page) == "위치를 확인하는 중…"
+        page.wait_for_timeout(900)   # 앞의 타이머(2.5초)가 이때 끝난다
+        page.evaluate("() => window.__releaseGeo()")
+        page.wait_for_function("() => document.querySelector('.settings-view .sunset-refresh').textContent === '확인했습니다'")
+        page.wait_for_timeout(1500)
+        assert btn.inner_text() == "확인했습니다"
+        page.wait_for_function("() => document.querySelector('.settings-view .sunset-refresh').textContent === '위치 다시 확인'", timeout=3_000)
+    finally:
+        ctx.close()
+
+
+def test_위치를_다시_확인하는_동안_설정_화면을_다시_그려도_받는_중으로_보인다(browser):
+    """받는 동안 설정 화면을 다시 그리면(동기화가 바꾼 설정) 새 줄도 「위치를 확인하는 중…」이고 단추를 누를 수 없다. 받으면 새 줄이
+    「확인했습니다」를 보인다(#1118)."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        _set_place(page)
+        _open_settings(page)
+        _open_info(page)
+        page.evaluate("""() => { navigator.geolocation.getCurrentPosition = (ok) => {
+            window.__releaseGeo = () => ok({ coords: { latitude: 35.1798, longitude: 129.075 } }); }; }""")
+        _refresh_btn(page).click()
+        old = page.locator(".settings-view .sunset-refresh").evaluate_handle("(e) => e")
+        page.evaluate("() => window.rebuildDriveSyncSection()")
+        page.wait_for_function("(e) => !e.isConnected", arg=old, timeout=5_000)
+        assert _caption(page) == "위치를 확인하는 중…"
+        assert page.locator(".settings-view .sunset-refresh").get_attribute("aria-disabled") == "true"
+        page.evaluate("() => window.__releaseGeo()")
+        page.wait_for_function("() => document.querySelector('.settings-view .sunset-refresh').textContent === '확인했습니다'", timeout=5_000)
+        assert json.loads(_stored(page))["lat"] == 35.2
+    finally:
+        ctx.close()
+
+
+def test_안내를_닫은_채_다시_확인에_실패하면_포커스는_스위치로_간다(browser):
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        _set_place(page)
+        _open_settings(page)
+        _open_info(page)
+        page.evaluate("() => { navigator.geolocation.getCurrentPosition = (ok, fail) => { window.__failGeo = () => fail({ code: 3, message: '' }); }; }")
+        _refresh_btn(page).click()
+        page.get_by_role("button", name="해 질 때 저녁기도 안내").click()
+        page.evaluate("() => window.__failGeo()")
+        page.locator(NOTICE).wait_for(state="visible", timeout=5_000)
+        page.locator("#bm-confirm-ok").click()
+        page.locator(NOTICE).wait_for(state="hidden")
+        page.wait_for_function(f"() => document.activeElement === document.querySelector(\"{SWITCH}\")")
+        assert page.locator(SWITCH).is_checked() is True
     finally:
         ctx.close()
 
