@@ -1962,26 +1962,57 @@ export interface AppOverlay {
   ) => void;
   // 큰 화면의 플레이어를 PC에 붙였는가(ADR-100 §6). 두 열이 되는 창이면 붙인 패널처럼 화면을 옆 칸으로 옮긴다.
   setPlayerDocked: (on: boolean) => void;
-  // 붙인 플레이어가 지금 설 쪽(ADR-104 §8, 이슈 #1158). 두 열이 아니거나 왼쪽에 설 수 없으면 오른쪽이다.
+  // 붙인 플레이어가 지금 선 쪽, 붙지 않았으면 붙을 쪽(ADR-106 §5, §7). 두 열이 아니거나 왼쪽에 설 수 없으면 오른쪽이다.
   playerSide: () => "left" | "right";
+  // 붙인 플레이어의 칸(ADR-106 §1). 붙지 않았으면 null이다.
+  playerCell: () => "full" | "top" | "bottom" | null;
   // 플레이어가 지금 왼쪽에 설 수 있는가. 두 열의 창이고, 양쪽이 들어가지 않는 창에 책 선택이 열려 있지 않을 때다.
   playerCanLeft: () => boolean;
-  // 플레이어의 쪽을 기억한다(`bible-panel-sides`의 `player`). 붙어 있으면 옮기고, 따라가는 패널도 함께 옮긴다.
+  // 떠 있는 바에서 붙일 쪽을 기억한다(`bible-panel-sides`의 `player`). 같은 쪽이면 기억한 칸을 지킨다(ADR-106 §6).
   setPlayerSide: (side: "left" | "right") => void;
+  // 손잡이 메뉴의 네 줄(ADR-106 §6). 등록한 패널의 `dock.id`나 "player". `before`는 고른 뒤 옮기기 전에 실행한다.
+  placeMenuRows: (id: string, name: string, before?: () => void) => SideMenuRow[];
   // 손잡이의 자리 메뉴를 열거나, 그 손잡이가 연 메뉴면 닫는다(플레이어의 손잡이, ADR-100 §5).
   toggleSideMenu: (handle: HTMLElement, panel: HTMLElement, label: string, rows: SideMenuRow[]) => void;
   // 그 패널이나 플레이어의 손잡이가 연 메뉴를 닫는다.
   closeSideMenu: (panel: HTMLElement) => void;
   // 등록한 패널이 지금 설 쪽(ADR-104 §5, 설계 §5 `sideOf`). 단추의 자리와 팝오버가 맞추는 끝이 읽는다.
   dockSide: (id: string) => "left" | "right";
-  // 패널의 자리를 바꾼다(손잡이의 메뉴, ADR-104 §4). 기억하고, 열린 패널을 옮기고, 단추의 자리를 다시 정한다.
-  setDockSide: (id: string, side: "left" | "right") => void;
+  // 패널이나 붙인 플레이어의 자리를 바꾼다(손잡이의 메뉴, ADR-106 §6). 기억하고, 열린 패널을 옮기고, 단추의 자리를 다시 정한다.
+  setDockPlace: (id: string, place: PanelPlace) => DockResult | null;
   // 그 쪽에 서는 여는 단추의 선택자들(views.js `fitTopBar`가 제목 줄의 양 끝을 잰다).
   dockButtons: (side: "left" | "right") => string[];
   // 이 Esc가 그 패널을 닫을 차례인가(ADR-104 §10). 열을 차지한 패널이 둘이면 포커스가 든 패널, 없으면 나중에 연 패널만 참이다.
   escClaims: (panel: HTMLElement) => boolean;
   // 두 열의 자리 계산(ADR-104 §3). 유닛 시험이 읽는다.
   twoColumnPlaces: (o: { vw: number; width: number; panelW: number; edge: number; gap: number; left: boolean; right: boolean }) => TwoColumnPlaces | null;
+  // 칸을 정하는 순수 함수와 메뉴의 줄(ADR-106 §12, 설계 §15.7). 유닛 시험이 읽는다.
+  arrangeDock: (state: DockState) => DockResult;
+  dockMenuRows: (state: DockState, id: string) => { place: string; side: "left" | "right"; pos: "top" | "bottom"; disabled: boolean }[];
+}
+
+// 칸에 선 것 하나(ADR-106, overlay.js `arrangeDock`).
+export interface DockItem {
+  id: string;
+  place: string;
+  seq: number;
+  pinned?: boolean;
+  rightOnly?: boolean;
+  side?: "left" | "right" | null;
+  cell?: "full" | "top" | "bottom" | null;
+}
+export interface DockState {
+  items: DockItem[];
+  columns: 0 | 1 | 2;
+  gather?: "left" | "right" | null;
+  focusId?: string | null;
+  event: { type: "open" | "close" | "move" | "refit"; id?: string; to?: string };
+}
+export interface DockResult {
+  items: { id: string; side: "left" | "right"; cell: "full" | "top" | "bottom" }[];
+  close: string[];
+  gather: "left" | "right" | null;
+  places: Record<string, string>;
 }
 
 export interface TwoColumnPlaces {

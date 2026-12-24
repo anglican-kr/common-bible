@@ -1015,16 +1015,36 @@ test("sidePanel: without two columns `cover` decides — a covering panel is a m
   assert.equal(env.inertCalls.length, inertBefore);
 });
 
-test("sidePanel: one right panel at a time — opening one closes the other", () => {
+test("sidePanel: two right panels stand in one column, the later below; a third closes the first opened (ADR-106 §4, §5)", () => {
   const env = makeEnv();
   env.setViewport(1280, 800);
+  const pa = new env.StubEl(), pb = new env.StubEl(), pc = new env.StubEl();
+  const a = env.createOverlay({ panel: pa, sidePanel: { cover: false } });
+  const b = env.createOverlay({ panel: pb, sidePanel: { cover: true } });
+  const c = env.createOverlay({ panel: pc, sidePanel: { cover: false } });
+  a.open();
+  assert.equal(pa.dataset.dockCell, "full");
+  b.open();
+  assert.equal(a.isOpen, true);
+  assert.equal(b.isOpen, true);
+  assert.equal(pa.dataset.dockCell, "top");
+  assert.equal(pb.dataset.dockCell, "bottom");
+  assert.ok(env.classes.has("side-docked"));
+  c.open();
+  assert.equal(a.isOpen, false, "the first opened's cell");
+  assert.equal(pc.dataset.dockCell, "top");
+  assert.equal(pb.dataset.dockCell, "bottom");
+});
+
+test("sidePanel: under two columns one panel at a time — opening one closes the other (ADR-104 §7)", () => {
+  const env = makeEnv();
+  env.setViewport(1000, 800);
   const a = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false } });
-  const b = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: true } });
+  const b = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false } });
   a.open();
   b.open();
   assert.equal(a.isOpen, false);
   assert.equal(b.isOpen, true);
-  assert.ok(env.classes.has("side-docked"));
 });
 
 test("sidePanel: crossing 1180px with the panel open sets the mode again and blocks or frees the screen (ADR-097 §6)", () => {

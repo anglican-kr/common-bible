@@ -435,13 +435,14 @@ function _positionFloat() {
   else if (!sheet.hidden) _setFreeAt(at.x * window.innerWidth, at.y * window.innerHeight);
 }
 
-/** @type {ResizeObserver | null} Mirrors the docked player's height for the panels stacked under it. */
+/** @type {ResizeObserver | null} Mirrors the docked player's content height for the cell it and a panel share. */
 let _dockObserver = null;
 
 /**
- * The docked player stands above the panels on its side (ADR-100 §6, ADR-104 §8): the root gets `player-docked` (with
- * `player-docked-left` on the left) and its height (`--player-dock-h`) while it is open and docked, and the screen moves
- * beside it as for a docked panel.
+ * The docked player stands in a cell of its side (ADR-106 §1, §3): the root gets `player-docked` and its content height
+ * (`--player-dock-h`) while it is open and docked, and the screen moves beside it as for a docked panel. The height is the
+ * content's (`scrollHeight`), not the box's: in a low window its cell holds the box under that height (css/style.css), and
+ * the box's own height would never grow back. The body is watched too: it changes size where the box does not.
  */
 function _syncDock() {
   const root = document.documentElement;
@@ -451,8 +452,11 @@ function _syncDock() {
   _paintSide();
   if (docked && !_dockObserver && typeof ResizeObserver === "function") {
     const sheet = _sheetEl();
-    _dockObserver = new ResizeObserver(() => root.style.setProperty("--player-dock-h", `${sheet.offsetHeight}px`));
+    // Its borders too: the cell holds its whole box (border-box).
+    _dockObserver = new ResizeObserver(() => root.style.setProperty("--player-dock-h", `${sheet.scrollHeight + sheet.offsetHeight - sheet.clientHeight}px`));
     _dockObserver.observe(sheet);
+    const body = document.getElementById("audio-sheet-body");
+    if (body) _dockObserver.observe(body);
   } else if (!docked && _dockObserver) {
     _dockObserver.disconnect();
     _dockObserver = null;
@@ -461,22 +465,19 @@ function _syncDock() {
 }
 
 /**
- * The docked player's side (`data-side` on the sheet, `player-docked-left` on the root for the panels under it): what
- * overlay.js `playerSide` says while docked. A player going out keeps the side it slides out of: only `_syncDock`, after
- * the slide, clears the root's.
+ * The docked player's side and cell (`data-side`, `data-dock-cell` on the sheet): what overlay.js `playerSide` and
+ * `playerCell` say while docked (ADR-106 §1). A player going out keeps the side and cell it slides out of.
  */
 function _paintSide() {
   const sheet = _sheetEl();
   const docked = !!_overlay?.isOpen && _placeNow() === "dock";
   if (!docked) {
-    document.documentElement.classList.remove("player-docked-left");
     // A closing docked player keeps its side to slide out of it; a floating one has none.
-    if (_placeNow() !== "dock") delete sheet.dataset.side;
+    if (_placeNow() !== "dock") { delete sheet.dataset.side; delete sheet.dataset.dockCell; }
     return;
   }
-  const left = window.appOverlay.playerSide() === "left";
-  sheet.dataset.side = left ? "left" : "right";
-  document.documentElement.classList.toggle("player-docked-left", left);
+  sheet.dataset.side = window.appOverlay.playerSide() === "left" ? "left" : "right";
+  sheet.dataset.dockCell = window.appOverlay.playerCell() ?? "full";
 }
 
 /**
@@ -485,8 +486,13 @@ function _paintSide() {
  * measures its ends again. Floating, docked left, or on the tablet, it stays at the left end.
  */
 function _paintHeadphoneSide() {
-  const right = _placeNow() === "dock" && window.appOverlay.playerSide() === "right";
+  const docked = _placeNow() === "dock";
+  const right = docked && window.appOverlay.playerSide() === "right";
+  // Docked left it stands at the left end as when floating, but it counts among the left panels' buttons for their order
+  // (`player-dock-left`, ADR-106 §7).
+  const left = docked && !right;
   const root = document.documentElement;
+  root.classList.toggle("player-dock-left", left);
   if (root.classList.contains("player-dock-right") === right) return;
   root.classList.toggle("player-dock-right", right);
   window.applyTitleCompactness?.();
@@ -618,23 +624,22 @@ function _dockOn(side) {
 }
 
 /**
- * Move the docked player to the other side from its menu (ADR-100 §6): it goes from where it stood to its new place in
- * the panels' coming-in time and curve, as a panel moved from its menu does (ADR-104 §11).
- * @param {"left" | "right"} side
+ * The docked player moved from its menu (ADR-106 §6, §11): it goes from where it stood to its new place in the panels'
+ * coming-in time and curve, as a panel moved from its menu does.
+ * @param {DOMRect} from
  */
-function _moveDocked(side) {
+function _moveFrom(from) {
   const sheet = _sheetEl();
-  const from = sheet.getBoundingClientRect();
-  window.appOverlay.setPlayerSide(side);
   _paintSide();
   const to = sheet.getBoundingClientRect();
   const dx = from.left - to.left;
-  if (Math.abs(dx) < 1 || typeof sheet.animate !== "function" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  const dy = from.top - to.top;
+  if ((Math.abs(dx) < 1 && Math.abs(dy) < 1) || typeof sheet.animate !== "function" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
   const style = getComputedStyle(document.documentElement);
   const raw = style.getPropertyValue("--side-panel-in-duration").trim();
   const n = parseFloat(raw);
   const duration = Number.isFinite(n) ? (raw.endsWith("ms") ? n : n * 1000) : 250;
-  sheet.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }],
+  sheet.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
     { duration, easing: style.getPropertyValue("--side-panel-in-ease").trim() || "ease" });
 }
 
@@ -645,19 +650,15 @@ function _moveDocked(side) {
  * @returns {import("../types.js").SideMenuRow[]}
  */
 function _placeMenuRows() {
-  const { playerSide, playerCanLeft } = window.appOverlay;
+  const { playerCanLeft } = window.appOverlay;
   const canLeft = playerCanLeft();
   if (_placeNow() === "dock") {
-    const current = playerSide();
+    // The four cells as a panel's menu has them (ADR-106 §6), and taking it off as the floating bar.
+    /** @type {DOMRect | null} */
+    let from = null;
+    const rows = window.appOverlay.placeMenuRows("player", "플레이어", () => { from = _sheetEl().getBoundingClientRect(); _focusMove(); });
     return [
-      ...(/** @type {const} */ ([["left", "왼쪽으로 이동"], ["right", "오른쪽으로 이동"]])).map(([side, label]) => ({
-        label, side, disabled: side === current || (side === "left" && !canLeft),
-        run: () => {
-          _focusMove();
-          _moveDocked(side);
-          announce(`플레이어를 ${side === "left" ? "왼쪽" : "오른쪽"}으로 옮겼습니다.`);
-        },
-      })),
+      ...rows.map((row) => ({ ...row, run: () => { row.run(); if (from) _moveFrom(from); } })),
       { label: "패널에서 분리", id: "float", run: () => { _focusMove(); _dockOn(null); announce("플레이어를 패널에서 분리했습니다."); } },
     ];
   }
