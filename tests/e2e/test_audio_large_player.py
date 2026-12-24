@@ -83,6 +83,23 @@ def _drag(page, selector, to_x, to_y):
     page.wait_for_timeout(300)
 
 
+def _menu_pick(page, selector):
+    """Press the player's handle and a row of its place menu (ADR-100 §5, §6, issue #1158)."""
+    page.locator(MOVE).click()
+    page.wait_for_selector(".dock-menu:not([hidden])")
+    page.click(f".dock-menu {selector}")
+
+
+def _dock(page, side="right"):
+    """Dock the PC's player from its handle's menu: 「왼쪽에 붙이기」 or 「오른쪽에 붙이기」."""
+    _menu_pick(page, f".dock-menu-item[data-side='{side}']")
+
+
+def _undock(page):
+    """Take the docked player off from its handle's menu: 「떼어 놓기」."""
+    _menu_pick(page, ".dock-menu-item[data-row='float']")
+
+
 def test_큰_화면은_바_대신_제목_줄의_헤드폰_단추와_떠_있는_플레이어다(browser):
     ctx, page = _open(browser)
     assert page.evaluate("() => getComputedStyle(document.getElementById('audio-bar')).display") == "none"
@@ -194,14 +211,32 @@ def test_다른_장으로_가도_떠_있고_장_화면을_떠나면_사라진다
     ctx.close()
 
 
-def test_PC는_손잡이를_누르면_오른쪽에_붙고_북마크_패널은_그_아래에_선다(browser):
+def _menu_rows(page):
+    return page.evaluate("""() => [...document.querySelectorAll('.dock-menu:not([hidden]) .dock-menu-item')].map((i) =>
+      [i.textContent, i.getAttribute('aria-disabled') === 'true'])""")
+
+
+def test_PC는_손잡이를_누르면_자리_메뉴로_붙이고_떼며_북마크_패널은_그_아래에_선다(browser):
+    """이슈 #1158: 패널의 손잡이와 같은 그림이라 누르면 같은 메뉴가 열린다(ADR-100 §5, §6). 떠 있으면 「왼쪽에 붙이기」와 「오른쪽에 붙이기」,
+    붙었으면 「왼쪽으로 이동」, 「오른쪽으로 이동」(지금 쪽은 누를 수 없다), 「떼어 놓기」다."""
     ctx, page = _open(browser)
     move = page.locator(MOVE)
-    expect(move).to_have_attribute("aria-label", "플레이어를 오른쪽에 붙이기")
+    expect(move).to_have_attribute("aria-label", "플레이어 자리")
+    expect(move).to_have_attribute("aria-haspopup", "menu")
+    expect(move).to_have_attribute("aria-expanded", "false")
     move.click()
+    expect(move).to_have_attribute("aria-expanded", "true")
+    assert _menu_rows(page) == [["왼쪽에 붙이기", False], ["오른쪽에 붙이기", False]]
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "float")   # the press alone docks nothing
+    # Below the floating bar near the window's bottom there is no room: the menu opens above the handle.
+    menu, handle = _box(page, ".dock-menu"), _box(page, MOVE)
+    assert menu["bottom"] <= handle["top"] and menu["top"] >= 0, (menu, handle)
+    page.click(".dock-menu-item[data-side='right']")
     expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
-    expect(move).to_have_attribute("aria-label", "플레이어 떼기")
+    expect(page.locator(SHEET)).to_have_attribute("data-side", "right")
     expect(page.locator("#a11y-announce")).to_have_text("플레이어를 오른쪽에 붙였습니다.")
+    assert page.evaluate("() => document.activeElement.id") == "audio-sheet-move"
+    expect(move).to_have_attribute("aria-expanded", "false")
     page.wait_for_timeout(400)   # the slide-in ends
     assert page.evaluate("() => document.documentElement.classList.contains('side-docked')"), "two columns at 1280px"
     player = _box(page, SHEET)
@@ -218,7 +253,11 @@ def test_PC는_손잡이를_누르면_오른쪽에_붙고_북마크_패널은_�
     drawer = _box(page, "#bookmark-drawer")
     assert abs(drawer["top"] - (player["bottom"] + 12)) < 2, (drawer, player)
     move.click()
+    assert _menu_rows(page) == [["왼쪽으로 이동", False], ["오른쪽으로 이동", True], ["떼어 놓기", False]]
+    page.click(".dock-menu-item[data-row='float']")
     expect(page.locator(SHEET)).to_have_attribute("data-place", "float")
+    expect(page.locator("#a11y-announce")).to_have_text("플레이어를 떼어 놓았습니다.")
+    assert page.evaluate("() => document.activeElement.id") == "audio-sheet-move"
     page.wait_for_timeout(300)
     assert page.locator("#bookmark-drawer").is_visible()
     # Floating beside the docked bookmark panel, its first place is the left column's centre.
@@ -366,7 +405,7 @@ def test_떠_있는_바의_Tab_차례는_보이는_차례와_같다(browser):
     lefts = page.evaluate("""(ids) => ids.map((c) => document.querySelector('#audio-sheet #' + c + ', #audio-sheet .' + c)
       .getBoundingClientRect().left)""", float_order)
     assert lefts == sorted(lefts), lefts
-    page.locator(MOVE).click()
+    _dock(page)
     expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
     assert page.evaluate(order) == ["audio-sheet-move", "audio-sheet-close", "audio-sheet-progress", "audio-sheet-prev",
                                     "audio-sheet-play", "audio-sheet-next", "audio-sheet-speed", "audio-sheet-timer"]
@@ -468,7 +507,7 @@ def test_끌어_옮긴_자리에서는_움직임을_다시_보이지_않고_붙�
     ctx, page = _open(browser)
     _drag(page, MOVE, 400, 500)
     assert page.evaluate(_MOTION)["name"] == "none", "no fade-in again after the release"
-    page.locator(MOVE).click()
+    _dock(page)
     expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
     # Docked, it moves as the right panels do (DESIGN.md §9): their keyframes and tokens.
     docked = page.evaluate(_MOTION)
@@ -488,11 +527,11 @@ def test_PC에서_붙였다_떼도_읽던_자리는_그대로다(browser):
     seen = """() => { const v = [...document.querySelectorAll('#app .verse')].find(e => e.getBoundingClientRect().top >= 120);
       return [v.id || v.dataset.verse || v.textContent.slice(0, 20), Math.round(v.getBoundingClientRect().top)]; }"""
     before = page.evaluate(seen)
-    page.locator(MOVE).click()
+    _dock(page)
     expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
     page.wait_for_timeout(400)
     assert page.evaluate(seen) == before
-    page.locator(MOVE).click()
+    _undock(page)
     page.wait_for_timeout(400)
     assert page.evaluate(seen) == before
     ctx.close()
@@ -529,7 +568,7 @@ def test_헤드폰_단추를_누른_뒤_본문을_누르면_다음_장이_포커
 def test_붙인_플레이어를_숨기면_화면은_플레이어와_함께_돌아온다(browser):
     """오른쪽 패널을 닫을 때처럼, 화면은 플레이어가 미끄러져 나가는 동안 함께 돌아온다(DESIGN.md §9). 다시 보이면 다시 옮겨 간다."""
     ctx, page = _open(browser)
-    page.locator(MOVE).click()
+    _dock(page)
     expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
     page.wait_for_timeout(400)
     state = """() => [document.documentElement.classList.contains('side-docked'),
@@ -547,7 +586,7 @@ def test_PC에_붙인_플레이어가_있어도_장_고르기는_제목_단추_�
     """장 고르기는 큰 화면에서 제목 단추 아래의 팝오버다(ADR-099 §3, 이슈 #1142). 붙인 플레이어(ADR-100 §6) 때문에 좁아지지 않고, 겹치면 그 위에
     뜬다. 팝오버를 닫으면 플레이어의 손잡이를 누를 수 있다."""
     ctx, page = _open(browser)
-    page.locator(MOVE).click()
+    _dock(page)
     expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
     page.wait_for_timeout(400)
     page.click("#page-title .title-picker-btn")
@@ -596,10 +635,10 @@ def test_왼쪽에_둔_북마크가_열려도_떠_있는_바는_읽기_칸의_�
         bar, app = _clear_of_panels(page), _box(page, "#app")
         assert abs((bar["left"] + bar["right"]) / 2 - (app["left"] + app["right"]) / 2) < 2, (width, bar, app)
         assert bar["left"] >= app["left"] - 0.5 and bar["right"] <= app["right"] + 0.5, (width, bar, app)
-        page.locator(MOVE).click()
+        _dock(page)
         expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
         page.wait_for_timeout(450)
-        page.locator(MOVE).click()
+        _undock(page)
         expect(page.locator(SHEET)).to_have_attribute("data-place", "float")
         page.wait_for_timeout(450)
         _clear_of_panels(page)
@@ -615,11 +654,11 @@ def test_옮긴_바는_왼쪽_패널_옆으로_비켰다가_패널이_닫히면_
     moved = _box(page, SHEET)
     assert moved["left"] < 400, moved   # where the left panel will stand
     saved = _prefs(page)["at"]
-    page.locator(MOVE).click()
+    _dock(page)
     expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
     page.wait_for_timeout(450)
     _open_list(page)
-    page.locator(MOVE).click()
+    _undock(page)
     expect(page.locator(SHEET)).to_have_attribute("data-place", "float")
     page.wait_for_timeout(450)
     assert page.evaluate("() => document.documentElement.dataset.dockLeft || ''") == "bookmarks"
@@ -679,3 +718,147 @@ def test_헤드폰_단추는_플레이어가_보여도_바탕을_그리지_않�
         page.keyboard.press("Tab")
         assert page.evaluate("(s) => getComputedStyle(document.querySelector(s)).outlineStyle", HEADPHONE) == "solid"
         ctx.close()
+
+
+def _sides(page):
+    return json.loads(page.evaluate("() => localStorage.getItem('bible-panel-sides') || '{}'"))
+
+
+def test_붙인_플레이어는_메뉴로_왼쪽과_오른쪽을_오가고_재생은_끊기지_않는다(browser):
+    """이슈 #1158: 붙인 플레이어도 다른 패널처럼 「왼쪽으로 이동」으로 왼쪽 열에 선다. 자리는 기기에 기억하고(`bible-panel-sides`의 `player`),
+    포커스는 손잡이에 남고, 옮기는 동안 소리가 멈추지 않는다."""
+    from .test_audio_continuous import _NATURAL_PLAYER
+    ctx, page = _open(browser, viewport={"width": 1920, "height": 900})
+    page.evaluate(_NATURAL_PLAYER)
+    page.evaluate("() => { window.__pauses = 0; window.__audio.addEventListener('pause', () => { window.__pauses++; }); }")
+    page.click(".audio-sheet-play")
+    assert page.evaluate("() => window.__audio.paused") is False
+    _dock(page)
+    page.wait_for_timeout(400)
+    right = _box(page, SHEET)
+    page.locator(MOVE).click()
+    page.click(".dock-menu-item[data-side='left']")
+    expect(page.locator(SHEET)).to_have_attribute("data-side", "left")
+    expect(page.locator("#a11y-announce")).to_have_text("플레이어를 왼쪽으로 옮겼습니다.")
+    assert page.evaluate("() => document.activeElement.id") == "audio-sheet-move"
+    page.wait_for_timeout(400)   # it moves over the panels' coming-in time
+    left = _box(page, SHEET)
+    # Where a left panel stands at 1920px (ADR-104 §3): 16px beside the reading column, 147.5px from the window's edge.
+    assert abs(left["left"] - 147.5) < 1 and abs(left["top"] - right["top"]) < 1, (left, right)
+    app = _box(page, "#app")
+    assert abs(app["left"] - left["right"] - 16) < 1.5, (app, left)
+    assert page.evaluate("() => document.documentElement.classList.contains('player-docked-left')")
+    assert _sides(page) == {"player": "left"}
+    assert _prefs(page)["docked"] is True
+    assert page.evaluate("() => [window.__audio.paused, window.__pauses]") == [False, 0]
+    # The same menu keys as a panel's (ADR-104 §10): the rows, then Escape closes the menu only.
+    page.locator(MOVE).focus()
+    page.keyboard.press("Enter")
+    assert page.evaluate("() => document.activeElement.dataset.side") == "right", "the first row that moves it"
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("() => document.activeElement.dataset.row") == "float"
+    page.keyboard.press("Escape")
+    expect(page.locator(".dock-menu")).to_be_hidden()
+    assert page.evaluate("() => document.activeElement.id") == "audio-sheet-move"
+    expect(page.locator(SHEET)).to_be_visible()
+    # The device remembers the side.
+    page.reload()
+    page.wait_for_selector(f"{SHEET}[data-place='dock']:not([hidden])")
+    page.wait_for_timeout(400)
+    assert abs(_box(page, SHEET)["left"] - 147.5) < 1
+    ctx.close()
+
+
+def test_1920px에서_플레이어와_북마크의_쪽마다_자리(browser):
+    """1920px은 양쪽이 들어간다(ADR-104 §3, §8): 플레이어 왼쪽과 북마크 오른쪽이면 양쪽 열에, 같은 쪽이면 플레이어 아래에 북마크가 선다."""
+    cases = [({"player": "left", "bookmarks": "right"}, "left", "right"), ({"player": "left", "bookmarks": "left"}, "left", "left"),
+             ({"player": "right", "bookmarks": "right"}, "right", "right")]
+    for sides, player_side, drawer_side in cases:
+        ctx, page = _open(browser, viewport={"width": 1920, "height": 900}, sides=sides)
+        _dock(page, player_side)
+        page.wait_for_timeout(400)
+        _open_list(page)
+        player, drawer, app = _box(page, SHEET), _box(page, _DRAWER), _box(page, "#app")
+        at = lambda r, side: abs((r["left"] - 147.5) if side == "left" else (1920 - r["right"] - 147.5)) < 1
+        assert at(player, player_side) and at(drawer, drawer_side), (sides, player, drawer)
+        if player_side == drawer_side:
+            assert abs(drawer["top"] - (player["bottom"] + 12)) < 2, (sides, player, drawer)
+        else:
+            assert abs(drawer["top"] - player["top"]) < 1, (sides, player, drawer)
+        assert abs((app["left"] + app["right"]) / 2 - 960) < 1, ("the reading column stays", sides, app)
+        ctx.close()
+
+
+def test_양쪽이_들어가지_않는_창에서는_북마크가_왼쪽_플레이어_아래에_선다(browser):
+    """1440px과 1180px(ADR-104 §8): 플레이어를 왼쪽에 붙이면 오른쪽에 둔 북마크도 플레이어 아래 왼쪽에 서고, 손잡이가 숨고, 목록 단추가
+    왼쪽이다. 플레이어를 떼면 북마크는 기억한 오른쪽으로 돌아간다."""
+    for width in (1440, 1180):
+        ctx, page = _open(browser, viewport={"width": width, "height": 900}, sides={"player": "left"})
+        _dock(page, "left")
+        page.wait_for_timeout(400)
+        assert _box(page, _LIST_BTN)["left"] < 200, (width, "the list button goes to the player's side")
+        _open_list(page)
+        player, drawer, app = _box(page, SHEET), _box(page, _DRAWER), _box(page, "#app")
+        assert abs(drawer["left"] - player["left"]) < 1 and abs(drawer["top"] - (player["bottom"] + 12)) < 2, (width, player, drawer)
+        assert app["left"] >= player["right"] + 15, (width, "the reading column stands right of the column", app, player)
+        assert page.locator("#bookmark-drawer .dock-handle").is_hidden()
+        _undock(page)
+        page.wait_for_timeout(450)
+        drawer = _box(page, _DRAWER)
+        assert drawer["right"] > width - 200, (width, "back on its remembered side", drawer)
+        ctx.close()
+
+
+def test_왼쪽_끝으로_끌어_놓으면_왼쪽에_붙는다(browser):
+    ctx, page = _open(browser, viewport={"width": 1440, "height": 900})
+    _drag(page, MOVE, 20, 400)
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    expect(page.locator(SHEET)).to_have_attribute("data-side", "left")
+    assert _sides(page) == {"player": "left"}
+    page.wait_for_timeout(400)
+    assert _box(page, SHEET)["left"] < 200
+    ctx.close()
+
+
+def test_두_열이_아닌_창에서는_왼쪽에_붙인_플레이어도_오른쪽에_서고_왼쪽_줄은_누를_수_없다(browser):
+    """ADR-100 §6, ADR-104 §7: 1180px보다 좁은 창은 모두 오른쪽이다. 넓히면 기억한 왼쪽으로 돌아간다."""
+    ctx, page = _open(browser, viewport={"width": 1100, "height": 900}, sides={"player": "left"})
+    page.locator(MOVE).click()
+    assert _menu_rows(page) == [["왼쪽에 붙이기", True], ["오른쪽에 붙이기", False]]
+    page.click(".dock-menu-item[data-side='right']")
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    page.wait_for_timeout(400)
+    assert _box(page, SHEET)["right"] > 1100 - 20
+    assert _sides(page) == {"player": "right"}
+    page.locator(MOVE).click()
+    assert _menu_rows(page) == [["왼쪽으로 이동", True], ["오른쪽으로 이동", True], ["떼어 놓기", False]]
+    page.keyboard.press("Escape")
+    page.evaluate("() => localStorage.setItem('bible-panel-sides', JSON.stringify({ player: 'left' }))")
+    page.reload()
+    page.wait_for_selector(f"{SHEET}[data-place='dock']:not([hidden])")
+    page.wait_for_timeout(400)
+    assert _box(page, SHEET)["right"] > 1100 - 20, "under two columns it stands right"
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.wait_for_timeout(400)
+    expect(page.locator(SHEET)).to_have_attribute("data-side", "left")
+    assert _box(page, SHEET)["left"] < 200
+    ctx.close()
+
+
+def test_왼쪽에_붙인_플레이어를_숨기면_왼쪽으로_미끄러져_나간다(browser):
+    """오른쪽에 북마크가 열린 채 왼쪽 플레이어를 숨겨도, 플레이어는 서 있던 자리에서 왼쪽으로 나간다(열의 자리가 먼저 바뀌어 튀지 않는다)."""
+    ctx, page = _open(browser, viewport={"width": 1920, "height": 900}, sides={"player": "left"})
+    _dock(page, "left")
+    page.wait_for_timeout(400)
+    _open_list(page)
+    before = _box(page, SHEET)
+    page.locator(HEADPHONE).click()
+    page.wait_for_timeout(30)
+    during = page.evaluate("""() => { const s = document.getElementById('audio-sheet'); const cs = getComputedStyle(s);
+      return { name: cs.animationName, left: parseFloat(cs.left) }; }""")
+    assert during["name"] == "side-panel-out" and abs(during["left"] - before["left"]) < 1, (during, before)
+    page.wait_for_timeout(500)
+    expect(page.locator(SHEET)).to_be_hidden()
+    assert page.locator(_DRAWER).is_visible()
+    ctx.close()
+
