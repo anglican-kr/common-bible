@@ -95,7 +95,12 @@ def test_1920px에서_손잡이_메뉴로_북마크를_왼쪽에_둔다(browser)
     page.click(HANDLE)
     expect(page.locator(MENU)).to_be_visible()
     expect(page.locator(HANDLE)).to_have_attribute("aria-expanded", "true")
-    expect(page.locator(".dock-menu-item[data-side='right']")).to_have_attribute("aria-checked", "true")
+    # Each row is a move: the side it stands on (the right) is there but cannot be pressed, and focus starts on the other.
+    expect(page.locator(".dock-menu-item[data-side='right']")).to_have_attribute("aria-disabled", "true")
+    expect(page.locator(".dock-menu-item[data-side='left']")).to_have_text("왼쪽으로 이동")
+    expect(page.locator(".dock-menu-item[data-side='right']")).to_have_text("오른쪽으로 이동")
+    assert page.evaluate("() => document.activeElement.dataset.side") == "left"
+    assert page.evaluate("() => [...document.querySelectorAll('.dock-menu-item')].every((i) => i.getAttribute('role') === 'menuitem')")
     page.click(".dock-menu-item[data-side='left']")
     page.wait_for_timeout(450)
     app = _box(page, "main#app")
@@ -106,7 +111,7 @@ def test_1920px에서_손잡이_메뉴로_북마크를_왼쪽에_둔다(browser)
     btn = _box(page, LIST_BTN)
     assert btn["left"] < 100, btn
     assert page.evaluate("() => document.activeElement.classList.contains('dock-handle')")
-    expect(page.locator("#a11y-announce")).to_contain_text("북마크 패널을 왼쪽에 두었습니다")
+    expect(page.locator("#a11y-announce")).to_contain_text("북마크 패널을 왼쪽으로 옮겼습니다")
     assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-panel-sides'))") == {"bookmarks": "left"}
     page.reload()
     page.wait_for_selector(".chapter-text .verse")
@@ -227,14 +232,21 @@ def test_1180px_아래에서는_오른쪽이고_넓어지면_다시_왼쪽이다
 
 
 def test_손잡이_메뉴는_키보드로_쓰고_Esc는_메뉴만_닫는다(browser):
-    """⑧ Enter로 열면 체크된 항목에 포커스, 아래 화살표와 Enter로 옮긴다. 메뉴의 Esc는 메뉴만 닫고 손잡이로 돌아간다."""
+    """⑧ Enter로 열면 반대쪽으로 옮기는 줄에 포커스. 지금 쪽의 줄은 화살표로 가도 Enter가 아무것도 하지 않는다. 메뉴의 Esc는 메뉴만 닫고
+    손잡이로 돌아간다."""
     ctx = _ctx(browser, 1920)
     page = _page(ctx)
     _open_list(page)
     page.focus(HANDLE)
     page.keyboard.press("Enter")
     page.wait_for_selector(f"{MENU}:not([hidden])")
+    assert page.evaluate("() => document.activeElement.dataset.side") == "left"
+    page.keyboard.press("ArrowDown")
     assert page.evaluate("() => document.activeElement.dataset.side") == "right"
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(200)
+    assert page.locator(MENU).is_visible(), "the row of the side it stands on does nothing"
+    assert abs(_box(page, DRAWER)["right"] - 1772.5) < 1
     page.keyboard.press("Escape")
     page.wait_for_timeout(200)
     assert page.locator(MENU).is_hidden()
@@ -242,7 +254,6 @@ def test_손잡이_메뉴는_키보드로_쓰고_Esc는_메뉴만_닫는다(brow
     assert page.evaluate("() => document.activeElement.classList.contains('dock-handle')")
     page.keyboard.press("Enter")
     page.wait_for_selector(f"{MENU}:not([hidden])")
-    page.keyboard.press("ArrowDown")
     assert page.evaluate("() => document.activeElement.dataset.side") == "left"
     page.keyboard.press("Enter")
     page.wait_for_timeout(450)
@@ -428,4 +439,19 @@ def test_Esc가_고른_패널은_그_키가_끝나면_잊는다(browser):
     assert page.evaluate("() => window.closeProfileEdit()") is True
     page.wait_for_timeout(500)
     assert not _open_now(page, ".profile-edit-popover")
+    ctx.close()
+
+
+def test_손잡이_메뉴의_글자는_화면_글꼴이다(browser):
+    """⑬ 메뉴는 문서의 `body` 끝에 붙어 본문 글꼴(기본은 명조)을 물려받았다. 메뉴의 줄은 패널 머리의 제목과 같은 화면 글꼴이고 본문
+    글꼴이 아니다."""
+    ctx = _ctx(browser, 1920)
+    page = _page(ctx)
+    _open_list(page)
+    page.click(HANDLE)
+    page.wait_for_selector(f"{MENU}:not([hidden])")
+    fonts = page.evaluate("""() => ({ item: getComputedStyle(document.querySelector('.dock-menu-item')).fontFamily,
+        head: getComputedStyle(document.getElementById('bookmark-drawer-title')).fontFamily,
+        body: getComputedStyle(document.body).fontFamily })""")
+    assert fonts["item"] == fonts["head"] and fonts["item"] != fonts["body"], fonts
     ctx.close()
