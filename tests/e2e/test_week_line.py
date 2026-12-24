@@ -14,6 +14,8 @@ Covers:
   - 데스크톱 1280px은 히어로 오른쪽 아래의 상자(폭 320px, 기도 단추와 아래 끝을 맞춤), 세로로 든 태블릿(820×1180)은 단추 아래
   - 다크 테마와 다섯 절기에서 요일 글자와 날짜 숫자의 대비가 4.5:1 이상이다
   - 기도 단추와 줄 사이의 가는 선은 양 끝 30%에서 투명해지고 가운데는 히어로 글자 색 20%다(이슈 #1172)
+  - 점과 별표는 기도마다의 색이고(감사성찬례 빨강, 아침기도와 낮기도 황토, 저녁기도와 밤기도 남색), 다섯 절기의 히어로 위에서 3:1 이상이다.
+    강제 색상에서는 모두 글자의 시스템 색이다(이슈 #1172)
   - 홈을 보는 동안 다른 탭이 기록을 저장하면 1분 틱 뒤에 점이 생긴다. 동기화로 받은 기록도 홈을 다시 그린다
 """
 
@@ -296,7 +298,7 @@ def test_기도_단추_아래의_선은_양_끝이_투명해진다(browser, them
 
 
 WEEK_CONTRAST = r"""
-() => {
+(targets) => {
   const rgb = (c) => c.match(/[\d.]+/g).map(Number).slice(0, 3).map((v) => (c.startsWith('color(') ? v * 255 : v));
   const lum = (c) => c.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
     .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
@@ -305,7 +307,8 @@ WEEK_CONTRAST = r"""
   const stops = ['--hero-1', '--hero-2', '--hero-3'].map((n) => {
     const d = document.createElement('div'); d.style.color = getComputedStyle(box).getPropertyValue(n); box.append(d);
     const c = rgb(getComputedStyle(d).color); d.remove(); return c; });
-  const fgs = ['.home-week-letter', '.home-week-num'].map((s) => rgb(getComputedStyle(document.querySelector(s)).color));
+  const fgs = targets.flatMap(([s, prop]) => [...document.querySelectorAll(s)].map((el) => rgb(getComputedStyle(el)[prop])));
+  if (!fgs.length) return 0;
   return Math.round(Math.min(...fgs.flatMap((fg) => stops.map((s) => contrast(fg, s)))) * 100) / 100;
 }"""
 
@@ -319,10 +322,72 @@ def test_요일_글자와_날짜_숫자는_히어로의_세_색_위에서_45대_
     try:
         page = ctx.new_page()
         _open(page, datetime.datetime.combine(day, datetime.time(9), tzinfo=KST))
-        assert page.evaluate(WEEK_CONTRAST) >= 4.5
+        assert page.evaluate(WEEK_CONTRAST, [[".home-week-letter", "color"], [".home-week-num", "color"]]) >= 4.5
     finally:
         ctx.close()
 
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("day", [datetime.date(2026, 12, 2), datetime.date(2026, 12, 28), datetime.date(2027, 3, 3),
+                                 datetime.date(2027, 4, 14), datetime.date(2027, 7, 7)])
+def test_점과_별표는_히어로의_세_색_위에서_3대_1_이상이다(browser, theme, day):
+    """점(6px)과 별표(8px)는 그림 요소라 3:1이면 된다. 기도마다의 색을 절기마다 바꾸지 않는다(ADR-103 §5, 이슈 #1172)."""
+    ctx = _context(browser, script=_seed({day.isoformat(): "cdemv"}) + ("localStorage.setItem('bible-theme', 'dark');" if theme == "dark" else ""))
+    try:
+        page = ctx.new_page()
+        _open(page, datetime.datetime.combine(day, datetime.time(9), tzinfo=KST))
+        assert page.locator(".home-week-dot").count() == 3 and page.locator(".home-week-bonus-mark").count() == 2
+        assert page.evaluate(WEEK_CONTRAST, [[".home-week-dot", "backgroundColor"], [".home-week-bonus-mark", "color"]]) >= 3
+    finally:
+        ctx.close()
+
+
+OFFICE_COLORS = {
+    "light": {"eucharist": "rgb(163, 64, 44)", "morning": "rgb(127, 86, 0)", "evening": "rgb(44, 74, 150)"},
+    "dark": {"eucharist": "rgb(228, 154, 133)", "morning": "rgb(240, 201, 108)", "evening": "rgb(157, 180, 242)"},
+}
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_점과_별표는_기도마다의_색이다(browser, theme):
+    """감사성찬례는 빨강, 아침기도와 낮기도의 별표는 황토, 저녁기도와 밤기도의 별표는 남색이다(ADR-103 §5, 이슈 #1172). 요일 글자는 히어로의 글자 색 그대로다."""
+    ctx = _context(browser, script=_seed(MARKS) + ("localStorage.setItem('bible-theme', 'dark');" if theme == "dark" else ""))
+    try:
+        page = ctx.new_page()
+        _open(page)
+        m = page.evaluate("""() => {
+          const day = document.querySelectorAll('.home-week-day')[3];
+          return { dots: [...day.querySelectorAll('.home-week-dot')].map((d) => [d.dataset.office, getComputedStyle(d).backgroundColor]),
+            bonus: [...day.querySelectorAll('.home-week-bonus-mark')].map((b) => [b.dataset.office, getComputedStyle(b).color]),
+            letter: getComputedStyle(day.querySelector('.home-week-letter')).color,
+            hero: getComputedStyle(document.querySelector('.home-hero')).color };
+        }""")
+        c = OFFICE_COLORS[theme]
+        assert m["dots"] == [["eucharist", c["eucharist"]], ["morning", c["morning"]], ["evening", c["evening"]]], m
+        assert m["bonus"] == [["midday", c["morning"]], ["compline", c["evening"]]], m
+        assert m["letter"] == m["hero"], m
+    finally:
+        ctx.close()
+
+
+def test_강제_색상에서는_점과_별표를_글자의_시스템_색으로_그린다(browser):
+    """Windows 고대비에서는 기도마다의 색 대신 모두 CanvasText다. 점의 배경이 페이지 색으로 칠해져 사라지지 않는다."""
+    ctx = _context(browser, script=_seed(MARKS))
+    try:
+        page = ctx.new_page()
+        page.emulate_media(forced_colors="active")
+        _open(page)
+        m = page.evaluate("""() => {
+          const day = document.querySelectorAll('.home-week-day')[3];
+          const probe = document.createElement('span'); probe.style.color = 'CanvasText'; probe.style.forcedColorAdjust = 'none';
+          day.append(probe); const text = getComputedStyle(probe).color; probe.remove();
+          return { text, dots: [...day.querySelectorAll('.home-week-dot')].map((d) => getComputedStyle(d).backgroundColor),
+            bonus: [...day.querySelectorAll('.home-week-bonus-mark')].map((b) => getComputedStyle(b).color) };
+        }""")
+        assert m["dots"] == [m["text"]] * 3, m
+        assert m["bonus"] == [m["text"]] * 2, m
+    finally:
+        ctx.close()
 
 def test_다른_탭이_기록을_저장하면_1분_틱_뒤에_점이_생긴다(browser):
     ctx = _context(browser, script=_seed({}))
