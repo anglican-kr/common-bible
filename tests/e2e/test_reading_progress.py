@@ -1279,6 +1279,8 @@ def test_마지막_장을_읽으면_축하가_한_번_뜬다(browser):
         page.clock.run_for(100)   # 첫 초점은 다음 프레임에 간다
         assert page.evaluate("() => document.activeElement.id") == "bm-confirm-ok"
         assert _reading(page)["cheered"] == 1
+        # 마친 1회차의 완독 시각이 축하와 같은 저장에 들어간다(ADR-102 §4, 설계 reading-grid §5)
+        assert _reading(page)["rounds"] == {"1": {"done": page.evaluate("() => Math.floor(Date.now() / 1000)")}}
         buttons.first.click()
         # 확인 창은 사라지는 움직임이 끝난 뒤에 숨는다(#1047). 움직임은 페이지의 가짜 시계가 아니라 실제 시간으로 흐르므로 누른 직후에는
         # 아직 보인다. 그것을 바로 본 이 검사가 늘 실패했다(이슈 #1063)
@@ -1288,6 +1290,67 @@ def test_마지막_장을_읽으면_축하가_한_번_뜬다(browser):
         _go(page, "/ps/117")
         page.clock.run_for(10_000)
         assert not dialog.is_visible()
+        assert _reading(page)["cheered"] == 1
+    finally:
+        ctx.close()
+
+
+# ── 통독 회차의 완독 시각(ADR-102 §4, 설계 reading-grid §5 「쓰는 때」) ──
+
+_PICTURE = "3f9c1a7e5b2d4c80"
+
+
+def _all_read_once():
+    with open("data/books.json", encoding="utf-8") as f:
+        books = [b for b in json.load(f) if b["division"] != "liturgical"]
+    return {"dev": {b["id"]: [1] * b["chapter_count"] for b in books}}
+
+
+def test_통독을_마치면_그림을_받은_회차에_완독_시각이_축하와_함께_저장되고_그림_기록은_그대로다(browser):
+    """그림을 받은 1회차를 동기화로 받은 기록으로 마치면, 축하를 띄우며 1회차에 이 기기의 시각으로 `done`을 적는다. 그림 기록의 필드는
+    그대로 둔다. 다시 불러도 `done`은 바뀌지 않는다."""
+    ctx = _seed_reading(browser, {"counts": _all_read_once(), "rounds": {"1": {"p": _PICTURE, "t": 100, "c": 1}}})
+    page = ctx.new_page()
+    try:
+        _open(page, "/gen/1")
+        page.evaluate("() => window.readingProgress.cheerIfDue()")   # 동기화 병합이 저장한 뒤 부른다
+        now = page.evaluate("() => Math.floor(Date.now() / 1000)")
+        reading = _reading(page)
+        assert reading["cheered"] == 1
+        assert reading["rounds"] == {"1": {"p": _PICTURE, "t": 100, "c": 1, "done": now}}
+        assert page.get_by_role("alertdialog").get_by_role("heading").inner_text() == "🎉 완독을 축하합니다!"
+        page.clock.run_for(5_000)
+        page.evaluate("() => window.readingProgress.cheerIfDue()")
+        assert _reading(page)["rounds"]["1"]["done"] == now
+    finally:
+        ctx.close()
+
+
+def test_옛_버전이_마치고_축하한_회차에는_확인한_때의_시각을_적고_축하는_다시_띄우지_않는다(browser):
+    """옛 버전 기기가 그림을 받은 1회차를 마치고 축하해 `cheered`가 이미 1이면, 축하를 띄우지 않고 1회차에 확인한 때의 시각만 적는다
+    (설계 reading-grid §5 「쓰는 때」 셋째 줄, 경우 5-1)."""
+    ctx = _seed_reading(browser, {"counts": _all_read_once(), "cheered": 1, "rounds": {"1": {"p": _PICTURE, "t": 100}}})
+    page = ctx.new_page()
+    try:
+        _open(page, "/gen/1")
+        page.evaluate("() => window.readingProgress.cheerIfDue()")
+        now = page.evaluate("() => Math.floor(Date.now() / 1000)")
+        assert _reading(page)["rounds"] == {"1": {"p": _PICTURE, "t": 100, "done": now}}
+        assert _reading(page)["cheered"] == 1
+        page.clock.run_for(100)
+        assert not page.get_by_role("alertdialog").is_visible()
+    finally:
+        ctx.close()
+
+
+def test_이_기능_전에_마친_회차에는_완독_시각을_지어내지_않는다(browser):
+    """`cheered`가 이미 통독 횟수와 같고 회차 기록이 없는 옛 형식의 기록은 그대로 둔다. `rounds`를 만들지 않는다(설계 reading-grid §5)."""
+    ctx = _seed_reading(browser, {"counts": _all_read_once(), "cheered": 1})
+    page = ctx.new_page()
+    try:
+        _open(page, "/gen/1")
+        page.evaluate("() => window.readingProgress.cheerIfDue()")
+        assert "rounds" not in _reading(page)
         assert _reading(page)["cheered"] == 1
     finally:
         ctx.close()

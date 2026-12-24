@@ -1292,22 +1292,28 @@ test("unknownReadingFields lists the fields this build does not know, and none f
 
 // ── 전례독서를 그날 읽은 기록 offices (ADR-103, 설계 office-days-week-line §6, §7) ──
 
-// A build before ADR-103: the same file with `offices` taken out of the known fields and of the merge, so it goes
-// through _copyUnknown as any field the build does not know.
-function loadOld() {
-  const before = SOURCE;
-  const known = '"cheered", "log", "offices"]';
-  const call = /\n  const offices = _mergeOffices\(_own\(L, "offices"\), _own\(R, "offices"\)\);\n  if \(Object.keys\(offices\).length\) out.offices = offices;/;
-  assert.ok(before.includes(known) && call.test(before), "the old build is made from the current source");
-  const oldSource = before.replace(known, '"cheered", "log"]').replace(call, "");
+// An older build: the same file with `offices` (ADR-103) and/or `rounds` (ADR-102) taken out of the known fields and of
+// the merge, so the field goes through _copyUnknown as any field the build does not know. A build before ADR-103 knows
+// neither (2.4.x); a 3.0 build before ADR-102 knows `offices` only.
+function loadBuild({ offices = false, rounds = false } = {}) {
+  let src = SOURCE;
+  const known = '"cheered", "log", "offices", "rounds"]';
+  const officeCall = /\n  const offices = _mergeOffices\(_own\(L, "offices"\), _own\(R, "offices"\)\);\n  if \(Object.keys\(offices\).length\) out.offices = offices;/;
+  const roundCall = /\n  const rounds = _mergeRounds\(_own\(L, "rounds"\), _own\(R, "rounds"\)\);\n  if \(Object.keys\(rounds\).length\) out.rounds = rounds;/;
+  assert.ok(src.includes(known) && officeCall.test(src) && roundCall.test(src), "the old build is made from the current source");
+  const keep = ['"cheered"', '"log"', ...(offices ? ['"offices"'] : []), ...(rounds ? ['"rounds"'] : [])];
+  src = src.replace(known, `${keep.join(", ")}]`);
+  if (!offices) src = src.replace(officeCall, "");
+  if (!rounds) src = src.replace(roundCall, "");
   const win = {};
   const ctx = { localStorage: makeLocalStorage({}), window: win, JSON, Object, Array, Set, Map, String, Number, Boolean, Math, Date,
     console, Error, isNaN, parseInt, crypto: globalThis.crypto, Uint8Array };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(oldSource, ctx, { filename: "store-v2-old.js" });
+  vm.runInContext(src, ctx, { filename: "store-v2-old.js" });
   return win.syncStoreV2;
 }
+const loadOld = () => loadBuild();
 
 const offices = (m) => plain(m).offices;
 
@@ -1452,6 +1458,233 @@ test("offices: saveReading으로 저장한 값을 loadReading이 읽는다", () 
   const { store } = load();
   assert.equal(store.saveReading({ offices: { "2026-12-24": "m" } }), "saved");
   assert.deepEqual(plain(store.loadReading().offices), { "2026-12-24": "m" });
+});
+
+// ── 통독 회차 기록 rounds (ADR-102 §4-§5, 설계 reading-grid §5, §7) ──
+
+const PA = "3f9c1a7e5b2d4c80", PB = "a41d0c9e77b25f13", PC = "0b7e5d2c9a184f36";
+const rounds = (m) => plain(m).rounds;
+const roundsOf = (store, a, b) => rounds(store.mergeReading(a === undefined ? undefined : { rounds: a }, b === undefined ? undefined : { rounds: b }));
+
+test("rounds: 한쪽에만 있는 회차는 그대로 남고, 회차는 번호 순으로 남는다(설계 §7 병합 규칙 1)", () => {
+  const { store } = load();
+  assert.deepEqual(roundsOf(store, { "2": { p: PA, t: 100, c: 1 } }, { "1": { done: 50 }, "10": { p: PB, t: 300 } }),
+    { "1": { done: 50 }, "2": { p: PA, t: 100, c: 1 }, "10": { p: PB, t: 300 } });
+  assert.deepEqual(roundsOf(store, { "3": { p: PA, t: 0 } }, undefined), { "3": { p: PA, t: 0 } }, "t는 0도 형식에 맞는다");
+  assert.equal(JSON.stringify(roundsOf(store, { "10": { done: 3 }, "2": { done: 2 } }, { "1": { done: 1 } })),
+    '{"1":{"done":1},"2":{"done":2},"10":{"done":3}}');
+});
+
+test("rounds: 연결한 채 받은 기록(c가 1)이 더 늦게 받았어도 남는다(경우 4, 4-1)", () => {
+  const { store } = load();
+  const account = { "4": { p: PA, t: 2000, c: 1 } };
+  const local = { "4": { p: PC, t: 1000 } };
+  assert.deepEqual(roundsOf(store, account, local), account);
+  assert.deepEqual(roundsOf(store, local, account), account);
+  // 경우 4-2: 계정에 그 회차의 기록이 없으면 연결하지 않고 받은 그림이 계정의 그림이 된다
+  assert.deepEqual(roundsOf(store, local, { "3": { p: PA, t: 10, c: 1 } }), { "3": { p: PA, t: 10, c: 1 }, "4": { p: PC, t: 1000 } });
+});
+
+test("rounds: c가 같으면 먼저 받은(t가 작은) 기록이 남는다(경우 2)", () => {
+  const { store } = load();
+  const a = { "2": { p: PA, t: 100, c: 1 } }, b = { "2": { p: PB, t: 102, c: 1 } };
+  assert.deepEqual(roundsOf(store, a, b), a);
+  assert.deepEqual(roundsOf(store, b, a), a);
+  const na = { "2": { p: PA, t: 100 } }, nb = { "2": { p: PB, t: 102 } };
+  assert.deepEqual(roundsOf(store, nb, na), na, "둘 다 연결하지 않은 기록도 같다");
+});
+
+test("rounds: c와 t가 같으면 같은 시각 규칙으로 어느 차례로 합쳐도 같은 쪽이 남는다(경우 2-1)", () => {
+  const { store } = load();
+  const a = { "2": { p: PA, t: 100, c: 1 } }, b = { "2": { p: PB, t: 100, c: 1 } };
+  const ab = roundsOf(store, a, b), ba = roundsOf(store, b, a);
+  assert.deepEqual(ab, ba);
+  // 필드가 같은 수면 키 순서를 맞춘 JSON이 사전순으로 뒤인 쪽: PB("a4…")가 PA("3f…")보다 뒤다
+  assert.deepEqual(ab, b);
+  // 필드가 많은 쪽(나중 버전이 더한 필드)이 앞선다
+  const more = { "2": { p: PA, t: 100, c: 1, x: 0 } };
+  assert.deepEqual(roundsOf(store, b, more), more);
+  assert.deepEqual(roundsOf(store, more, b), more);
+});
+
+test("rounds: done은 모든 사본의 가장 이른 값이 남은 그림 기록에 붙고, 형식이 틀린 done은 없는 것이다(설계 §7 규칙 3)", () => {
+  const { store } = load();
+  assert.deepEqual(roundsOf(store, { "2": { p: PA, t: 100, c: 1, done: 900 } }, { "2": { p: PB, t: 200, done: 800 } }),
+    { "2": { p: PA, t: 100, c: 1, done: 800 } });
+  // 그림 기록 없이 done만 있는 사본의 done도 붙는다
+  assert.deepEqual(roundsOf(store, { "2": { p: PA, t: 100 } }, { "2": { done: 700 } }), { "2": { p: PA, t: 100, done: 700 } });
+  assert.deepEqual(roundsOf(store, { "2": { done: 700 } }, { "2": { done: 600 } }), { "2": { done: 600 } });
+  for (const bad of [-1, 1.5, "700", null, true, Number.MAX_SAFE_INTEGER + 1, Infinity]) {
+    assert.deepEqual(roundsOf(store, { "2": { p: PA, t: 100, done: bad } }, { "2": { done: 999 } }), { "2": { p: PA, t: 100, done: 999 } },
+      JSON.stringify(bad));
+    assert.deepEqual(roundsOf(store, { "2": { p: PA, t: 100, done: bad } }, undefined), { "2": { p: PA, t: 100 } }, JSON.stringify(bad));
+  }
+});
+
+test("rounds: 그림 기록이 아닌 기록(p나 t가 없거나 형식이 틀림)의 p, t, c와 다른 필드는 남지 않고 done만 남는다(설계 §5, §7 규칙 4-5)", () => {
+  const { store } = load();
+  const notPictures = [
+    { p: PA }, { t: 100 }, { p: PA.toUpperCase(), t: 100 }, { p: PA.slice(1), t: 100 }, { p: `${PA}0`, t: 100 },
+    { p: PA, t: -1 }, { p: PA, t: 1.5 }, { p: PA, t: "100" }, { p: 12, t: 100 }, { c: 1, x: 2 },
+  ];
+  for (const r of notPictures) {
+    assert.deepEqual(roundsOf(store, { "2": { ...r, done: 5 } }, undefined), { "2": { done: 5 } }, JSON.stringify(r));
+    assert.equal(Object.hasOwn(store.mergeReading({ rounds: { "2": r } }, { counts: {} }), "rounds"), false, JSON.stringify(r));
+    // 다른 쪽의 그림 기록이 남는다
+    assert.deepEqual(roundsOf(store, { "2": { ...r, c: 1 } }, { "2": { p: PB, t: 500 } }), { "2": { p: PB, t: 500 } }, JSON.stringify(r));
+  }
+  // c는 1만 형식에 맞는다: 다른 값은 없는 것으로 읽고 결과에 남지 않는다
+  for (const c of [0, 2, true, "1", null]) {
+    assert.deepEqual(roundsOf(store, { "2": { p: PA, t: 100, c } }, undefined), { "2": { p: PA, t: 100 } }, JSON.stringify(c));
+    assert.deepEqual(roundsOf(store, { "2": { p: PA, t: 100, c } }, { "2": { p: PB, t: 200, c: 1 } }), { "2": { p: PB, t: 200, c: 1 } },
+      `c=${JSON.stringify(c)}는 연결한 것으로 앞서지 않는다`);
+  }
+});
+
+test("rounds: 나중 버전이 더한 필드는 남은 그림 기록과 함께 남고, 진 쪽의 필드는 남지 않는다(설계 §5)", () => {
+  const { store } = load();
+  assert.deepEqual(roundsOf(store, { "2": { p: PA, t: 100, c: 1, note: { a: [1] } } }, { "2": { p: PB, t: 50, z: 1, done: 9 } }),
+    { "2": { p: PA, t: 100, c: 1, note: { a: [1] }, done: 9 } });
+});
+
+test("rounds: 같은 내용의 두 사본은 키 순서가 달라도 같은 JSON을 낸다 — 두 기기가 같은 데이터 해시를 낸다", () => {
+  const { store } = load();
+  const a = JSON.parse(`{"2": {"done": 9, "z": 1, "c": 1, "t": 100, "p": "${PA}"}}`);
+  const b = JSON.parse(`{"2": {"p": "${PA}", "t": 100, "c": 1, "z": 1, "done": 9}}`);
+  const one = JSON.stringify(roundsOf(store, a, b)), two = JSON.stringify(roundsOf(store, b, a));
+  assert.equal(one, two);
+  assert.equal(JSON.stringify(roundsOf(store, a, undefined)), one);
+  assert.equal(one, `{"2":{"p":"${PA}","t":100,"c":1,"z":1,"done":9}}`);
+});
+
+test("rounds: 형식에 맞지 않는 회차 키는 버리고, __proto__ 키가 프로토타입에 새지 않는다(설계 §5)", () => {
+  const { store, ctx } = load();
+  const bad = JSON.parse(`{"rounds": {
+    "0": {"done": 1}, "01": {"done": 1}, "-1": {"done": 1}, "1.5": {"done": 1}, " 1": {"done": 1}, "1e3": {"done": 1},
+    "__proto__": {"p": "${PA}", "t": 1}, "constructor": {"done": 1}, "toString": {"done": 1},
+    "3": {"__proto__": {"x": 1}, "p": "${PA}", "t": 7}
+  }}`);
+  const m = store.mergeReading(bad, undefined);
+  assert.deepEqual(Object.keys(m.rounds), ["3"]);
+  assert.equal(vm.runInContext("Object.getPrototypeOf({}).p", ctx), undefined, "__proto__ 키가 프로토타입에 새지 않는다");
+  assert.equal(Object.hasOwn(m.rounds["3"], "__proto__"), false);
+  assert.equal(m.rounds["3"].x, undefined);
+  for (const v of [null, "x", 3, [{ done: 1 }], true]) {
+    assert.equal(Object.hasOwn(store.mergeReading({ rounds: v }, { counts: {} }), "rounds"), false, JSON.stringify(v));
+    assert.equal(Object.hasOwn(store.mergeReading({ rounds: { "1": v } }, { counts: {} }), "rounds"), false, `회차 값 ${JSON.stringify(v)}`);
+  }
+  // 한쪽 필드가 형식에 맞지 않아도 다른 쪽의 회차는 남는다
+  assert.deepEqual(roundsOf(store, "x", { "1": { done: 3 } }), { "1": { done: 3 } });
+});
+
+test("rounds: 사본 셋을 어떤 차례와 묶음으로 합쳐도 같고, 같은 사본을 두 번 합쳐도 같다 — 결합 법칙의 반례 포함(설계 §7, §15)", () => {
+  const { store } = load();
+  const sets = [
+    // 적대적 검토가 찾은 반례: c와 t가 같고 done이 한쪽에만 있다
+    [{ "1": { p: PA, t: 100, c: 1 } }, { "1": { p: PB, t: 100, c: 1 } }, { "1": { done: 5 } }],
+    [
+      { "1": { done: 30 }, "2": { p: PA, t: 100, c: 1, x: 1 }, "3": { p: PC, t: 10 } },
+      { "1": { p: PB, t: 5, done: 40 }, "2": { p: PB, t: 50, done: 900 }, "3": { p: PA, t: 20, c: 1 }, "4": { p: "bad", t: 1, done: 7 } },
+      { "2": { p: PC, t: 100, c: 1, done: 800 }, "3": { done: 1.5 }, "4": { p: PB, t: 3, c: 2 }, "01": { done: 1 } },
+    ],
+  ];
+  const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+  for (const copies of sets) {
+    const R = copies.map((r) => ({ rounds: r }));
+    const want = JSON.stringify(plain(store.mergeReading(store.mergeReading(R[0], R[1]), R[2])).rounds);
+    for (const [a, b, c] of orders) {
+      const left = store.mergeReading(store.mergeReading(R[a], R[b]), R[c]);
+      const right = store.mergeReading(R[a], store.mergeReading(R[b], R[c]));
+      assert.equal(JSON.stringify(plain(left).rounds), want, `(${a}${b})${c}`);
+      assert.equal(JSON.stringify(plain(right).rounds), want, `${a}(${b}${c})`);
+    }
+    const once = store.mergeReading(R[0], R[1]);
+    assert.deepEqual(plain(store.mergeReading(once, once)), plain(once));
+    assert.deepEqual(plain(store.mergeReading(once, R[1])), plain(once));
+  }
+  assert.deepEqual(rounds(store.mergeReading(store.mergeReading({ rounds: sets[0][0] }, { rounds: sets[0][1] }), { rounds: sets[0][2] })),
+    { "1": { p: PB, t: 100, c: 1, done: 5 } });
+  assert.deepEqual(rounds(store.mergeReading(store.mergeReading({ rounds: sets[1][0] }, { rounds: sets[1][1] }), { rounds: sets[1][2] })), {
+    "1": { p: PB, t: 5, done: 30 }, "2": { p: PA, t: 100, c: 1, x: 1, done: 800 }, "3": { p: PA, t: 20, c: 1 }, "4": { p: PB, t: 3, done: 7 },
+  });
+});
+
+test("rounds: 두 기기가 몇 초 안에 함께 고르면 각자의 파일을 합쳐 먼저 고른 쪽 하나로 모인다(경우 2)", () => {
+  const { store } = load();
+  const here = doc({ reading: { rounds: { "3": { p: PB, t: 102, c: 1 } } } });
+  const fileA = doc({ reading: { rounds: { "3": { p: PA, t: 100, c: 1 } } } });
+  const fileB = doc({ reading: { rounds: { "3": { p: PB, t: 102, c: 1 } } } });
+  assert.deepEqual(plain(store.mergeAll(here, [fileA, fileB])).reading.rounds, { "3": { p: PA, t: 100, c: 1 } });
+  assert.equal(store.dataHash(store.mergeAll(here, [fileB, fileA])), store.dataHash(store.mergeAll(here, [fileA, fileB])));
+});
+
+test("rounds: 연결하지 않고 쓰던 기기를 계정에 연결하면 회차마다 합쳐지고 계정의 그림이 남는다(경우 4, 4-3)", () => {
+  const { store } = load();
+  const local = doc({ reading: { counts: { C: { gen: [1] } }, rounds: { "1": { p: PA, t: 10 }, "2": { p: PC, t: 20 } } } });
+  const account = [doc({ reading: { rounds: { "1": { p: PA, t: 50, c: 1, done: 60 }, "2": { p: PB, t: 70, c: 1 } } } })];
+  assert.deepEqual(plain(store.mergeAll(local, account)).reading.rounds,
+    { "1": { p: PA, t: 50, c: 1, done: 60 }, "2": { p: PB, t: 70, c: 1 } });
+});
+
+test("rounds: 시계가 틀린 기기의 기록도 지워지지 않고, 모든 기기가 같은 쪽을 남긴다(경우 9)", () => {
+  const { store } = load();
+  const fast = doc({ lastRead: { v: "gen/1", _u: 9e12 }, reading: { rounds: { "2": { p: PA, t: 4e9, done: 4e9 } } } });
+  const slow = doc({ lastRead: { v: "ex/1", _u: 1 }, reading: { rounds: { "2": { p: PB, t: 5, c: 1 }, "1": { done: 2 } } } });
+  const want = { "1": { done: 2 }, "2": { p: PB, t: 5, c: 1, done: 4e9 } };
+  assert.deepEqual(plain(store.mergeDocs(fast, slow)).reading.rounds, want);
+  assert.deepEqual(plain(store.mergeDocs(slow, fast)).reading.rounds, want);
+});
+
+test("rounds: 같은 기기 식별자의 두 사본(백업에서 복원)도 회차마다 합쳐진다(경우 10)", () => {
+  const { store } = load();
+  const restored = doc({ deviceId: "A", reading: { rounds: { "1": { p: PA, t: 10, c: 1 } } } });
+  const original = doc({ deviceId: "A", reading: { rounds: { "1": { p: PA, t: 10, c: 1, done: 99 }, "2": { p: PB, t: 120, c: 1 } } } });
+  assert.deepEqual(plain(store.mergeDocs(restored, original)).reading.rounds,
+    { "1": { p: PA, t: 10, c: 1, done: 99 }, "2": { p: PB, t: 120, c: 1 } });
+});
+
+test("rounds: rounds를 모르는 옛 버전이 하나를 통째로 고른 사본을 합쳐도 새 버전에서 회차가 사라지지 않는다(경우 5)", () => {
+  const { store } = load();
+  for (const old of [loadBuild(), loadBuild({ offices: true })]) {
+    const newA = { rounds: { "2": { p: PA, t: 100, c: 1 } } };
+    const newB = { rounds: { "1": { p: PB, t: 5, c: 1, done: 50 }, "3": { done: 60 } } };
+    // 옛 버전 O는 두 사본 가운데 하나를 통째로 고른다(필드가 많은 쪽)
+    const oCopy = plain(old.mergeReading(newA, newB));
+    assert.deepEqual(oCopy.rounds, newB.rounds, "옛 병합은 하나를 고른다 — 2회차가 빠진다");
+    // 새 버전 기기는 O의 파일과 다른 새 버전 기기의 파일을 회차마다 합친다
+    const want = { "1": { p: PB, t: 5, c: 1, done: 50 }, "2": { p: PA, t: 100, c: 1 }, "3": { done: 60 } };
+    assert.deepEqual(rounds(store.mergeReading(oCopy, newA)), want);
+    assert.deepEqual(rounds(store.mergeReading(newB, store.mergeReading(oCopy, newA))), want);
+    // 옛 버전은 이 필드를 모르는 필드로 세어, 이 필드가 든 기기의 파일을 정리하지 않는다(경우 5-4)
+    assert.ok(plain(old.unknownReadingFields(newA)).includes("rounds"));
+  }
+});
+
+test("rounds: unknownReadingFields는 rounds를 모르는 필드로 세지 않고, progress 파일에 rounds가 든다", () => {
+  const { store } = load();
+  assert.deepEqual(plain(store.unknownReadingFields({ rounds: { "1": { done: 1 } } })), []);
+  assert.deepEqual(plain(store.unknownReadingFields({
+    counts: {}, partial: {}, verses: {}, cheered: 1, log: [], offices: { "2026-12-24": "m" }, rounds: { "2": { p: PA, t: 1 } },
+  })), []);
+  const { files } = loadDriveFiles();
+  const reading = { counts: { A: { gen: [1] } }, log: [[1780000000, "gen", 1, 300]], rounds: { "1": { p: PA, t: 1, c: 1 } } };
+  const progress = files.ownFiles(doc({ reading }), "A").find((f) => f.kind === "progress").data;
+  assert.deepEqual(plain(progress.rounds), { "1": { p: PA, t: 1, c: 1 } }, "progress 파일에 rounds가 든다");
+  assert.deepEqual(plain(store.unknownReadingFields(progress)), []);
+});
+
+test("rounds: rounds가 없는 옛 형식의 기록은 rounds 없이 합쳐진다", () => {
+  const { store } = load();
+  const m = plain(store.mergeReading({ counts: { A: { gen: [1] } }, cheered: 0 }, { counts: { B: { gen: [2] } } }));
+  assert.equal(Object.hasOwn(m, "rounds"), false);
+  assert.equal(Object.hasOwn(plain(store.mergeReading({ rounds: {} }, { rounds: {} })), "rounds"), false);
+});
+
+test("rounds: saveReading으로 저장한 값을 loadReading이 읽고, sameReading이 rounds의 차이를 본다", () => {
+  const { store } = load();
+  assert.equal(store.saveReading({ rounds: { "1": { p: PA, t: 1 } } }), "saved");
+  assert.deepEqual(plain(store.loadReading().rounds), { "1": { p: PA, t: 1 } });
+  assert.equal(store.sameReading(doc({ reading: { rounds: { "1": { p: PA, t: 1 } } } }), doc({ reading: { rounds: { "1": { p: PB, t: 1 } } } })), false);
 });
 
 test("읽기 기록: sameReading은 키 순서와 상관없이 reading만 견준다", () => {

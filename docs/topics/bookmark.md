@@ -1,6 +1,6 @@
 # 북마크, 절 선택, 모아 읽기, 읽기 기록
 
-소유 코드: `js/app/bookmark*.js`, `js/app/verse-spec.js`, `js/app/reading-progress.js`, `js/app/office-log.js`
+소유 코드: `js/app/bookmark*.js`, `js/app/verse-spec.js`, `js/app/reading-progress.js`, `js/app/office-log.js`, `js/app/reading-rounds.js`
 
 북마크 저장과 폴더, 가져오기와 내보내기, 합치기, 절 선택 모드, 폴더 모아 읽기(`/read/<folderId>`)를 다룬다. 읽기 기록(장과 절마다 읽은 횟수, 완독과 통독, 책마다의 읽던 위치)과 북마크 목록 끝의 「읽던 위치」 폴더, 통독 축하도 다룬다. Drive 동기화와 읽기 기록의 병합은 동기화 주제 문서(`topics/sync.md`)가, 주소의 절 범위와 성서 목록의 책 링크는 라우팅 주제 문서(`topics/routing.md`)가, 오디오의 들은 구간은 오디오 주제 문서(`topics/audio.md`)가 다룬다.
 
@@ -70,6 +70,7 @@
   - 판정은 화면에 아무것도 보이지 않는다. 애널리틱스 이벤트를 더하지 않는다. 앱에서 이 기록을 지우는 기능은 두지 않는다(사용자 결정 2026-12-24).
   - 테스트: 유닛 `office-log.test.js`(대상의 이름, 읽은 줄의 기억, 형식), `store-v2.test.js`(병합), e2e `test_office_log.py`.
 - **통독 축하** (2026-12-04, ADR-069 §3). 장을 세어 횟수를 더한 뒤와, 동기화가 병합 결과를 저장한 뒤에 통독 횟수가 축하한 횟수(`reading.cheered`)보다 크면, 축하한 횟수를 그 값으로 저장하고 대화상자를 연다(`reading-progress.js cheerIfDue`). 저장이 거절되면 열지 않으므로 같은 횟수에 다시 뜨지 않는다. 축하한 횟수는 올린 뒤 바로 동기화되어 다른 기기에서도 다시 뜨지 않는다(ADR-079 §1).
+  - 새로 마친 회차마다 그 회차의 완독 시각(`reading.rounds[회차].done`, 이 기기의 시각)을 올린 축하 횟수와 같은 저장에 넣는다(2026-12-24, ADR-102 §4). 그림을 받은 회차를 옛 버전 기기가 마치고 축하해 완독 시각이 없으면, 축하의 판단보다 앞에서 확인한 때의 시각을 따로 저장한다. 이 기능 전에 마친 회차에는 적지 않는다. 적을 회차는 `reading-rounds.js`의 `roundsToFinish`가 정한다. 통계 화면의 「최근 완독일」(ADR-102 §9)이 이 값을 보인다.
   - 뒤를 막는 창(지우기 확인, 저장 대화상자 등)이 열려 있으면 축하는 그 창이 닫힌 뒤에 뜬다(`appOverlay.whenNoOverlayOpen`, 코드 리뷰 2026-12-04). 축하 대화상자가 확인 대화상자를 빌려 쓰므로, 바로 열면 열린 확인 창의 제목과 확인 동작을 바꾸어 「삭제」를 눌러도 지우지 않았다. 동기화 병합이 다른 기기에서 마친 장을 받아 통독이 오를 때 생길 수 있다.
   - 대화상자는 북마크 확인 대화상자에서 「취소」를 숨기고 「확인」을 삭제 단추의 붉은색 대신 중립 강조색(`--accent`)으로 바꾼 것이다(`bookmark-modals.js openNoticeModal`, `.bm-notice`). 열면 「확인」에 포커스가 있고, 「확인」과 Esc가 닫는다. 문구는 ADR-069 §3이다.
   - 본문은 두 줄이다(2026-12-05). 첫 줄은 횟수를 알리는 문장이고, 둘째 줄은 문장 목록에서 무작위로 고른 하나다(`reading-progress.js cheerMessage`, 목록은 `cheerLines`). 처음에는 아홉 문장, 두 번째 완독부터는 열한 문장에서 고른다. 고르는 수는 축하할 때 `Math.random()`으로 한 번 얻는다. 두 문장 사이의 줄바꿈은 안내 대화상자의 본문만 그대로 보이고(`.bm-notice`의 `white-space: pre-line`), 줄은 띄어쓰기 자리에서 바꾼다(`word-break: keep-all`). 320px 화면에서 본문은 넉 줄까지다.

@@ -877,8 +877,68 @@ function _mergeOffices(a, b) {
   return out;
 }
 
+// Merged `rounds` (ADR-102 §4-§5, 설계 reading-grid §5, §7): per read-through round ("1", "2", …) one picture record —
+// one whose p (16 lowercase hex digits) and t (a count, the device's seconds) are both in form — chosen in this order:
+// c === 1 (picked while signed in), then the smaller t, then the tie rule (_tieKeeps) on the records without done.
+// done is the smallest well-formed done of every copy of the round, added to the record kept; a round with no picture
+// record keeps done alone. Choosing by a fixed total order and taking a minimum are commutative, associative and
+// idempotent, so any order of merging gives the same result (ADR-081 §3). Comparing with done left in would let it
+// sway _tieKeeps' key count and text and keep different pictures in different orders (설계 §7). The kept record's other
+// fields stay, as a later build's; a record with no picture keeps none. Keys come out in a fixed order — p, t, c, the
+// others sorted, done — so two devices write the same JSON (dataHash). js/app/reading-rounds.js holds the same patterns
+// (this file cannot import it) — keep them in step.
+const _ROUND_KEY_RE = /^[1-9]\d*$/;
+const _ROUND_PICTURE_RE = /^[0-9a-f]{16}$/;
+
+/** @param {unknown} rec @returns {Record<string, unknown> | null} the picture record without done, keys in output order */
+function _roundPicture(rec) {
+  if (!_isRecord(rec) || typeof rec.p !== "string" || !_ROUND_PICTURE_RE.test(rec.p) || !_isCount(rec.t)) return null;
+  /** @type {Record<string, unknown>} */
+  const out = { p: rec.p, t: rec.t };
+  if (rec.c === 1) out.c = 1;
+  for (const key of Object.keys(rec).sort()) {
+    if (key === "p" || key === "t" || key === "c" || key === "done" || key === "__proto__") continue;
+    out[key] = rec[key];
+  }
+  return out;
+}
+
+/** @param {Record<string, unknown>} a @param {Record<string, unknown>} b @returns {boolean} whether `a` stays over `b` */
+function _roundKeeps(a, b) {
+  const ca = a.c === 1, cb = b.c === 1;
+  if (ca !== cb) return ca;
+  if (a.t !== b.t) return /** @type {number} */ (a.t) < /** @type {number} */ (b.t);
+  return _tieKeeps(a, b, false);
+}
+
+/** @param {unknown} a @param {unknown} b @returns {Record<string, Record<string, unknown>>} */
+function _mergeRounds(a, b) {
+  const sides = [a, b].filter(_isRecord);
+  const keys = [...new Set(sides.flatMap((side) => Object.keys(side)))].filter((key) => _ROUND_KEY_RE.test(key));
+  // Numeric order: keys hold no leading zero, so the shorter is the smaller and equal lengths compare as text.
+  keys.sort((x, y) => x.length - y.length || (x < y ? -1 : x > y ? 1 : 0));
+  /** @type {Record<string, Record<string, unknown>>} */
+  const out = {};
+  for (const key of keys) {
+    const recs = sides.map((side) => _own(side, key));
+    /** @type {Record<string, unknown> | null} */
+    let kept = null;
+    /** @type {number | undefined} */
+    let done;
+    for (const rec of recs) {
+      const picture = _roundPicture(rec);
+      if (picture && (!kept || !_roundKeeps(kept, picture))) kept = picture;
+      const d = _isRecord(rec) ? rec.done : undefined;
+      if (_isCount(d) && (done === undefined || d < done)) done = d;
+    }
+    if (!kept && done === undefined) continue;
+    out[key] = { ...(kept ?? {}), ...(done !== undefined ? { done } : {}) };
+  }
+  return out;
+}
+
 const _DOC_KNOWN = ["bookmarks", "settings", "lastRead", "reading", "profile", "schemaVersion", "deviceId"];
-const _READING_KNOWN = ["counts", "partial", "verses", "cheered", "log", "offices"];
+const _READING_KNOWN = ["counts", "partial", "verses", "cheered", "log", "offices", "rounds"];
 
 // Fields this build does not know are kept, as a newer client's field survives a merge with an older one (the way the
 // settings' unknown keys do). Two values that differ go by the tie rule (2단계 계획 해석 15): there is no time to compare.
@@ -930,6 +990,8 @@ function mergeReading(local, remote) {
   if (log.length) out.log = log;
   const offices = _mergeOffices(_own(L, "offices"), _own(R, "offices"));
   if (Object.keys(offices).length) out.offices = offices;
+  const rounds = _mergeRounds(_own(L, "rounds"), _own(R, "rounds"));
+  if (Object.keys(rounds).length) out.rounds = rounds;
   _copyUnknown(out, L, R, _READING_KNOWN);
   return out;
 }
