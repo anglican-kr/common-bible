@@ -257,7 +257,8 @@ def test_book_list_divisions_are_a_segmented_control_like_the_theme_picker(mobil
         underline: cs(on, '::after').content, slotLine: cs(slot).borderBottomWidth,
       };
     }""")
-    assert look["tags"] == ["A"] * 4 and look["current"] == "page", look
+    # 외경을 구약에 넣는 처음 값이라 구약, 신약, 성시의 셋이다(ADR-092 §6)
+    assert look["tags"] == ["A"] * 3 and look["current"] == "page", look
     assert look["span"] == [0, 0], look            # 목록과 같은 폭을 채운다
     assert all(look["heights"]) and set(look["borders"]) == {"1px"}, look
     assert look["on"] == [True, True] and look["off"] is True, look

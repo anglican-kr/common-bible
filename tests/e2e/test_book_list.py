@@ -214,6 +214,22 @@ def test_폭_320px에_가장_큰_글자에서도_제목과_줄과_구획_단추�
     assert title["gap"] >= 0 and title["lines"] == 1, title
 
 
+def test_폭_320px에_가장_큰_글자에서_이름과_읽던_장이_한_줄에_들지_않으면_장이_이름_아래로_간다(open_list):
+    """마카베오상과 마카베오하를 둘 다 읽던 중이면 이름이 장 때문에 잘려 둘이 같아 보이지 않는다(사전 리뷰 2026-12-24)."""
+    doc = {"reading": {"counts": {"dev-e2e": {"1macc": [1] * 11, "2macc": [1] * 11, "gen": [1] * 11}}}}
+    seed = f"try {{ localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))}); localStorage.setItem('bible-font-size', '24'); }} catch (_) {{}}"
+    page = open_list("/old_testament", {"width": 320, "height": 700}, touch=True, init=seed)
+    page.wait_for_timeout(300)
+    rows = page.evaluate("""() => ['1macc', '2macc', 'gen'].map((id) => {
+      const a = document.querySelector(`.book-list a[data-book-id="${id}"]`), n = a.querySelector('.book-row-name'), p = a.querySelector('.book-row-place');
+      const r = a.getBoundingClientRect(), nr = n.getBoundingClientRect(), pr = p.getBoundingClientRect();
+      return { cut: n.scrollWidth > n.clientWidth + 0.5, below: pr.top >= nr.bottom - 0.5, end: Math.round(r.right - pr.right), inside: pr.bottom <= r.bottom + 0.5 };
+    })""")
+    for row in rows[:2]:
+        assert row == {"cut": False, "below": True, "end": 0, "inside": True}, rows
+    assert rows[2]["below"] is False, rows   # 들어가면 한 줄이다
+
+
 def test_외경을_따로_보이면_외경_탭의_책도_같은_줄이다(open_list):
     page = open_list("/deuterocanon", PHONE, touch=True, init="localStorage.setItem('bible-book-order', 'canonical');")
     tob = page.evaluate(ROW, "tob")

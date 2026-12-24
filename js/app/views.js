@@ -834,7 +834,8 @@ function _getBookListResizeObserver() {
   if (_bookListResizeObs) return _bookListResizeObs;
   _bookListResizeObs = new ResizeObserver((entries) => {
     for (const entry of entries) {
-      const ul = entry.target;
+      // A name box (below) stands for its list: the list is measured as a whole.
+      const ul = entry.target.closest(".book-list") ?? entry.target;
       const prev = _bookListDebounce.get(ul);
       if (prev) clearTimeout(prev);
       _bookListDebounce.set(ul, setTimeout(() => {
@@ -888,6 +889,9 @@ function observeBookListsIn(root) {
   for (const ul of lists) {
     applyBookListCompactness(/** @type {HTMLElement} */ (ul));
     obs.observe(ul);
+    // A row keeps its 48px when the font grows, so the list's box does not change; the name box's height does (its line
+    // height follows the font). Watch the names that can swap to the short one.
+    for (const name of ul.querySelectorAll(".book-row-name:has(> .book-name-mobile)")) obs.observe(name);
   }
 }
 

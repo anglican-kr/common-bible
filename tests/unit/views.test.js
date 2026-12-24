@@ -737,12 +737,12 @@ test("setTitle: the app name alone leaves document.title without suffix (ADR-090
   assert.equal(h.document.title, "Via Media");
 });
 
-test("setTitle: any other text gets ' — Via Media' suffix — 성서 목록의 「공동번역성서」도", () => {
+test("setTitle: any other text gets ' — Via Media' suffix — 성서 목록의 「성서 & 성시」도", () => {
   const h = loadTitle();
   h.setTitle("창세기");
   assert.equal(h.document.title, "창세기 — Via Media");
-  h.setTitle("공동번역성서");
-  assert.equal(h.document.title, "공동번역성서 — Via Media");
+  h.setTitle("성서 & 성시");
+  assert.equal(h.document.title, "성서 & 성시 — Via Media");
 });
 
 test("setTitle: clears prior $title content before appending", () => {
