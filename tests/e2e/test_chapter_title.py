@@ -239,8 +239,8 @@ def test_휴대폰의_성시_탭에는_전례시편과_송가_열셋이_있다(o
     assert page.locator("#division-tabs-slot .top-tab").all_inner_texts()[-1] == "성시"
     group = page.locator('.book-group[data-div="liturgical"]')
     assert group.locator(".book-list a .book-row-name").first.inner_text() == "전례시편"
-    assert group.locator(".book-sub-head").inner_text() == "성무일과 송가"
-    assert group.locator(".book-list-named a").count() == 13
+    # 전례시편과 송가 열셋이 한 목록이다(ADR-099 §5, 이슈 #1106)
+    assert group.locator("ul.book-list > li").count() == 14
     assert not page.locator('.book-group[data-div="old_testament"]').is_visible()
 
 

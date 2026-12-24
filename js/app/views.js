@@ -779,13 +779,8 @@ const NT_MOBILE_NAME = {
 // 읽은 기록이 없는 책이 마지막에 읽은 책이면 이어 읽기 배너와 같은 주소로 읽던 장과 절에 간다(`bookListHref`).
 // 구약에 들어간 외경(설정 「외경」이 「구약에 포함」)은 이름의 색을 달리하고 스크린 리더는 이름 뒤에 「외경」을 읽는다(ADR-099 §5, WCAG 1.4.1).
 // 1장이 아닌 곳으로 가는 책은 줄의 오른쪽 끝에 그 장을 적고, 스크린 리더는 「창세기, 읽던 곳 12장」으로 읽는다(ADR-099 §5).
-// `total`(전례시편의 줄, 휴대폰): 읽던 편이 없으면 편 수를 적고, 끝에 ›를 둔다.
-/**
- * @param {BookEntry} b @param {ReadingRecord} reading @param {ReadingPosition | null} lastRead
- * @param {{ total?: boolean }} [opts]
- * @returns {HTMLLIElement}
- */
-function buildBookListItem(b, reading, lastRead, { total = false } = {}) {
+/** @param {BookEntry} b @param {ReadingRecord} reading @param {ReadingPosition | null} lastRead @returns {HTMLLIElement} */
+function buildBookListItem(b, reading, lastRead) {
   const mobile = NT_MOBILE_NAME[b.id];
   const href = bookListHref(reading, b, lastRead);
   const place = bookListPlace(b, href);
@@ -809,10 +804,7 @@ function buildBookListItem(b, reading, lastRead, { total = false } = {}) {
     if (!mobile) mark.appendChild(el("span", { className: "sr-only" }, ", 읽던 곳 "));
     mark.appendChild(document.createTextNode(place));
     a.appendChild(mark);
-  } else if (total) {
-    a.appendChild(el("span", { className: "book-row-total" }, el("span", { className: "sr-only" }, ", "), `${b.chapter_count}${chUnit(b.id)}`));
   }
-  if (total) a.appendChild(el("span", { className: "book-row-more", "aria-hidden": "true" }));
   return el("li", null, a);
 }
 
@@ -887,7 +879,7 @@ function applyBookListCompactness(ul) {
     const cs = getComputedStyle(a);
     const padL = parseFloat(cs.paddingLeft) || 0;
     const padR = parseFloat(cs.paddingRight) || 0;
-    const mark = /** @type {HTMLElement | null} */ (a.querySelector(":scope > .book-row-place, :scope > .book-row-total"));
+    const mark = /** @type {HTMLElement | null} */ (a.querySelector(":scope > .book-row-place"));
     const markRoom = mark && mark.offsetWidth ? mark.offsetWidth + (parseFloat(cs.columnGap) || 0) : 0;
     const availableWidth = a.clientWidth - padL - padR - markRoom;
 
@@ -1417,32 +1409,22 @@ function renderBookList(books, activeDivision) {
     });
     // 성시의 수는 송가의 수다(이슈 #1087의 그림 「전례시편과 성무일과 송가 13」)
     const songs = list.reduce((n, b) => n + (Object.keys(b.titles ?? {}).length ? b.chapter_count : 0), 0);
-    const count = div === LIST_LITURGICAL ? `전례시편과 성무일과 송가${songs ? ` ${songs}` : ""}` : `${list.length}권`;
+    // 외경이 구약에 들어 있으면 권수 뒤 괄호에 그 권수를 적어 한 줄이다(「구약 46권 (외경 7권 포함)」, ADR-099 §5, 사용자 결정 2026-12-24).
+    // 머리는 제목이라 화면 읽기 프로그램도 이 한 줄을 한 번 읽는다
+    const deutero = list.filter((b) => b.division === "deuterocanon" && div !== "deuterocanon").length;
+    const count = div === LIST_LITURGICAL ? `전례시편과 성무일과 송가${songs ? ` ${songs}` : ""}`
+      : `${list.length}권${deutero ? ` (외경 ${deutero}권 포함)` : ""}`;
     group.appendChild(el("h2", { className: "book-group-head", id: headId },
       el("span", { className: "book-group-name" }, label), " ", el("span", { className: "book-group-count" }, count)));
-    // 외경이 구약에 들어 있으면 큰 화면의 구약 머리 아래에 그 권수를 적는다(ADR-099 §5). 휴대폰은 숨긴다(이름의 색과 스크린 리더의 「외경」)
-    const deutero = list.filter((b) => b.division === "deuterocanon" && div !== "deuterocanon").length;
-    if (deutero) group.appendChild(el("p", { className: "book-group-note" }, `외경 ${deutero}권 포함`));
-    // Flat list for every division — OT is no longer split into 오경/역사서/etc.
-    /** @type {HTMLElement | null} */
-    let ul = null;
-    for (const b of list) {
-      // 이름이 있는 장(송가, ADR-047 §2)의 책은 책 이름을 머리로 두고 그 아래에 장마다 한 줄이다. 그 뒤의 책은 새 목록에 둔다
-      const titles = b.titles ?? {};
-      if (Object.keys(titles).length === 0) {
-        if (!ul || ul.classList.contains("book-list-named")) {
-          ul = el("ul", { className: "book-list", role: "list" });
-          group.appendChild(ul);
-        }
-        ul.appendChild(buildBookListItem(b, reading, lastRead, { total: div === LIST_LITURGICAL }));
+    // Every division is one flat list — OT is no longer split into 오경/역사서/etc. 「성시」도 한 목록이다: 전례시편이 첫 칸이고 이어서
+    // 이름이 있는 장(송가, ADR-047 §2)마다 한 칸이다(ADR-099 §5, 휴대폰은 사용자 결정 2026-12-24). 이름이 있는 장의 책을 뒤에 둔다
+    const named = (/** @type {BookEntry} */ b) => Object.keys(b.titles ?? {}).length > 0;
+    const ul = el("ul", { className: "book-list", role: "list" });
+    group.appendChild(ul);
+    for (const b of [...list.filter((b) => !named(b)), ...list.filter(named)]) {
+      if (!named(b)) {
+        ul.appendChild(buildBookListItem(b, reading, lastRead));
         continue;
-      }
-      // 큰 화면은 묶음의 머리(「전례시편과 성무일과 송가 13」)가 이름을 대신해, 송가를 앞 목록(전례시편)에 이어 한 격자로 둔다(ADR-099 §5).
-      // 두 목록을 `display: contents`로 한 격자에 놓으면 옛 WebKit이 목록의 뜻을 잃는다
-      if (!large || !ul) {
-        group.appendChild(el("h3", { className: "book-sub-head" }, b.name_ko));
-        ul = el("ul", { className: "book-list book-list-named", role: "list" });
-        group.appendChild(ul);
       }
       for (let ch = 1; ch <= b.chapter_count; ch++) {
         ul.appendChild(el("li", null, el("a", { className: "book-row", href: `/${b.id}/${ch}`, "data-book-id": b.id },

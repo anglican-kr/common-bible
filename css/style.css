@@ -6019,25 +6019,13 @@ html.home-view #app-header { background: var(--home-top); }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.book-row-place,
-.book-row-total {
+.book-row-place {
   flex: 0 0 auto;
   margin-inline-start: auto;
   font-size: var(--font-2xs);
   font-weight: 400;
   color: var(--text-secondary);
 }
-/* The 전례시편 row's › (휴대폰): drawn like the settings select's chevron. */
-.book-row-more {
-  flex: 0 0 auto;
-  width: 0.45em;
-  height: 0.45em;
-  margin-inline: calc(-1 * var(--space-1)) 0.2em;
-  border-right: 1.5px solid var(--text-secondary);
-  border-bottom: 1.5px solid var(--text-secondary);
-  transform: rotate(-45deg);
-}
-
 /* ADR-031: the book we were just reading, marked after pop-to-root. Programmatic focus() doesn't trigger
    :focus-visible, so this gives an explicit highlight. */
 .book-row.is-last-read {
@@ -11158,7 +11146,8 @@ a.title-step:focus-visible { background: var(--bg-card); }
 
 /* ── 성서 목록의 묶음(ADR-099 §5) ──
    views.js renderBookList가 휴대폰에서는 구분 탭이 고른 묶음만, 큰 화면에서는 모든 구분의 묶음(.book-group)을 그린다. 휴대폰은 묶음의 머리를
-   숨긴다(탭이 이름이다). 휴대폰의 성시는 전례시편 한 줄(두 열을 차지하고 끝에 편 수와 ›)과 「성무일과 송가」 머리 아래 송가의 두 열이다.
+   숨긴다(탭이 이름이다). 성시는 전례시편과 송가가 한 목록이고 전례시편이 첫 칸이다(휴대폰도, 2026-12-24 #1106). 외경이 든 구약의 머리는
+   권수 뒤 괄호에 그 권수를 적는다(「46권 (외경 7권 포함)」, 권수와 같은 색).
    큰 화면은 탭을 두지 않고 모든 묶음을 머리와 함께 보인다. 배치는 창이 아니라 화면(#app)의 안쪽 폭으로 고른다(컨테이너 쿼리 book-list).
    오른쪽 패널이 화면을 좁혀도(ADR-097 §4) 같은 기준이다.
    폭은 글자 크기를 따르는 rem이다(ADR-055 §1. 기본 글자 18px에서 57.75rem은 1040px, 53rem은 954px, 40rem은 720px).
@@ -11176,29 +11165,11 @@ a.title-step:focus-visible { background: var(--bg-card); }
   line-height: var(--leading-snug);
 }
 .book-group-count { font-size: var(--font-xs); font-weight: 500; color: var(--text-secondary); }
-/* 외경이 든 구약의 머리 아래 「외경 7권 포함」. 외경 이름의 색이다(큰 화면만) */
-.book-group-note {
-  display: none;
-  margin: 0 0 var(--space-1);
-  font-size: var(--font-xs);
-  font-weight: 500;
-  color: #8a5a1c;
-}
-[data-theme="dark"] .book-group-note { color: #d9a86a; }
-/* 성시 묶음 안의 「성무일과 송가」 머리 */
-.book-sub-head {
-  margin: var(--space-4) 0 0;
-  font-size: var(--font-sm);
-  font-weight: 700;
-  color: var(--text-secondary);
-}
 /* 구약에 들어간 외경(ADR-099 §5). 검색의 책 선택과 같은 색이다 */
 .book-list a.is-deutero { color: #8a5a1c; }
 [data-theme="dark"] .book-list a.is-deutero { color: #d9a86a; }
 @media not all and (min-width: 700px) and (min-height: 600px) {
   .book-group-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  /* 휴대폰의 전례시편은 두 열을 모두 차지하는 한 줄이다 */
-  .book-group[data-div="liturgical"] .book-list:not(.book-list-named) { grid-template-columns: minmax(0, 1fr); }
 }
 @media (min-width: 700px) and (min-height: 600px) {
   html.book-list-view #division-tabs-slot { display: none; }
@@ -11215,20 +11186,18 @@ a.title-step:focus-visible { background: var(--bg-card); }
     max-width: 40rem;
     margin: 0 auto;
   }
-  .book-group-note { display: block; margin-top: calc(-1 * var(--space-1)); }
   .book-row { min-height: 40px; font-size: var(--font-sm); }
   /* 터치로 쓰는 기기의 줄은 누르는 자리 44px 이상이다(휴대폰은 위의 48px) */
   @media (pointer: coarse) {
     .book-row { min-height: var(--touch-target); }
   }
-  .book-group :is(.book-list, .book-list-named) { column-gap: var(--space-4); }
+  .book-group .book-list { column-gap: var(--space-4); }
   .book-group[data-div="old_testament"] .book-list,
   .book-group[data-div="deuterocanon"] .book-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .book-group[data-div="new_testament"] .book-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .book-group:is([data-div="new_testament"], [data-div="liturgical"]) .book-row { font-size: var(--font-xs); }
-  /* 성시: 전례시편과 송가 열셋이 한 목록이다(views.js renderBookList, 송가의 머리는 두지 않는다). 편 수와 ›는 두지 않는다 */
+  /* 성시: 전례시편과 송가 열셋이 한 목록이다(views.js renderBookList) */
   .book-group[data-div="liturgical"] .book-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .book-group[data-div="liturgical"] :is(.book-row-total, .book-row-more) { display: none; }
   @container book-list (min-width: 53rem) {
     .division-panel {
       display: grid;
