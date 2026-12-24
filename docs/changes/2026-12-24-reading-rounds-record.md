@@ -1,4 +1,5 @@
 ---
+pr: 1183
 date: 2026-12-24
 branch: feat/reading-rounds-938
 title: "feat: 통독 회차 기록의 형식과 병합"
