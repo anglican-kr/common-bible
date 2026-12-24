@@ -3393,11 +3393,56 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   align-self: start;
   margin-top: calc((var(--toggle-first-line) - var(--switch-h)) / 2);
 }
-/* 「해 질 때 저녁기도」의 ⓘ 안내 안, 글 아래의 「위치 다시 확인」(ADR-074 §3, #1118). 켜 둔 동안만 보인다. 받는 동안은
-   누를 수 없다는 표시만 하고 포커스는 그대로 둔다(aria-disabled) */
-.sunset-refresh-row { display: flex; }
-.sunset-refresh-row[hidden] { display: none; }
-.sunset-refresh[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+/* 「해 질 때 저녁기도」의 시각과 그 뒤의 「위치 다시 확인」 아이콘(ADR-074 §3, #1118): 함께 줄을 바꾼다. 아이콘은 켜 둔 동안만
+   보인다. 누르는 영역은 ⓘ 단추처럼 아이콘 둘레에 따로 두어(::after, 폭 44px) 줄의 높이를 바꾸지 않는다. 받는 동안 아이콘이 돌고(움직임
+   줄이기 설정이면 돌지 않고 흐리게), 받은 뒤 2.5초는 체크 표시다. 받는 동안은 누를 수 없다는 표시만 하고 포커스는 둔다(aria-disabled) */
+.sunset-time {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+.sunset-refresh {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.35em;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--font-xs);
+  line-height: 1;
+  cursor: pointer;
+}
+.sunset-refresh[hidden] { display: none; }
+/* 44px wide; as tall as the time's line and the row's padding allow (34px at the default size), so it stays in the row and
+   off the ⓘ button's area on the name's line when the time goes below the name. */
+.sunset-refresh::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--touch-target);
+  height: min(var(--touch-target), calc(var(--leading-tight) * 1em + 2 * var(--space-2)));
+  transform: translate(-50%, -50%);
+}
+/* Where the two areas meet (the time below the name: the ⓘ area reaches 7-14px into the time's line), the ⓘ takes the press:
+   a slip opens the description rather than asking for the location. */
+.sunset-row .settings-drive-info-btn { z-index: 1; }
+.sunset-refresh:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 50%; }
+.sunset-refresh-icon { width: 1.15em; height: 1.15em; }
+.sunset-refresh-icon--done,
+.sunset-refresh[data-state="done"] .sunset-refresh-icon--refresh { display: none; }
+.sunset-refresh[data-state="done"] .sunset-refresh-icon--done { display: block; }
+.sunset-refresh[aria-disabled="true"] { cursor: default; }
+@media (prefers-reduced-motion: no-preference) {
+  .sunset-refresh[data-state="asking"] .sunset-refresh-icon--refresh { animation: sunset-refresh-turn 0.9s linear infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sunset-refresh[data-state="asking"] { opacity: 0.5; }
+}
+@keyframes sunset-refresh-turn { to { transform: rotate(360deg); } }
 .offline-caption { line-height: var(--leading-normal); }
 .offline-caption--warn { color: var(--danger-text); }
 

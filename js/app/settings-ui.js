@@ -813,7 +813,23 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     return { title: "위치를 확인하지 못했습니다", message: `잠시 뒤 ${again} ${tail}` };
   };
   const SUNSET_REFRESH = "위치 다시 확인";
-  const SUNSET_REFRESHED = "확인했습니다";
+  /**
+   * The 「위치 다시 확인」 button's icons (#1118): `refresh`, a circular arrow, turns while asking; `done`, a check, shows for
+   * 2.5 s after the place was found. Drawn like the ⓘ icon: stroked with the text colour at the text size.
+   * @param {"refresh" | "done"} kind @returns {SVGSVGElement}
+   */
+  const sunsetIcon = (kind) => {
+    const svgNs = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNs, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("class", `sunset-refresh-icon sunset-refresh-icon--${kind}`);
+    svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "1.8");
+    svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round");
+    for (const d of kind === "refresh" ? ["M20 11a8 8 0 1 0-2.3 5.7", "M20 4v7h-7"] : ["M5 12.5l4.5 4.5L19 7"]) {
+      const path = document.createElementNS(svgNs, "path"); path.setAttribute("d", d); svg.appendChild(path);
+    }
+    return svg;
+  };
   // Every 「해 질 때 저녁기도」 row built so far, so a location that arrives after the settings surface was rebuilt
   // (the user left and came back, a sync change redrew it) shows on the row now on screen too. Rows no longer on
   // screen are dropped when the rows are redrawn.
@@ -864,11 +880,14 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     row.appendChild(sw);
 
     const caption = el("span", { className: "settings-toggle-caption sunset-caption", id: `${id}-cap` });
-    textWrap.appendChild(caption);
-    // 켜 둔 동안 ⓘ 안내의 글 아래에 「위치 다시 확인」(사용자 결정 2026-12-24, #1118. ADR-074 §3). 옮겨 간 곳에서 껐다 켜지 않고 위치를 바꾼다
-    const refreshBtn = /** @type {HTMLButtonElement} */ (el("button", { className: "settings-action-btn sunset-refresh", type: "button" }, SUNSET_REFRESH));
-    const refreshWrap = el("div", { className: "sunset-refresh-row" }, refreshBtn);
-    const infoRow = makeInfoRow(infoBtn, SUNSET_INFO, { extra: [refreshWrap] });
+    // 켜 둔 동안 시각 뒤에 「위치 다시 확인」 아이콘 단추(사용자 결정 2026-12-24, #1118. ADR-074 §3). 옮겨 간 곳에서 껐다 켜지 않고
+    // 위치를 바꾼다. ⓘ 안내 안에 두면 한 번 더 눌러야 하고 있는 줄 모른다(사용자 결정). 시각과 함께 줄을 바꾼다(`.sunset-time`)
+    const refreshBtn = /** @type {HTMLButtonElement} */ (el("button", {
+      className: "sunset-refresh", type: "button", "aria-label": SUNSET_REFRESH, title: SUNSET_REFRESH,
+    }));
+    refreshBtn.append(sunsetIcon("refresh"), sunsetIcon("done"));
+    textWrap.appendChild(el("span", { className: "sunset-time" }, caption, refreshBtn));
+    const infoRow = makeInfoRow(infoBtn, SUNSET_INFO);
 
     const zoneNow = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
     // The switch and the caption always come from what is stored, so they can never disagree with it. A refresh still on
@@ -877,10 +896,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       const place = loadSunsetPlace();
       const refreshing = _sunsetRefreshing !== 0 && _sunsetRefreshing === _sunsetAsking;
       input.checked = !!place;
-      refreshWrap.hidden = !place;
+      refreshBtn.hidden = !place;
       // Not `disabled` while asking: a disabled button drops the focus it has to <body> (the press is ignored instead)
       refreshBtn.setAttribute("aria-disabled", String(refreshing));
-      refreshBtn.textContent = _sunsetRefreshed && !refreshing ? SUNSET_REFRESHED : SUNSET_REFRESH;
+      // The icon turns while asking and becomes a check for 2.5 s after (CSS); the name stays 「위치 다시 확인」
+      refreshBtn.dataset.state = refreshing ? "asking" : _sunsetRefreshed ? "done" : "";
       caption.textContent = refreshing && place ? SUNSET_ASKING : eveningCaption(eveningStartOf(place, new Date(), zoneNow()));
     };
     show();
@@ -922,7 +942,6 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
           d instanceof HTMLElement && !d.hidden && d.getClientRects().length > 0 && !(shown && d.contains(shown.row)));
         if (shown && !otherDialog && window.appBookmark?.openNoticeModal) {
           // Focus goes back to what was pressed, on the row on screen at close: a sync change may redraw the rows meanwhile.
-          // The refresh button sits in the ⓘ description; with that closed, the switch.
           const back = () => {
             const r = onScreen();
             if (!r) return null;
