@@ -1,6 +1,6 @@
 # 큰 화면의 패널 도킹 설계 (#1112)
 
-- 상태: 1단계(좌우 선택)를 이 설계대로 구현했다(2026-12-24, 이슈 #1112). 결정은 ADR-104에 있다. §13의 1(간격 16px)은 사용자가 정했고, 나머지 물음은 권고대로 구현해 사용자 확인을 기다린다. 2단계(한쪽에 둘)는 §15에 설계했고 구현 대기다(ADR-106). 3단계는 이 문서에 절을 더해 쓴다
+- 상태: 1단계(좌우 선택)와 2단계(한쪽에 둘, §15)를 이 설계대로 구현했다(2026-12-24, 이슈 #1112). 결정은 ADR-104에 있다. §13의 1(간격 16px)은 사용자가 정했고, 나머지 물음은 권고대로 구현해 사용자 확인을 기다린다. 2단계의 결정은 ADR-106이다. 3단계는 이 문서에 절을 더해 쓴다
 - 기준 코드: 설계는 앱 `origin/release/3.0` `486529a2`, 구현은 글자 팝오버(#1119)가 머지된 `78f67d13` 위다. 2단계(§15)의 설계는 `6752c847`과 이슈 #1158의 브랜치 위다
 - 그림: `common-bible-newdesign/dock-stage1.png`(간격의 세 안, 1920, 1649, 1440, 1180px의 1단계), 와이어프레임 `common-bible-newdesign/dock-panels-wire-1.png`부터 `-9.png`와 `dock-panels-wire.md`, 2단계 `common-bible-newdesign/dock-stage2.png`
 
@@ -565,7 +565,7 @@ ADR-097 §11의 시간과 곡선을 그대로 쓴다.
 - 한 열만 들어가는 창에서 플레이어를 붙였으면 `sideOf`의 예외로 패널의 단추가 플레이어 쪽에 선다(#1158 그대로). 그 쪽을 기억하지 않은 패널은 (3)으로 센다. 뒤로 가는 단추가 있는 화면은 왼쪽에서 그것이 가장 바깥이다.
 - 「다르다」인 줄은 이 차례가 #1158이 1단계의 방식으로 정한 「같은 쪽이면 목록 단추가 바깥」을 고치는 곳이다. 쪽만 기억한 둘은 플레이어가 위 칸에 서므로 위 칸의 단추가 바깥이라는 규칙(PM의 기본값)을 그대로 쓴 결과다.
 - 차례는 기억만 읽는다. 열린 패널의 위아래가 기억과 다를 때(쪽만 기억한 둘이 연 차례로 섰을 때) 단추의 차례가 화면의 위아래와 다를 수 있다. 다른 패널을 열 때마다 단추가 자리를 바꾸지 않게 하는 대가다.
-- **구현.** 제목 줄의 단추는 지금처럼 CSS로 줄의 끝에 선다(§9). 뿌리에 쪽마다의 차례를 적고(`data-dock-order-left`, `data-dock-order-right`, 예: `"player bookmarks"`), CSS가 그 값으로 목록 단추와 헤드폰의 `left`나 `right`를 정한다. `fitTopBar`는 `dockButtons(side)`로 양 끝을 재므로 차례와 상관없다.
+- **구현.** 제목 줄의 단추는 지금처럼 CSS로 줄의 끝에 선다(§9). 단추가 있는 패널이 둘(북마크, 플레이어)뿐이라 차례는 뿌리의 `data-dock-first`(`player`나 `bookmarks`, 위 칸을 기억한 쪽, 쪽만이면 플레이어) 하나로 적고, CSS가 헤드폰 단추와 목록 단추가 같은 쪽일 때(오른쪽은 `player-dock-right`, 왼쪽은 붙인 플레이어의 `player-dock-left`, `audio-sheet.js`의 `_paintHeadphoneSide`) 그 값으로 `left`나 `right`를 정한다. 설계에서 적은 쪽마다의 차례 목록(`data-dock-order-*`)은 단추가 셋 이상이 될 때 쓴다(구현 2026-12-24). `fitTopBar`는 `dockButtons(side)`로 양 끝을 재므로 차례와 상관없다.
 
 ### 15.7 자료 구조
 
@@ -624,7 +624,7 @@ function arrangeDock(state) { /* §15.4의 규칙 */ }
 | 패널과 붙인 플레이어의 `data-side-at` | `"left"`, `"right"`(1단계와 같다. 플레이어는 지금 `data-side`) | 자리, 들어오고 나가는 쪽 |
 | 패널과 붙인 플레이어의 `data-dock-cell` | `"full"`, `"top"`, `"bottom"`(새로) | 위 끝과 아래 끝, 높이 |
 | 뿌리의 `data-dock-split-left`, `data-dock-split-right` | 그 열에 둘이 있을 때 `"half"`, `"top-content"`(위가 플레이어), `"bottom-content"`(아래가 플레이어). 하나 이하면 없음(새로) | 칸의 높이(CSS) |
-| 뿌리의 `data-dock-order-left`, `data-dock-order-right` | 쪽마다 서는 단추의 차례(§15.6, 새로) | 제목 줄 단추의 CSS |
+| 뿌리의 `data-dock-first` | 같은 쪽의 헤드폰 단추와 목록 단추 가운데 바깥에 설 것(§15.6, 새로) | 제목 줄 단추의 CSS |
 | `--player-dock-h` | 플레이어의 내용 높이. 막힌 상자가 아니라 플레이어 안의 내용 요소(등록의 `content`)를 `ResizeObserver`로 잰다. 상자를 재면 칸이 막은 높이가 다시 내용 높이로 읽혀, 내용이 줄어도 값이 줄지 않는다 | 칸의 높이 |
 | `html.player-docked-left`, `--player-stack-left`, `--player-stack-right` | 없앤다. 1180px 아래의 PC 창에서 붙인 플레이어 아래의 떠 있는 패널도 칸의 표시(`data-dock-cell`, `data-dock-split-right`)로 놓는다(§15.4의 22-3) | |
 
@@ -647,10 +647,10 @@ bottom-content:  calc(var(--dock-room) - min(var(--player-dock-h), calc(var(--do
 
 | 파일 | 고칠 것 |
 | --- | --- |
-| `js/app/overlay.js` | 기억의 값을 읽는 함수 하나(`placeSide(place)`, `placePos(place)`). `sideOf`, `playerSide`, `setDockSide`, `setPlayerSide`의 `=== "left"`와 조기 반환을 이것으로. 단추의 쪽(`buttonSide(id)`, 지금의 `sideOf`)과 서는 쪽(`arrangeDock`이 준 `side`, `relayout`과 `placeTwoColumns`가 읽음)을 나눔. `arrangeDock`(순수 함수)과 `menuRows`. `open`의 닫는 고리, `enforceFit`, `setDockSide`를 `arrangeDock`으로 바꿈. `setDockSide(id, side)`를 `setDockPlace(id, place)`로(1단계의 부르는 곳은 쪽만 넘긴다). #1158의 플레이어만의 코드(`playerCanLeft`, `playerSide`, `setPlayerSide`, `notePlayerSide`, `sideOf`의 플레이어 줄)를 지우고 등록한 항목(`player`)의 일반 규칙으로(ADR-104 §12가 적은 흡수). `registerDockItem`(붙인 플레이어). 모으는 쪽 `_gather`. `placeTwoColumns`는 `arrangeDock`이 준 열로 `left`, `right`를 정함. `updateDockRoot`에 `data-dock-split-*`, `data-dock-order-*`. 메뉴 네 줄과 알림. Esc는 고르는 목록에 플레이어를 넣지 않음(지금과 같다) |
+| `js/app/overlay.js` | 기억의 값을 읽는 함수 하나(`placeSide(place)`, `placePos(place)`). `sideOf`, `playerSide`, `setDockSide`, `setPlayerSide`의 `=== "left"`와 조기 반환을 이것으로. 단추의 쪽(`buttonSide(id)`, 지금의 `sideOf`)과 서는 쪽(`arrangeDock`이 준 `side`, `relayout`과 `placeTwoColumns`가 읽음)을 나눔. `arrangeDock`(순수 함수)과 `menuRows`. `open`의 닫는 고리, `enforceFit`, `setDockSide`를 `arrangeDock`으로 바꿈. `setDockSide(id, side)`를 `setDockPlace(id, place)`로(1단계의 부르는 곳은 쪽만 넘긴다). #1158의 플레이어만의 코드(`playerCanLeft`, `playerSide`, `setPlayerSide`, `notePlayerSide`, `sideOf`의 플레이어 줄)를 지우고 등록한 항목(`player`)의 일반 규칙으로(ADR-104 §12가 적은 흡수). `registerDockItem`(붙인 플레이어). 모으는 쪽 `_gather`. `placeTwoColumns`는 `arrangeDock`이 준 열로 `left`, `right`를 정함. `updateDockRoot`에 `data-dock-split-*`, `data-dock-first`. 메뉴 네 줄과 알림. Esc는 고르는 목록에 플레이어를 넣지 않음(지금과 같다) |
 | `js/app/audio-sheet.js` | 붙인 플레이어를 `registerDockItem`으로 등록하고, 메뉴의 줄을 `menuRows("player")`와 「패널에서 분리」로. `data-dock-cell`을 받아 자리를 정함. `--player-dock-h`를 내용 요소로 잼. `player-docked-left` 클래스를 없앰. 떠 있는 바에서 붙일 때와 끌어 붙일 때 쪽이 같으면 칸의 기억을 지킴(`setPlayerSide`가 쪽 값으로 덮어쓰지 않게) |
 | `js/app/storage.js`, `js/types.d.ts` | `loadPanelSides`, `savePanelSide`가 여섯 값. `PanelPlace` 타입, `SidePanelDock`의 `size`, `pinned`, `registerDockItem`과 `setDockPlace`, `arrangeDock`의 타입 |
-| `css/style.css` | 다섯 패널과 붙인 플레이어의 `data-dock-cell` 규칙(§15.7), `--dock-room`. `--player-stack-*`과 `.player-docked-left` 규칙을 없앰. 제목 줄 단추의 차례(`data-dock-order-*`) |
+| `css/style.css` | 다섯 패널과 붙인 플레이어의 `data-dock-cell` 규칙(§15.7), `--dock-room`. `--player-stack-*`과 `.player-docked-left` 규칙을 없앰. 제목 줄 단추의 차례(`data-dock-first`, `player-dock-left`) |
 | `js/app/views.js` | 없음(`fitTopBar`는 `dockButtons`로 잰다). 단추의 차례가 CSS로 바뀌어도 양 끝의 폭은 같다 |
 | `js/app/bookmark.js`, `citations.js`, `lectionary.js` | 없음(등록은 1단계 그대로). `escInside` 그대로 |
 | `js/app/helpers.js` | 없음(§15.9) |
