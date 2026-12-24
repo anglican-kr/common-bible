@@ -373,15 +373,18 @@ def test_book_read_last_comes_first(browser):
 _PLACES_DOC = json.dumps({"schemaVersion": 2, "bookmarks": {"items": {}, "tombstones": {}}, "settings": {},
                           "reading": {"counts": {"dev": {"john": [1, 1], "1cor": [1, 1, 1], "2thess": [1]}}}})
 
-# 카드마다 책 이름의 줄 수, 카드의 윗변(같은 줄인지), 막대의 아래 끝, 카드의 아래 끝과 막대 사이, 장 이름과 막대 사이
+# 카드마다 책 이름의 줄 수, 카드의 윗변(같은 줄인지), 장 이름의 윗변, 막대의 아래 끝, 카드의 아래 끝과 막대 사이,
+# 책 이름과 장 이름 사이, 장 이름과 막대 사이
 _PLACE_CARDS = """() => {
-  const space3 = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-3'));
+  const root = getComputedStyle(document.documentElement);
+  const space1 = parseFloat(root.getPropertyValue('--space-1')), space3 = parseFloat(root.getPropertyValue('--space-3'));
   return [...document.querySelectorAll('.home-places a.home-place')].map((a) => {
     const box = a.getBoundingClientRect(), pad = parseFloat(getComputedStyle(a).paddingBottom);
     const book = a.querySelector('.home-place-book'), chapter = a.querySelector('.home-place-chapter').getBoundingClientRect();
     const bar = a.querySelector('.home-place-bar').getBoundingClientRect();
     return { book: book.textContent, lines: Math.round(book.getBoundingClientRect().height / parseFloat(getComputedStyle(book).lineHeight)),
-             row: Math.round(box.top), barBottom: bar.bottom, inset: box.bottom - bar.bottom, pad, gap: bar.top - chapter.bottom, space3 };
+             row: Math.round(box.top), chapterTop: chapter.top, barBottom: bar.bottom, inset: box.bottom - bar.bottom, pad,
+             bookGap: chapter.top - book.getBoundingClientRect().bottom, gap: bar.top - chapter.bottom, space1, space3 };
   });
 }"""
 
@@ -392,10 +395,12 @@ def _assert_bars_line_up(cards):
         rows.setdefault(c["row"], []).append(c)
         assert abs(c["inset"] - c["pad"]) < 0.5, c
         assert c["gap"] >= c["space3"] - 0.5, c
+        assert c["bookGap"] >= c["space1"] - 0.5, c
     # 같은 줄에 책 이름의 줄 수가 다른 카드가 있어야 이 시험이 뜻이 있다
     assert any(len({c["lines"] for c in row}) > 1 for row in rows.values()), cards
     for row in rows.values():
         assert max(c["barBottom"] for c in row) - min(c["barBottom"] for c in row) < 0.5, row
+        assert max(c["chapterTop"] for c in row) - min(c["chapterTop"] for c in row) < 0.5, row
 
 
 @pytest.mark.parametrize("size,touch,font", [
@@ -405,8 +410,8 @@ def _assert_bars_line_up(cards):
     ({"width": 1280, "height": 800}, False, None),
 ], ids=["402", "320-font16", "320-font24", "1280"])
 def test_reading_place_bars_line_up_at_the_card_bottom(browser, size, touch, font):
-    """같은 줄의 「읽던 위치」 카드는 책 이름이 몇 줄이든 진행 막대의 아래 끝이 같은 높이이고, 막대는 카드 안의 아래 끝에 있다.
-    장 이름과 막대 사이는 적어도 `--space-3`이다(#1083). 큰 화면은 두 줄의 격자라 같은 줄의 카드끼리 본다.
+    """같은 줄의 「읽던 위치」 카드는 책 이름이 몇 줄이든 장 이름의 윗변과 진행 막대의 아래 끝이 같은 높이이고, 막대는 카드 안의 아래 끝에 있다.
+    책 이름과 장 이름 사이는 적어도 `--space-1`, 장 이름과 막대 사이는 적어도 `--space-3`이다(#1083, #1090). 큰 화면은 두 줄의 격자라 같은 줄의 카드끼리 본다.
     책 이름이 세 줄이 되는 경우는 시험 글꼴에서 생기지 않아 한 카드의 이름을 길게 바꿔 본다."""
     seed = f"localStorage.setItem('bible-bookmarks-v2', {json.dumps(_PLACES_DOC)});"
     if font:
