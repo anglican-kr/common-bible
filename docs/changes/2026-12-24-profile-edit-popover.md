@@ -1,7 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/profile-popover-1147
-pr:
+pr: 1155
 title: "feat: 큰 화면의 프로필 편집을 프로필 단추 아래의 팝오버로"
 ---
 
