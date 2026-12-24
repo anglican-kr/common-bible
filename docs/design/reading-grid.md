@@ -324,7 +324,7 @@ pickPicture(pictures, firstId, rounds, random)
 
 ### 서버 저장소
 
-- 데이터 배포 목록 `scripts/data-deploy-manifest.txt`에 `bible-units.json`, `art.json`, `art/`를 더한다. 목록에 있는 파일이 데이터 커밋에 없으면 데이터 빌드가 멈추고, 데이터에만 있고 목록에 없는 파일은 빌드가 조용히 빼고 성공한다. 그래서 데이터 PR을 먼저 머지하고 서버 PR을 나중에 머지한다(2026-12-25, PM의 판단. 이 차례에서는 빌드가 멈추는 구간이 없다). 서버 PR 머지 뒤 데이터 빌드를 한 번 더 실행해야 새 파일이 dev.anglican.kr에 올라간다. `docs/workflow.md` 「배포 목록」의 「서버 PR을 머지한 직후 데이터 PR」은 이 차례와 다르다(§17).
+- 데이터 배포 목록 `scripts/data-deploy-manifest.txt`에 `bible-units.json`, `art.json`, `art/`를 더한다. 목록에 있는 파일이 데이터 커밋에 없으면 데이터 빌드가 멈추므로, 이 서버 PR을 머지한 직후 데이터 PR을 머지하고 그 사이에는 데이터를 배포하지 않는다(`docs/workflow.md` 「배포 목록」). 거꾸로 데이터 PR을 먼저 머지하면 그 데이터 커밋의 빌드에는 새 파일이 없고, 서버 PR을 머지한 뒤 같은 커밋의 빌드를 다시 실행해도 올라가지 않는다. 서버의 수신 스크립트(`scripts/remote/bible-data-dev-receive`)는 한 데이터 커밋의 빌드를 내용이 다른 것으로 바꾸지 않기 때문이다(이미 있는 `data-<sha7>`와 다른 zip은 거절한다). 이번에 실제로 한 차례는 §17에 적었다.
 - nginx는 바꾸지 않는다. `/data/art.json`, `/data/art/<식별자>.json`, `/data/bible-units.json`은 지금의 규칙 `location ~* ^/data/.+\.json$`(`root $data_root`, `Cache-Control: no-cache, must-revalidate`, gzip)을 따른다(서버 저장소 `nginx/cache-policy.example.conf`).
 - `scripts/deploy-data.sh`의 `verify_data`가 배포 뒤에 받아 보는 경로에 `/data/art.json`과 `/data/bible-units.json`을 더할지는 서버 PR이 정한다.
 - 앱 저장소의 `.github/server-commit`을 새 서버 커밋으로 올린다. 운영 데이터 배포(`deploy-data-prod.yml`)는 `dev` 브랜치에서 실행되고 그 커밋의 배포 목록을 쓰므로 **`dev` 브랜치**에 올려야 한다(`dev`로 가는 PR). `release/3.0`에도 같은 값을 둔다.
@@ -570,16 +570,17 @@ PR 하나로 검증할 수 있는 크기로 나눈다. 앱의 PR은 `release/3.0
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 앱 | 이 설계 문서와 ADR-102 | `docs/` | 머지 | 없음 | 머지는 PM |
 | 2 | 앱 | 회차 기록과 병합, `done` 적기, `pickPicture`(순수 함수만). 화면은 바뀌지 않는다 | `js/sync/store-v2.js`, `js/types.d.ts`, `js/app/reading-rounds.js`(순수 블록만), `js/app/reading-progress.js`, `sw.js`(셸 목록), `privacy.html`(마친 때), `docs/topics/sync.md`(「읽기 기록을 동기화한다」), `docs/topics/bookmark.md`(소유 코드), 유닛, e2e(`done`을 적는 때) | 유닛과 타입 검사 통과. `done`이 축하와 함께 저장된다 | 1 | 머지는 PM |
-| 3a | 서버 | 데이터 배포 목록 세 줄, (선택) `verify_data` | `scripts/data-deploy-manifest.txt`, README | 머지. 그 뒤 데이터 빌드를 한 번 더 실행해 dev.anglican.kr에서 `/data/art.json`, `/data/art/<식별자>.json`, `/data/bible-units.json`이 200. <3A_STATUS> | 1, 3b | **머지는 사용자 확인. 3b를 먼저 머지하고 이 PR을 나중에 머지한다(아래)** |
-| 3b | 데이터 | `bible-units.json` 생성, `art-sources.json`, `art-src/`, `scripts/gen_art.py`, `scripts/add_art.py`, 「돌아온 탕자」(미리보기를 보고 `focus`를 정한다), `build.yml`의 `paths`와 `git add`, 시험, README의 「그림을 더하는 절차」(§11) | 데이터 저장소 | 머지(2026-12-25, data#123, 데이터 `main` `17f7ca4`). 새 파일은 3a를 머지하고 데이터 빌드를 다시 실행해야 dev.anglican.kr에 올라간다 | 1 | **커밋 메시지는 사용자에게 먼저 보인다. 머지는 사용자 확인** |
+| 3a | 서버 | 데이터 배포 목록 세 줄, (선택) `verify_data` | `scripts/data-deploy-manifest.txt`, README | 머지 | 1 | **머지는 사용자 확인. 머지한 뒤 바로 3b를 머지한다** |
+| 3b | 데이터 | `bible-units.json` 생성, `art-sources.json`, `art-src/`, `scripts/gen_art.py`, `scripts/add_art.py`, 「돌아온 탕자」(미리보기를 보고 `focus`를 정한다), `build.yml`의 `paths`와 `git add`, 시험, README의 「그림을 더하는 절차」(§11) | 데이터 저장소 | 데이터 CI가 dev.anglican.kr에 배포하고 `/data/art.json`, `/data/art/<식별자>.json`, `/data/bible-units.json`이 200 | 3a | **커밋 메시지는 사용자에게 먼저 보인다. 머지는 사용자 확인** |
 | 3c | 앱 | `.github/server-commit`을 3a의 커밋으로(`dev`로 가는 PR, 그다음 `release/3.0`에도) | `.github/server-commit` | 운영 데이터 배포가 새 목록을 쓴다 | 3a | 머지는 사용자 확인. **`.github/server-commit`은 빌드를 바꾸는 파일이라(`deploy-paths.yml`, `docs/workflow.md` 「dev 배포」) `dev`에 머지하면 `deploy-dev.yml`이 dev.anglican.kr에 `dev`의 빌드(2.4.x)를 배포한다. dev.anglican.kr이 3.0을 보이고 있었으면 바뀌므로, PM은 머지를 물을 때 이 일을 함께 알리고 머지한 뒤 `release/3.0`을 다시 배포할지 묻는다** |
-| 4 | 앱 | 격자 계산(`reading-grid.js` 순수 블록), 서비스 워커의 경로, 데이터 포인터를 3b의 커밋으로(`release/3.0`은 손으로) | `js/app/reading-grid.js`, `sw.js`, `js/app/routing.js`(모듈을 가져오는 줄, §14), `data`, 유닛, 실데이터 유닛을 실행하는 워크플로(`engine-data.yml`, `sync-data.yml`) | 유닛, 실데이터 유닛, 타입 검사 통과 | 2, 3b | 머지는 PM |
+| 4 | 앱 | 격자 계산(`reading-grid.js` 순수 블록), 서비스 워커의 경로, 데이터 포인터를 3b 뒤의 데이터 커밋으로(`release/3.0`은 손으로, 이번에는 `42fdf0f`) | `js/app/reading-grid.js`, `sw.js`, `js/app/routing.js`(모듈을 가져오는 줄, §14), `data`, 유닛, 실데이터 유닛을 실행하는 워크플로(`engine-data.yml`, `sync-data.yml`) | 유닛, 실데이터 유닛, 타입 검사 통과 | 2, 3b | 머지는 PM |
 | 5 | 앱 | 통계 화면, 메뉴의 줄, 경로, 정하기와 받기, 기기의 저장, 동기화를 기다리는 함수, 두 가지 색의 격자와 그림(확대 없이 전체 보기), 숫자, 상태, 접근성의 대체 글과 목록, 가림 색 토큰, 개인정보 처리방침, ADR-102 상태와 주제 문서 | `js/app/stats.js`, `js/app/reading-rounds.js`, `js/app/reading-grid.js`(그리기), `js/app/profile-menu.js`, `js/app/routing.js`, `js/app/tab-history.js`, `js/sync/state-machine.js`, `js/drive-sync.js`, `css/`, `privacy.html`, `DESIGN.md`, 주제 문서, e2e | 휴대폰과 큰 화면에서 메뉴로 들어가 그림을 보고 돌아온다. e2e 통과 | 4 | 머지는 PM. dev.anglican.kr 배포 뒤 실제 아이폰 확인을 사용자에게 부탁 |
 | 6 | 앱 | 확대와 옮기기, 확대 단추, 칸 누르기, 단계별 선과 글자, 키보드 | `js/app/reading-grid.js`, `css/`, e2e | 실제 아이폰에서 두 손가락 확대와 스크롤이 함께 동작 | 5 | 머지는 PM. 실제 아이폰 확인 |
 | 운영 | 앱, 데이터 | 3b의 데이터를 운영에 배포(`deploy-data-prod.yml`), 그 뒤 3.0 운영 배포 | 없음 | 운영에서 그림이 보인다 | 3c, 6 | **사용자 승인(환경 `data-prod`, `prod`)** |
 
 - 2는 3과 함께 진행할 수 있다. 4는 3b의 데이터 포인터가 있어야 실데이터 시험이 돈다.
-- 3a와 3b는 묶어서 다룬다. 데이터 PR(3b)을 먼저 머지하고 서버 PR(3a)을 나중에 머지한다(2026-12-25, PM의 판단). 서버 PR 머지 뒤 데이터 빌드를 한 번 더 실행한다. 데이터 빌드는 데이터에만 있고 서버의 배포 목록에 없는 파일을 조용히 빼고 성공하므로, 이 차례에서는 빌드가 멈추는 구간이 없다. 거꾸로 서버 PR을 먼저 머지하면 3b를 머지하기 전에 머지된 데이터 저장소의 다른 PR의 빌드가 목록의 `art.json`이 없어 멈춘다. 새 파일은 서버 PR 머지 뒤의 데이터 빌드에서야 dev.anglican.kr에 올라간다.
+- 3a와 3b는 묶어서 다룬다. 3a를 머지하고 3b를 머지하기 전에 데이터 저장소의 다른 PR이 머지되면, 그 빌드가 목록의 `art.json`이 없어 멈춘다. 3b를 먼저 머지하면 그 데이터 커밋의 빌드에는 새 파일이 없고, 수신 스크립트가 한 데이터 커밋의 빌드를 내용이 다른 것으로 바꾸지 않아 다음 데이터 커밋부터 올라간다(§8).
+- 이번에 실제로 한 일(2026-12-25): 3b(data#123, `17f7ca4`)를 먼저 머지해 dev에 배포했고, 그 뒤 3a(서버 #39, `3f11d2f`)를 머지했다. `17f7ca4`의 빌드는 다시 올릴 수 없어 데이터에 문서 커밋 data#124(`42fdf0f`)를 더했고, 그 빌드(데이터 버전 2026.12.25.2)부터 dev.anglican.kr에서 `/data/bible-units.json`, `/data/art.json`, `/data/art/<식별자>.json`이 200이다. 4단계의 데이터 포인터는 `42fdf0f`다(새 파일은 `17f7ca4`와 같다). 3c(`dev`의 `.github/server-commit`을 `3f11d2f`로)는 운영 데이터 배포 전에 사용자 확인을 받아 한다(2026-12-25 기준 하지 않음).
 - 사용자가 찾은 그림은 3b 뒤에 §11의 절차로 데이터 PR마다 더한다. 앱 단계와 상관없다.
 - ADR-078 2단계(절 단위 기록)는 2026-12-24에 먼저 구현되어 `unitReadCounts`가 이미 절마다의 횟수를 돌려준다(§4). 「기도와 독서」, 사용자 그림, 지난 회차의 그림 모음은 따로 설계한다.
 
