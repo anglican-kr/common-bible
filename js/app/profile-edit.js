@@ -156,6 +156,15 @@ function onPhotoMenuScroll() {
   closePhotoMenu();
 }
 
+/**
+ * Leave the editor for something else (import, log out, connect): the photo menu, then the large layout's popover. One
+ * `closeProfileEdit` would close only the photo menu when it is open and leave the popover under what opens next.
+ */
+function leaveEditor() {
+  closePhotoMenu();
+  closeProfileEdit();
+}
+
 function closePhotoMenu() {
   if (!_photoMenuOverlay?.isOpen) return false;
   _photoMenuOverlay.close();
@@ -390,7 +399,7 @@ function buildEditor(target, idPrefix) {
 
   if (connected) {
     const importBtn = el("button", { type: "button", className: "settings-action-btn profile-edit-action" }, "가져오기");
-    importBtn.addEventListener("click", () => { closeProfileEdit(); importFromAccount(); });
+    importBtn.addEventListener("click", () => { leaveEditor(); importFromAccount(); });
     target.appendChild(el("div", { className: "settings-card profile-edit-card" },
       el("div", { className: "settings-row profile-edit-row" },
         el("span", { className: "profile-edit-label" },
@@ -398,11 +407,11 @@ function buildEditor(target, idPrefix) {
         importBtn)));
     const logout = el("button", { type: "button", className: "profile-edit-logout" }, "로그아웃");
     // 하는 일은 설정 「백업 & 동기화」의 「로그아웃」과 같다(ADR-094 §5).
-    logout.addEventListener("click", () => { closeProfileEdit(); window.openDriveDisconnectModal?.(); });
+    logout.addEventListener("click", () => { leaveEditor(); window.openDriveDisconnectModal?.(); });
     target.appendChild(logout);
   } else if (window.driveSync) {
     const connect = el("button", { type: "button", className: "settings-action-btn profile-edit-action" }, "연결");
-    connect.addEventListener("click", () => { closeProfileEdit(); window.driveSync?.signIn(); });
+    connect.addEventListener("click", () => { leaveEditor(); window.driveSync?.signIn(); });
     target.appendChild(el("div", { className: "settings-card profile-edit-card" },
       el("div", { className: "settings-row profile-edit-row" },
         el("span", { className: "profile-edit-label" },
@@ -550,6 +559,9 @@ function openProfileEdit(focusFirst = false) {
         _openedAt = null;
         window.removeEventListener("resize", onResize);
         outside.detach();
+        // The photo menu hangs outside the popover (z-index 73) and closes on a click reaching the document, which a press
+        // in the popover never does (it stops there): every way out (‹, 「닫기」, a resize, a route) closes it too.
+        closePhotoMenu();
       },
     });
     _popoverOverlay = overlay;

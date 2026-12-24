@@ -682,7 +682,7 @@ def test_profile_editor_back_button_reopens_the_menu_with_focus_on_its_item(brow
 def test_pressing_the_photo_menu_over_the_profile_editor_does_not_close_it(browser):
     """터치로 쓰는 태블릿(1180 × 820)의 큰 화면에서는 카메라 표시가 사진 메뉴를 연다. 사진 메뉴는 팝오버 밖에 있지만 그 위를 누르는 것은
     바깥 누르기가 아니다. 팝오버는 열린 채이고, 사진 메뉴를 닫으면 팝오버가 남는다. 사진 메뉴가 열린 채 바깥을 누르면 Esc처럼 사진 메뉴만
-    닫히고, 다음 누르기가 팝오버를 닫는다."""
+    닫히고, 다음 누르기가 팝오버를 닫는다. ‹와 「로그아웃」은 사진 메뉴를 함께 닫는다."""
     ctx = browser.new_context(viewport={"width": 1180, "height": 820}, has_touch=True, is_mobile=True)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -718,6 +718,22 @@ def test_pressing_the_photo_menu_over_the_profile_editor_does_not_close_it(brows
         assert pop.is_visible(), "the first press outside closes the photo menu only"
         page.mouse.click(100, 600)
         pop.wait_for(state="hidden")
+        # The head's ‹ and 「로그아웃」 with the photo menu open: the menu goes with the popover, never left over what comes next
+        _open_edit_popover(page)
+        pop.locator(".profile-edit-camera").click()
+        menu.wait_for(state="visible")
+        pop.locator(".settings-popover-back").click()
+        page.locator(MENU).wait_for(state="visible")
+        menu.wait_for(state="hidden", timeout=2000)   # ‹ closes the photo menu with the popover
+        page.keyboard.press("Escape")
+        page.locator(MENU).wait_for(state="hidden")
+        _open_edit_popover(page)
+        pop.locator(".profile-edit-camera").click()
+        menu.wait_for(state="visible")
+        pop.locator(".profile-edit-logout").click()
+        page.locator("#drive-disconnect-modal").wait_for(state="visible")
+        pop.wait_for(state="hidden")
+        menu.wait_for(state="hidden", timeout=2000)   # 「로그아웃」 leaves the editor: the photo menu and the popover both close
     finally:
         ctx.close()
 
