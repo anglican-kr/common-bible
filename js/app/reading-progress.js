@@ -13,8 +13,7 @@
 
 import { openNoticeModal } from "./bookmark-modals.js";
 import { verseInstanceKeys } from "./verse-spec.js";
-// 전례독서를 그날 읽은 기록(ADR-103). 판정 단계에서 이 모듈의 측정이 그 판정을 부른다. 지금은 셸과 부팅 그래프에 넣으려고만 불러온다.
-import "./office-log.js";
+import { judgeOffice } from "./office-log.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 /** @typedef {import("../types.js").ReadingRecord} ReadingRecord */
@@ -1410,10 +1409,13 @@ function noteLectionaryDrawn(info) {
 
 /**
  * @typedef {object} PassageTracker
+ * @property {number} id  this tracker's number, new for every screen drawn (the judgement's visit, ADR-103 설계 §5)
  * @property {"lectionary" | "psalter"} kind
  * @property {string} key  a redraw of the same screen within REDRAW_MS keeps what was written ("lect|place|date", "lps|n")
  * @property {number} place  the read log's place (LECTIONARY_PLACES, PSALTER_PLACE)
  * @property {LectionaryVisitInfo | null} info  the lectionary screen's date and tab; null on the psalter screen
+ * @property {number} hiddenAt  wall-clock ms when the app was last hidden (0: not hidden since the screen was drawn)
+ * @property {number} lastWall  Date.now() of the last measurement or of the app shown again (a long gap is a sleep, reopenedDay)
  * @property {Element[]} items  every text line, document order
  * @property {number[]} needs
  * @property {Array<string | null>} keyOf  per line, the chapter key ("matt:5", "lps:23") of a Bible line, else null
@@ -1431,7 +1433,8 @@ function noteLectionaryDrawn(info) {
 
 /** @type {PassageTracker | null} */
 let _passage = null;
-/** @type {{ key: string, recorded: Map<string, Set<number>>, at: number } | null} */
+let _passageSeq = 0;
+/** @type {{ key: string, recorded: Map<string, Set<number>>, at: number, openedDay: string | null, hiddenAt: number } | null} */
 let _stoppedPassage = null;
 
 const PASSAGE_LINES = ".verse[data-vkey], .rite-line, .rite-rubric, .lect-collect-text";
@@ -1482,7 +1485,20 @@ function measurePassage(t) {
   const now = performance.now();
   const elapsed = now - t.last;
   t.last = now;
+  const wall = Date.now();
+  const lastWall = t.lastWall;
+  t.lastWall = wall;
   if (document.visibilityState !== "visible" || t.ended) return;
+  // 화면이 보이는 채 기기가 잠들면(노트북을 덮음) 가려짐 이벤트 없이 측정만 멈춘다. 측정 사이가 길면 그동안 가려진 것으로 보고, 가려졌다
+  // 다시 보일 때처럼 방문을 끝내고 새로 시작한다. 잠들기 전에 읽은 줄이 새 방문(다음 날 아침이면 그날 연 화면)의 판정에 들어가지 않는다
+  // (ADR-103 설계 §5 「기록하는 날」)
+  if (!t.hiddenAt && lastWall && wall - lastWall > REOPEN_HIDDEN_MS) {
+    endPassageVisit(t, false);
+    t.hiddenAt = lastWall;
+    reopenedDay(t);
+    startPassageVisit(t);
+    return;
+  }
   const viewTop = window.appBars?.barBottom() ?? 0;
   const viewBottom = window.appBars?.bottomBarsTop() ?? window.innerHeight;
   const seen = t.items.map((el) => {
@@ -1491,8 +1507,16 @@ function measurePassage(t) {
   });
   allotReading(t.filled, t.needs, seen, elapsed);
   t.shown += tickTime(elapsed);
-  // 이번 주 줄의 판정(ADR-103 설계 §5)이 같은 측정을 읽는다. 판정은 그 단계가 더한다
-  if (t.kind === "lectionary") window.dispatchEvent(new CustomEvent("reading-measured"));
+  // 이번 주 줄의 판정(ADR-103 설계 §5)이 같은 측정을 읽는다
+  if (t.kind === "lectionary") {
+    window.dispatchEvent(new CustomEvent("reading-measured"));
+    try {
+      judgeOffice(lectionaryVisit());
+    } catch (err) {
+      // 판정이 실패해도 재는 일은 이어 간다
+      console.warn("office judgement failed", err);
+    }
+  }
 }
 
 /**
@@ -1565,33 +1589,77 @@ function endPassageVisit(t, leaving) {
 /**
  * Start measuring a passage screen whose lines are drawn: hidden lines (a folded rite part) stay in the list and take
  * time once shown (ADR-103 설계 §5).
- * @param {Omit<PassageTracker, "items" | "needs" | "filled" | "shown" | "last" | "ended" | "interval" | "listeners" | "recorded">} base
+ * @param {Omit<PassageTracker, "id" | "items" | "needs" | "filled" | "shown" | "last" | "ended" | "interval" | "listeners" | "recorded" | "hiddenAt" | "lastWall">} base
  * @param {Element[]} items
  */
 function startPassage(base, items) {
   stopReadingTracker();
-  const kept = _stoppedPassage && _stoppedPassage.key === base.key && performance.now() - _stoppedPassage.at < REDRAW_MS
+  const redraw = !!_stoppedPassage && _stoppedPassage.key === base.key && performance.now() - _stoppedPassage.at < REDRAW_MS;
+  const kept = redraw && _stoppedPassage
     ? new Map([..._stoppedPassage.recorded].map(([k, v]) => [k, new Set(v)])) : new Map();
+  // 같은 화면을 곧바로 다시 그리면(동기화로 받은 설정 등) 그 화면을 연 날도 이어받는다. 자정 직전에 연 화면이 자정 뒤에 저절로 다시 그려져도
+  // 그날의 전례독서를 그날 연 화면으로 남는다(ADR-103 설계 §5 「기록하는 날」). 앞 화면이 그날 연 화면이었을 때만 이어받는다. 전날 미리 연 내일의
+  // 화면을 자정 뒤 5초 안에 다시 열면 그날 연 화면이므로 새로 연 날을 쓴다
+  if (redraw && _stoppedPassage?.openedDay && base.info && _stoppedPassage.openedDay === base.info.date) {
+    base = { ...base, info: { ...base.info, openedDay: _stoppedPassage.openedDay } };
+  }
+  // 가려진 채 다시 그린 화면(가려지기 직전에 시작한 동기화가 받은 설정 등)도 가려진 때를 이어받아, 다시 보일 때 화면을 연 날을 다시 본다(reopenedDay)
+  const hiddenAt = redraw && _stoppedPassage?.hiddenAt ? _stoppedPassage.hiddenAt : document.visibilityState !== "visible" ? Date.now() : 0;
   /** @type {PassageTracker} */
   const t = {
-    ...base, items, needs: items.map(visibleNeed), recorded: kept, filled: [], shown: 0, last: performance.now(), ended: false,
+    ...base, id: ++_passageSeq, items, needs: items.map(visibleNeed), recorded: kept, filled: [], shown: 0, last: performance.now(), ended: false, hiddenAt, lastWall: Date.now(),
     interval: null, listeners: new AbortController(),
   };
   for (const target of t.targets.values()) rememberUnitCount(target.bookId, target.chapter, target.n);
   startPassageVisit(t);
   _passage = t;
+  // 가려진 때를 이어받았는데 이미 다시 보이면 보임 이벤트가 더 오지 않는다. 지금 화면을 연 날을 다시 본다
+  if (t.hiddenAt && document.visibilityState === "visible") reopenedDay(t);
   // 셀 장이 없는 탭(대조표가 없는 데이터의 낮기도와 밤기도)도 전례독서 화면이면 잰다. 이번 주 줄의 판정이 같은 측정을 읽는다
   if (!items.length || (!t.targets.size && t.kind !== "lectionary")) return;
   t.interval = setInterval(() => measurePassage(t), TICK_MS);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible") endPassageVisit(t, false);
-    else if (t.ended) startPassageVisit(t);
-    else t.last = performance.now();
+    if (document.visibilityState !== "visible") {
+      t.hiddenAt = Date.now();
+      endPassageVisit(t, false);
+    } else {
+      reopenedDay(t);
+      if (t.ended) startPassageVisit(t);
+      else t.last = performance.now();
+    }
   }, { signal: t.listeners.signal });
-  window.addEventListener("pagehide", () => endPassageVisit(t, false), { signal: t.listeners.signal });
+  window.addEventListener("pagehide", () => {
+    t.hiddenAt = Date.now();
+    endPassageVisit(t, false);
+  }, { signal: t.listeners.signal });
   window.addEventListener("pageshow", () => {
-    if (document.visibilityState === "visible" && t.ended) startPassageVisit(t);
+    if (document.visibilityState !== "visible") return;
+    reopenedDay(t);
+    if (t.ended) startPassageVisit(t);
   }, { signal: t.listeners.signal });
+}
+
+/** How long the app may stay hidden across midnight and still count as the screen opened the day before (ADR-103 설계 §5). */
+const REOPEN_HIDDEN_MS = 30 * 60 * 1000;
+
+/**
+ * 앱이 가려진 동안 날이 바뀌고 30분 넘게 지났다가 다시 보이면, 그 화면을 그날 새로 연 것으로 본다(`openedDay`를 오늘로). 전날 열어 둔 화면을
+ * 다음 날 아침에 마저 읽어도 전날의 기록이 되지 않는다(사용자 결정 「그날의 전례독서를 그날에」). 자정 둘레의 짧은 화면 잠금은 그대로 이어 간다
+ * (ADR-103 설계 §5 「기록하는 날」).
+ * @param {PassageTracker} t
+ */
+function reopenedDay(t) {
+  const hiddenAt = t.hiddenAt;
+  t.hiddenAt = 0;
+  t.lastWall = Date.now();
+  if (!t.info || !hiddenAt || Date.now() - hiddenAt <= REOPEN_HIDDEN_MS) return;
+  /** @param {Date} d */
+  const dayKey = (d) => String(d.getFullYear()).padStart(4, "0") + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" +
+    String(d.getDate()).padStart(2, "0");
+  const today = dayKey(new Date());
+  // 날이 가려진 동안 바뀌었을 때만이다. 자정 전에 연 밤기도를 자정 뒤까지 읽다가 화면이 꺼져 30분 넘게 지나도 그 화면을 연 날은 그대로다
+  if (dayKey(new Date(hiddenAt)) === today) return;
+  if (today !== t.info.openedDay) t.info = { ...t.info, openedDay: today };
 }
 
 /**
@@ -1603,6 +1671,9 @@ function startPassage(base, items) {
 function startLectionaryTracker() {
   stopReadingTracker();
   const info = _lectionaryDrawn;
+  // 한 번 그린 화면의 정보는 한 번만 쓴다. 전례독서 모듈을 받지 못한 실패 화면처럼 lectionary.js가 돌지 않아 비우지 못한 그리기에서
+  // 앞서 그린 탭의 날짜와 탭으로 재지 않게 한다
+  _lectionaryDrawn = null;
   const place = info ? LECTIONARY_PLACES[/** @type {keyof typeof LECTIONARY_PLACES} */ (info.tab)] : undefined;
   if (!info || !place) return;
   /** @type {Map<string, PassageTarget>} */
@@ -1676,7 +1747,7 @@ function stopPassageTracker() {
   if (!t) return;
   _passage = null;
   endPassageVisit(t, true);
-  _stoppedPassage = { key: t.key, recorded: t.recorded, at: performance.now() };
+  _stoppedPassage = { key: t.key, recorded: t.recorded, at: performance.now(), openedDay: t.info?.openedDay ?? null, hiddenAt: t.hiddenAt };
   if (t.interval !== null) clearInterval(t.interval);
   t.interval = null;
   t.listeners.abort();
@@ -1684,13 +1755,14 @@ function stopPassageTracker() {
 
 /**
  * The lectionary visit being measured, for the week line's judgement (ADR-103 설계 §5): the screen's date and tab, and
- * per text line (document order) whether it was read in this visit. null on any other screen.
- * @returns {(LectionaryVisitInfo & { lines: Element[], read: boolean[] }) | null}
+ * per text line (document order) whether it was read in this visit, and the tracker's number (`id`, new for every screen
+ * drawn). null on any other screen.
+ * @returns {(LectionaryVisitInfo & { id: number, lines: Element[], read: boolean[] }) | null}
  */
 function lectionaryVisit() {
   const t = _passage;
   if (!t || t.kind !== "lectionary" || !t.info) return null;
-  return { ...t.info, lines: [...t.items], read: linesRead(t.filled, t.needs) };
+  return { ...t.info, id: t.id, lines: [...t.items], read: linesRead(t.filled, t.needs) };
 }
 
 // ── Window facade ──
