@@ -439,28 +439,44 @@ function _positionFloat() {
 let _dockObserver = null;
 
 /**
+ * The docked player's content height (ADR-106 §3): its head and the rows in its body as they would stand unheld, with its
+ * padding and border. Not the box: in a cell shared with a panel the box is held under it (css/style.css), its body
+ * scrolls, and the box measured would only ever say what the cell already allows.
+ * @returns {number}
+ */
+function _dockContentHeight() {
+  const sheet = _sheetEl();
+  const cs = getComputedStyle(sheet);
+  let h = ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"].reduce((n, k) => n + (parseFloat(cs[/** @type {any} */ (k)]) || 0), 0);
+  for (const child of sheet.children) h += child.id === "audio-sheet-body" ? child.scrollHeight : /** @type {HTMLElement} */ (child).offsetHeight;
+  return Math.ceil(h);
+}
+
+/**
  * The docked player stands in a cell of its side (ADR-106 §1, §3): the root gets `player-docked` and its content height
- * (`--player-dock-h`) while it is open and docked, and the screen moves beside it as for a docked panel. The height is the
- * content's (`scrollHeight`), not the box's: in a low window its cell holds the box under that height (css/style.css), and
- * the box's own height would never grow back. The body is watched too: it changes size where the box does not.
+ * (`--player-dock-h`) while it is open and docked, and the screen moves beside it as for a docked panel. The height is
+ * measured before it docks, so the cell it joins never holds it at nothing, and kept after it leaves (the next docking
+ * starts from it). The head, the body and the body's rows are watched: in a held box only they change size.
  */
 function _syncDock() {
   const root = document.documentElement;
   const docked = !!_overlay?.isOpen && _placeNow() === "dock";
   root.classList.toggle("player-docked", docked);
+  if (docked) root.style.setProperty("--player-dock-h", `${_dockContentHeight()}px`);
   window.appOverlay.setPlayerDocked(docked);
   _paintSide();
   if (docked && !_dockObserver && typeof ResizeObserver === "function") {
+    _dockObserver = new ResizeObserver(() => root.style.setProperty("--player-dock-h", `${_dockContentHeight()}px`));
     const sheet = _sheetEl();
-    // Its borders too: the cell holds its whole box (border-box).
-    _dockObserver = new ResizeObserver(() => root.style.setProperty("--player-dock-h", `${sheet.scrollHeight + sheet.offsetHeight - sheet.clientHeight}px`));
     _dockObserver.observe(sheet);
-    const body = document.getElementById("audio-sheet-body");
-    if (body) _dockObserver.observe(body);
+    for (const id of ["audio-sheet-header", "audio-sheet-body"]) {
+      const el = document.getElementById(id);
+      if (el) _dockObserver.observe(el);
+    }
+    for (const row of document.getElementById("audio-sheet-body")?.children ?? []) _dockObserver.observe(row);
   } else if (!docked && _dockObserver) {
     _dockObserver.disconnect();
     _dockObserver = null;
-    root.style.removeProperty("--player-dock-h");
   }
 }
 
@@ -653,12 +669,11 @@ function _placeMenuRows() {
   const { playerCanLeft } = window.appOverlay;
   const canLeft = playerCanLeft();
   if (_placeNow() === "dock") {
-    // The four cells as a panel's menu has them (ADR-106 §6), and taking it off as the floating bar.
-    /** @type {DOMRect | null} */
-    let from = null;
-    const rows = window.appOverlay.placeMenuRows("player", "플레이어", () => { from = _sheetEl().getBoundingClientRect(); _focusMove(); });
+    // The four cells as a panel's menu has them (ADR-106 §6), and taking it off as the floating bar. The move shows in the
+    // `player-side:change` handler below, as when another panel's menu moves the player.
+    const rows = window.appOverlay.placeMenuRows("player", "플레이어", _focusMove);
     return [
-      ...rows.map((row) => ({ ...row, run: () => { row.run(); if (from) _moveFrom(from); } })),
+      ...rows,
       { label: "패널에서 분리", id: "float", run: () => { _focusMove(); _dockOn(null); announce("플레이어를 패널에서 분리했습니다."); } },
     ];
   }
@@ -975,8 +990,13 @@ window.addEventListener("resize", () => {
 });
 // The docked player's side changed without a press: the window came to hold both sides or no longer does, or the search's
 // book choice, which stands on the right only, opened or closed (overlay.js `notePlayerSide`, ADR-104 §8).
-window.addEventListener("player-side:change", () => {
-  if (_overlay?.isOpen && _placeNow() === "dock") _paintSide();
+// A move from a menu (`detail.animate`, this one's or a panel's that moved the player aside) shows it going from where it
+// stood (ADR-106 §11).
+window.addEventListener("player-side:change", (e) => {
+  if (_overlay?.isOpen && _placeNow() === "dock") {
+    if (/** @type {CustomEvent} */ (e).detail?.animate) _moveFrom(_sheetEl().getBoundingClientRect());
+    else _paintSide();
+  }
   _paintHeadphoneSide();
 });
 // A panel docked or closed on either side (ADR-104), or the columns moved: a moved bar keeps out of the panels and returns

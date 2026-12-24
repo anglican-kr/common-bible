@@ -458,3 +458,50 @@ def test_15_아래_칸_옆에서_연_주석_창은_열의_가로_끝_안이다(b
     assert t["left"] >= app["left"] - 0.5 and t["right"] <= cite["left"] - 8 + 0.5, (t, cite, app)
     assert t["right"] <= _box(page, DRAWER)["left"] - 8 + 0.5, "clear of the top cell too"
     ctx.close()
+
+
+@pytest.mark.parametrize("sides, player_cell, drawer_cell", [
+    ({"bookmarks": "right"}, "top", "bottom"),                       # 6: 쪽만 기억한 둘은 플레이어가 위
+    ({"bookmarks": "left-top", "player": "left"}, "bottom", "top"),  # 7: 위 칸을 기억한 북마크가 위
+])
+def test_16_패널이_선_열에_붙인_플레이어는_내용만큼이다(browser, sides, player_cell, drawer_cell):
+    """⑯ 패널을 먼저 연 열에 플레이어를 붙여도(§15.4의 6, 7) 플레이어는 내용만큼(325.6px)이고 조작부가 다 보인다. 패널이 남은 높이를 쓴다.
+    헤드폰 단추로 숨겼다 다시 보여도(14-4) 같은 높이다."""
+    ctx, page = _player_page(browser, 1920, 1000, sides=sides)
+    _open_list(page)
+    side = "left" if sides.get("player") == "left" else "right"
+    _dock(page, side)
+    page.wait_for_timeout(500)
+    assert _cells(page, SHEET, DRAWER) == [player_cell, drawer_cell]
+    player, drawer = _box(page, SHEET), _box(page, DRAWER)
+    height = player["bottom"] - player["top"]
+    assert abs(height - 325.6) < 2, player
+    assert page.evaluate("(s) => { const e = document.querySelector(s); return e.scrollHeight - e.clientHeight; }", SHEET) <= 1, "nothing scrolled away"
+    if player_cell == "top":
+        assert abs(drawer["top"] - (player["bottom"] + 12)) < 1.5 and abs(drawer["bottom"] - 988) < 1, (player, drawer)
+    else:
+        assert abs(player["bottom"] - 988) < 1 and abs(player["top"] - (drawer["bottom"] + 12)) < 1.5, (player, drawer)
+    page.click("#page-title .title-audio-btn")
+    page.wait_for_selector(SHEET, state="hidden")
+    page.click("#page-title .title-audio-btn")
+    page.wait_for_selector(f"{SHEET}:not([hidden])")
+    page.wait_for_timeout(600)
+    player = _box(page, SHEET)
+    assert abs(player["bottom"] - player["top"] - 325.6) < 2, ("shown again", player)
+    ctx.close()
+
+
+def test_17_왼쪽에_여는_패널은_왼쪽에서_미끄러져_들어온다(browser):
+    """⑰ 1920px, 북마크를 왼쪽에 둔 채 연다: 오른쪽에서 옮겨 오지 않고 왼쪽에서 들어온다(ADR-104 §11, ADR-106 §11)."""
+    ctx = _ctx(browser, 1920, 1000, sides={"bookmarks": "left"})
+    page = _page(ctx)
+    page.click(LIST_BTN)
+    page.wait_for_selector(f"{DRAWER}:not([hidden])")
+    page.wait_for_timeout(30)
+    state = page.evaluate("(s) => { const e = document.querySelector(s); return { instant: e.classList.contains('side-panel-instant'), "
+                          "anims: e.getAnimations().map((a) => a.animationName || 'js'), left: e.getBoundingClientRect().left }; }", DRAWER)
+    assert not state["instant"] and "side-panel-in" in state["anims"], state
+    assert state["left"] < 147.5, ("coming in from the left edge", state)
+    page.wait_for_timeout(500)
+    assert abs(_box(page, DRAWER)["left"] - 147.5) < 1
+    ctx.close()

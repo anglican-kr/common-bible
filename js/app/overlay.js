@@ -544,12 +544,17 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
   /** @type {string | null} */
   let _playerSeen = null;
-  /** `player-side:change` when the docked player's side or cell changes: audio-sheet.js moves it. */
-  function notePlayerSide() {
+  /**
+   * `player-side:change` when the docked player's side or cell changes: audio-sheet.js moves it, from where it stood when
+   * a menu moved it (`animate`).
+   * @param {boolean} [animate]
+   */
+  function notePlayerSide(animate = false) {
     const now = _player.docked ? `${playerSide()} ${_player.cell}` : null;
     if (now === _playerSeen) return;
+    const moved = _playerSeen !== null && now !== null;
     _playerSeen = now;
-    window.dispatchEvent?.(new CustomEvent("player-side:change"));
+    window.dispatchEvent?.(new CustomEvent("player-side:change", { detail: { animate: animate && moved } }));
   }
 
   /** The open panels that stand in a column, first opened first. */
@@ -596,10 +601,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * Carry out an arrangement: remember the new places, close what it closes (without moving focus), and give each panel and
    * the player its side and cell. `grow`: a panel left alone in its column grows to the whole column only once the one
    * that closed has slid out (ADR-106 §11).
-   * @param {DockResult} r @param {{ animate?: boolean, grow?: boolean, opening?: string }} [opts]
+   * @param {DockResult} r @param {{ animate?: boolean, grow?: boolean, opening?: string, moved?: boolean }} [opts]  moved: a
+   *   menu moved them, so a panel whose cell changes goes from where it stood
    * @returns {boolean} false where a dialog over them holds the closes back (nothing done)
    */
-  function applyArrange(r, { animate = false, grow = false, opening } = {}) {
+  function applyArrange(r, { animate = false, grow = false, opening, moved = false } = {}) {
     if (r.close.length) {
       const held = columnEntries().filter((e) => r.close.includes(e.key));
       if (_overlayRegistry.some((e) => e.panel.isConnected && e.controller.isOpen && e.blocking() && !held.includes(e))) {
@@ -619,21 +625,38 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     } finally { _arranging = false; }
     /** @type {(() => void)[]} */
     const later = [];
+    const motion = animate && !reducedMotion();
     for (const it of r.items) {
-      if (it.id === "player") { _player.side = it.side; _player.cell = it.cell; continue; }
+      if (it.id === "player") {
+        const wasCell = _player.cell;
+        const grows = grow && motion && _player.side === it.side && it.cell === "full" && (wasCell === "top" || wasCell === "bottom");
+        if (grows) later.push(() => { _player.cell = it.cell; });
+        else { _player.side = it.side; _player.cell = it.cell; }
+        continue;
+      }
       const entry = _overlayRegistry.find((e) => e.key === it.id && e.controller.isOpen);
       if (!entry) continue;
+      if (it.id === opening) { entry.assign(it.side, it.cell, { quiet: true }); continue; }
       const wasCell = entry.cell();
       const sideChanges = entry.side() !== it.side && !!wasCell;
-      if (grow && !sideChanges && it.cell === "full" && (wasCell === "top" || wasCell === "bottom") && !reducedMotion()) {
+      if (grow && motion && !sideChanges && it.cell === "full" && (wasCell === "top" || wasCell === "bottom")) {
         later.push(() => entry.assign(it.side, it.cell));
         entry.assign(it.side, wasCell, { quiet: true });
         continue;
       }
-      entry.assign(it.side, it.cell, { quiet: it.id === opening });
+      // A cell changed from a menu (the two of a column swapped): it goes from where it stood (ADR-106 §11).
+      const from = moved && motion && !sideChanges && wasCell && wasCell !== it.cell && typeof entry.panel.animate === "function"
+        ? entry.panel.getBoundingClientRect() : null;
+      entry.assign(it.side, it.cell);
       if (sideChanges) entry.relayout?.({ animate });
+      else if (from) {
+        const to = entry.panel.getBoundingClientRect();
+        const { duration, easing } = sideMotion("in");
+        entry.panel.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` }, { transform: "none" }], { duration, easing });
+      }
     }
-    updateDockRoot();
+    // After a move the caller places the columns first, then tells the player (it measures where it goes).
+    if (!moved) updateDockRoot();
     if (later.length) {
       setTimeout(() => {
         if (gen !== _arrangeGen) return;
@@ -666,8 +689,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * `data-dock-split-left` and `-right`, how a column of two shares its height. `panel-side:change` tells the title row to
    * measure its ends again.
    */
-  function updateDockRoot() {
-    notePlayerSide();
+  /** @param {boolean} [animate]  a menu moved things: the player goes from where it stood */
+  function updateDockRoot(animate = false) {
+    notePlayerSide(animate);
     const root = document.documentElement;
     if (!root?.dataset) return;
     const ids = [...new Set(_overlayRegistry.filter((e) => e.dock && e.panel.isConnected).map((e) => /** @type {import("../types.js").SidePanelDock} */ (e.dock).id))]
@@ -677,7 +701,12 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     else delete root.dataset.dockLeft;
     // On a side both buttons share, the one remembered for the top cell is outermost; two remembered by side only, the
     // player's (it stands on top, ADR-106 §2).
-    const rank = (/** @type {string} */ id) => { const pos = parsePlace(sides()[id]).pos; return pos === "top" ? 0 : pos === "bottom" ? 2 : id === "player" ? 1 : 1.5; };
+    // A cell counts only on the side it was remembered on: gathered on the other side, the panel counts as by side only.
+    const rank = (/** @type {string} */ id) => {
+      const { side, pos } = parsePlace(sides()[id]);
+      const at = id === "player" ? playerSide() : sideOf(id);
+      return pos && side === at ? (pos === "top" ? 0 : 2) : id === "player" ? 1 : 1.5;
+    };
     root.dataset.dockFirst = rank("player") <= rank("bookmarks") ? "player" : "bookmarks";
     for (const side of /** @type {DockSide[]} */ (["left", "right"])) {
       const cells = columnEntries().filter((e) => e.side() === side && e.controller.sideMode !== "cover")
@@ -715,9 +744,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     }
     const r = arrangeNow({ type: "move", id: id === "player" ? "player" : /** @type {NonNullable<typeof entry>} */ (entry).key, to: place });
     // The swapped panel's key is its `dock.id` already; the book choice is never swapped (its rows cannot be pressed).
-    applyArrange(r, { animate: true });
+    applyArrange(r, { animate: true, moved: true });
     syncDockedRoot(true);
-    updateDockRoot();
+    updateDockRoot(!reducedMotion());
     return r;
   }
 
@@ -1268,8 +1297,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
           const mine = r.items.find((it) => it.id === key);
           _cell = mine?.cell ?? "full";
           _assignedSide = mine?.side ?? "right";
-          applyArrange(r, { animate: true, opening: key });
+          // Its side before the others are arranged: it comes in from that side, not moved there from the right.
           _side = sideNow();
+          applyArrange(r, { animate: true, opening: key });
           // The split of its column changes with it, also under two columns where the columns are not placed (ADR-106 §3).
           updateDockRoot();
         }
@@ -1878,7 +1908,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       _player.docked = false;
       _player.side = null;
       _player.cell = null;
-      applyArrange(arrangeNow({ type: "close", id: "player" }), { animate });
+      applyArrange(arrangeNow({ type: "close", id: "player" }), { animate, grow: true });
     }
     syncDockedRoot(true);
     updateDockRoot();
