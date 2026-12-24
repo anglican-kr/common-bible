@@ -1393,7 +1393,7 @@ function noteLectionaryDrawn(info) {
 /** @type {PassageTracker | null} */
 let _passage = null;
 let _passageSeq = 0;
-/** @type {{ key: string, recorded: Map<string, Set<number>>, at: number } | null} */
+/** @type {{ key: string, recorded: Map<string, Set<number>>, at: number, openedDay: string | null } | null} */
 let _stoppedPassage = null;
 
 const PASSAGE_LINES = ".verse[data-vkey], .rite-line, .rite-rubric, .lect-collect-text";
@@ -1455,8 +1455,13 @@ function measurePassage(t) {
   t.shown += tickTime(elapsed);
   // 이번 주 줄의 판정(ADR-103 설계 §5)이 같은 측정을 읽는다
   if (t.kind === "lectionary") {
-    judgeOffice(lectionaryVisit());
     window.dispatchEvent(new CustomEvent("reading-measured"));
+    try {
+      judgeOffice(lectionaryVisit());
+    } catch (err) {
+      // 판정이 실패해도 재는 일은 이어 간다
+      console.warn("office judgement failed", err);
+    }
   }
 }
 
@@ -1535,8 +1540,12 @@ function endPassageVisit(t, leaving) {
  */
 function startPassage(base, items) {
   stopReadingTracker();
-  const kept = _stoppedPassage && _stoppedPassage.key === base.key && performance.now() - _stoppedPassage.at < REDRAW_MS
+  const redraw = !!_stoppedPassage && _stoppedPassage.key === base.key && performance.now() - _stoppedPassage.at < REDRAW_MS;
+  const kept = redraw && _stoppedPassage
     ? new Map([..._stoppedPassage.recorded].map(([k, v]) => [k, new Set(v)])) : new Map();
+  // 같은 화면을 곧바로 다시 그리면(동기화로 받은 설정 등) 그 화면을 연 날도 이어받는다. 자정 직전에 연 화면이 자정 뒤에 저절로 다시 그려져도
+  // 그날의 전례독서를 그날 연 화면으로 남는다(ADR-103 설계 §5 「기록하는 날」)
+  if (redraw && _stoppedPassage?.openedDay && base.info) base = { ...base, info: { ...base.info, openedDay: _stoppedPassage.openedDay } };
   /** @type {PassageTracker} */
   const t = {
     ...base, id: ++_passageSeq, items, needs: items.map(visibleNeed), recorded: kept, filled: [], shown: 0, last: performance.now(), ended: false,
@@ -1641,7 +1650,7 @@ function stopPassageTracker() {
   if (!t) return;
   _passage = null;
   endPassageVisit(t, true);
-  _stoppedPassage = { key: t.key, recorded: t.recorded, at: performance.now() };
+  _stoppedPassage = { key: t.key, recorded: t.recorded, at: performance.now(), openedDay: t.info?.openedDay ?? null };
   if (t.interval !== null) clearInterval(t.interval);
   t.interval = null;
   t.listeners.abort();

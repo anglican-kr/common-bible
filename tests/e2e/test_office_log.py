@@ -11,7 +11,7 @@ Covers:
   - 생략할 수 있는 시편과 절은 읽지 않아도 저장한다
   - 예식문의 저녁기도는 그날의 시편과 독서만 읽고 기도문과 송가를 넘겨도 저장한다
   - 어제와 내일의 화면은 끝까지 읽어도 저장하지 않는다
-  - 23시 55분에 연 오늘의 밤기도를 자정 뒤에 끝내면 그날에 저장한다
+  - 23시 55분에 연 오늘의 밤기도를 자정 뒤에 끝내면 그날에 저장한다. 자정 뒤에 같은 화면이 저절로 다시 그려져도 그날이다
   - 성 토요일 낮의 감사성찬례 독서를 다 읽으면 `e`를 저장한다
   - 밤기도와 낮기도는 고른 시편과 성서소구를 읽으면 `c`, `d`를 저장하고, 시므온송가는 넘겨도 된다. 성서소구를 읽지 않으면 저장하지 않는다
   - 「또는」의 칩을 눌러 다시 그려도 앞에서 읽은 독서를 기억해, 새로 고른 시편만 읽으면 저장한다
@@ -248,3 +248,19 @@ def test_받지_못한_장이_있는_탭은_저장하지_않는다(desktop_conte
     assert page.evaluate("() => !!document.querySelector('#app .lect-missing')")
     _read_at(page, 22)
     assert _offices(page) == {}
+
+
+def test_자정_직전에_연_화면이_자정_뒤에_저절로_다시_그려져도_그날에_저장한다(desktop_context):
+    page = desktop_context.new_page()
+    _open(page, "/lectionary/2026-12-24?office=compline", "2026-12-24T23:59:57")
+    page.clock.run_for(4_000)   # 자정을 넘긴다
+    assert page.evaluate("() => new Date().getDate()") == 25
+    # 동기화로 받은 설정처럼 같은 화면을 곧바로 다시 그린다(사용자가 하지 않은 다시 그리기)
+    first = page.evaluate("() => window.readingProgress.lectionaryVisit().id")
+    page.evaluate("() => window.route({ keepNonBlocking: true })")
+    page.wait_for_function("(id) => (window.readingProgress.lectionaryVisit()?.id ?? id) !== id", arg=first)
+    _wait_tracked(page)
+    assert page.evaluate("() => window.readingProgress.lectionaryVisit().openedDay") == "2026-12-24"
+    page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
+    _read_at(page, 22)
+    assert _offices(page) == {"2026-12-24": "c"}

@@ -261,7 +261,7 @@ const _targetsRead = new Map();
 /** 판정을 마친 방문(`lectionaryVisit().id`). 같은 방문에서는 다시 판정하지 않는다. */
 let _judgedVisit = -1;
 
-/** @param {Date} now @returns {string} */
+/** The device's date. Same as lectionary.js `todayKey` (this leaf module imports nothing) — keep them in step. @param {Date} now @returns {string} */
 function _todayKey(now) {
   return String(now.getFullYear()).padStart(4, "0") + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" +
     String(now.getDate()).padStart(2, "0");
