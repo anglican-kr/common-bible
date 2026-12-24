@@ -325,9 +325,9 @@ def test_popover_shows_a_thin_scrollbar_on_a_short_window(browser):
         ctx.close()
 
 
-def test_keyboard_opens_on_first_control_and_focus_is_not_trapped(browser):
-    """키보드로 열면 첫 컨트롤인 「외경을 구약에 포함」 스위치에 포커스가 간다(「시작」 섹션은 ADR-090 §4로 없앴다). 설정 패널은 덮지 않는 패널이라 이름 있는
-    영역이고 포커스를 가두지 않는다. Shift+Tab은 머리의 「닫기」를 거쳐 패널 밖으로 나간다(ADR-097 §9)."""
+def test_keyboard_opens_on_first_control_and_focus_stays_in_the_popover(browser):
+    """키보드로 열면 첫 컨트롤인 「외경을 구약에 포함」 스위치에 포커스가 간다(「시작」 섹션은 ADR-090 §4로 없앴다). 큰 화면의 설정은 프로필 단추
+    아래의 대화 상자라(ADR-092 §3, #1131) 포커스를 가둔다. Shift+Tab은 머리의 「닫기」, ‹를 거쳐 팝오버의 마지막 컨트롤로 돈다."""
     ctx = browser.new_context()
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -342,12 +342,14 @@ def test_keyboard_opens_on_first_control_and_focus_is_not_trapped(browser):
         page.wait_for_selector(".settings-popover:not([hidden])")
         page.locator("#profile-menu").wait_for(state="hidden")   # it fades out on the large layout (ADR-097 §11)
         assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "외경을 구약에 포함"
-        assert page.get_attribute(".settings-popover", "role") == "region"
-        assert page.get_attribute(".settings-popover", "aria-modal") is None
+        assert page.get_attribute(".settings-popover", "role") == "dialog"
+        assert page.get_attribute(".settings-popover", "aria-modal") == "true"
         page.keyboard.press("Shift+Tab")   # 첫 컨트롤에서 뒤로 — 머리의 「닫기」
         assert page.evaluate("() => document.activeElement.matches('.settings-popover .side-panel-close')")
-        page.keyboard.press("Shift+Tab")   # 한 번 더 뒤로 — 패널 밖으로 나간다
-        assert page.evaluate("() => !document.activeElement.closest('.settings-popover')")
+        page.keyboard.press("Shift+Tab")   # 머리의 ‹
+        assert page.evaluate("() => document.activeElement.matches('.settings-popover .settings-popover-back')")
+        page.keyboard.press("Shift+Tab")   # 팝오버의 마지막 컨트롤로 돈다
+        assert page.evaluate("() => !!document.activeElement.closest('.settings-popover')")
         assert page.locator(".settings-popover").is_visible()
     finally:
         ctx.close()

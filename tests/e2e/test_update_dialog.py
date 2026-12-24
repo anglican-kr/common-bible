@@ -160,9 +160,10 @@ def test_update_dialog_waits_until_other_windows_close(browser):
         ctx.close()
 
 
-@pytest.mark.parametrize("panel", ["bookmark", "settings"])
+@pytest.mark.parametrize("panel", ["bookmark"])
 def test_update_dialog_does_not_wait_for_a_panel_that_does_not_cover(browser, panel):
-    """뒤를 막지 않는 오른쪽 패널(북마크, 설정, ADR-097 §5)은 기다리지 않는다. PC의 북마크 패널은 읽는 동안 열려 있어 기다리면 업데이트가
+    """뒤를 막지 않는 오른쪽 패널(북마크, ADR-097 §5)은 기다리지 않는다. 큰 화면의 설정은 2026-12-24부터 프로필 메뉴와 같은 대화 상자라
+    (ADR-092 §3, #1131) 다른 대화 상자처럼 닫힐 때까지 기다린다. PC의 북마크 패널은 읽는 동안 열려 있어 기다리면 업데이트가
     끝없이 밀린다(ADR-075 §2). 창은 바로 뜨고 패널은 열린 채다."""
     ctx, page = _page(browser, "window.__registerGate = new Promise((r) => { window.__openGate = r; });",
                       _responding("2.3.13", 2), answers={"2.3.13.2": NOTES_2_3_13},

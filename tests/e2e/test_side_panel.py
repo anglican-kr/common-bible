@@ -79,6 +79,14 @@ def _open_settings(page):
     page.wait_for_timeout(400)
 
 
+def _open_profile_edit(page):
+    """The profile editor: a right panel (the settings are a popover under the profile button since #1131, ADR-092 §3)."""
+    page.click("#settings-anchor .profile-btn")
+    page.click("#profile-menu .profile-menu-item:has-text('프로필 편집')")
+    page.wait_for_selector(f"{PROFILE}:not([hidden])")
+    page.wait_for_timeout(400)
+
+
 # ── ① 두 열 ──
 
 def test_two_columns_lay_the_screen_beside_the_panel(browser):
@@ -117,8 +125,8 @@ def test_two_columns_lay_the_screen_beside_the_panel(browser):
 
 # ── ② 두 열이 아닌 큰 화면 ──
 
-def test_without_two_columns_the_list_and_settings_float_over_a_usable_screen(browser):
-    """② 폭 1024px: 북마크와 설정은 뒤를 덮지 않는다. 화면은 제자리이고 누를 수 있다."""
+def test_without_two_columns_the_list_floats_over_a_usable_screen(browser):
+    """② 폭 1024px: 북마크는 뒤를 덮지 않는다. 화면은 제자리이고 누를 수 있다. (설정은 오른쪽 패널이 아니다, test_settings_popover.py)"""
     ctx = _ctx(browser, 1024, 768)
     page = ctx.new_page()
     _open_chapter(page)
@@ -130,10 +138,6 @@ def test_without_two_columns_the_list_and_settings_float_over_a_usable_screen(br
     assert page.locator("#bookmark-scrim").is_hidden()
     assert not _inert(page)
     assert _box(page, ".chapter-text")["left"] == before["left"]
-    _open_settings(page)
-    assert _mode(page, SETTINGS) == "float"
-    assert page.get_attribute(SETTINGS, "role") == "region"
-    assert not _inert(page)
     ctx.close()
 
 
@@ -177,15 +181,15 @@ def test_book_filter_covers_without_two_columns_and_keeps_apply(browser):
 
 # ── ③ 한 번에 하나 ──
 
-def test_opening_settings_closes_the_bookmark_panel(browser):
+def test_opening_the_profile_editor_closes_the_bookmark_panel(browser):
     """③ 오른쪽 패널은 한 번에 하나다."""
     ctx = _ctx(browser, 1280, 800)
     page = ctx.new_page()
     _open_chapter(page)
     _open_list(page)
-    _open_settings(page)
+    _open_profile_edit(page)
     page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
-    assert _mode(page, SETTINGS) == "dock"
+    assert _mode(page, PROFILE) == "dock"
     assert page.evaluate("() => document.documentElement.classList.contains('side-docked')")
     ctx.close()
 
@@ -528,21 +532,21 @@ def test_one_escape_closes_the_chapter_picker_above_the_panel_only(browser):
     ctx.close()
 
 
-def test_one_escape_closes_the_profile_menu_above_the_settings_panel_only(browser):
-    """§9: 설정 패널 위에 프로필 메뉴를 열고 Esc를 누르면 메뉴만 닫히고 설정 패널은 남는다."""
+def test_one_escape_closes_the_profile_menu_above_the_profile_editor_only(browser):
+    """§9: 두 열의 프로필 편집 패널 위에 프로필 메뉴를 열고 Esc를 누르면 메뉴만 닫히고 패널은 남는다."""
     ctx = _ctx(browser, 1280, 800)
     page = ctx.new_page()
     _open_chapter(page)
-    _open_settings(page)
+    _open_profile_edit(page)
     page.click("#settings-anchor .profile-btn")
     page.wait_for_selector("#profile-menu:not([hidden])")
     page.keyboard.press("Escape")
     page.wait_for_timeout(300)
     assert page.locator("#profile-menu").is_hidden()
-    assert page.locator(SETTINGS).is_visible()
+    assert page.locator(PROFILE).is_visible()
     page.keyboard.press("Escape")
     page.wait_for_timeout(300)
-    page.locator(SETTINGS).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
+    page.locator(PROFILE).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
     ctx.close()
 
 
@@ -621,18 +625,18 @@ def test_two_columns_move_the_screen_with_the_panel_as_one_motion_both_ways(brow
 
 
 def test_a_closing_panel_takes_no_press_and_gives_focus_back_at_once(browser):
-    """⑩ 닫히는 동안 패널은 누를 수 없고(inert) 포커스는 바로 연 단추로 돌아간다. 다 나가면 숨는다. 덮지 않는 설정 패널(폭 1024px)도 같다."""
+    """⑩ 닫히는 동안 패널은 누를 수 없고(inert) 포커스는 바로 연 단추로 돌아간다. 다 나가면 숨는다. 덮는 프로필 편집 패널(폭 1024px)도 같다."""
     ctx = _ctx(browser, 1024, 768)
     page = ctx.new_page()
     _open_chapter(page)
-    _open_settings(page)
+    _open_profile_edit(page)
     page.keyboard.press("Escape")
     state = page.evaluate("""(s) => { const p = document.querySelector(s); return { shown: p.getClientRects().length > 0, inert: p.inert,
-        pointer: getComputedStyle(p).pointerEvents, focus: document.activeElement.matches('#settings-anchor .profile-btn') }; }""", SETTINGS)
+        pointer: getComputedStyle(p).pointerEvents, focus: document.activeElement.matches('#settings-anchor .profile-btn') }; }""", PROFILE)
     assert state == {"shown": True, "inert": True, "pointer": "none", "focus": True}, state
     page.wait_for_timeout(400)
-    page.locator(SETTINGS).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
-    assert not page.evaluate("(s) => document.querySelector(s).inert", SETTINGS)
+    page.locator(PROFILE).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
+    assert not page.evaluate("(s) => document.querySelector(s).inert", PROFILE)
     ctx.close()
 
 
@@ -651,13 +655,13 @@ def test_reopening_or_swapping_a_panel_while_it_slides_out_never_leaves_it_stuck
     assert state == {"hidden": False, "inert": False, "closing": False}, state
     assert _docked(page)
     assert abs(_box(page, ".chapter-text")["left"] - docked_left) <= 1
-    # The settings take the list's place (one right panel at a time): the screen stays in the left column.
+    # The profile editor takes the list's place (one right panel at a time): the screen stays in the left column.
     page.click("#settings-anchor .profile-btn")
-    page.click("#profile-menu .profile-menu-item:has-text('설정')")
+    page.click("#profile-menu .profile-menu-item:has-text('프로필 편집')")
     assert _anims(page, "main#app") == []
     page.wait_for_timeout(500)
     page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
-    assert page.locator(SETTINGS).is_visible()
+    assert page.locator(PROFILE).is_visible()
     assert _docked(page) and abs(_box(page, ".chapter-text")["left"] - docked_left) <= 1
     ctx.close()
 
@@ -799,8 +803,8 @@ def test_a_screen_that_rewraps_in_two_columns_keeps_the_row_read_at_the_top(brow
     assert top
     width = _box(page, "main#app")["width"]
     page.click("#settings-anchor .profile-btn")
-    page.click("#profile-menu .profile-menu-item:has-text('설정')")
-    page.wait_for_selector(f"{SETTINGS}:not([hidden])")
+    page.click("#profile-menu .profile-menu-item:has-text('프로필 편집')")
+    page.wait_for_selector(f"{PROFILE}:not([hidden])")
     assert _box(page, "main#app")["width"] < width - 100, "the table takes the left column's width"
     page.wait_for_timeout(800)
     assert page.evaluate(_TOP_ROW) == top
@@ -878,14 +882,14 @@ def test_the_rows_under_the_title_row_keep_their_line_across_the_window(browser,
         page.goto(f"{BASE}/{path}")
         page.wait_for_selector(f"{slot} .top-tabs", timeout=20_000)
         page.wait_for_timeout(300)
-        _open_settings(page)
+        _open_profile_edit(page)
         row = _box(page, slot)
         assert abs(row["left"]) <= 0.5 and abs(row["right"] - width) <= 0.5, (path, row)
         assert page.evaluate("(s) => getComputedStyle(document.querySelector(s)).borderBottomWidth", slot) == "1px"
-        assert _box(page, SETTINGS)["top"] >= row["bottom"], "the panel starts under the line"
+        assert _box(page, PROFILE)["top"] >= row["bottom"], "the panel starts under the line"
         assert abs(_box(page, f"{slot} .top-tabs")["left"] - _box(page, "main#app")["left"]) <= 1, "the tabs follow the screen"
         page.keyboard.press("Escape")
-        page.locator(SETTINGS).wait_for(state="hidden")
+        page.locator(PROFILE).wait_for(state="hidden")
     ctx.close()
 
 
@@ -895,9 +899,9 @@ def test_a_screen_too_wide_for_the_bundle_fills_the_room_beside_the_panel(browse
     page = ctx.new_page()
     page.goto(f"{BASE}/")
     page.wait_for_timeout(1500)
-    _open_settings(page)
+    _open_profile_edit(page)
     assert page.evaluate("() => document.documentElement.dataset.twoCol") == "beside"
-    app, panel = _box(page, "main#app"), _box(page, SETTINGS)
+    app, panel = _box(page, "main#app"), _box(page, PROFILE)
     assert abs((1330 - panel["right"]) - 12) <= 1 and abs(panel["left"] - 16 - app["right"]) <= 1, (app, panel)
     ctx.close()
 
@@ -957,14 +961,15 @@ def test_slash_and_question_keys_work_with_the_bookmark_panel_open(browser, widt
     ctx.close()
 
 
-def test_slash_and_question_keys_work_with_the_settings_panel_floating(browser):
-    """⑩ 두 열이 아닌 큰 화면의 설정 패널은 뒤를 덮지 않는다. 열린 채 「/」와 「?」가 검색 창을 연다."""
+def test_slash_does_nothing_while_the_settings_popover_is_open(browser):
+    """⑩ 큰 화면의 설정은 프로필 단추 아래의 대화 상자다(ADR-092 §3, #1131). 프로필 메뉴처럼 열린 동안 「/」는 검색 창으로 가지 않는다."""
     ctx = _ctx(browser, 1024, 768)
     page = ctx.new_page()
     _open_chapter(page)
     _open_settings(page)
-    assert _mode(page, SETTINGS) == "float"
-    _slash_and_question_open_the_field(page)
+    page.keyboard.press("/")
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.activeElement.id") != "search-input"
     assert page.locator(SETTINGS).is_visible()
     ctx.close()
 
