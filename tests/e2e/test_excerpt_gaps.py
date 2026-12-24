@@ -5,12 +5,15 @@
 간격(`.stanza-break`)을 둔다. 장을 넘는 발췌는 다음 장의 글 위에 같은 간격을 둔다(`.lect-gap-before`). 날짜마다 실데이터에서 보는 것은
 다음과 같다(2026-12-24 확인).
 
-  2026-12-23 제1독서 말라 3:1-4, 23-24(줄글): 23절 앞에 단락 간격. 4절 끝 「”」와 23절 앞 「“」(덧붙인 따옴표)는 그대로
+  2026-12-23 제1독서 말라 3:1-4, 23-24(줄글): 23절 앞에 단락 간격. 4절 끝 「”」와 23절 앞 「“」(덧붙인 따옴표)는 그대로. 예식문(`?rite=1`)도 같다
   2026-12-01 시편 72:1-4, 18-19(전례시편, 운문): 18절 앞에 연 간격
   2026-12-13 제1독서 이사 61:1-4, 8-11(운문): 8절 앞에 연 간격
   2026-12-27 아침기도 제1독서 이사 62:6-7, 10-12(운문): 10절 앞에 연 간격. 성무일과 탭도 같다
   2027-05-13 제1독서 사도 22:30, 23:6-11(줄글, 장을 넘는다): 23장의 글 위에 단락 간격
   2027-05-16 시편 104:24-34, 35하(반절): 35상을 버리므로 35하 앞에 연 간격
+  2027-06-18 제1독서 2고린 11:18, 21하-30(줄글, 반절): 21하 앞에 단락 간격
+  2026-12-14 제1독서 민수 24:2-7, 15-17: 운문 뒤의 줄글(15절) 앞에 단락 간격
+  2027-09-25 제1독서 즈가 2:5-9, 14-15: 줄글 뒤의 운문(14절) 앞의 단락 간격을 연 간격으로 바꾼다
   2027-05-16 복음 요한 15:26-27, 16:4하-15(장을 넘고 반절): 16장의 글 위에 단락 간격
   2027-12-08 저녁기도 서신 묵시 1:17-2:7: 1장 끝에서 2장 1절로 이어지므로 간격이 없다
 
@@ -78,6 +81,12 @@ def test_prose_gap_starts_a_paragraph(page):
     assert drop > 8
 
 
+def test_rite_form_breaks_the_same(page):
+    """감사성찬례 예식문 안의 독서(`bare`)도 같은 함수로 그려 23절 앞에서 단락이 나뉜다."""
+    _open(page, "lectionary/2026-12-23?rite=1")
+    assert page.evaluate(_BREAKS, "first") == ["3:23=paragraph"]
+
+
 @pytest.mark.parametrize("path, slot, expected", [
     ("lectionary/2026-12-01", "psalm", ["72:18=stanza"]),
     ("lectionary/2026-12-13", "first", ["61:8=stanza"]),
@@ -93,6 +102,18 @@ def test_half_verse_gap_starts_a_stanza(page):
     """시편 104:24-34, 35하는 35상을 버리므로 35하 앞이 건너뛴 자리다. 복사 출처가 「34, 35하」로 나누는 자리와 같다."""
     _open(page, "lectionary/2027-05-16")
     assert page.evaluate(_BREAKS, "psalm") == ["104:35=stanza"]
+
+
+@pytest.mark.parametrize("path, slot, expected", [
+    ("lectionary/2027-06-18", "first", ["11:21=paragraph", "11:30=paragraph"]),   # 30절은 데이터의 ¶ 단락
+    ("lectionary/2026-12-14", "first", ["24:3=paragraph", "24:15=paragraph", "24:15=paragraph"]),   # 3절과 15절 둘째 줄은 줄글에서 운문으로 바뀌는 자리
+    ("lectionary/2027-09-25", "first", ["2:14=stanza"]),
+], ids=["2cor-11-half", "num-24-poetry-to-prose", "zech-2-prose-to-poetry"])
+def test_gap_between_prose_and_poetry(page, path, slot, expected):
+    """줄글의 반절(2고린 11:21하), 운문 뒤의 줄글(민수 24:15), 줄글 뒤의 운문(즈가 2:14)도 같다. 줄글에서 운문으로 바뀌는 자리에 원래 있던
+    단락 간격은 연 간격으로 바뀌고 겹치지 않는다."""
+    _open(page, path)
+    assert page.evaluate(_BREAKS, slot) == expected
 
 
 @pytest.mark.parametrize("path, slot, expected", [
