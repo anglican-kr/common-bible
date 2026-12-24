@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: fix/sunset-fail-modal-1105
+pr: 1115
 title: "fix: 「해 질 때 저녁기도」에서 위치를 받지 못하면 알림 창으로 알리기"
 ---
 
