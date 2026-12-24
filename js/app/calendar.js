@@ -2207,13 +2207,14 @@ function saveTopMonth(list) {
 
 // ── 월간 표의 미리 보기(ADR-093 §3) ──
 // 마우스를 칸에 올리고 잠깐 두거나 키보드로 칸에 초점을 두면, 칸 옆에 그날의 목록 줄을 작은 창으로 보인다. 창은 하나를 만들어 두고 다시 쓴다.
-// 마우스를 칸에서 창으로 옮겨도 닫히지 않고, 칸과 창을 모두 벗어나거나 초점이 떠나거나 Esc를 누르면 닫힌다(WCAG 1.4.13). 손가락으로는 열지 않는다.
+// 창은 마우스를 받지 않는다(CSS `pointer-events: none`, #1129). 창이 덮은 옆 칸에도 마우스가 닿아, 옆 칸으로 옮기면 그 칸의 창으로 바뀌고 누르면 그날로 간다.
+// 마우스가 칸을 벗어나거나 초점이 떠나거나 Esc를 누르면 닫힌다. 손가락으로는 열지 않는다.
 
 /** 마우스를 올린 뒤 창을 열기까지(ms). 칸 위를 지나가기만 하면 열지 않는다. */
 const PEEK_OPEN_MS = 300;
-/** 마우스가 칸이나 창을 벗어난 뒤 닫기까지(ms). 칸에서 창으로 옮겨 가는 동안 닫히지 않게 한다. */
+/** 마우스가 칸을 벗어난 뒤 닫기까지, 창이 열린 동안 다른 칸으로 옮긴 뒤 바꾸기까지(ms). 칸 사이의 틈을 지나는 동안 창이 깜박이지 않게 한다. */
 const PEEK_CLOSE_MS = 150;
-/** 창과 화면 가장자리, 요일 머리 사이(px). 창은 칸에 붙여 두어 마우스가 칸에서 바로 창으로 들어간다(WCAG 1.4.13). */
+/** 창과 화면 가장자리, 요일 머리 사이(px). */
 const PEEK_GAP_PX = 8;
 
 /**
@@ -2240,7 +2241,7 @@ function attachPeek(list, signal) {
     const box = peek.getBoundingClientRect();
     const vw = document.documentElement.clientWidth;
     const top = barBottom() + weekHeadHeight(root);
-    // 칸에 붙인다. 띄우면 그 틈이 이웃 칸 위라 마우스가 창으로 가는 길에 이웃 칸의 창으로 바뀐다
+    // 칸에 붙인다. 어느 칸의 창인지 보이게 한다
     let left = cell.right - 1;
     if (left + box.width > vw - PEEK_GAP_PX) left = cell.left + 1 - box.width;
     left = Math.max(PEEK_GAP_PX, left);
@@ -2285,7 +2286,7 @@ function attachPeek(list, signal) {
     clearTimeout(closeTimer);
     if (cell === shownFor) return;
     clearTimeout(openTimer);
-    // 창이 열린 동안 다른 칸으로 옮기면 잠깐 기다린다. 그사이 마우스가 창에 들어가면 바꾸지 않는다
+    // 창이 열린 동안 다른 칸으로 옮기면 잠깐 기다렸다가 바꾼다
     openTimer = window.setTimeout(() => show(cell), shownFor ? PEEK_CLOSE_MS : PEEK_OPEN_MS);
   }, { signal });
   root.addEventListener("pointerout", (e) => {
@@ -2293,22 +2294,12 @@ function attachPeek(list, signal) {
     const to = e.relatedTarget instanceof Element ? e.relatedTarget : null;
     const from = cellOf(e.target);
     if (from && from === dismissed && !(to && from.contains(to))) dismissed = null;
-    // 칸에서 창으로, 창에서 칸으로 옮기는 동안은 닫지 않는다
-    if (to && (peek.contains(to) || (shownFor && shownFor.contains(to)))) return;
+    // 칸 안에서 옮기는 동안은 닫지 않는다
+    if (to && shownFor && shownFor.contains(to)) return;
     clearTimeout(openTimer);
     if (!shownFor || shownFor.contains(document.activeElement)) return;
     clearTimeout(closeTimer);
     closeTimer = window.setTimeout(hide, PEEK_CLOSE_MS);
-  }, { signal });
-  peek.addEventListener("pointerover", () => {
-    clearTimeout(closeTimer);
-    clearTimeout(openTimer);
-  }, { signal });
-  // 창을 누르면 칸과 같이 그날의 전례독서로 간다
-  peek.addEventListener("click", () => {
-    const href = shownFor?.getAttribute("href");
-    hide();
-    if (href) window.navigate(href);
   }, { signal });
   root.addEventListener("focusin", (e) => {
     const cell = cellOf(e.target);
@@ -2320,7 +2311,7 @@ function attachPeek(list, signal) {
   root.addEventListener("focusout", (e) => {
     const cell = cellOf(e.target);
     if (cell === dismissed) dismissed = null;
-    if (cell && cell === shownFor && !(e.relatedTarget instanceof Element && peek.contains(e.relatedTarget))) hide();
+    if (cell && cell === shownFor) hide();
   }, { signal });
   // Esc는 창만 닫고 초점과 마우스는 그 자리에 둔다(WCAG 1.4.13). 앱 전체의 Esc 처리(app.js)보다 먼저 받는다
   document.addEventListener("keydown", (e) => {
