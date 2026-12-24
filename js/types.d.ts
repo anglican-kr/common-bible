@@ -2276,7 +2276,7 @@ export type ReadingProgressFacade = {
   leadingCount: (flags: ReadonlyArray<boolean>) => number;
   unitsRead: (read: ReadonlyArray<boolean>, unitOf: ReadonlyArray<number>, n: number) => boolean[];
   startReadingTracker: (bookId: string, chapter: number, verses?: ReadonlyArray<BibleVerse>) => void;
-  /** Saves a stopped read that waits to be saved, then stops measuring. */
+  /** Ends the visit (saves the stopped read, this device's extra reads and a read log entry), then stops measuring. */
   stopReadingTracker: () => void;
   /** The chapter's audio was heard to the end: counts it unless this visit already did or another screen is tracked. */
   chapterHeard: (bookId: string, chapter: number, heardSec?: number) => boolean;

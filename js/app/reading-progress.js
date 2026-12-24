@@ -253,7 +253,7 @@ function validPartial(reading, bookId, chapter, n) {
   const { r, n: seen, v, d, u } = p;
   if (!isCountValue(r) || !isCountValue(seen) || !isCountValue(v) || seen < 1 || v < 1) return null;
   const units = n === undefined ? resolveUnitCount(reading, bookId, chapter) : n;
-  const known = Number.isSafeInteger(units) && units >= 1;
+  const known = Number.isSafeInteger(units) && units >= 1 && units <= UNIT_MAX_N;
   if (r !== roundOf(reading, bookId, chapter, known ? units : 0)) return null;
   /** @type {ReadingPartial} */
   const out = { r, n: seen, v };
@@ -286,10 +286,20 @@ function readingPlace(reading, book) {
   for (let c = 1; c <= n; c++) {
     const k = chapterCount(reading, book.id, c);
     if (!chapter && k === rounds) chapter = c;
-    if (k >= 1 || validPartial(reading, book.id, c)) started = true;
+    if (k >= 1 || validPartial(reading, book.id, c) || hasUnitEntry(reading, book.id, c)) started = true;
   }
   const partial = validPartial(reading, book.id, chapter);
   return { chapter, verse: partial ? partial.v : null, rounds, started };
+}
+
+/**
+ * Whether any device has a well-formed `verses` value for the chapter: units of it were read beyond the chapter count, so
+ * reading of the book has started (a chapter read only in its middle has no count and no stopped read).
+ * @param {ReadingRecord} reading @param {string} bookId @param {number} chapter
+ * @returns {boolean}
+ */
+function hasUnitEntry(reading, bookId, chapter) {
+  return readingDevices(reading).some((dev) => deviceUnitEntry(reading, dev, bookId, chapter) !== null);
 }
 
 /**
@@ -503,7 +513,7 @@ function formatUnitRanges(units) {
  */
 function setPartial(reading, bookId, chapter, n, v, d, u, units) {
   const book = ownChild(ownChild(reading, "partial"), bookId);
-  const known = Number.isSafeInteger(units) && /** @type {number} */ (units) >= 1;
+  const known = Number.isSafeInteger(units) && /** @type {number} */ (units) >= 1 && /** @type {number} */ (units) <= UNIT_MAX_N;
   const r = roundOf(reading, bookId, chapter, known ? /** @type {number} */ (units) : resolveUnitCount(reading, bookId, chapter));
   /** @type {ReadingPartial} */
   const value = { r, n, v };
@@ -842,6 +852,7 @@ const PARTIAL_SAVE_DELAY_MS = 500;
  * @property {number[]} filled  syllable-ms each line was given in this visit (allotReading)
  * @property {boolean[]} unitsAtStart  per unit, read when the visit started: the stopped read's lines, or written by an
  *   earlier visit while the chapter stayed open (`recorded`)
+ * @property {boolean[]} fromPartial  per unit, read when the visit started because the stopped read's lines are
  * @property {boolean[]} recorded  per unit, written by a visit that ended while the chapter stayed open (ADR-078 §2)
  * @property {number[]} recordedExtra  units such visits added to this device's extra reads
  * @property {number} shown  ms the app was visible in this visit; nothing is recorded before VISIT_MIN_MS
@@ -858,6 +869,29 @@ const PARTIAL_SAVE_DELAY_MS = 500;
 
 /** @type {ChapterTracker | null} */
 let _tracker = null;
+/** The tracker stopped last and when: a tracker started again on the same chapter soon after (a redraw) keeps what its
+ * visits wrote. */
+/** @type {ChapterTracker | null} */
+let _stopped = null;
+let _stoppedAt = 0;
+/** A redraw starts the new tracker within this time of stopping the old one (the route loads the chapter in between). */
+const REDRAW_MS = 5000;
+
+/**
+ * What a new tracker of a chapter starts with from the visits already written: those of the tracker stopped last when it
+ * was on the same chapter with the same units and stopped less than REDRAW_MS ago, so a redraw (a synced setting redraws
+ * the chapter, ADR-041 §8) does not count the same screen again; none otherwise (leaving the chapter and opening it again
+ * is a new reading).
+ * @param {string} bookId @param {number} chapter @param {number} units
+ * @returns {{ recorded: boolean[], recordedExtra: number[] }}
+ */
+function carried(bookId, chapter, units) {
+  const s = _stopped;
+  if (s && s.bookId === bookId && s.chapter === chapter && s.units === units && performance.now() - _stoppedAt < REDRAW_MS) {
+    return { recorded: [...s.recorded], recordedExtra: [...s.recordedExtra] };
+  }
+  return { recorded: new Array(units).fill(false), recordedExtra: [] };
+}
 
 /**
  * Start a visit (ADR-078 §2): a stopped read of this round has its first n lines read already; the rest are measured
@@ -871,7 +905,8 @@ function startVisit(t) {
   const read = linesRead(t.filled, t.needs);
   // 앱을 오가며 방문이 새로 시작되어도, 장을 열어 둔 동안 앞의 방문이 적은 단위는 다시 세지 않는다. 그 화면에 다시 10초쯤 머물면
   // 위에서부터 나눠 주는 몫으로 같은 줄이 또 다 읽혀, 한 번 읽은 단위가 앱을 오갈 때마다 늘었다(PR 전 리뷰 2026-12-24)
-  t.unitsAtStart = unitsRead(read, t.unitOf, t.units).map((done, i) => done || Boolean(t.recorded[i]));
+  t.fromPartial = unitsRead(read, t.unitOf, t.units);
+  t.unitsAtStart = t.fromPartial.map((done, i) => done || Boolean(t.recorded[i]));
   t.prefix = leadingCount(read);
   t.shown = 0;
   t.added = 0;
@@ -1073,7 +1108,9 @@ function countVisit(t, heardSec = null) {
   }
   addChapterRead(reading, store.getDeviceId(), t.bookId, t.chapter);
   const all = Array.from({ length: t.units }, (_, i) => i);
-  const fresh = heardSec === null ? all.filter((i) => !t.unitsAtStart[i]) : all;
+  // 화면으로 다 읽은 장은 이 방문에서 모든 줄을 읽었다. 멈춘 기록이 이미 읽은 것으로 둔 줄의 단위만 빼고, 앞의 방문이 적은 단위도
+  // 다시 읽었으므로 넣는다
+  const fresh = heardSec === null ? all.filter((i) => !t.fromPartial[i]) : all;
   const took = heardSec ?? wholeSeconds(t.shown);
   const entry = addReadLog(reading, t.bookId, t.chapter, Math.floor(Date.now() / 1000), took, heardSec === null ? 0 : 1,
     formatUnitRanges(fresh), t.units);
@@ -1136,12 +1173,13 @@ function startReadingTracker(bookId, chapter, verses) {
   const unitIndex = new Map(units ? verseInstanceKeys(/** @type {any} */ (verses)).map((key, i) => [key, i]) : []);
   const unitOf = items.map((el) => {
     const vkey = el.getAttribute("data-vkey") ?? "";
-    return unitIndex.get(vkey.slice(0, vkey.indexOf("/"))) ?? -1;
+    const slash = vkey.indexOf("/");
+    return slash < 0 ? -1 : unitIndex.get(vkey.slice(0, slash)) ?? -1;
   });
   /** @type {ChapterTracker} */
   const t = {
     bookId, chapter, items, needs: items.map((el) => lineNeed(el.textContent ?? "")), unitOf, units, filled: [],
-    unitsAtStart: [], recorded: new Array(units).fill(false), recordedExtra: [], shown: 0, added: 0, prefix: 0, last: performance.now(), counted: false, ended: false,
+    unitsAtStart: [], fromPartial: [], ...carried(bookId, chapter, units), shown: 0, added: 0, prefix: 0, last: performance.now(), counted: false, ended: false,
     pendingSave: false, interval: null, saveTimer: null, listeners: new AbortController(),
   };
   startVisit(t);
@@ -1155,6 +1193,10 @@ function startReadingTracker(bookId, chapter, verses) {
     else t.last = performance.now();
   }, { signal: t.listeners.signal });
   window.addEventListener("pagehide", () => endVisit(t), { signal: t.listeners.signal });
+  // 뒤로-앞으로 캐시에서 되살린 페이지는 보이는 채로 돌아와 visibilitychange가 오지 않을 수 있다. 그때도 새 방문을 시작한다
+  window.addEventListener("pageshow", () => {
+    if (document.visibilityState === "visible" && t.ended && !t.counted) startVisit(t);
+  }, { signal: t.listeners.signal });
 }
 
 /**
@@ -1166,6 +1208,8 @@ function stopReadingTracker() {
   if (!t) return;
   _tracker = null;
   endVisit(t);
+  _stopped = t;
+  _stoppedAt = performance.now();
   if (t.interval !== null) clearInterval(t.interval);
   t.interval = null;
   t.listeners.abort();

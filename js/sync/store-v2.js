@@ -625,8 +625,10 @@ function saveProfileEntry(key, value) {
 // reading = { counts[device][bookId][i] (times chapter i+1 was read), partial[bookId][chapter] = { r, n, v, d?, u? }
 // (a stopped read: round r, n verses seen, verse v, d seconds spent so far, u units read from the start), verses (units
 // read beyond the chapter count, below), cheered (times the whole-Bible read was
-// celebrated), log (one entry per counted read: [t, bookId, chapter, d] or [t, bookId, chapter, d, 1] for a read
-// counted by audio; t is the UTC time in seconds, d the seconds it took) } (설계 §2, ADR-069 §2).
+// celebrated), log (one entry per read: [t, bookId, chapter, d, place, units, n] since ADR-078 stage 2 — place 0 the chapter
+// screen, 1 audio, units the unit numbers newly read, n the chapter's units — and before it [t, bookId, chapter, d] or
+// [t, bookId, chapter, d, 1] for a chapter counted by audio; t is the UTC time in seconds, d the seconds it took) }
+// (설계 §2, ADR-069 §2, ADR-078 §4).
 // The merge never lowers a count and never drops a log entry: a read made on any device stays. Every value is read as it would be from a
 // damaged file — own keys only, anything that is not a safe non-negative integer counts as 0 — since the document
 // arrives from Drive and an import.

@@ -122,6 +122,12 @@ test("읽던 위치의 절은 그 장의 멈춘 기록이 이번 회차의 것�
   assert.deepEqual(plain(readingPlace(r3, gen)), { chapter: 3, verse: 7, rounds: 0, started: true });
 });
 
+test("장의 가운데만 읽은 기록(verses)만 있어도 읽기 시작한 것이다", () => {
+  assert.equal(readingPlace({ verses: { A: { gen: { 2: [31, 0, 20, 25, 1] } } } }, gen).started, true);
+  assert.equal(readingPlace({ verses: { A: { gen: { 2: [31, 0, 25, 20, 1] } } } }, gen).started, false, "어긋난 값은 기록이 아니다");
+  assert.equal(readingPlace({ verses: { A: { gen: { 9: [31, 0, 20, 25, 1] } } } }, gen).started, false, "책의 장 밖");
+});
+
 test("멈춘 기록만 있어도 읽기 시작한 것이고, 책의 장 밖의 기록은 세지 않는다", () => {
   assert.equal(readingPlace({ partial: { gen: { 2: { r: 0, n: 3, v: 2 } } } }, gen).started, true);
   assert.equal(readingPlace({ partial: { gen: { 9: { r: 0, n: 3, v: 2 } } } }, gen).started, false);

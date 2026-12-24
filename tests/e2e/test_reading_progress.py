@@ -450,6 +450,35 @@ def test_앱을_오가도_장을_열어_둔_동안_적은_단위는_다시_세�
     assert len(_read_log(page)) == 1
 
 
+def test_같은_장을_다시_그려도_적은_단위는_다시_세지_않는다(desktop_context):
+    """받은 설정으로 같은 장을 다시 그리면(ADR-041 §8) 추적기가 새로 시작한다. 장을 떠나지 않았으므로 앞의 방문이 적은 단위는 다시 세지
+    않는다(코드 리뷰 2026-12-24)."""
+    verses = _verses("matt-5")
+    page = desktop_context.new_page()
+    _open(page, "/matt/5")
+    page.evaluate(ITEM_TO_TOP, page.evaluate(LINE_UNITS, verses).index(20))
+    page.clock.run_for(12_000)
+    page.evaluate("() => route({ keepNonBlocking: true })")   # 동기화가 받은 설정으로 같은 주소를 다시 그린다
+    page.wait_for_selector("#app .verse[data-vkey]")
+    device = page.evaluate("() => window.syncStoreV2.getDeviceId()")
+    first = _reading(page)["verses"][device]["matt"]["5"]
+    page.evaluate(ITEM_TO_TOP, page.evaluate(LINE_UNITS, verses).index(20))
+    page.clock.run_for(12_000)
+    _go(page, "/matt/6")
+    assert _reading(page)["verses"][device]["matt"]["5"] == first
+    assert len(_read_log(page)) == 1
+
+
+def test_뒤로_앞으로_캐시에서_되살린_페이지도_다시_잰다(desktop_context):
+    """페이지를 떠나면(`pagehide`) 방문이 끝난다. 뒤로-앞으로 캐시에서 보이는 채로 되살아나면(`pageshow`) visibilitychange가 없어도 새
+    방문을 시작해 그 장을 다시 잰다(코드 리뷰 2026-12-24)."""
+    page = desktop_context.new_page()
+    _open(page, "/ps/117")
+    page.evaluate("() => { window.dispatchEvent(new Event('pagehide')); window.dispatchEvent(new Event('pageshow')); }")
+    page.clock.run_for(3_000)
+    assert _count(page, "ps", 117) == 1
+
+
 def test_멈춘_기록과_더_읽은_횟수로_장을_다_읽으면_장_횟수로_올린다(desktop_context):
     """창세기 1장의 뒷부분을 먼저 읽고(이 기기의 더 읽은 횟수), 다시 열어 처음부터 그 앞까지 읽고 떠나면 장을 다 읽은 것이다. 멈춘
     기록이 맡을 앞부분도 더 읽은 횟수에 넣어 이 기기의 장 횟수를 1 올리고 멈춘 기록과 더 읽은 횟수를 지운다. 그래야 옛 버전에서도 다
