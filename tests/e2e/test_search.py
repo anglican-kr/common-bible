@@ -2977,9 +2977,9 @@ def test_slash_and_question_keys_open_the_search_field(desktop_context):
 
 
 def _set_key_shortcuts(page, on: bool):
-    """큰 화면의 설정 패널에서 「‘/’와 ‘?’로 검색, 스페이스 재생」 스위치를 켜거나 끄고 패널을 닫는다."""
+    """큰 화면의 설정 패널에서 「키보드 단축키」 스위치를 켜거나 끄고 패널을 닫는다."""
     popover = open_settings(page)
-    switch = popover.get_by_role("switch", name="‘/’와 ‘?’로 검색, 스페이스 재생")
+    switch = popover.get_by_role("switch", name="키보드 단축키")
     if switch.is_checked() is not on:
         switch.click()
     assert switch.is_checked() is on
@@ -2988,7 +2988,7 @@ def _set_key_shortcuts(page, on: bool):
 
 
 def test_key_shortcuts_switch_turns_off_slash_and_question_keys(desktop_context):
-    """설정 「‘/’와 ‘?’로 검색, 스페이스 재생」를 끄면 「/」와 「?」가 동작하지 않고, 검색 창의 「/」 표시와 검색 방법의 「?」 표시를 숨긴다. 「Enter」, 「Esc」
+    """설정 「키보드 단축키」를 끄면 「/」와 「?」가 동작하지 않고, 검색 창의 「/」 표시와 검색 방법의 「?」 표시를 숨긴다. 「Enter」, 「Esc」
     표시와 Esc, 화살표 키는 그대로다. 다시 켜면 돌아온다. 값은 이 기기에만 저장한다(ADR-091 §8, WCAG 2.1.4)."""
     page = desktop_context.new_page()
     page.goto(f"{BASE_URL}/gen/1")
@@ -3033,7 +3033,7 @@ def test_key_shortcuts_switch_turns_off_slash_and_question_keys(desktop_context)
 
 
 def test_key_shortcuts_off_hides_the_inpage_slash_hint(mobile_context):
-    """휴대폰의 위쪽 입력창도 「‘/’와 ‘?’로 검색, 스페이스 재생」를 끄면 「/」 표시를 숨긴다(ADR-091 §8)."""
+    """휴대폰의 위쪽 입력창도 「키보드 단축키」를 끄면 「/」 표시를 숨긴다(ADR-091 §8)."""
     page = mobile_context.new_page()
     page.goto(f"{BASE_URL}/settings")
     page.wait_for_selector(".settings-view .settings-section", timeout=20_000)
@@ -3042,7 +3042,7 @@ def test_key_shortcuts_off_hides_the_inpage_slash_hint(mobile_context):
     page.wait_for_selector("#search-inpage-bar .search-key-hint", state="attached", timeout=10_000)
     assert page.evaluate(hint) != "none"
     page.evaluate("window.navigate('/settings')")
-    page.locator(".settings-view").get_by_role("switch", name="‘/’와 ‘?’로 검색, 스페이스 재생").click()
+    page.locator(".settings-view").get_by_role("switch", name="키보드 단축키").click()
     page.evaluate("window.navigate('/search')")
     page.wait_for_selector("#search-inpage-bar .search-key-hint", state="attached", timeout=10_000)
     assert page.evaluate(hint) == "none"
@@ -3060,8 +3060,8 @@ def _key_list_landing(page, root_sel):
 
 
 def test_search_guide_line_opens_the_key_list_in_settings(desktop_context):
-    """큰 화면에서 「?」로 연 검색 방법의 끝에 「키보드 단축키 목록」 줄이 있다(#1122, PM의 기본값). 누르면 설정 패널이 열리고 「‘/’와 ‘?’로
-    검색, 스페이스 재생」의 ⓘ 목록이 펼쳐지며, 포커스는 그 ⓘ에 있고 그 줄이 패널의 위쪽에 보인다. 패널을 닫으면 포커스는 검색 창으로
+    """큰 화면에서 「?」로 연 검색 방법의 끝에 「키보드 단축키 목록」 줄이 있다(#1122, PM의 기본값). 누르면 설정 패널이 열리고 「키보드
+    단축키」의 ⓘ 목록이 펼쳐지며, 포커스는 그 ⓘ에 있고 그 줄이 패널의 위쪽에 보인다. 패널을 닫으면 포커스는 검색 창으로
     돌아간다. 최근 검색이 없어 예시를 바로 보이는 패널에도 같은 줄이 있다."""
     page = desktop_context.new_page()
     page.goto(f"{BASE_URL}/gen/1")

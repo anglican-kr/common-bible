@@ -3268,7 +3268,7 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
 /* ── Settings toggle switch ── */
 
 /* The <label> wraps the text and the switch, so the whole row is the tap target. When the name wraps to two lines at
-   320px (「외경을 구약에 포함」, 「‘/’와 ‘?’로 검색, 스페이스 재생」), the switch stays at the right, in the middle of the
+   320px (「외경을 구약에 포함」), the switch stays at the right, in the middle of the
    lines, as in the grid rows below (#1048). */
 .settings-toggle-label {
   display: flex;
@@ -3429,19 +3429,7 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   grid-column: 1 / -1;
   line-height: var(--leading-normal);
 }
-/* 「‘/’와 ‘?’로 검색, 스페이스 재생」(#1122): 마지막 낱말과 ⓘ가 함께 줄을 바꾼다. 이름이 두 줄이면 ⓘ가 아랫줄에 있고, ⓘ는 그 줄의
-   가운데보다 1px 남짓 아래라(`vertical-align: middle`) 줄의 여백(8px)만으로는 ⓘ의 누르는 영역이 줄 아래로 나간다. 아래 여백을 1px 더한다.
-   한 줄이면 줄의 최소 높이(52px)가 정하므로 높이는 그대로다 */
-.settings-label-tail { white-space: nowrap; }
-.key-shortcuts-row { padding-bottom: calc(var(--space-2) + 1px); }
-/* 아랫줄의 ⓘ에 다른 ⓘ처럼 44px 영역(제 줄의 위아래로 8px씩)을 두면 윗줄 글자의 아래쪽을 3-6px 덮는다. 이 줄의 ⓘ 영역은 제 줄의 위 끝에서
-   줄의 아래 여백까지다(ADR-041 §7: 영역은 라벨의 글자에 닿기 전에 멈춘다). 한 줄일 때도 같다 */
-.key-shortcuts-row .settings-drive-info-btn::after {
-  top: calc(50% - var(--leading-relaxed) * 0.5em);
-  height: min(var(--touch-target), calc(var(--leading-relaxed) * 1em + var(--space-2)));
-  transform: none;
-}
-/* 「‘/’와 ‘?’로 검색, 스페이스 재생」의 ⓘ 목록(#1122): 스위치로 끄는 키와 늘 동작하는 키의 두 목록. 키는 검색 창의 키 표시와 같은 모양이다 */
+/* 「키보드 단축키」의 ⓘ 목록(#1122): 스위치로 끄는 키와 늘 동작하는 키의 두 목록. 키는 검색 창의 키 표시와 같은 모양이다 */
 .key-list-head {
   margin: var(--space-3) 0 var(--space-1);
   font-size: var(--font-xs);
@@ -4131,7 +4119,7 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   .search-kbd,
   .search-keys { display: none; }
 }
-/* 설정 「‘/’와 ‘?’로 검색, 스페이스 재생」을 끄면 글자 키 하나로 된 단축키의 표시(「/」, 「?」)를 숨긴다(ADR-091 §8). 「Enter」, 「Esc」, 「↑↓」는 그대로다 */
+/* 설정 「키보드 단축키」를 끄면 글자 키 하나로 된 단축키의 표시(「/」, 「?」)를 숨긴다(ADR-091 §8). 「Enter」, 「Esc」, 「↑↓」는 그대로다 */
 .key-shortcuts-off .key-shortcut-hint { display: none; }
 
 /* ── The panel under a search field (ADR-091 §1) ──

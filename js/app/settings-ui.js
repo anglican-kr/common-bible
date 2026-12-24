@@ -385,7 +385,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   /**
-   * The 「‘/’와 ‘?’로 검색, 스페이스 재생」 switch row (ADR-091 §8) with an ⓘ that lists every shortcut (#1122), built like
+   * The 「키보드 단축키」 switch row (ADR-091 §8) with an ⓘ that lists every shortcut (#1122), built like
    * 「자동 업데이트」. The switch keeps `aria-label`, which the other tab's `storage` event looks it up by.
    * @returns {HTMLElement[]} the row and its description
    */
@@ -393,14 +393,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const id = `settings-key-shortcuts-${++_toggleIdSeq}`;
     const row = el("div", { className: "settings-row key-shortcuts-row" });
     const labelWrap = el("span", { className: "settings-label" });
+    labelWrap.appendChild(el("label", { for: id }, KEY_SHORTCUTS_LABEL));
     // 다른 줄의 ⓘ는 「… 안내」이지만 이것은 목록을 연다. 이름이 그 내용을 말한다
     const infoBtn = makeInfoButton("단축키 목록");
     infoBtn.dataset.setting = "key-shortcuts-info";
-    // The last word and the ⓘ wrap together (`.settings-label-tail`): at 320px the name fills its line, and the ⓘ alone
-    // on a second line looked stray. Two <label>s for the one switch; its name is the `aria-label`.
-    const cut = KEY_SHORTCUTS_LABEL.lastIndexOf(" ") + 1;
-    labelWrap.appendChild(el("label", { for: id }, KEY_SHORTCUTS_LABEL.slice(0, cut)));
-    labelWrap.appendChild(el("span", { className: "settings-label-tail" }, el("label", { for: id }, KEY_SHORTCUTS_LABEL.slice(cut)), infoBtn));
+    labelWrap.appendChild(infoBtn);
     row.appendChild(labelWrap);
 
     const sw = el("span", { className: "switch" });
@@ -455,8 +452,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   // 설정 줄의 이름(사용자 결정 2026-12-23, #1048). 이름이 하는 일을 말하므로 설명 글은 두지 않는다. 스크린 리더의 이름과 알림 글도 이 이름이다.
-  // 2026-12-23 전에는 「키보드 단축키」, 「요일별 송가」, 「절기 바탕색」이었다. 저장 키와 동기화 형식의 이름은 그대로다
-  const KEY_SHORTCUTS_LABEL = "‘/’와 ‘?’로 검색, 스페이스 재생";
+  // 2026-12-23 전에는 「요일별 송가」, 「절기 바탕색」이었다. 저장 키와 동기화 형식의 이름은 그대로다.
+  // 단축키 줄은 2026-12-23부터 12-24까지 「‘/’와 ‘?’로 검색, 스페이스 재생」이었다. 무엇을 끄는지는 이제 ⓘ 목록이 알리므로 「키보드 단축키」로
+  // 줄였다(사용자 결정 2026-12-24, #1122)
+  const KEY_SHORTCUTS_LABEL = "키보드 단축키";
   const CANTICLES_LABEL = "요일과 절기에 맞춘 송가";
   const SEASON_BG_LABEL = "절기에 맞춰 바탕색 적용";
 
@@ -2135,7 +2134,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       // 「앱 설치」 바로 아래(ADR-092 §5). 「앱 설치」가 없으면(설치했거나 설치할 수 없는 브라우저) 그 자리, 곧 섹션의 맨 위다. 모든 기기에 둔다(ADR-091 §8). 기기마다 따로라 동기화하지 않는다(사용자 결정 2026-12-23).
       for (const node of makeKeyShortcutsRows()) systemSection.appendChild(node);
 
-      // 「백업 & 동기화」 위, 「‘/’와 ‘?’로 검색, 스페이스 재생」 아래(ADR-045 §2).
+      // 「백업 & 동기화」 위, 「키보드 단축키」 아래(ADR-045 §2).
       if (showOffline) {
         for (const node of makeOfflineRows(dismiss)) systemSection.appendChild(node);
       }
@@ -2420,7 +2419,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     }
     window.openSettings = openSettings;
 
-    // 검색 방법 패널의 「키보드 단축키 목록」 줄(#1122): 설정을 열어 「‘/’와 ‘?’로 검색, 스페이스 재생」의 ⓘ 목록을 펼치고 그 ⓘ 단추에
+    // 검색 방법 패널의 「키보드 단축키 목록」 줄(#1122): 설정을 열어 「키보드 단축키」의 ⓘ 목록을 펼치고 그 ⓘ 단추에
     // 포커스를 둔다. 큰 화면은 이 패널이고 닫으면 포커스가 `returnTo`로 돌아간다. 이미 열려 있었으면 다시 그리기만 해 처음 연 곳으로
     // 돌아간다. 휴대폰은 설정 화면이고 그 ‹ 단추가 검색 화면으로 돌아간다(ADR-092 §3)
     /** @param {HTMLElement | null} [returnTo] */
