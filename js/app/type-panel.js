@@ -149,10 +149,13 @@ window.typePopoverOpen = () => !!typeOverlay?.isOpen && typeOverlay.sideMode ===
 
 // Focus moving into the top bar (the search field from 「/」 or 「?」, the tabs, the profile button) closes the popover and
 // leaves focus there: the search helper and the profile menu drop below the bar where the popover hangs, and it would
-// cover them (it stands over the right panels, level with the bar). The title row under the bar is not the top bar.
-document.getElementById("app-header")?.addEventListener("focusin", () => {
-  if (window.typePopoverOpen?.()) typeOverlay?.close({ fromOutside: true });
-});
+// cover them (it stands over the right panels, level with the bar). The title row (#page-title, inside #app-header too) is
+// not the top bar: the 글자 button itself takes focus there when pressed.
+for (const id of ["header-nav", "header-actions"]) {
+  document.getElementById(id)?.addEventListener("focusin", () => {
+    if (window.typePopoverOpen?.()) typeOverlay?.close({ fromOutside: true });
+  });
+}
 
 // A size or a font that changed while the panel is open (another device's, through sync, or a font that finished loading)
 // shows in its rows, in place: the size row's cell and buttons, a font's select and its note. Nothing is drawn again, so
