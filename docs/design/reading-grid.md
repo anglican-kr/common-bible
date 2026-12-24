@@ -88,11 +88,11 @@ ADR-069 §2의 「절 35,483개」는 다른 기준으로 센 값이다. 격자�
 - 장의 횟수는 모든 기기의 값을 더한 것이다(`js/app/reading-progress.js`의 `chapterCount`, 동기화 쪽의 같은 계산은 `js/sync/store-v2.js`의 `_chapterTotal`).
 - 통독 횟수는 전례 구분을 뺀 책마다의 완독 횟수(`bookRounds`) 가운데 가장 작은 값이다(`readThroughs`).
 - 축하한 횟수 `cheered`는 통독 횟수가 그 값보다 커질 때 올라간다(`cheerIfDue`). `cheerIfDue`는 이 기기에서 장을 센 뒤(`countVisit`)와 동기화가 받은 기록을 저장한 뒤(`js/sync/state-machine.js`) 모두 호출된다.
-- 멈춘 곳(`partial`)의 `n`은 화면의 줄 요소 수이고 절 항목 수가 아니다. ADR-078 2단계가 절 항목 수 `u`를 더하기 전에는 멈춘 곳을 칸으로 바꿀 수 없다.
+- 절마다 읽은 횟수는 이미 있다(2단계 구현 때 확인, 2026-12-24). ADR-078의 2단계와 3단계가 같은 날 구현되어 `reading-progress.js`의 `unitReadCounts(reading, bookId, chapter, n)`이 절 항목마다의 횟수를 돌려준다(기기마다 장 횟수와 `verses` 값 가운데 큰 값의 합에, 이번 회차의 멈춘 기록 `u`가 덮는 절에 1을 더한다). 장의 횟수(`chapterCount`)와 통독 횟수(`readThroughs`)도 이 값으로 계산한다. 멈춘 곳(`partial`)의 `n`은 여전히 화면의 줄 요소 수이고, 절 항목 수는 `u`다.
 
 ### 이번 통독 회차
 
-- 이번 통독 회차 `R`은 `readThroughs(reading, books) + 1`이다. 회차의 번호는 1부터다.
+- 이번 통독 회차 `R`은 `readThroughs(reading, books) + 1`이다. 회차의 번호는 1부터다. `reading-rounds.js`의 `currentRound(throughs)`가 통독 횟수를 받아 계산한다(그 모듈은 다른 모듈을 가져오지 않으므로 통독 횟수를 인자로 받는다).
 - 기록은 지우거나 줄지 않으므로(ADR-069 §2, `_mergeCounts`는 큰 값을 남긴다) 보통 `R`은 줄지 않는다. 동기화로 다른 기기의 기록을 받으면 한 번에 여러 회차가 오를 수 있다.
 - 예외로 데이터가 바뀌어 책의 장 수(`chapter_count`)가 늘거나, ADR-078 2단계 뒤 장의 절 항목 수가 바뀌면 `readThroughs`가 줄 수 있다. 그러면 이미 마친 회차가 다시 이번 회차가 되고, 그 회차의 그림 기록이 그대로 쓰인다(`done`이 있어도 지우지 않는다). 따로 처리하지 않는다.
 
@@ -101,14 +101,13 @@ ADR-069 §2의 「절 35,483개」는 다른 기준으로 센 값이다. 격자�
 격자는 읽기 기록에 장마다 함수 하나로만 묻는다.
 
 ```js
-/** 그 장의 절 항목마다 읽은 횟수(길이 n). 1단계: 모두 그 장의 횟수. ADR-078 2단계 뒤: 절마다의 횟수(ADR-078 §3). */
+/** 그 장의 절 항목마다 읽은 횟수(길이 n, ADR-078 §3). js/app/reading-progress.js에 이미 있다. */
 unitReadCounts(reading, bookId, chapter, n) // → number[]
 ```
 
 - 칸은 그 값이 `R` 이상이면 이번 회차에 읽은 칸이다.
-- 1단계의 구현은 `chapterCount(reading, bookId, chapter)`를 `n`번 담은 배열을 돌려준다. 장을 다 읽으면 그 장의 칸이 한꺼번에 칠해진다.
-- ADR-078 2단계를 구현하는 세션은 이 함수만 ADR-078 §3의 「어떤 단위를 읽은 횟수」로 바꾼다. 격자와 화면은 바꾸지 않는다.
-- 통독 횟수(`readThroughs`)도 2단계에서 절마다의 기록으로 바뀐다(ADR-078 §3 「장의 완독 횟수」). `R`은 늘 지금의 `readThroughs`에서 계산하므로 따로 고칠 것이 없다.
+- 이 함수는 ADR-078 §3의 「어떤 단위를 읽은 횟수」다. 설계를 쓸 때는 장의 횟수를 `n`번 담은 배열로 먼저 두고 ADR-078 2단계가 바꾸기로 했으나, 그 단계가 같은 날 먼저 구현되었다. 격자(4단계)는 이 함수를 그대로 쓰고 새로 만들지 않는다.
+- 통독 횟수(`readThroughs`)도 이미 절마다의 기록으로 계산한다(ADR-078 §3 「장의 완독 횟수」). `R`은 늘 지금의 `readThroughs`에서 계산하므로 따로 고칠 것이 없다.
 
 ## 5. 회차 기록
 
@@ -144,13 +143,16 @@ unitReadCounts(reading, bookId, chapter, n) // → number[]
 
 | 때 | 쓰는 것 | 코드의 자리 |
 | --- | --- | --- |
-| 통계 화면에서 그림을 정할 때(§6) | `rounds[R] = { ...rounds[R], p, t: 지금, c? }` | 새 모듈 `js/app/reading-rounds.js` |
+| 통계 화면에서 그림을 정할 때(§6) | `rounds[R] = { ...rounds[R], p, t: 지금, c? }` | 새 모듈 `js/app/reading-rounds.js`(5단계) |
 | 통독 횟수가 `cheered`보다 커질 때 | 새로 마친 회차 `k`(`cheered < k <= 통독 횟수`)마다 `rounds[k].done`이 없으면 지금 시각 | `cheerIfDue`에서, 올린 `cheered`와 한 번의 `saveReading`으로 |
-| 그림 기록이 있는 회차 `k`가 `cheered` 이하인데 `done`이 없을 때 | `rounds[k].done = 지금` | `cheerIfDue`의 맨 앞에서 따로 저장한다. 옛 버전 기기가 그 회차를 마치고 축하한 경우다 |
+| 그림 기록이 있는 회차 `k`가 `cheered`와 통독 횟수 모두의 이하인데 `done`이 없을 때 | `rounds[k].done = 지금` | `cheerIfDue`의 맨 앞에서 따로 저장한다. 옛 버전 기기가 그 회차를 마치고 축하한 경우다 |
 
+- 적을 회차는 `reading-rounds.js`의 `roundsToFinish(reading, throughs)`가 셋째 줄(`late`)과 둘째 줄(`fresh`)로 나눠 돌려주고, `withRoundDone(reading, ks, now)`가 `rounds`의 새 사본에 적는다. 그 회차의 다른 필드는 그대로 둔다.
 - `cheerIfDue`는 지금 `n <= cheered`이면 바로 끝난다. 셋째 줄은 그 판단보다 앞에서 따로 저장하고, 저장의 결과와 상관없이 축하의 판단을 이어 간다. 둘째 줄은 축하할 때만 생기므로 `cheered`와 같은 저장에 넣는다. 그 저장이 거절되면 축하도 `done`도 남지 않고 다음 호출에서 다시 한다(지금 축하의 동작과 같다).
+- 셋째 줄에 통독 횟수도 보는 까닭(2단계 구현 때 정함, 2026-12-24): 데이터가 바뀌어 통독 횟수가 줄면 이미 마친 회차가 다시 이번 회차가 된다(§4 「이번 통독 회차」). 그 회차는 아직 마치지 않았으므로 `done`을 적지 않는다. ADR-102 §4의 「통독 횟수가 그 회차 이상」과 이 표의 옛 줄 「`cheered` 이하」를 함께 적용한 것이다.
 - 이 기능 전에 마친 회차는 `cheered`가 이미 통독 횟수와 같아 `done`이 생기지 않는다. 날을 알 수 없으므로 지어내지 않는다.
-- `done`을 적은 뒤에는 `driveSync.scheduleUpload("round-done")`를 호출한다. 축하의 `scheduleUpload("cheer")`와 같은 까닭이다.
+- 둘째 줄은 한 번에 가장 늦은 100회차(`ROUND_DONE_MAX`)까지만 적는다. 실제로는 동기화로 받아도 몇 회차이고, 손상된 기록의 아주 큰 장 횟수가 회차를 수없이 적어 저장 공간을 채우지 않게 막는다(2단계 구현 때 정함).
+- 셋째 줄을 저장한 뒤에는 `driveSync.scheduleUpload("round-done")`를 호출한다. 축하의 `scheduleUpload("cheer")`와 같은 까닭이다. 둘째 줄은 축하와 같은 저장이므로 그 `scheduleUpload("cheer")`가 함께 올린다.
 
 ### 기기 시각
 
@@ -208,12 +210,14 @@ unitReadCounts(reading, bookId, chapter, n) // → number[]
 pickPicture(pictures, firstId, rounds, random)
 ```
 
+0. 목록에 형식에 맞는 그림(16자리 소문자 16진수 식별자)이 없거나 `firstId`가 그 형식이 아니면 `null`이다. 목록에서 같은 식별자는 한 번만 세고 형식이 틀린 항목은 건너뛴다. 목록이 비면 처음 받는 그림도 정하지 않는다(「그림 없음」 상태, 2단계 구현 때 정함).
 1. **처음 받는 그림.** `rounds`에 그림 기록이 하나도 없으면 `firstId`다. 통독 횟수와 회차 번호를 보지 않는다.
 2. **쓴 그림.** `rounds`의 그림 기록마다의 `p`와 `firstId`다. `firstId`는 그 사람의 기록에 없어도(다른 기기의 기록을 아직 받지 않았어도) 늘 쓴 그림이다.
 3. **후보.** `pictures` 가운데 쓴 그림이 아닌 것이다. 후보가 있으면 그 가운데 `Math.floor(random() * 후보 수)`번째를 고른다.
 4. **그림이 모자랄 때.** 후보가 없으면 `pictures`의 그림마다 「마지막으로 쓴 회차 번호」(쓴 적이 없는 `firstId`는 0)를 구해 가장 작은 그림을 고른다. 같으면 목록의 차례가 앞인 그림이다. 회차 번호로 비교하므로 기기 시각과 상관없이 모든 기기가 같은 답을 낸다. 화면에 따로 알리지 않는다.
-5. `pictures`가 비었으면 `null`이다.
+5. `pictures`가 비었으면 `null`이다(0과 같다).
 
+- `random`이 0 이상 1 미만이 아닌 값을 돌려주면 0으로 본다.
 - `random`은 `Math.random`이다. 사람마다 무작위이면 되므로 시드를 두지 않는다.
 - `firstId`가 `pictures`에 없어도 1은 `firstId`를 돌려준다. 「돌아온 탕자」를 목록에서 빼더라도 처음 받는 그림은 바뀌지 않는다. `first`를 다른 그림으로 바꾸면 그 뒤로 처음 받는 사람만 달라진다.
 - 지금 목록에 그림이 「돌아온 탕자」 한 장뿐이면, 둘째 그림부터는 4에 따라 「돌아온 탕자」를 다시 받는다. 사용자가 그림을 더하면 다음에 정하는 회차부터 그 그림이 후보다.
@@ -227,10 +231,11 @@ pickPicture(pictures, firstId, rounds, random)
 회차 키마다:
 
 1. 두 사본에서 그림 기록(`p`, `t`가 형식에 맞는 기록)을 고른다. 하나만 있으면 그것이 남는다.
-2. 둘 다 그림 기록이면 차례로 비교한다. (가) `c`가 1인 쪽, (나) `t`가 작은 쪽, (다) ADR-081 §3의 같은 시각 규칙(`_tieKeeps`. 필드가 많은 쪽, 그다음 키 순서를 맞춘 JSON 문자열이 사전순으로 뒤인 쪽). **비교는 두 기록에서 `done`을 지운 사본으로 한다.** 남는 쪽의 기록이 `done`을 지운 채 남는다(모르는 필드 포함).
+2. 둘 다 그림 기록이면 차례로 비교한다. (가) `c`가 1인 쪽(1이 아닌 `c`는 없는 것으로 읽고 결과에도 남지 않는다), (나) `t`가 작은 쪽, (다) ADR-081 §3의 같은 시각 규칙(`_tieKeeps`. 필드가 많은 쪽, 그다음 키 순서를 맞춘 JSON 문자열이 사전순으로 뒤인 쪽). **비교는 두 기록에서 `done`을 지운 사본으로 한다.** 남는 쪽의 기록이 `done`을 지운 채 남는다(모르는 필드 포함).
 3. `done`은 두 사본에서 형식에 맞는 값 가운데 작은 값이다. 2의 결과에 붙인다. 형식이 틀린 `done`은 결과에 남지 않는다.
 4. 두 사본 모두 그림 기록이 아니면 결과는 `{ done }`(형식에 맞는 `done`이 있을 때)뿐이다. 그림 기록이 아닌 기록의 모르는 필드는 남기지 않는다. 나중 버전이 그림 없는 회차에 필드를 더하려면 그 필드를 그림 기록처럼 다루는 규칙을 그 버전이 정한다.
 5. 결과가 비면(그림 기록도 `done`도 없으면) 그 회차는 남기지 않는다.
+6. 결과의 키 순서를 정해 둔다. 회차는 번호 순, 기록 안은 `p`, `t`, `c`, 나머지 필드(이름 순), `done`의 차례다. 문서 해시(`dataHash`)는 키 순서를 그대로 쓰므로, 같은 내용이면 두 기기가 같은 해시를 내게 하려는 것이다(2단계 구현 때 정함). `__proto__` 필드는 남기지 않는다.
 
 2와 3을 나누어, 남길 그림 기록은 `done`과 상관없이 정해지고 `done`은 모든 사본의 최솟값이 된다. `done`을 붙인 채 비교하면 `_tieKeeps`의 필드 수와 JSON 문자열이 `done`에 영향을 받아, 합치는 차례에 따라 다른 그림이 남는다(적대적 검토에서 재현). 각 단계가 「두 값 가운데 하나를 고르는 일정한 순서」이거나 최솟값이므로, 합치는 차례와 묶음이 달라도 결과가 같다(교환 법칙, 결합 법칙, 멱등). 유닛 시험이 사본 셋의 모든 차례를 확인한다(§15).
 
@@ -505,7 +510,7 @@ pickPicture(pictures, firstId, rounds, random)
 | --- | --- | --- |
 | `js/sync/store-v2.js` | `_mergeRounds`, `_READING_KNOWN`에 `"rounds"`, `mergeReading`이 호출. 이 파일은 앱의 모듈을 가져올 수 없으므로 병합은 여기에 둔다 | 고침 |
 | `js/types.d.ts` | `ReadingRound`, `ReadingRecord.rounds` | 고침 |
-| `js/app/reading-rounds.js` | 순수 블록(`BEGIN ROUNDS_CALC`): 이번 회차, `unitReadCounts`, `pickPicture`, `done`을 적는 함수, `art.json`과 `art/<식별자>.json`의 형식 검사. 그 밖: 정하기의 차례(§6), 그림 받기와 기기의 저장(`globalThis.bibleIdb`와 `USER_DATA_DB`) | 새로 |
+| `js/app/reading-rounds.js` | 순수 블록(`BEGIN ROUNDS_CALC`): 이번 회차(`currentRound`), 회차 기록 읽기(`roundPicture`, `roundDone`), `done`을 적는 함수(`roundsToFinish`, `withRoundDone`), `pickPicture`(여기까지 2단계), `art.json`과 `art/<식별자>.json`의 형식 검사(5단계). 그 밖: 정하기의 차례(§6), 그림 받기와 기기의 저장(`globalThis.bibleIdb`와 `USER_DATA_DB`). `unitReadCounts`는 `reading-progress.js`에 이미 있어 여기 두지 않는다 | 새로 |
 | `js/app/reading-progress.js` | `cheerIfDue`에서 `done` 적기 | 고침 |
 | `js/app/reading-grid.js` | 순수 블록(`BEGIN GRID_CALC`): `bible-units.json` 검사, 칸 번호와 장의 대응, 책과 장의 경계선, 칠한 칸의 색. 그 밖: `canvas` 그리기, 확대와 옮기기, 칸 누르기 | 새로 |
 | `js/app/stats.js` | 통계 화면(`/stats`), 상태(§12), 숫자, 스크린 리더용 목록 | 새로 |
@@ -526,7 +531,7 @@ pickPicture(pictures, firstId, rounds, random)
 
 - `store-v2.test.js`의 `_mergeRounds`: §7의 규칙마다 한 시험. 같은 `c`와 `t`에 `done`이 한쪽에만 있는 세 사본(검토에서 찾은 결합 법칙의 반례: `{p:a,t:100,c:1}`, `{p:b,t:100,c:1}`, `{done:5}`)을 반드시 넣는다. 사본 셋(그림이 다른 기록, `c`가 다른 기록, `done`만 있는 기록, 모르는 필드가 있는 기록, 형식이 틀린 기록)의 모든 차례(6가지)와 묶음으로 합쳐 결과가 같은지. 같은 사본을 두 번 합쳐도 같은지. `rounds`를 모르는 옛 병합(`_copyUnknown`)을 거친 사본을 합쳐도 회차가 사라지지 않는지(경우 5).
 - `unknownReadingFields`가 `rounds`를 모르는 필드로 세지 않는지.
-- `reading-rounds.test.js`: 이번 회차, `unitReadCounts`(1단계는 장 횟수), `pickPicture`(처음 받는 그림은 통독 횟수와 상관없이 `first`, `done`만 있는 기록은 그림 기록이 아님, `first`는 기록에 없어도 쓴 그림, 쓰지 않은 그림에서 고르기, 그림이 모자랄 때 가장 오래전 회차에 쓴 그림과 차례, `first`가 목록에 없을 때, `random`을 고정해 고른 차례), `done`을 적는 규칙(새로 마친 회차, 옛 버전이 축하한 회차, 이 기능 전에 마친 회차는 적지 않음), `art.json`과 그림 파일의 형식 검사.
+- `reading-rounds.test.js`: 이번 회차, 회차 기록 읽기, `pickPicture`(처음 받는 그림은 통독 횟수와 상관없이 `first`, `done`만 있는 기록은 그림 기록이 아님, `first`는 기록에 없어도 쓴 그림, 쓰지 않은 그림에서 고르기, 그림이 모자랄 때 가장 오래전 회차에 쓴 그림과 차례, `first`가 목록에 없을 때, `random`을 고정해 고른 차례), `done`을 적는 규칙(새로 마친 회차, 옛 버전이 축하한 회차, 이 기능 전에 마친 회차는 적지 않음), `art.json`과 그림 파일의 형식 검사(5단계). `cheerIfDue`가 `done`을 축하와 함께 저장하는지는 e2e(`test_reading_progress.py`)가 본다.
 - `reading-grid.test.js`: `bible-units.json` 검사(길이, 0, 문자열), 칸 번호와 장의 대응(첫 칸, 장의 경계, 마지막 칸), 마지막 줄이 덜 찬 경우, 책 경계선의 선분, 칠한 칸의 색(그림, 가림 색, `cover`, 두 가지 색).
 - `reading-grid.data.test.js`(실데이터): `data/bible-units.json`의 합이 35,482(또는 그때의 값)이고 `data/bible/`의 `verses` 수와 같은지. 데이터 저장소의 `compat` 검사는 앱의 `dev`와 `main`만 검사하므로, 이 시험은 3.0이 `dev`에 들어간 뒤부터 데이터 PR에서도 돈다.
 - `sw.test.js`: `/data/art.json`, `/data/art/x.json`이 캐시로 가지 않는지, `/data/bible-units.json`의 갈래.
@@ -543,7 +548,7 @@ pickPicture(pictures, firstId, rounds, random)
 
 ## 16. 개인정보 처리방침과 CSP
 
-- **개인정보 처리방침**(`privacy.html`): 기기에 저장하는 「읽기 기록: 장마다 읽은 횟수와 읽은 시각, 읽다 멈춘 곳」에 「통독한 회차마다 받은 그림과 마친 때」를 더한다. 동기화하는 항목의 「읽기 기록」은 그 줄을 가리키므로 고칠 것이 없다. 그림을 받을 때 운영자 서버가 다른 데이터 파일과 같이 요청을 받는다. 지금 방침이 데이터 파일을 받는 일을 따로 적지 않으므로 더하지 않는다(무엇을, 왜, 언제까지만 쓴다는 `docs/writing.md` 「개인정보 처리방침」). 화면 단계(§17의 5)에서 고친다.
+- **개인정보 처리방침**(`privacy.html`): 기기에 저장하는 「읽기 기록」에 「통독한 회차마다 받은 그림과 마친 때」를 더한다. 「마친 때」는 그 값을 적기 시작하는 2단계에서, 「받은 그림」은 그림을 받기 시작하는 화면 단계(§17의 5)에서 더한다(2단계 구현 때 나눔). 동기화하는 항목의 「읽기 기록」은 그 줄을 가리키므로 고칠 것이 없다. 그림을 받을 때 운영자 서버가 다른 데이터 파일과 같이 요청을 받는다. 지금 방침이 데이터 파일을 받는 일을 따로 적지 않으므로 더하지 않는다(무엇을, 왜, 언제까지만 쓴다는 `docs/writing.md` 「개인정보 처리방침」).
 - **CSP**(`index.html`의 meta): 고칠 것이 없다. 목록과 그림은 같은 출처의 JSON `fetch`(`connect-src 'self'`)이고, 그림은 `ImageData`로 `canvas`에 그려 `img-src`를 거치지 않는다.
 
 ## 17. 단계
@@ -553,7 +558,7 @@ PR 하나로 검증할 수 있는 크기로 나눈다. 앱의 PR은 `release/3.0
 | 단계 | 저장소 | 범위 | 바뀌는 파일 | 끝난 모습 | 앞 단계 | 승인 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 앱 | 이 설계 문서와 ADR-102 | `docs/` | 머지 | 없음 | 머지는 PM |
-| 2 | 앱 | 회차 기록과 병합, `done` 적기, `pickPicture`(순수 함수만). 화면은 바뀌지 않는다 | `js/sync/store-v2.js`, `js/types.d.ts`, `js/app/reading-rounds.js`(순수 블록만), `js/app/reading-progress.js`, `docs/topics/sync.md`(「읽기 기록을 동기화한다」), `docs/topics/bookmark.md`(소유 코드), 유닛 | 유닛과 타입 검사 통과. `done`이 축하와 함께 저장된다 | 1 | 머지는 PM |
+| 2 | 앱 | 회차 기록과 병합, `done` 적기, `pickPicture`(순수 함수만). 화면은 바뀌지 않는다 | `js/sync/store-v2.js`, `js/types.d.ts`, `js/app/reading-rounds.js`(순수 블록만), `js/app/reading-progress.js`, `sw.js`(셸 목록), `privacy.html`(마친 때), `docs/topics/sync.md`(「읽기 기록을 동기화한다」), `docs/topics/bookmark.md`(소유 코드), 유닛, e2e(`done`을 적는 때) | 유닛과 타입 검사 통과. `done`이 축하와 함께 저장된다 | 1 | 머지는 PM |
 | 3a | 서버 | 데이터 배포 목록 세 줄, (선택) `verify_data` | `scripts/data-deploy-manifest.txt`, README | 머지 | 1 | **머지는 사용자 확인. 머지한 뒤 바로 3b를 머지한다** |
 | 3b | 데이터 | `bible-units.json` 생성, `art-sources.json`, `art-src/`, `scripts/gen_art.py`, `scripts/add_art.py`, 「돌아온 탕자」(미리보기를 보고 `focus`를 정한다), `build.yml`의 `paths`와 `git add`, 시험, README의 「그림을 더하는 절차」(§11) | 데이터 저장소 | 데이터 CI가 dev.anglican.kr에 배포하고 `/data/art.json`, `/data/art/<식별자>.json`, `/data/bible-units.json`이 200 | 3a | **커밋 메시지는 사용자에게 먼저 보인다. 머지는 사용자 확인** |
 | 3c | 앱 | `.github/server-commit`을 3a의 커밋으로(`dev`로 가는 PR, 그다음 `release/3.0`에도) | `.github/server-commit` | 운영 데이터 배포가 새 목록을 쓴다 | 3a | 머지는 사용자 확인. **`.github/server-commit`은 빌드를 바꾸는 파일이라(`deploy-paths.yml`, `docs/workflow.md` 「dev 배포」) `dev`에 머지하면 `deploy-dev.yml`이 dev.anglican.kr에 `dev`의 빌드(2.4.x)를 배포한다. dev.anglican.kr이 3.0을 보이고 있었으면 바뀌므로, PM은 머지를 물을 때 이 일을 함께 알리고 머지한 뒤 `release/3.0`을 다시 배포할지 묻는다** |
@@ -565,7 +570,7 @@ PR 하나로 검증할 수 있는 크기로 나눈다. 앱의 PR은 `release/3.0
 - 2는 3과 함께 진행할 수 있다. 4는 3b의 데이터 포인터가 있어야 실데이터 시험이 돈다.
 - 3a와 3b는 묶어서 다룬다. 3a를 머지하고 3b를 머지하기 전에 데이터 저장소의 다른 PR이 머지되면, 그 빌드가 목록의 `art.json`이 없어 멈춘다.
 - 사용자가 찾은 그림은 3b 뒤에 §11의 절차로 데이터 PR마다 더한다. 앱 단계와 상관없다.
-- 뒤 단계: ADR-078 2단계(절 단위 기록)를 구현하는 세션은 `unitReadCounts`만 바꾼다. 「기도와 독서」, 사용자 그림, 지난 회차의 그림 모음은 따로 설계한다.
+- ADR-078 2단계(절 단위 기록)는 2026-12-24에 먼저 구현되어 `unitReadCounts`가 이미 절마다의 횟수를 돌려준다(§4). 「기도와 독서」, 사용자 그림, 지난 회차의 그림 모음은 따로 설계한다.
 
 ### 고칠 기존 문서(구현 단계에서)
 
