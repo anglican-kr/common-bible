@@ -954,6 +954,11 @@ def test_헤드폰_단추는_오른쪽에_붙인_플레이어를_따라간다(br
     assert row["list"] > row["headphone"] > row["type"] > 1700, ("right end: list, headphone, 글자 from the edge", row)
     assert row["list"] - row["headphone"] == row["headphone"] - row["type"] == 44, row
     assert row["title"][1] < row["type"] - 8, ("the title stays clear of the right end", row)
+    # The row measures the headphone button at its right end (views.js `titleEndSelector`): the title keeps its full name
+    # and its place at the window's centre.
+    assert row["title"] == before["title"] and not page.evaluate("() => document.getElementById('page-title').classList.contains('compact')"), (row, before)
+    side = page.evaluate("() => parseFloat(getComputedStyle(document.getElementById('page-title')).getPropertyValue('--title-side'))")
+    assert side >= 3 * 44, ("the middle is kept clear of all three buttons at the right end", side)
     # Hidden, it stays where the player will come back (ADR-104 §5: the same place opens and closes).
     page.locator(HEADPHONE).click()
     page.wait_for_timeout(500)
@@ -979,6 +984,10 @@ def test_북마크가_왼쪽이고_플레이어가_오른쪽이면_헤드폰이_
     row = _title_row(page)
     assert row["list"] < 100, row
     assert row["headphone"] > row["type"] and row["headphone"] - row["type"] == 44 and row["headphone"] > 1800, row
+    # The row measures the headphone button with the right end (views.js `titleEndSelector`), not as a left-end button
+    # spanning the row: the title keeps its full name.
+    side = page.evaluate("() => parseFloat(getComputedStyle(document.getElementById('page-title')).getPropertyValue('--title-side'))")
+    assert 88 <= side < 200 and not page.evaluate("() => document.getElementById('page-title').classList.contains('compact')"), side
     ctx.close()
 
 
