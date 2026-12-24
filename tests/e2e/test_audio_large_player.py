@@ -627,8 +627,12 @@ def test_옮긴_바는_왼쪽_패널_옆으로_비켰다가_패널이_닫히면_
     page.wait_for_timeout(600)
     back = _box(page, SHEET)
     assert abs(back["left"] - moved["left"]) < 1, (back, moved)
-    # Opening it again moves the bar aside.
+    # Opening it again moves the bar aside. Up and down on the handle keep the remembered place across.
     _open_list(page)
+    _clear_of_panels(page)
+    page.focus(MOVE)
+    page.keyboard.press("ArrowUp")
+    assert abs(_prefs(page)["at"]["x"] - saved["x"]) < 1e-6, (_prefs(page), saved)
     _clear_of_panels(page)
     # A drag does not take the bar under the panel either.
     move = _box(page, MOVE)
