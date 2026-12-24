@@ -156,6 +156,18 @@ test("weekOf: 기기의 시간대와 일광 절약 시간에 상관없이 일곱
     ["2026-10-25", "2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31"]);
 });
 
+test("weekOf: 1970년 전과 0-99년의 날짜도 그날이 든 주다. 주가 9999년 밖으로 넘어가면 빈 배열", () => {
+  assert.deepEqual(plain(fns.weekOf("1969-12-20")),
+    ["1969-12-14", "1969-12-15", "1969-12-16", "1969-12-17", "1969-12-18", "1969-12-19", "1969-12-20"]);
+  assert.deepEqual(plain(fns.weekOf("1900-01-01")),
+    ["1899-12-31", "1900-01-01", "1900-01-02", "1900-01-03", "1900-01-04", "1900-01-05", "1900-01-06"]);
+  const w = plain(fns.weekOf("0099-06-15"));
+  assert.equal(w.length, 7);
+  assert.ok(w.includes("0099-06-15"), w.join());
+  assert.deepEqual(plain(fns.weekOf("9999-12-31")), []);
+  assert.deepEqual(plain([...fns.monthOffices({ offices: { "0050-01-05": "m" } }, 50, 1)]), [["0050-01-05", ["morning"]]]);
+});
+
 test("weekOf: 형식에 맞지 않거나 달력에 없는 날이면 빈 배열", () => {
   for (const today of ["2026-02-30", "2026-13-01", "2026-1-1", "", null, undefined, "2027-02-29"]) {
     assert.deepEqual(plain(fns.weekOf(today)), [], String(today));

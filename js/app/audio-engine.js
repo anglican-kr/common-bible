@@ -76,13 +76,7 @@ function spotPath(spot) {
  * @returns {AudioSpot | null}
  */
 function stepChapter(books, bookOrder, spot, step, listed) {
-  /** @type {AudioSpot[]} */
-  const spots = [];
-  for (const b of playOrder(books, bookOrder)) {
-    for (let chapter = b.has_prologue ? 0 : 1; chapter <= b.chapter_count; chapter++) {
-      spots.push({ bookId: b.id, chapter });
-    }
-  }
+  const spots = bibleLine(books, bookOrder);
   let i = spots.findIndex((s) => s.bookId === spot.bookId && s.chapter === spot.chapter);
   if (i < 0) return null;
   // Walk one spot at a time; the loop ends at either end of the list, so it cannot run forever.
@@ -93,9 +87,55 @@ function stepChapter(books, bookOrder, spot, step, listed) {
 }
 
 /**
- * The chapter the chapter screen's ‹ › and arrow keys go to (ADR-099 §2): continuous playback's order, with nothing
- * skipped — a chapter with no recording is still a chapter to read. The liturgical psalter and the canticles are not in
- * that order (they are the prayer book's, ADR-037 §3) and step only within their own book.
+ * Every Bible chapter in continuous playback's order (`playOrder`), a book with a prologue having chapter 0 before
+ * chapter 1. Continuous playback (`stepChapter`) and the chapter screen's reading line (`readingLine`) share it, so the
+ * Bible part of the two orders is the same.
+ * @param {readonly BookEntry[]} books
+ * @param {"canonical" | "vulgate"} bookOrder
+ * @returns {AudioSpot[]}
+ */
+function bibleLine(books, bookOrder) {
+  /** @type {AudioSpot[]} */
+  const spots = [];
+  for (const b of playOrder(books, bookOrder)) {
+    for (let chapter = b.has_prologue ? 0 : 1; chapter <= b.chapter_count; chapter++) spots.push({ bookId: b.id, chapter });
+  }
+  return spots;
+}
+
+/**
+ * A book's chapters in the order its list shows them (1..chapter_count). The reading line takes the liturgical books'
+ * order from here, so this is where it is decided which canticle follows 전례시편 150편 and which one ends the line
+ * (ADR-099 §2). The prologue is not in it.
+ * @param {{ chapter_count: number }} book
+ * @returns {number[]}
+ */
+function chapterOrder(book) {
+  const count = Number.isSafeInteger(book.chapter_count) && book.chapter_count > 0 ? book.chapter_count : 0;
+  return Array.from({ length: count }, (_, i) => i + 1);
+}
+
+/**
+ * Every chapter in reading order (ADR-099 §2): the Bible in continuous playback's order (`bibleLine`), then the liturgical books — the prayer book's psalter and canticles — in books.json's order, each in the
+ * order its list shows (`chapterOrder`). They follow the Bible rather than sit among its books (ADR-037 §3): 요한의
+ * 묵시록 22장 is followed by 전례시편 1편 (사용자 결정 2026-12-24, 이슈 #1113).
+ * @param {readonly BookEntry[]} books
+ * @param {"canonical" | "vulgate"} bookOrder
+ * @returns {AudioSpot[]}
+ */
+function readingLine(books, bookOrder) {
+  const spots = bibleLine(books, bookOrder);
+  for (const b of books.filter((x) => x.division === "liturgical")) {
+    for (const chapter of chapterOrder(b)) spots.push({ bookId: b.id, chapter });
+  }
+  return spots;
+}
+
+/**
+ * The chapter the chapter screen's ‹ › and arrow keys go to (ADR-099 §2): the reading line (`readingLine`), with nothing
+ * skipped — a chapter with no recording is still a chapter to read. null at either end of the line (창세기 1장, the last
+ * canticle) or for a chapter not in it. Continuous playback keeps to the Bible (`stepChapter`), so it never follows a
+ * ‹ › into the psalter.
  * @param {readonly BookEntry[]} books
  * @param {"canonical" | "vulgate"} bookOrder
  * @param {AudioSpot} spot
@@ -103,13 +143,9 @@ function stepChapter(books, bookOrder, spot, step, listed) {
  * @returns {AudioSpot | null}
  */
 function readingStep(books, bookOrder, spot, step) {
-  const book = books.find((b) => b.id === spot.bookId);
-  if (!book) return null;
-  if (book.division === "liturgical") {
-    const chapter = spot.chapter + step;
-    return chapter >= 1 && chapter <= book.chapter_count ? { bookId: book.id, chapter } : null;
-  }
-  return stepChapter(books, bookOrder, spot, step, null);
+  const line = readingLine(books, bookOrder);
+  const i = line.findIndex((s) => s.bookId === spot.bookId && s.chapter === spot.chapter);
+  return i < 0 ? null : line[i + step] ?? null;
 }
 // ── END CHAPTER_STEP ──
 

@@ -1454,20 +1454,27 @@ test("‹ ›: 집회서 머리말은 지혜서와 1장 사이다(ADR-099 §2)",
   assert.equal(h.step("next").getAttribute("href"), "/sir/1");
 });
 
-test("‹ ›: 성서의 처음과 끝, 전례시편과 송가의 끝에는 단추 없이 자리만 둔다(ADR-099 §1, §2)", () => {
+test("‹ ›: 성서 뒤에 전례시편과 송가가 이어지고, 줄의 처음과 끝에는 단추 없이 자리만 둔다(ADR-099 §1, §2, #1113)", () => {
   const h = loadPopover({ books: STEP_BOOKS });
   h.setTitleWithChapterPicker(stepBook("gen"), 1);
   assert.equal(h.step("prev").tagName, "SPAN");
   assert.equal(h.step("prev").getAttribute("aria-hidden"), "true");
   h.setTitleWithChapterPicker(stepBook("rev"), 22);
-  assert.equal(h.step("next").tagName, "SPAN");
+  assert.equal(h.step("next").getAttribute("href"), "/lps/1");
+  assert.equal(h.step("next").getAttribute("aria-label"), "다음 편, 전례시편 1편");
+  h.setTitleWithChapterPicker(stepBook("lps"), 1);
+  assert.equal(h.step("prev").getAttribute("href"), "/rev/22");
+  assert.equal(h.step("prev").getAttribute("aria-label"), "이전 장, 요한의 묵시록 22장");
   h.setTitleWithChapterPicker(stepBook("lps"), 150);
-  assert.equal(h.step("next").tagName, "SPAN");
+  assert.equal(h.step("next").getAttribute("href"), "/cant/1");
   assert.equal(h.step("prev").getAttribute("href"), "/lps/149");
   assert.equal(h.step("prev").getAttribute("aria-label"), "이전 편, 전례시편 149편");
   h.setTitleWithChapterPicker(stepBook("cant"), 1);
-  assert.equal(h.step("prev").tagName, "SPAN");
+  assert.equal(h.step("prev").getAttribute("href"), "/lps/150");
   assert.equal(h.step("next").getAttribute("aria-label"), "다음 송가, 하느님 찬미송가");
+  const last = STEP_BOOKS.find((b) => b.id === "cant").chapter_count;
+  h.setTitleWithChapterPicker(stepBook("cant"), last);
+  assert.equal(h.step("next").tagName, "SPAN");
 });
 
 test("‹ ›: 책의 목록을 아직 받지 못했으면 자리만 둔다", () => {

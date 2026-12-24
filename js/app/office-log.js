@@ -90,31 +90,35 @@ function officesOn(reading, date) {
 function _dayNumber(key) {
   if (!isOfficeDate(key)) return null;
   const [y, m, d] = key.split("-").map(Number);
-  const ms = Date.UTC(y, m - 1, d);
-  const back = new Date(ms);
+  // setUTCFullYear, not Date.UTC: Date.UTC reads the years 0-99 as 1900-1999.
+  const back = new Date(0);
+  back.setUTCFullYear(y, m - 1, d);
+  const ms = back.getTime();
   // 2월 30일처럼 달력에 없는 날은 Date.UTC가 다음 달로 넘긴다. 형식 검사로 걸러지지 않으므로 여기서 거른다.
   if (back.getUTCFullYear() !== y || back.getUTCMonth() !== m - 1 || back.getUTCDate() !== d) return null;
   return Math.round(ms / 86400000);
 }
 
-/** @param {number} n days since 1970-01-01 @returns {string} */
+/** @param {number} n days since 1970-01-01 @returns {string} the key, or "" past 9999-12-31 or before 0000-01-01 */
 function _dayKey(n) {
   const t = new Date(n * 86400000);
+  if (t.getUTCFullYear() > 9999 || t.getUTCFullYear() < 0) return "";
   return String(t.getUTCFullYear()).padStart(4, "0") + "-" + String(t.getUTCMonth() + 1).padStart(2, "0") + "-" +
     String(t.getUTCDate()).padStart(2, "0");
 }
 
 /**
  * 오늘이 있는 주의 일요일부터 토요일까지의 날짜 일곱. 교회력의 한 주가 주일에 시작하므로 지역 설정과 상관없이 일요일부터다(설계 §9).
- * 날짜가 형식에 맞지 않으면 빈 배열.
+ * 날짜가 형식에 맞지 않거나 그 주가 0000년이나 9999년 밖으로 넘어가면 빈 배열.
  * @param {string} today "YYYY-MM-DD" @returns {string[]}
  */
 function weekOf(today) {
   const n = _dayNumber(today);
   if (n === null) return [];
-  // 1970-01-01 was a Thursday (weekday 4).
-  const sunday = n - ((n + 4) % 7);
-  return Array.from({ length: 7 }, (_, i) => _dayKey(sunday + i));
+  // 1970-01-01 was a Thursday (weekday 4). The double modulo keeps the weekday 0-6 for days before 1970 too.
+  const sunday = n - (((n + 4) % 7) + 7) % 7;
+  const week = Array.from({ length: 7 }, (_, i) => _dayKey(sunday + i));
+  return week.includes("") ? [] : week;
 }
 
 /**
