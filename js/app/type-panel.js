@@ -157,8 +157,8 @@ for (const id of ["header-nav", "header-actions"]) {
   });
 }
 
-// A size or a font that changed while the panel is open (another device's, through sync, or a font that finished loading)
-// shows in its rows, in place: the size row's cell and buttons, a font's select and its note. Nothing is drawn again, so
+// A size that changed while the panel is open (another device's, through sync) or a font that finished loading shows in
+// its rows, in place: the size row's cell and buttons, a font's select and its note. Nothing is drawn again, so
 // focus and an open list stay where they are.
 window.addEventListener("font-size:change", () => {
   if (!typeOverlay?.isOpen) return;

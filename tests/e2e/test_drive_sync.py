@@ -889,6 +889,78 @@ def test_synced_settings_show_in_the_open_settings_screen(browser, fake_drive, f
         page_b.context.close()
 
 
+def test_fonts_stay_on_each_device_while_size_and_theme_sync(browser, fake_drive, fake_oauth):
+    """화면 글꼴과 본문 글꼴은 기기마다의 설정이다(ADR-101 §8). A에서 설정의 두 선택 상자로 고른 글꼴은 B로 넘어가지 않고 A의
+    설정 파일에도 실리지 않는다. 같이 바꾼 글자 크기와 테마는 B로 넘어간다. B에서 고른 글꼴도 A로 넘어가지 않는다."""
+    fake_drive.reset()
+    phone = {"width": 390, "height": 844}
+    page_a = _make_page(browser, fake_drive, fake_oauth, viewport=phone)
+    page_b = _make_page(browser, fake_drive, fake_oauth, viewport=phone)
+    fonts = "() => [document.documentElement.dataset.uiFont, document.documentElement.dataset.bodyFont]"
+    keys = "() => [localStorage.getItem('bible-ui-font'), localStorage.getItem('bible-body-font')]"
+    try:
+        for page in (page_a, page_b):
+            _load(page)
+            _enable_sync(page)
+            _wait_idle(page)
+        page_a.evaluate("() => window.navigate('/settings')")
+        page_a.locator(".settings-view select[data-font-role='ui']").select_option("pretendard")
+        page_a.locator(".settings-view select[data-font-role='body']").select_option("system")
+        page_a.wait_for_function(f"() => ({fonts})().join() === 'pretendard,system'")
+        page_a.evaluate("() => { window.appStorage.saveFontSize(22); window.appStorage.saveTheme('dark'); }")
+        _sync_now(page_a)
+        mine = _own_data(fake_drive, page_a, "settings")
+        assert "uiFont" not in mine and "bodyFont" not in mine, mine
+        assert mine["fontSize"]["v"] == 22 and mine["theme"]["v"] == "dark"
+
+        _sync_now(page_b)
+        page_b.wait_for_function("() => document.documentElement.getAttribute('data-theme') === 'dark'")
+        assert page_b.evaluate("() => localStorage.getItem('bible-font-size')") == "22"
+        assert page_b.evaluate(fonts) == ["system", "noto-serif"]
+        assert page_b.evaluate(keys) == [None, None]
+
+        page_b.evaluate("() => window.navigate('/settings')")
+        page_b.locator(".settings-view select[data-font-role='body']").select_option("noto-sans")
+        page_b.wait_for_function(f"() => ({fonts})()[1] === 'noto-sans'")
+        _sync_now(page_b)
+        _sync_now(page_a)
+        assert page_a.evaluate(fonts) == ["pretendard", "system"]
+        assert page_a.evaluate(keys) == ["pretendard", "system"]
+    finally:
+        page_a.context.close()
+        page_b.context.close()
+
+
+def test_fonts_an_older_3_0_build_synced_are_kept_but_not_applied(browser, fake_drive, fake_oauth):
+    """이 결정 전의 3.0 빌드가 쓴 설정 파일의 `uiFont`, `bodyFont`는 이 기기의 글꼴을 바꾸지 않고, 모르는 설정 항목처럼 이 기기의
+    설정 파일에 그대로 실린다(ADR-101 §8). 같은 파일의 테마는 받는다."""
+    fake_drive.reset()
+    page = _make_page(browser, fake_drive, fake_oauth)
+    other = "00000000-0000-4000-8000-0000000000ab"
+    try:
+        _load(page)
+        _enable_sync(page)
+        _wait_idle(page)
+        _sync_now(page)
+        fake_drive.put(f"{PREFIX}settings-{other}.json", _wrapped(other, {
+            "uiFont": {"v": "pretendard", "_u": 4_000_000_000_000},
+            "bodyFont": {"v": "maruburi", "_u": 4_000_000_000_000},
+            "theme": {"v": "dark", "_u": 4_000_000_000_000},
+        }))
+        _sync_now(page)
+        page.wait_for_function("() => document.documentElement.getAttribute('data-theme') === 'dark'")
+        assert page.evaluate("() => [document.documentElement.dataset.uiFont, document.documentElement.dataset.bodyFont]") \
+            == ["system", "noto-serif"]
+        assert page.evaluate("() => [localStorage.getItem('bible-ui-font'), localStorage.getItem('bible-body-font')]") == [None, None]
+        page.evaluate("window.appStorage.saveFontSize(20)")   # 이 기기의 설정 파일을 다시 올리게 한다
+        _sync_now(page)
+        mine = _own_data(fake_drive, page, "settings")
+        assert mine["uiFont"] == {"v": "pretendard", "_u": 4_000_000_000_000}
+        assert mine["bodyFont"] == {"v": "maruburi", "_u": 4_000_000_000_000}
+    finally:
+        page.context.close()
+
+
 def test_drive_copy_with_equal_time_redraws_open_view(browser, fake_drive, fake_oauth):
     """수정 시각이 같은 사본은 「다른 기기의 변경」으로 세지 않지만, 병합이 다른 기기의 값을 남기면 열린 화면도 저장된 그 값을 따른다
     (ADR-041 §8). 시각이 같으면 문자열이 사전순으로 뒤에 오는 쪽이 남으므로(2단계 계획 해석 15) 켬(true)이 끔(false)보다 남는다."""
@@ -1810,7 +1882,8 @@ def test_drive_sync_log_leaves_out_the_account(browser, fake_drive, fake_oauth):
         info_row = page.locator(f"#{info_btn.get_attribute('aria-controls')}")
         info_row.wait_for()
         assert "test@example.com" in info_row.text_content()
-        assert info_row.locator("button").count() == 1, "닫기 단추만 있다"
+        # 동기화 기록을 복사하던 단추는 「디버그 모드」로 옮겼고, 설명에는 닫기 단추도 없다(2026-12-23, #1048)
+        assert info_row.locator("button").count() == 0, "설명에 단추가 없다"
 
         dump = page.evaluate("() => window.syncDebugLog.dump()")
         assert "EMAIL_FETCHED ok:true" in dump

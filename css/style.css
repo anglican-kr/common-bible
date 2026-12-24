@@ -1148,8 +1148,8 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   color: var(--text-secondary);
 }
 
-/* ── 상단 바 맨 아래의 줄: 전례독서의 탭 줄(감사성찬례, 아침기도, 저녁기도, ADR-060 §1)과 성서 목록의 구획 단추(ADR-099 §5) ──
-   탭 줄의 높이는 40px이다(탭 하나의 폭이 96px을 넘어 누르는 자리는 넉넉하다). 성서 목록의 줄은 아래 선이 없다(아래 「성서 목록의 구획 단추」).
+/* ── 상단 바 맨 아래의 탭 줄: 전례독서의 감사성찬례, 아침기도, 저녁기도(ADR-060 §1)와 성서 목록의 구약, 외경, 신약(ADR-024 §1) ──
+   두 화면의 탭 줄은 모양이 같다(사용자 결정 2026-12-02). 줄 높이는 40px이다(탭 하나의 폭이 96px을 넘어 누르는 자리는 넉넉하다).
    자리가 바탕, 아래의 선, 스크롤 그림자를 스스로 진다. 작은 화면의 달력이 탭 줄을 본문과 함께 밀어 낼 때 셋이 탭 줄과 같이 움직이게
    하려는 것이다(ADR-058 §3, 사용자 결정 2026-11-30) */
 #lect-tabs-slot,
@@ -1208,69 +1208,13 @@ a.lect-today:focus-visible { background: var(--bg-card); }
 }
 /* 전례독서의 탭 줄은 다섯까지라(ADR-071 §1), 좁은 화면에 큰 글자면 화면보다 넓다. 그때는 옆으로 밀어 보고, 고른 탭은 helpers.js `revealTopTab`이
    드러낸다(ADR-068 §1 「탭 줄이 화면보다 넓을 때」). 스크롤 막대는 맨 위의 공통 규칙이 숨긴다. 다 들어가면 탭의 자리와 너비는 그대로다.
-   책 선택 시트의 탭과 검색의 탭 줄은 그대로다 */
+   구분 탭(성서 목록, 책 선택 시트)과 검색의 탭 줄은 그대로다 */
 .lect-tabs {
   overflow-x: auto;
   overscroll-behavior-x: contain;
 }
 /* 스크롤 상자는 넘친 것을 잘라, 탭 둘레의 포커스 표시가 위아래로 잘린다. 탭 안쪽에 그린다 */
 .lect-tab:focus-visible { outline-offset: -2px; }
-
-/* ── 성서 목록의 구획 단추(ADR-099 §5, 사용자 결정 2026-12-24) ──
-   휴대폰의 구분(구약, 외경, 신약, 성시)은 화면 폭을 채우는 구획 단추다. 모양은 설정의 테마 고르기(.btn-group, .toolbar-btn)와 같다. 높이는
-   40px(그전의 탭 줄과 같은 누르는 자리)이고 글자는 한 단계 크다. 상단 바의 맨 아래 줄(#division-tabs-slot)이라 스크롤 그림자는 그 줄이 지고,
-   아래 선은 두지 않는다. 큰 화면은 탭이 없다(아래 「성서 목록의 묶음」). */
-#division-tabs-slot { border-bottom: 0; }
-.seg-tabs {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  max-width: var(--max-width);
-  margin: 0 auto;
-  padding: var(--space-1) var(--space-4) var(--space-3);
-  font-family: var(--font-ui);
-}
-.seg-tab {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  min-width: 0;
-  min-height: 40px;
-  padding: 0 var(--space-1);
-  border: 1px solid var(--border);
-  background: var(--bg-card);
-  color: var(--text-secondary);
-  font-size: var(--font-sm);
-  font-weight: 500;
-  line-height: var(--leading-tight);
-  text-decoration: none;
-  white-space: nowrap;
-  transition: background var(--duration-fast);
-}
-/* Grid, not flex: the buttons after the first have no left border, and flex:1 would leave them 1px narrower. */
-.seg-tab + .seg-tab { border-left: none; }
-.seg-tab:first-child { border-radius: var(--radius-xs) 0 0 var(--radius-xs); }
-.seg-tab:last-child { border-radius: 0 var(--radius-xs) var(--radius-xs) 0; }
-.seg-tab.is-active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--bg);
-  font-weight: 600;
-}
-/* The ring is drawn inside: outside, the next button (later in the order) paints over its right side. */
-.seg-tab:focus-visible { outline-offset: -4px; outline-color: currentColor; }
-.seg-tab:not(.is-active):focus-visible { outline-color: var(--accent); }
-@media (hover: hover) {
-  .seg-tab:not(.is-active):hover {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--bg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .seg-tab { transition: none; }
-}
 
 /* Sections: 본기도 → 제1독서 → 시편 → 제2독서 → 복음. */
 .lect-section { margin: var(--space-8) 0; }
@@ -6041,7 +5985,8 @@ html.home-view #app-header { background: var(--home-top); }
   font-family: var(--font-ui);
 }
 
-/* The segmented control's own bottom padding ends the sticky region, so the list starts close under it. */
+/* The tab row's line ends the sticky region. The rows draw their own lines, so the list starts 8px under it rather than the
+   16px the card grid had (ADR-099 §5). */
 #app:has(.division-panel) {
   padding-top: var(--space-2);
 }
@@ -6085,25 +6030,13 @@ html.home-view #app-header { background: var(--home-top); }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.book-row-place,
-.book-row-total {
+.book-row-place {
   flex: 0 0 auto;
   margin-inline-start: auto;
   font-size: var(--font-2xs);
   font-weight: 400;
   color: var(--text-secondary);
 }
-/* The 전례시편 row's › (휴대폰): drawn like the settings select's chevron. */
-.book-row-more {
-  flex: 0 0 auto;
-  width: 0.45em;
-  height: 0.45em;
-  margin-inline: calc(-1 * var(--space-1)) 0.2em;
-  border-right: 1.5px solid var(--text-secondary);
-  border-bottom: 1.5px solid var(--text-secondary);
-  transform: rotate(-45deg);
-}
-
 /* ADR-031: the book we were just reading, marked after pop-to-root. Programmatic focus() doesn't trigger
    :focus-visible, so this gives an explicit highlight. */
 .book-row.is-last-read {
@@ -10943,7 +10876,7 @@ html:has(#book-filter-sheet:not([hidden])) #search-panel .search-book-row { disp
    for that fills what is left beside the panel. The top bar and the title row keep the window's whole width; the rows under
    the title row keep it too and their tabs follow the screen. Nothing is dimmed. */
 html.side-docked main#app,
-html.side-docked #lect-tabs-slot .top-tabs {
+html.side-docked :is(#lect-tabs-slot, #division-tabs-slot) .top-tabs {
   margin-inline-start: var(--two-col-left);
   margin-inline-end: var(--two-col-right);
 }
@@ -11252,7 +11185,8 @@ a.title-step:focus-visible { background: var(--bg-card); }
 
 /* ── 성서 목록의 묶음(ADR-099 §5) ──
    views.js renderBookList가 휴대폰에서는 구분 탭이 고른 묶음만, 큰 화면에서는 모든 구분의 묶음(.book-group)을 그린다. 휴대폰은 묶음의 머리를
-   숨긴다(탭이 이름이다). 휴대폰의 성시는 전례시편 한 줄(두 열을 차지하고 끝에 편 수와 ›)과 「성무일과 송가」 머리 아래 송가의 두 열이다.
+   숨긴다(탭이 이름이다). 성시는 전례시편과 송가가 한 목록이고 전례시편이 첫 칸이다(휴대폰도, 2026-12-24 #1106). 외경이 든 구약의 머리는
+   권수 뒤 괄호에 그 권수를 적는다(「46권 (외경 7권 포함)」, 권수와 같은 색).
    큰 화면은 탭을 두지 않고 모든 묶음을 머리와 함께 보인다. 배치는 창이 아니라 화면(#app)의 안쪽 폭으로 고른다(컨테이너 쿼리 book-list).
    오른쪽 패널이 화면을 좁혀도(ADR-097 §4) 같은 기준이다.
    폭은 글자 크기를 따르는 rem이다(ADR-055 §1. 기본 글자 18px에서 57.75rem은 1040px, 53rem은 954px, 40rem은 720px).
@@ -11270,29 +11204,11 @@ a.title-step:focus-visible { background: var(--bg-card); }
   line-height: var(--leading-snug);
 }
 .book-group-count { font-size: var(--font-xs); font-weight: 500; color: var(--text-secondary); }
-/* 외경이 든 구약의 머리 아래 「외경 7권 포함」. 외경 이름의 색이다(큰 화면만) */
-.book-group-note {
-  display: none;
-  margin: 0 0 var(--space-1);
-  font-size: var(--font-xs);
-  font-weight: 500;
-  color: #8a5a1c;
-}
-[data-theme="dark"] .book-group-note { color: #d9a86a; }
-/* 성시 묶음 안의 「성무일과 송가」 머리 */
-.book-sub-head {
-  margin: var(--space-4) 0 0;
-  font-size: var(--font-sm);
-  font-weight: 700;
-  color: var(--text-secondary);
-}
 /* 구약에 들어간 외경(ADR-099 §5). 검색의 책 선택과 같은 색이다 */
 .book-list a.is-deutero { color: #8a5a1c; }
 [data-theme="dark"] .book-list a.is-deutero { color: #d9a86a; }
 @media not all and (min-width: 700px) and (min-height: 600px) {
   .book-group-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  /* 휴대폰의 전례시편은 두 열을 모두 차지하는 한 줄이다 */
-  .book-group[data-div="liturgical"] .book-list:not(.book-list-named) { grid-template-columns: minmax(0, 1fr); }
 }
 @media (min-width: 700px) and (min-height: 600px) {
   html.book-list-view #division-tabs-slot { display: none; }
@@ -11309,20 +11225,18 @@ a.title-step:focus-visible { background: var(--bg-card); }
     max-width: 40rem;
     margin: 0 auto;
   }
-  .book-group-note { display: block; margin-top: calc(-1 * var(--space-1)); }
   .book-row { min-height: 40px; font-size: var(--font-sm); }
   /* 터치로 쓰는 기기의 줄은 누르는 자리 44px 이상이다(휴대폰은 위의 48px) */
   @media (pointer: coarse) {
     .book-row { min-height: var(--touch-target); }
   }
-  .book-group :is(.book-list, .book-list-named) { column-gap: var(--space-4); }
+  .book-group .book-list { column-gap: var(--space-4); }
   .book-group[data-div="old_testament"] .book-list,
   .book-group[data-div="deuterocanon"] .book-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .book-group[data-div="new_testament"] .book-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .book-group:is([data-div="new_testament"], [data-div="liturgical"]) .book-row { font-size: var(--font-xs); }
-  /* 성시: 전례시편과 송가 열셋이 한 목록이다(views.js renderBookList, 송가의 머리는 두지 않는다). 편 수와 ›는 두지 않는다 */
+  /* 성시: 전례시편과 송가 열셋이 한 목록이다(views.js renderBookList) */
   .book-group[data-div="liturgical"] .book-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .book-group[data-div="liturgical"] :is(.book-row-total, .book-row-more) { display: none; }
   @container book-list (min-width: 53rem) {
     .division-panel {
       display: grid;

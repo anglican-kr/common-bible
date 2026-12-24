@@ -136,8 +136,6 @@ export type SettingKey =
   | "fontSize"
   | "theme"
   | "seasonBg"
-  | "uiFont"
-  | "bodyFont"
   | "bookOrder"
   | "startupBehavior"
   | "startPage"
@@ -1017,6 +1015,8 @@ export interface BookEntry {
   has_prologue: boolean;
   /** 송가(`cant`)만: 장 번호마다 송가 이름(「6」: 「이사야 셋째 송가」). 데이터 ADR-039 「`books.json` · 송가」, ADR-047 §5. */
   titles?: { [chapter: string]: string };
+  /** 송가(`cant`)만: 장 번호마다 라틴어 이름(「12」: 「Magnificat」). 검색의 「바로 가기」가 읽는다(ADR-091 §5). */
+  titles_la?: { [chapter: string]: string };
 }
 
 export type BooksData = ReadonlyArray<BookEntry>;
@@ -2508,8 +2508,6 @@ declare global {
     renderSearchView: (state?: { filterBooks?: string[] }) => Promise<void>;
     applyFontSize?: (size: number | string) => void;
     applySeasonBg?: (on: boolean) => void;
-    /** 다른 기기에서 받은 화면 글꼴이나 본문 글꼴을 적용한다(js/app/fonts.js, ADR-101). */
-    applyFontChoice?: (role: FontRole, id: string) => void;
     /** js/pre-fetch.js가 둔 글꼴 목록(ADR-101). */
     fontCatalog: FontCatalog;
     applyTheme?: (theme: string) => void;

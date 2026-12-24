@@ -35,7 +35,7 @@ import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, ve
 
 const {
   _$, el, clearNode, chUnit, chUnitNoun, chapterTitle, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, hangingQuoteClass,
-  emptyState, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY, APP_NAME,
+  emptyState, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline, APP_NAME,
   headerIcon, HEADER_ICON_PATHS,
 } = window.appHelpers;
 const { scrollUnderBar } = window.appBars;
@@ -692,24 +692,39 @@ function bibleListPath() {
 
 // ── BEGIN DIVISION_TABS ──
 // Exercised by tests/unit/views.test.js. The book-list page is a
-// single tabbed view (구약 / 외경 / 신약 / 성시); the tab set follows the active
+// single tabbed view (구약 / 외경 / 신약); the tab set follows the active
 // book-order setting (vulgate drops the 외경 tab). Tabs are anchors to the
 // per-division routes (/old_testament etc.) so deep links, the back button,
 // and SEO indexing (ADR-009) keep working.
-// 휴대폰의 구분은 화면 폭의 구획 단추이고 모양은 설정의 테마 고르기와 같다(ADR-099 §5, 사용자 결정 2026-12-24. 그전의 밑줄 탭은
-// ADR-024 §1). 고른 단추는 `is-active`와 `aria-current`로 알린다. 밑줄이 미끄러지는 움직임은 없다.
+// 탭의 모양은 전례독서의 탭 줄(lectionary.js `commitTabs`)과 같다(ADR-024 §1, 사용자 결정 2026-12-02). 두 줄이 같은
+// 클래스(style.css `.top-tabs`, `.top-tab`)를 쓰고, 고른 탭은 `is-active`와 `aria-current`로 알린다.
+
+// 구분 탭을 누르면 밑줄이 누른 탭으로 미끄러진다(ADR-024 §1, 사용자 결정 2026-12-02). route()가 새 목록을 받기 전에 탭 줄을
+// 비우므로, 비우기 전에 밑줄의 자리를 적어 두고(`holdDivisionUnderline`) 새 목록의 탭 줄이 그 자리에서 옮겨 온다(`renderBookList`).
+/** @type {import("../types.js").TabUnderlineSpot | null} */
+let _divisionUnderlineFrom = null;
+
+/**
+ * route()가 구분 탭 줄을 비우기 직전에 부른다. 성서 목록 안에서 옮기면(구분 탭, 뒤로 가기) 밑줄의 자리를 적고, 다른 화면으로 가면
+ * 잊는다. 줄이 비어 있으면(다른 화면이나 실패 화면에서 온다) 적을 자리가 없다. 성서 목록을 한 번 그렸으면 `books.json`을 다시 받지 않아,
+ * 앞 목록을 그리기 전에 다음 탭을 누를 수는 없다.
+ * @param {boolean} withinBookList
+ */
+function holdDivisionUnderline(withinBookList) {
+  _divisionUnderlineFrom = withinBookList ? tabUnderlineSpot($divisionTabsSlot) : null;
+}
 
 /** @param {string} activeDivision @returns {HTMLElement} */
 function buildDivisionTabs(activeDivision) {
   /** @type {Readonly<Partial<Record<string, string>>>} */
   const labels = { ...divisionLabels(), [LIST_LITURGICAL]: "성시" };
-  const nav = el("nav", { className: "seg-tabs", "aria-label": "구분" });
+  const nav = el("nav", { className: "top-tabs", "aria-label": "구분" });
   for (const div of listTabOrder()) {
     const active = div === activeDivision;
     // `data-focus-key`: route() clears this slot and redraws the list, so the router puts focus back on the
     // pressed tab once the list is drawn (routing.js — WCAG 2.4.3; the slot lives outside #app, sticky, so no
     // scroll restore).
-    const a = el("a", { className: active ? "seg-tab is-active" : "seg-tab", href: `/${div}`, "data-focus-key": `div:${div}` }, labels[div] ?? div);
+    const a = el("a", { className: active ? "top-tab is-active" : "top-tab", href: `/${div}`, "data-focus-key": `div:${div}` }, labels[div] ?? div);
     if (active) a.setAttribute("aria-current", "page");
     nav.appendChild(a);
   }
@@ -766,13 +781,8 @@ const NT_MOBILE_NAME = {
 // 읽은 기록이 없는 책이 마지막에 읽은 책이면 이어 읽기 배너와 같은 주소로 읽던 장과 절에 간다(`bookListHref`).
 // 구약에 들어간 외경(설정 「외경」이 「구약에 포함」)은 이름의 색을 달리하고 스크린 리더는 이름 뒤에 「외경」을 읽는다(ADR-099 §5, WCAG 1.4.1).
 // 1장이 아닌 곳으로 가는 책은 줄의 오른쪽 끝에 그 장을 적고, 스크린 리더는 「창세기, 읽던 곳 12장」으로 읽는다(ADR-099 §5).
-// `total`(전례시편의 줄, 휴대폰): 읽던 편이 없으면 편 수를 적고, 끝에 ›를 둔다.
-/**
- * @param {BookEntry} b @param {ReadingRecord} reading @param {ReadingPosition | null} lastRead
- * @param {{ total?: boolean }} [opts]
- * @returns {HTMLLIElement}
- */
-function buildBookListItem(b, reading, lastRead, { total = false } = {}) {
+/** @param {BookEntry} b @param {ReadingRecord} reading @param {ReadingPosition | null} lastRead @returns {HTMLLIElement} */
+function buildBookListItem(b, reading, lastRead) {
   const mobile = NT_MOBILE_NAME[b.id];
   const href = bookListHref(reading, b, lastRead);
   const place = bookListPlace(b, href);
@@ -796,10 +806,7 @@ function buildBookListItem(b, reading, lastRead, { total = false } = {}) {
     if (!mobile) mark.appendChild(el("span", { className: "sr-only" }, ", 읽던 곳 "));
     mark.appendChild(document.createTextNode(place));
     a.appendChild(mark);
-  } else if (total) {
-    a.appendChild(el("span", { className: "book-row-total" }, el("span", { className: "sr-only" }, ", "), `${b.chapter_count}${chUnit(b.id)}`));
   }
-  if (total) a.appendChild(el("span", { className: "book-row-more", "aria-hidden": "true" }));
   return el("li", null, a);
 }
 
@@ -874,7 +881,7 @@ function applyBookListCompactness(ul) {
     const cs = getComputedStyle(a);
     const padL = parseFloat(cs.paddingLeft) || 0;
     const padR = parseFloat(cs.paddingRight) || 0;
-    const mark = /** @type {HTMLElement | null} */ (a.querySelector(":scope > .book-row-place, :scope > .book-row-total"));
+    const mark = /** @type {HTMLElement | null} */ (a.querySelector(":scope > .book-row-place"));
     const markRoom = mark && mark.offsetWidth ? mark.offsetWidth + (parseFloat(cs.columnGap) || 0) : 0;
     const availableWidth = a.clientWidth - padL - padR - markRoom;
 
@@ -1380,9 +1387,15 @@ function renderBookList(books, activeDivision) {
   commitBookListTitle();
   clearNode($app);
 
-  // Tabs live in the sticky group so they stay pinned below the header. route() clears this slot on every navigation.
+  // Tabs live in the sticky group so they stay pinned below the header. route()
+  // clears this slot on every navigation, noting first where the underline was (`holdDivisionUnderline`); a redraw
+  // without a route (a setting changed) still finds the old row here.
+  const underlineFrom = tabUnderlineSpot($divisionTabsSlot) ?? _divisionUnderlineFrom;
+  _divisionUnderlineFrom = null;
   clearNode($divisionTabsSlot);
-  $divisionTabsSlot.appendChild(buildDivisionTabs(active));
+  const tabRow = buildDivisionTabs(active);
+  $divisionTabsSlot.appendChild(tabRow);
+  slideTabUnderline(tabRow.querySelector(".top-tab.is-active"), underlineFrom);
 
   const panel = el("div", { className: "division-panel" });
   const reading = window.syncStoreV2?.loadReading() ?? {};
@@ -1398,32 +1411,22 @@ function renderBookList(books, activeDivision) {
     });
     // 성시의 수는 송가의 수다(이슈 #1087의 그림 「전례시편과 성무일과 송가 13」)
     const songs = list.reduce((n, b) => n + (Object.keys(b.titles ?? {}).length ? b.chapter_count : 0), 0);
-    const count = div === LIST_LITURGICAL ? `전례시편과 성무일과 송가${songs ? ` ${songs}` : ""}` : `${list.length}권`;
+    // 외경이 구약에 들어 있으면 권수 뒤 괄호에 그 권수를 적어 한 줄이다(「구약 46권 (외경 7권 포함)」, ADR-099 §5, 사용자 결정 2026-12-24).
+    // 머리는 제목이라 화면 읽기 프로그램도 이 한 줄을 한 번 읽는다
+    const deutero = list.filter((b) => b.division === "deuterocanon" && div !== "deuterocanon").length;
+    const count = div === LIST_LITURGICAL ? `전례시편과 성무일과 송가${songs ? ` ${songs}` : ""}`
+      : `${list.length}권${deutero ? ` (외경 ${deutero}권 포함)` : ""}`;
     group.appendChild(el("h2", { className: "book-group-head", id: headId },
       el("span", { className: "book-group-name" }, label), " ", el("span", { className: "book-group-count" }, count)));
-    // 외경이 구약에 들어 있으면 큰 화면의 구약 머리 아래에 그 권수를 적는다(ADR-099 §5). 휴대폰은 숨긴다(이름의 색과 스크린 리더의 「외경」)
-    const deutero = list.filter((b) => b.division === "deuterocanon" && div !== "deuterocanon").length;
-    if (deutero) group.appendChild(el("p", { className: "book-group-note" }, `외경 ${deutero}권 포함`));
-    // Flat list for every division — OT is no longer split into 오경/역사서/etc.
-    /** @type {HTMLElement | null} */
-    let ul = null;
-    for (const b of list) {
-      // 이름이 있는 장(송가, ADR-047 §2)의 책은 책 이름을 머리로 두고 그 아래에 장마다 한 줄이다. 그 뒤의 책은 새 목록에 둔다
-      const titles = b.titles ?? {};
-      if (Object.keys(titles).length === 0) {
-        if (!ul || ul.classList.contains("book-list-named")) {
-          ul = el("ul", { className: "book-list", role: "list" });
-          group.appendChild(ul);
-        }
-        ul.appendChild(buildBookListItem(b, reading, lastRead, { total: div === LIST_LITURGICAL }));
+    // Every division is one flat list — OT is no longer split into 오경/역사서/etc. 「성시」도 한 목록이다: 전례시편이 첫 칸이고 이어서
+    // 이름이 있는 장(송가, ADR-047 §2)마다 한 칸이다(ADR-099 §5, 휴대폰은 사용자 결정 2026-12-24). 이름이 있는 장의 책을 뒤에 둔다
+    const named = (/** @type {BookEntry} */ b) => Object.keys(b.titles ?? {}).length > 0;
+    const ul = el("ul", { className: "book-list", role: "list" });
+    group.appendChild(ul);
+    for (const b of [...list.filter((b) => !named(b)), ...list.filter(named)]) {
+      if (!named(b)) {
+        ul.appendChild(buildBookListItem(b, reading, lastRead));
         continue;
-      }
-      // 큰 화면은 묶음의 머리(「전례시편과 성무일과 송가 13」)가 이름을 대신해, 송가를 앞 목록(전례시편)에 이어 한 격자로 둔다(ADR-099 §5).
-      // 두 목록을 `display: contents`로 한 격자에 놓으면 옛 WebKit이 목록의 뜻을 잃는다
-      if (!large || !ul) {
-        group.appendChild(el("h3", { className: "book-sub-head" }, b.name_ko));
-        ul = el("ul", { className: "book-list book-list-named", role: "list" });
-        group.appendChild(ul);
       }
       for (let ch = 1; ch <= b.chapter_count; ch++) {
         ul.appendChild(el("li", null, el("a", { className: "book-row", href: `/${b.id}/${ch}`, "data-book-id": b.id },
@@ -2867,7 +2870,7 @@ export {
   initScrollElevation,
   _verseSelectionUnit, _verseRangeKeys,
   DIVISION_LABELS,
-  renderBookList, renderChapterList, renderChapter, findVerseAnchor, renderPrologue,
+  renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, findVerseAnchor, renderPrologue,
   renderLoading, renderBibleFailure,
   appendVerses, appendVersesWithAids, RESPONSORY_MARK,
   LITURGICAL_VIEWS, THIS_MONTH_LABEL, commitLiturgicalTitle, applyTitleCompactness, buildFitText, renderLiturgicalFailure, renderLiturgicalLoadFailure,
