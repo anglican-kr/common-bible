@@ -490,6 +490,20 @@ test("없앤 두 설정(ADR-090 §4, §8): 읽고 쓰는 함수가 없고, 기�
   assert.equal(h.localStorage.getItem("bible-startup"), "resume");
 });
 
+test("saveFontChoice: 두 글꼴은 기기의 키에만 두고 동기화 문서에 쓰지 않는다(ADR-101 §8)", () => {
+  const h = loadStorage();
+  h.ctx.fontCatalog = { keys: { ui: "bible-ui-font", body: "bible-body-font" } };
+  h.appStorage.saveFontChoice("ui", "suit");
+  h.appStorage.saveFontChoice("body", "maruburi");
+  assert.equal(h.localStorage.getItem("bible-ui-font"), "suit");
+  assert.equal(h.localStorage.getItem("bible-body-font"), "maruburi");
+  assert.deepEqual(h.syncStoreV2._calls.saveSetting, []);
+  assert.equal(h.driveSync._calls.scheduleUpload, 0);
+  const failing = loadStorage({ localStorageThrowOn: "all" });
+  failing.ctx.fontCatalog = h.ctx.fontCatalog;
+  assert.doesNotThrow(() => failing.appStorage.saveFontChoice("ui", "suit"));
+});
+
 test("loadOfficeCanticles/saveOfficeCanticles: 처음에는 인쇄된 송가, 모르는 값도 인쇄된 송가이고, 저장하면 동기화에 알린다(ADR-059 §1)", () => {
   const h = loadStorage();
   assert.equal(h.appStorage.loadOfficeCanticles(), "printed");
