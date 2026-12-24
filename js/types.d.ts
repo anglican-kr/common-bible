@@ -200,7 +200,7 @@ export type ReadingLogEntry = [t: number, bookId: string, chapter: number, d: nu
 
 // Reading progress in the sync document (설계 reading-progress §2). counts[device][bookId][i] is how many times chapter
 // i+1 was read on that device; partial[bookId][chapter] a stopped read; cheered how many whole-Bible reads were celebrated;
-// log one entry per counted read, with its time and duration.
+// log one entry per counted read, with its time and duration; offices the days a lectionary office was read on its day.
 export type ReadingRecord = {
   counts?: Record<string, Record<string, number[]>>;
   partial?: Record<string, Record<string, ReadingPartial>>;
@@ -208,6 +208,10 @@ export type ReadingRecord = {
   verses?: Record<string, Record<string, Record<string, number[]>>>;
   cheered?: number;
   log?: ReadingLogEntry[];
+  // offices["YYYY-MM-DD"] = the letters of the lectionary offices read that day on that day, each once in code point
+  // order: e 감사성찬례, m 아침기도, d 낮기도, v 저녁기도, c 밤기도 (ADR-103, 설계 office-days-week-line §4). Letters a later
+  // build adds are kept.
+  offices?: Record<string, string>;
   [key: string]: unknown;
 };
 
@@ -2535,6 +2539,10 @@ declare global {
     closeTypePanel?: () => boolean;
     /** 큰 화면의 글자 팝오버가 열려 있는지(type-panel.js, ADR-101 §6). Esc를 받는 다른 층이 팝오버에 먼저 양보한다. */
     typePopoverOpen?: () => boolean;
+    /** 큰 화면의 설정 팝오버가 열려 있는지(settings-ui.js, ADR-092 §3). Esc를 받는 아래의 패널이 팝오버에 먼저 양보한다. */
+    settingsPopoverOpen?: () => boolean;
+    /** 설정 팝오버가 열려 있고 그 위에 다른 창(알림 창)이 없는지. 맨 위의 층일 때만 Esc가 팝오버를 닫는다. */
+    settingsPopoverOnTop?: () => boolean;
     /** 판이 열린 채 다시 그린 상단 바의 새 단추를 판의 단추로 삼는다(calendar.js `adoptPickerTrigger`). 캘린더 모듈을 받기 전에는 없다. */
     adoptCalendarPickerTrigger?: (trigger: HTMLElement, view: "month" | "list" | "lectionary") => boolean;
     closeBookmarkDrawer?: () => void;
