@@ -724,6 +724,8 @@ _COLUMN = """() => {
   const hit = document.elementFromPoint(t.left + 4, t.top + t.height / 2);
   return { left: t.left, right: t.right, appLeft: a.left, appRight: a.right, vw: innerWidth,
            drawer: box('#bookmark-drawer'), cite: box('#cite-sheet'),
+           panels: [...document.querySelectorAll(":is([data-side-mode='dock'], [data-side-mode='float'], [data-side-mode='popover']):not([hidden])")]
+             .map((e) => { const r = e.getBoundingClientRect(); return { id: e.id, mode: e.dataset.sideMode, left: r.left, right: r.right }; }),
            visible: !!hit && document.getElementById('note-tooltip').contains(hit) };
 }"""
 
@@ -735,7 +737,11 @@ def _tap_mark(page, which):
     """Press the mark nearest the reading column's left edge (`first`) or right edge (`last`)."""
     idx = page.evaluate(
         """([s, which]) => { const ms = [...document.querySelectorAll(s)];
-            const xs = ms.map((m) => { const r = m.getBoundingClientRect(); return r.width ? (which === 'first' ? -r.left : r.right) : -Infinity; });
+            // Not a mark under an open panel: no one could press it.
+            const panels = [...document.querySelectorAll("[data-side-mode]:not([hidden])")].map((e) => e.getBoundingClientRect()).filter((r) => r.width);
+            const xs = ms.map((m) => { const r = m.getBoundingClientRect();
+                if (!r.width || panels.some((p) => r.right > p.left && r.left < p.right)) return -Infinity;
+                return which === 'first' ? -r.left : r.right; });
             return xs.indexOf(Math.max(...xs)); }""", [_MARKS, which])
     mark = page.locator(_MARKS).nth(idx)
     mark.evaluate("(m) => m.scrollIntoView({ block: 'center', behavior: 'instant' })")
@@ -745,31 +751,45 @@ def _tap_mark(page, which):
     page.evaluate(_SETTLE)
 
 
-@pytest.mark.parametrize("width,height,side", [(1920, 1000, "left"), (1920, 1000, "right"), (1180, 820, "left"), (820, 1180, None)])
+@pytest.mark.parametrize("width,height,side,font", [
+    (1920, 1000, "left", None), (1920, 1000, "right", None), (1920, 1000, "both", None), (1920, 1000, "left", 24),
+    (1180, 820, "left", None), (1180, 820, "left", 24), (1000, 900, "right", None), (820, 1180, None, None)])
 @pytest.mark.parametrize("path,which", [("matt/1", "first"), ("2sam/5", "last")])
-def test_note_tooltip_stays_inside_the_reading_column(browser, width, height, side, path, which):
-    """#1143: 본문의 표시에서 연 툴팁은 읽기 칸(`main#app`)의 좌우 안에 있다. 왼쪽이나 오른쪽에 둔 북마크 패널(ADR-104) 밑으로 들어가지
-    않는다. 마태 1장의 첫 ※(읽기 칸의 첫 글자 가까이)와 2사무 5장의 가장 오른쪽 표시를 누른다."""
+def test_note_tooltip_stays_inside_the_reading_column(browser, width, height, side, font, path, which):
+    """#1143: 본문의 표시에서 연 툴팁은 읽기 칸(`main#app`)의 좌우 안에 있고, 열린 옆 패널 밑으로 들어가지 않는다. 왼쪽이나 오른쪽에 둔
+    북마크 패널(ADR-104), 왼쪽 북마크와 오른쪽 인용된 구절을 함께 연 1920px, 가장 큰 글자(24px), 두 열이 아닌 창(1000px)에서 화면 위에 뜨는
+    북마크 패널(ADR-097 §5)을 본다. 마태 1장의 첫 ※(읽기 칸의 첫 글자 가까이)와 2사무 5장의 가장 오른쪽 표시를 누른다(패널 밑의 표시는
+    빼고). 양쪽에 패널을 둘 때는 인용 칩과 ※가 함께 있는 마태 4장에서 두 끝의 표시를 누른다(인용된 구절은 화면을 옮기면 닫힌다)."""
     ctx = browser.new_context(viewport={"width": width, "height": height})
     ctx.add_init_script(CLEAR_APP_STORAGE)
     ctx.add_init_script(_COACHMARK_SEEN)
     if side:
-        ctx.add_init_script(f"try {{ localStorage.setItem('bible-panel-sides', JSON.stringify({{ bookmarks: '{side}' }})); }} catch(_) {{}}")
+        where = "right" if side == "right" else "left"
+        ctx.add_init_script(f"try {{ localStorage.setItem('bible-panel-sides', JSON.stringify({{ bookmarks: '{where}' }})); }} catch(_) {{}}")
+    if font:
+        ctx.add_init_script(f"try {{ localStorage.setItem('bible-font-size', '{font}'); }} catch(_) {{}}")
     page = ctx.new_page()
     try:
-        page.goto(f"{BASE}/{path}")
+        page.goto(f"{BASE}/{'matt/4' if side == 'both' else path}")
         page.wait_for_selector(".parallel-anchor", state="attached", timeout=10_000)
         page.wait_for_timeout(300)
-        if side:
-            page.click("#page-title .title-bookmark-btn")
-            page.wait_for_selector("#bookmark-drawer:not([hidden])")
+        if side == "both":
+            # The cited passage on the right first, then the bookmarks on the left.
+            page.evaluate("() => document.querySelector('.cite-chip').click()")
+            page.wait_for_selector("#cite-sheet:not([hidden])")
             page.wait_for_timeout(500)
+        if side:
+            page.evaluate("() => window.appBookmark.openBookmarkDrawer()")
+            page.wait_for_selector("#bookmark-drawer:not([hidden])")
+            page.wait_for_timeout(600)
         _tap_mark(page, which)
         m = page.evaluate(_COLUMN)
+        if side == "both":
+            assert m["drawer"] and m["cite"], m
         assert m["left"] >= max(m["appLeft"], 8) - 0.5 and m["right"] <= min(m["appRight"], m["vw"] - 8) + 0.5, m
-        for panel in (m["drawer"], m["cite"]):
-            if panel:
-                assert m["right"] <= panel["left"] + 0.5 or m["left"] >= panel["right"] - 0.5, m
+        assert m["panels"] or not side, m
+        for panel in m["panels"]:
+            assert m["right"] <= panel["left"] + 0.5 or m["left"] >= panel["right"] - 0.5, m
         assert m["visible"], m
     finally:
         ctx.close()
@@ -802,9 +822,15 @@ def test_note_tooltip_follows_the_column_when_a_panel_docks_beside_it(browser):
         _tap_mark(page, "first")
         before = page.evaluate(_COLUMN)
         page.evaluate("() => window.appBookmark.openBookmarkDrawer()")
+        page.wait_for_timeout(100)
+        # Partway through the slide the tooltip keeps its place in the moving column (8px in from its left edge).
+        mid = page.evaluate(_COLUMN)
+        assert before["appLeft"] + 10 < mid["appLeft"], (before, mid)
+        assert abs(mid["left"] - (mid["appLeft"] + 8)) < 2, (before, mid)
         page.wait_for_selector("#bookmark-drawer:not([hidden])")
         page.wait_for_timeout(700)
         m = page.evaluate(_COLUMN)
+        assert m["appLeft"] > mid["appLeft"] + 10, (mid, m)   # the check above was partway, not at the end
         assert m["appLeft"] > before["appLeft"] + 50, (before, m)   # the column moved right
         assert page.evaluate("() => !document.getElementById('note-tooltip').hidden"), m
         assert m["left"] >= m["appLeft"] - 0.5 and m["right"] <= m["appRight"] + 0.5, m

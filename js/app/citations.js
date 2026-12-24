@@ -444,8 +444,9 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
    * Position the tooltip just above the anchor element; if not enough room
    * above, flip below. Clamp horizontally to the reading column (#1143): the
    * screen (`main#app`) the anchor is in, or the viewport for an anchor outside
-   * it. A side panel beside the column (ADR-097, ADR-104) paints over the
-   * tooltip, so a tooltip past the column's edge would open under it. The
+   * it, cut by any open side panel beside or over it. A side panel (ADR-097,
+   * ADR-104) paints over the tooltip, so a tooltip past the column's edge or
+   * the panel's would open under it. The
    * column's edges are read on every call: they move with the two columns, and
    * during that move (a transform, overlay.js `shiftFrom`) the anchor and the
    * column move together. The tooltip is never wider than the column.
@@ -471,15 +472,25 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const GAP = 8;
+    const aRect  = anchorEl.getBoundingClientRect();
     const col = anchorEl.closest("main#app")?.getBoundingClientRect();
-    const colLeft  = Math.max(0, col ? col.left : 0) + GAP;
-    const colRight = Math.min(vw, col ? col.right : vw) - GAP;
+    let colLeft  = Math.max(0, col ? col.left : 0) + GAP;
+    let colRight = Math.min(vw, col ? col.right : vw) - GAP;
+    // An open side panel that leaves the screen usable bounds it too: under two columns (700-1179px) a floating panel or the
+    // tablet's popover stands over the screen, whose box is then the window's width (ADR-097 §5). A covering one blocks
+    // the screen, so no anchor there can be pressed.
+    const mid = aRect.left + aRect.width / 2;
+    for (const side of document.querySelectorAll(":is([data-side-mode='dock'], [data-side-mode='float'], [data-side-mode='popover']):not([hidden])")) {
+      const r = side.getBoundingClientRect();
+      if (!r.width) continue;
+      if (r.left >= mid) colRight = Math.min(colRight, r.left - GAP);
+      else if (r.right <= mid) colLeft = Math.max(colLeft, r.right + GAP);
+    }
     tt.style.position = "fixed";
     tt.style.left = "0px";
     tt.style.top  = "0px";
     tt.style.maxWidth = `min(90vw, 22rem, ${Math.max(0, Math.floor(colRight - colLeft))}px)`;
     const ttRect = tt.getBoundingClientRect();
-    const aRect  = anchorEl.getBoundingClientRect();
     const drop = isSmallLayout() ? document.querySelector(".drop-panel:not([hidden]):not(.drop-closing)") : null;
     // The lectionary's tab row is pushed down under the calendar with the screen (ADR-058 §3), so it is the lower edge there.
     const dropBottom = drop
