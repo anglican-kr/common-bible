@@ -1577,8 +1577,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @param {string} msg @param {boolean} [keepPlace] */
   async function redrawThenAnnounce(msg, keepPlace = false) {
     if (keepPlace) window.dispatchEvent(new Event("settings:before-redraw"));
-    // The same address is drawn again: the large layout's settings panel, which does not block the screen it changes,
-    // stays open over it (ADR-097 §5). A blocking window is closed as before.
+    // The same address is drawn again: a window that does not block the screen it changes stays open over it, and so
+    // does the large layout's settings popover (its `staysOnNavigate`, ADR-092 §3). Other blocking windows close.
     const drawing = route({ keepNonBlocking: true });
     const seq = window.routeSeq?.();
     await drawing;
@@ -1841,8 +1841,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       onToggle: (on) => {
         saveLectionaryAltShow(on);
         const result = on ? "대체 독서 표시" : "대체 독서 숨김";
-        // The desktop popover opens over the lectionary or the calendar's list, whose lines must follow. A
-        // redraw closes the popover, as the 외경 toggle does over the book list.
+        // The desktop popover opens over the lectionary or the calendar's list, whose lines must follow. The
+        // popover stays open over the redraw (its `staysOnNavigate`, ADR-092 §3), as over the 외경 toggle's book list.
         const here = parsePath();
         if (here.view === "lectionary" || (here.view === "calendar" && here.mode === "list")) redrawThenAnnounce(result);
         else announce(result);
@@ -2094,20 +2094,26 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     popover.addEventListener("click", (e) => e.stopPropagation());
 
     // Thin wrapper around the shared section builder (buildSettingsSections).
-    // Re-render keeps focus on the popover; action buttons dismiss it via closeSettings before opening modals / OAuth.
+    // Re-render keeps the scroll and the focused control (`rebuild`); the windows the rows open open over the popover.
+    // The windows the rows open (the install guide, the logout, the offline confirm, the diagnostics) open over the
+    // popover and give focus back to their row (#1131): nothing to dismiss first. Only 「Google 계정 연결」 leaves the page.
+    const dismiss = () => {};
     function rebuild() {
-      // A sync may redraw the rows while focus is in the popover: focus on a removed control would fall to <body>.
-      const hadFocus = popover.contains(document.activeElement);
+      // A sync may redraw the rows while focus is in the popover: focus on a removed control would fall to <body>. The
+      // control drawn again in its place takes it (the same name, else the same place among the controls).
+      const active = /** @type {HTMLElement | null} */ (document.activeElement);
+      const hadFocus = !!active && popover.contains(active);
+      const inBody = hadFocus && body.contains(active);
+      const controls = () => /** @type {HTMLElement[]} */ ([...body.querySelectorAll("button, a[href], input, select")]);
+      const spot = inBody && active ? { label: active.getAttribute("aria-label") ?? active.id, index: controls().indexOf(active) } : null;
       const scroll = body.scrollTop;
-      buildSettingsSections(body, { rerender: rebuild, dismiss: closeSettings });
+      buildSettingsSections(body, { rerender: rebuild, dismiss });
       body.scrollTop = scroll;
-      if (!popover.hidden && hadFocus) {
-        // Move focus to the popover container so re-renders (e.g. drive sync
-        // state updates) don't leave focus on a removed node. Pointer-driven
-        // programmatic focus on a tabindex="-1" container does not match
-        // :focus-visible, so no ring is drawn; Tab still leads into buttons.
-        popover.focus({ preventScroll: true });
-      }
+      if (popover.hidden || !hadFocus || popover.contains(document.activeElement)) return;
+      const now = controls();
+      const again = spot ? (now.find((c) => spot.label && (c.getAttribute("aria-label") ?? c.id) === spot.label) ?? now[spot.index]) : null;
+      // Else the popover itself: programmatic focus on a tabindex="-1" container draws no :focus-visible ring
+      (again ?? popover).focus({ preventScroll: true });
     }
 
     /** Hang the popover under the profile button, its right edge on the button's, as the profile menu does (profile-menu.js). */
@@ -2156,11 +2162,18 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // dims (no scrim, no inert), so a setting just changed shows behind it at once. closeOnEsc stays off: app.js's
     // central Escape coordinator routes Escape here via window.closeSettings and closes the whole popover (PM default,
     // #1131). Focus goes back to the profile button, or to the lectionary's link that opened it (`returnTo`).
+    /** The address the popover was opened at. @type {string | null} */
+    let openedAt = null;
     const settingsOverlay = createOverlay({
       panel: popover,
       // open() names where focus goes back (openSettings `returnTo`); this is the fallback.
       returnFocus: btn,
+      // A setting that changes what the screen shows draws the same address again (`redrawThenAnnounce`, a merged sync,
+      // the home's new day): the popover stays over it, the setting just changed in view. A route to another address (the
+      // browser's back) closes it.
+      staysOnNavigate: () => openedAt === location.pathname + location.search,
       onOpen: () => {
+        openedAt = location.pathname + location.search;
         window.addEventListener("resize", onResize);
         document.addEventListener("pointerdown", onDown, true);
         document.addEventListener("pointerup", onUp, true);
@@ -2169,6 +2182,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       // 돌아온 다음에 그리도록 한 차례 미루고, 닫으면서 다른 창(앱 설치 안내, 동기화 해제 확인)을 열었으면 그 창이 닫힌 뒤에 그린다.
       // 다시 그리는 route()가 열린 창을 모두 닫기 때문이다(ADR-041 §6, PR #542 리뷰)
       onClose: () => {
+        openedAt = null;
         window.removeEventListener("resize", onResize);
         document.removeEventListener("pointerdown", onDown, true);
         document.removeEventListener("pointerup", onUp, true);
@@ -2176,6 +2190,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         setTimeout(() => window.appOverlay.whenNoOverlayOpen(() => window.redrawIfSyncedSettingsChanged?.()), 0);
       },
     });
+
+    // A size chosen in it changes the top bar's height (rem): hang it under the button again
+    window.addEventListener("font-size:change", () => { if (settingsOverlay.isOpen) positionPopover(); });
 
     function closeSettings() { settingsOverlay.close(); }
     // Exposed so route() + app.js's Escape coordinator can dismiss it (ADR-029/032).
@@ -2194,6 +2211,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     /** @param {boolean} [focusFirst] @param {HTMLElement | null} [returnTo] */
     function openSettings(focusFirst = false, returnTo = null) {
       if (settingsOverlay.isOpen) return;
+      // ‹ goes back to the menu the popover was opened from. Opened elsewhere (the lectionary's ⓘ link, the address) it
+      // has no menu to go back to, as the phone's settings screen opened from that link goes back to the link (§3).
+      back.hidden = !!returnTo && returnTo !== btn;
       window.closeProfileEdit?.();
       window.closeChapterPopover?.();
       window.closeCalendarPicker?.();

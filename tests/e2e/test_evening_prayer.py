@@ -609,8 +609,8 @@ def test_알림_창은_가장_좁은_폭과_큰_글자에서도_화면_안에_�
         ctx.close()
 
 
-def test_큰_화면의_설정_패널에서도_알림_창이_뜬다(browser):
-    """큰 화면의 설정 패널(오른쪽 패널) 위에도 같은 알림 창이 뜨고, 닫으면 패널의 스위치로 돌아온다(ADR-097 §9, #1105)."""
+def test_큰_화면의_설정_팝오버에서도_알림_창이_뜬다(browser):
+    """큰 화면의 설정 팝오버(프로필 단추 아래, ADR-092 §3) 위에도 같은 알림 창이 뜨고, 닫으면 팝오버의 스위치로 돌아온다(#1105, #1131)."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 800}, timezone_id="Asia/Seoul")
     ctx.add_init_script(CLEAR_APP_STORAGE)
     try:

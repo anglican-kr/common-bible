@@ -279,9 +279,10 @@ function positionMenu() {
  */
 function openProfileMenu(trigger, byKeyboard) {
   if (!_panel || !_overlay) return;
-  // The settings and profile-editor panels stay open under the menu (ADR-097 §9): beside or over a usable screen they
-  // do not close on a press outside, and a covering editor leaves no button to press. The menu's 「설정」 and 「프로필
-  // 편집」 swap the panel (one right panel at a time).
+  // The profile-editor panel stays open under the menu (ADR-097 §9): beside or over a usable screen it does not close on
+  // a press outside, and a covering editor leaves no button to press. The menu's 「프로필 편집」 swaps the panel (one
+  // right panel at a time); its 「설정」 turns into the settings popover in the menu's place (ADR-092 §3). A press on
+  // this button closes an open settings popover first (a press outside it).
   _trigger = trigger;
   _openScrollY = window.scrollY;
   fillMenu(_panel);

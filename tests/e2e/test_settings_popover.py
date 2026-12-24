@@ -179,3 +179,84 @@ def test_주소로_열면_성서_목록_위에_설정_팝오버를_연다(browse
     st = page.evaluate(_STATE)
     assert st["gap"] == 6 and st["right"] == 0, st
     ctx.close()
+
+
+@pytest.mark.parametrize("path, switch", [("/", "외경을 구약에 포함"), ("/lectionary/2026-06-29", "대체 독서 표시")])
+def test_화면을_다시_그리는_설정을_바꿔도_팝오버는_열린_채_스크롤과_포커스가_남는다(browser, path, switch):
+    """화면의 내용을 바꾸는 설정은 같은 주소를 다시 그린다(`redrawThenAnnounce`). 팝오버는 그 위에 열린 채이고(`staysOnNavigate`), 몸의 스크롤과
+    누른 스위치의 포커스가 남는다(ADR-092 §3, #1131)."""
+    ctx, page = _page(browser, {"width": 1280, "height": 800}, path=path)
+    page.wait_for_timeout(1000)
+    _open(page)
+    sw = page.locator(SETTINGS).get_by_role("switch", name=switch)
+    sw.focus()
+    before = page.evaluate("() => document.querySelector('#settings-panel .side-panel-body').scrollTop")
+    page.keyboard.press("Space")
+    page.wait_for_timeout(1200)
+    st = page.evaluate("""(name) => ({ open: !document.getElementById('settings-panel').hidden,
+      focus: document.activeElement?.getAttribute('aria-label'), scroll: document.querySelector('#settings-panel .side-panel-body').scrollTop })""", switch)
+    assert st["open"] and st["focus"] == switch and abs(st["scroll"] - before) <= 1, (before, st)
+    # A merged sync that changes a setting draws the same address again too
+    page.evaluate("() => window.redrawIfSyncedSettingsChanged?.()")
+    page.wait_for_timeout(800)
+    assert page.locator(SETTINGS).is_visible()
+    ctx.close()
+
+
+def test_설정이_여는_창은_팝오버_위에_뜨고_닫으면_포커스가_그_줄로_돌아온다(browser):
+    """앱 설치 안내처럼 설정의 줄이 여는 창은 팝오버를 닫지 않고 그 위에 뜬다. 그 창을 누르거나 Esc로 닫아도 팝오버는 남고, 포커스는 그 줄의
+    단추로 돌아온다(#1131)."""
+    ctx, page = _page(browser, {"width": 1280, "height": 800})
+    _open(page)
+    btn = page.locator(SETTINGS).get_by_role("button", name="앱으로 설치 안내 열기")
+    if btn.count() == 0:
+        ctx.close()
+        pytest.skip("this browser reports the app as installed: no install row")
+    btn.click()
+    page.locator("#install-modal").wait_for(state="visible")
+    assert page.locator(SETTINGS).is_visible()
+    page.keyboard.press("Escape")
+    page.locator("#install-modal").wait_for(state="hidden")
+    assert page.locator(SETTINGS).is_visible()
+    assert page.evaluate("() => document.activeElement?.getAttribute('aria-label')") == "앱으로 설치 안내 열기"
+    ctx.close()
+
+
+def test_다른_곳에서_연_팝오버에는_뒤로_단추가_없고_닫으면_연_곳으로_포커스가_간다(browser):
+    """전례독서 ⓘ 설명의 링크처럼 메뉴를 거치지 않고 연 팝오버에는 돌아갈 메뉴가 없어 ‹를 두지 않는다. 닫으면 포커스는 연 곳으로 간다."""
+    ctx, page = _page(browser, {"width": 1280, "height": 800})
+    page.evaluate("""() => { const a = document.createElement('a'); a.href = '/settings'; a.id = 'probe-link'; a.textContent = '설정 열기';
+      document.querySelector('main#app').prepend(a); a.focus(); window.openSettings(true, a); }""")
+    page.locator(SETTINGS).wait_for(state="visible")
+    assert page.locator(".settings-popover-back").is_hidden()
+    page.keyboard.press("Escape")
+    page.locator(SETTINGS).wait_for(state="hidden")
+    assert page.evaluate("() => document.activeElement?.id") == "probe-link"
+    _open(page)
+    assert page.locator(".settings-popover-back").is_visible()
+    ctx.close()
+
+
+def test_설정을_열면_날짜_고르기와_태블릿의_북마크_팝오버가_닫힌다(browser):
+    ctx, page = _page(browser, {"width": 1280, "height": 800}, path="/lectionary/2026-06-29")
+    page.wait_for_selector("#page-title .cal-picker-trigger")
+    page.click("#page-title .cal-picker-trigger")
+    page.wait_for_selector(".cal-picker:not([hidden])")
+    page.evaluate("() => window.openSettings(true)")
+    page.locator(SETTINGS).wait_for(state="visible")
+    page.wait_for_function("() => [...document.querySelectorAll('.cal-picker')].every((p) => p.hidden)")
+    ctx.close()
+    ctx = browser.new_context(viewport={"width": 1133, "height": 744}, has_touch=True, is_mobile=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE + "localStorage.setItem('bible-cite-coachmark-seen', '1');")
+    page = ctx.new_page()
+    page.goto(f"{BASE}/gen/1")
+    wait_app_ready(page)
+    if not page.evaluate("() => window.appHelpers.isTouchInput()"):
+        ctx.close()
+        pytest.skip("this Chromium does not report a coarse, non-hovering pointer")
+    page.click("#page-title .title-bookmark-btn")
+    page.wait_for_selector("#bookmark-drawer[data-side-mode='popover']:not([hidden])")
+    page.evaluate("() => window.openSettings(true)")
+    page.locator(SETTINGS).wait_for(state="visible")
+    page.wait_for_selector("#bookmark-drawer", state="hidden")
+    ctx.close()
