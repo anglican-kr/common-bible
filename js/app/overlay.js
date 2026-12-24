@@ -343,13 +343,15 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       _fitPending = true;
       return;
     }
+    // The 글자 popover may have held focus (the kept panel holds it otherwise): it hands it back to its button as a close does.
+    const holder = shut.find((e) => active instanceof Node && e.panel.contains(active)) ?? null;
     const now = document.activeElement;
-    if (now instanceof HTMLElement && shut.some((e) => e.panel.contains(now))) {
+    if (now instanceof HTMLElement && shut.some((e) => e !== holder && e.panel.contains(now))) {
       if (active instanceof HTMLElement && active !== document.body && active.isConnected && !shut.some((e) => e.panel.contains(active))) {
         active.focus({ preventScroll: true });
       } else now.blur();
     }
-    for (const entry of shut) entry.controller.close({ fromOutside: true, keepFocus: true });
+    for (const entry of shut) entry.controller.close(entry === holder ? { fromOutside: true } : { fromOutside: true, keepFocus: true });
   }
 
   /** Set every open panel's mode and side again, close one of two that no longer fit, and place the columns. */
@@ -983,8 +985,10 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
           || (_menuFor?.panel === panel && !!_menu && e.target instanceof Node && _menu.contains(e.target));
         if (isPopover()) {
           _downHandler = (e) => {
-            _downIgnored = inside(e) || _overlayRegistry.some(({ panel: other, controller: c, blocking }) =>
-              other !== panel && other.isConnected && c.isOpen && blocking());
+            // The 글자 popover opens over the citations kept as the large layout's sheet (ADR-101 §6): that sheet is not a
+            // layer opened from it, and a press outside the popover still closes it (#1147).
+            _downIgnored = inside(e) || _overlayRegistry.some(({ panel: other, controller: c, blocking, relayout }) =>
+              other !== panel && other.isConnected && c.isOpen && blocking() && !(sidePanel?.overOthers && relayout));
           };
           _outsideHandler = (e) => {
             const began = _downIgnored;

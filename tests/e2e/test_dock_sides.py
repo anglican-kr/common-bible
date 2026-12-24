@@ -566,3 +566,36 @@ def test_북마크_패널_위에_글자_팝오버를_연_채_1180px_아래로_�
     assert page.get_attribute(DRAWER, "data-side-mode") == "popover"
     page.locator("#type-sheet").wait_for(state="hidden")
     ctx.close()
+
+
+def test_글자_팝오버에_포커스가_있을_때_1180px_아래로_줄이면_포커스는_글자_단추로_간다(browser):
+    """두 열에서 북마크 패널 위의 글자 팝오버 안에 포커스를 둔 채 창을 1000px로 줄이면, 글자 팝오버는 닫히며 포커스를 글자 단추로
+    돌려준다. 포커스가 문서 몸체로 떨어지지 않는다(ADR-097 §9, #1147)."""
+    ctx = _ctx(browser, 1920)
+    page = _page(ctx)
+    _open_list(page)
+    page.click("#page-title .title-type-btn")
+    page.wait_for_selector("#type-sheet:not([hidden])")
+    page.wait_for_timeout(450)
+    page.locator("#type-sheet button:visible").first.focus()
+    page.set_viewport_size({"width": 1000, "height": 1000})
+    page.wait_for_timeout(450)
+    page.locator("#type-sheet").wait_for(state="hidden")
+    assert page.evaluate("() => !!document.activeElement?.closest('.title-type-btn')")
+    ctx.close()
+
+
+def test_인용_시트_위에_연_글자_팝오버는_바깥을_누르면_닫힌다(browser):
+    """1180px 아래의 가로 창에서 인용된 구절은 아래의 시트다. 그 위에 연 글자 팝오버도 바깥을 누르면 닫힌다. 시트는 팝오버에서 연
+    막는 창이 아니다(ADR-101 §6, #1147)."""
+    ctx = _ctx(browser, 1000, 800)
+    page = _page(ctx)
+    _open_cite(page)
+    assert page.get_attribute(CITE, "role") == "dialog"
+    page.click("#page-title .title-type-btn")
+    page.wait_for_selector("#type-sheet:not([hidden])")
+    page.wait_for_timeout(450)
+    box = _box(page, CITE)
+    page.mouse.click(40, box["top"] - 40)   # the chapter's text above the sheet, left of the popover
+    page.locator("#type-sheet").wait_for(state="hidden")
+    ctx.close()
