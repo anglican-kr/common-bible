@@ -6300,8 +6300,8 @@ html.home-view #app-header { background: var(--home-top); }
   -webkit-mask-image: linear-gradient(to top, #000 1px, transparent);
   mask-image: linear-gradient(to top, #000 1px, transparent);
 }
-/* High contrast: the read runs as a solid 3px line with hard square ends over the row's 1px line, no fades, so read and unread
-   differ in thickness and not only in colour. */
+/* High contrast: the read runs as a solid 3px line with hard square ends over the row's 1px line, no fades, so read
+   and unread differ in thickness and not only in colour. */
 @media (forced-colors: active) {
   .book-row-gauge {
     --book-gauge-read: CanvasText;
