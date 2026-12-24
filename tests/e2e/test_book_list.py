@@ -387,6 +387,44 @@ def test_짙은_선은_아래가_또렷하고_위와_양_끝이_부드럽게_풀
         ctx.close()
 
 
+def test_줄의_끝에_닿은_선의_끝은_솟은_위쪽만_둥글고_아래는_반듯하다(browser):
+    """사용자 결정(2026-12-24, 이슈 #1177): 1장부터 읽은 창세기의 왼쪽 끝과 다 읽은 룻기의 오른쪽 끝은 수직으로 잘리지 않고,
+    솟은 위쪽만 끝으로 갈수록 내려앉는다. 아래 1px은 끝까지 짙어 바탕 선과 반듯하게 맞는다. 고대비 모드에서는 둥글리지 않는다."""
+    doc = {"reading": {"counts": {"dev-e2e": {"gen": [1] * 12, "ruth": [1] * 4}}}}
+    seed = f"try {{ localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))}); }} catch (_) {{}}"
+    ctx = browser.new_context(viewport=PHONE, device_scale_factor=2, has_touch=True, is_mobile=True, user_agent=IPHONE_UA)
+    try:
+        ctx.add_init_script(CLEAR_APP_STORAGE + seed)
+        page = ctx.new_page()
+        page.goto(f"{BASE}/old_testament")
+        page.wait_for_selector("#launch-screen", state="detached", timeout=20_000)
+        page.evaluate("""() => { for (const n of [document.body, document.getElementById('app'), ...document.querySelectorAll('.book-row')])
+          n.style.setProperty('background', '#fff', 'important'); }""")
+        for book, flip in (("gen", False), ("ruth", True)):
+            ink = _ink(page, book)
+            if flip:
+                ink = [row[::-1] for row in ink]
+            rows = len(ink)
+            rise, bottom = ink[rows - 7], ink[rows - 5]   # 솟은 부분의 아랫줄(아래 1px 바로 위), 선의 맨 아랫줄
+            # 아래 1px은 줄의 맨 끝 픽셀까지 짙다(반듯한 아래 끝)
+            assert max(bottom[:3]) < 80, (book, bottom[:12])
+            # 솟은 부분은 안쪽에서는 짙고, 맨 끝에서는 둥글게 깎여 바탕에 가깝다
+            assert rise[0] > rise[30] + 60, (book, rise[:32])
+    finally:
+        ctx.close()
+    ctx = browser.new_context(viewport=PHONE, has_touch=True, is_mobile=True, user_agent=IPHONE_UA, forced_colors="active")
+    try:
+        ctx.add_init_script(CLEAR_APP_STORAGE + seed)
+        page = ctx.new_page()
+        page.goto(f"{BASE}/old_testament")
+        page.wait_for_selector('.book-list a[data-book-id="gen"] > .book-row-gauge')
+        hc = page.evaluate("""() => { const gs = getComputedStyle(document.querySelector('.book-list a[data-book-id="gen"] > .book-row-gauge'));
+          return { radius: gs.borderTopLeftRadius + ' ' + gs.borderTopRightRadius, mask: gs.maskImage }; }""")
+        assert hc == {"radius": "0px 0px", "mask": "none"}, hc
+    finally:
+        ctx.close()
+
+
 def test_동기화로_받은_기록이_바뀌면_열린_목록의_독서율이_바뀐다(open_list):
     page = open_list("/old_testament", PHONE, touch=True, init=SEED_PROGRESS)
     assert page.evaluate(ROW, "gen")["place"] == "22%"
