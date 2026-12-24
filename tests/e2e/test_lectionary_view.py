@@ -853,11 +853,12 @@ def test_half_verses_follow_the_boundary_table(desktop_context):
     # 구간 사이의 상 — 「사도 2:14상, 22-32」: 출처는 「2:14상, 22-32」
     _open(page, "lectionary/2026-04-12")
     assert page.evaluate(_LECT_COPY_SLOT, "first").endswith("\n\n— 사도행전 2:14상, 22-32 (공동번역성서)")
-    # 줄 안에서 자른 상 뒤에 다음 절이 같은 문단으로 이어지면 한 칸을 둔다 — 「사무하 7:18-20상, 24-29」(리뷰 2026-10-22).
-    # 20상은 다윗의 말 가운데서 끝나고 24절은 그 말 가운데서 시작해, 덧붙인 따옴표가 그 사이에 있다(ADR-038 §3 「독서 렌더」)
+    # 줄 안에서 자른 상 뒤에 건너뛴 절이 있으면 다음 절은 새 단락이다 — 「사무하 7:18-20상, 24-29」(리뷰 2026-10-22에는 같은 문단에 한 칸을
+    # 두었고, 2026-12-24부터 건너뛴 자리는 단락을 나눈다. ADR-038 §3 「독서 렌더」, #1097). 20상은 다윗의 말 가운데서 끝나고 24절은 그 말
+    # 가운데서 시작해, 덧붙인 따옴표가 그 사이에 있다
     _open(page, "lectionary/2026-01-29")
     text = page.locator(".lect-reading[data-slot='first'] article.chapter-text").inner_text().replace("\u2060", "")
-    assert "헤아릴 수 없습니다.” “하느님께서는" in text and "종 다윗의 심정을" not in text, text[:200]
+    assert re.search(r"헤아릴 수 없습니다\.”\n+“하느님께서는", text) and "종 다윗의 심정을" not in text, text[:200]
 
 
 # 창세 28:10-19상(연중 16주일 가해, 2026-07-19)의 19절은 「그 곳을 베델이라 불렀다.」까지다(경계 문구 「베델이라 불렀다.」). 그 절의
