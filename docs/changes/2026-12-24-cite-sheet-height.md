@@ -45,7 +45,10 @@ title: "style: 큰 화면의 1180px 아래 인용된 구절 시트의 높이를 
 
 ## 검증
 
-- e2e: 아래에 적는다
+- 유닛(3513개)과 `npm run typecheck` 통과(`release/3.0` c1e5b759를 합친 뒤)
+- e2e: 높이를 보는 시험을 더했다(`test_side_panel.py::test_the_citations_sheet_is_lower_on_the_large_layout`). 가로로 든 아이패드 mini, 세로로 든 태블릿, 좁힌 PC 창은 창 높이의 45%, 휴대폰은 65%인지와, 긴 인용(마태 21장의 이사 62:11과 즈가 9:9)이 시트 안에서 스크롤되는지를 본다. 큰 화면 셋은 고치기 전의 CSS에서 실패한다.
+- c1e5b759를 합친 트리에서 관련 e2e 여섯 파일(`test_side_panel.py`, `test_cite_sheet.py`, `test_dock_sides.py`, `test_lectionary_cites.py`, `test_sheet_touch.py`, `test_audio_large_player.py`) 173개 통과
+- 표의 값은 이 작업 폴더의 개발 서버를 Playwright Chromium으로 열어 쟀다. 실제 아이패드에서는 확인하지 않았다.
 
 ## 갱신한 문서
 
