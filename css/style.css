@@ -307,18 +307,24 @@
 [data-theme="dark"][data-season="easter"] { --bg: #2b2b2d; --home-top: #383b34; --season-mid: #3d4036; }
 [data-theme="dark"][data-season="ordinary"] { --bg: #242a2b; --home-top: #273930; --season-mid: #283e31; }
 
-/* 팝오버, 메뉴, 대화상자의 바탕은 절기와 상관없다(ADR-088 §1). 안의 칸과 줄이 --bg를 그대로 쓰도록 여기서 종이 색으로 되돌린다.
-   작은 화면에서 제목 표시줄 아래로 내려오는 패널(.drop-panel)은 제목 표시줄과 이어지는 면이라 절기의 바탕을 쓰고, 큰 화면에서는 떠 있는 팝오버라 종이 색이다.
-   장 고르기 패널도 같다. 큰 화면에서는 제목 단추 아래의 팝오버다(ADR-099 §3, 이슈 #1142). */
+/* 메뉴와 대화상자의 바탕은 절기와 상관없다(ADR-088 §1). 안의 칸과 줄이 --bg를 그대로 쓰도록 여기서 종이 색으로 되돌린다.
+   작은 화면에서 제목 표시줄 아래로 내려오는 패널(.drop-panel)은 제목 표시줄과 이어지는 면이라 절기의 바탕을 쓴다. 큰 화면의 팝오버는 아래 --float-bg다. */
 [role="dialog"]:not(.drop-panel),
 [role="alertdialog"],
 .settings-popover { --bg: var(--paper); }
-@media (min-width: 700px) and (min-height: 600px) {
-  .drop-panel { --bg: var(--paper); }
-}
 /* 시트와 큰 화면의 떠 있는 오른쪽 패널의 바탕은 절기의 바탕색이다(이슈 #1037, ADR-088 §1, ADR-097 §3). 문서 뿌리에서 정해, 위에서 종이 색으로 되돌린 --bg와
    상관없이 절기의 바탕을 물려받는다. 설정 「절기에 맞춰 바탕색 적용」을 끄면 뿌리의 --bg가 종이 색이라 이것도 종이 색이다. */
 :root { --sheet-bg: var(--bg); }
+/* 큰 화면의 떠 있는 면: 오른쪽 패널과 팝오버(이슈 #1159, ADR-088 §1). 라이트는 절기의 바탕색이고, 다크는 흰색 10%를 섞어 절기의 바탕보다 조금 밝다
+   (떠 있는 층, ADR-097 §3). 다크의 종이 색(#232229)은 절기의 바탕보다 어두워 팝오버가 가라앉아 보였다. 문서 뿌리에서 값을 정해 둔다 */
+:root { --float-bg: var(--sheet-bg); }
+[data-theme="dark"] { --float-bg: color-mix(in srgb, #ffffff 10%, var(--sheet-bg)); }
+/* 팝오버 다섯: 장 고르기와 날짜 고르기(.drop-panel), 프로필 메뉴, 설정, 프로필 편집. 아이디는 위의 [role="dialog"] 되돌림보다 앞선다. 글자 팝오버와 태블릿의
+   북마크 팝오버는 오른쪽 패널을 팝오버로 연 것이라 패널의 규칙(아래)으로 같은 면이다. 휴대폰의 프로필 메뉴는 종이 색 그대로다 */
+@media (min-width: 700px) and (min-height: 600px) {
+  .drop-panel,
+  :is(#profile-menu, #settings-panel, #profile-edit-panel) { --bg: var(--float-bg); }
+}
 /* 화면 아래에서 올라오는 시트: 북마크, 인용된 구절, 「절기에 맞는 다른 글」, 플레이어, 책 선택, 글자 패널(ADR-101 §6). 안의 고른 줄, 입력 칸, 유리 층이 --bg로 섞이므로
    바탕과 함께 --bg를 시트의 바탕으로 바꾼다. 큰 화면의 떠 있는 패널(.side-panel[data-side-mode])도 같은 값이다(다크는 아래에서 흰색 10%).
    아이디 선택자라 위의 [role="dialog"] 되돌림보다 앞선다. */
