@@ -3265,7 +3265,7 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
 /* ── Settings toggle switch ── */
 
 /* The <label> wraps the text and the switch, so the whole row is the tap target. When the name wraps to two lines at
-   320px (「외경을 구약에 포함」, 「‘/’와 ‘?’로 검색, 스페이스 재생」), the switch stays at the right, in the middle of the
+   320px (「외경을 구약에 포함」), the switch stays at the right, in the middle of the
    lines, as in the grid rows below (#1048). */
 .settings-toggle-label {
   display: flex;
@@ -3395,6 +3395,7 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
    has no caption; the grid keeps its switch on the label line too, where the wrapping flex row would drop it below. */
 .offline-row,
 .auto-update-row,
+.key-shortcuts-row,
 .sunset-row,
 .keep-awake-row,
 .debug-row,
@@ -3409,6 +3410,7 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
 .offline-row > :last-child { margin-left: 0; }
 .offline-row .switch,
 .auto-update-row .switch,
+.key-shortcuts-row .switch,
 .sunset-row .switch,
 .debug-row .switch { justify-self: end; }
 /* 「디버그 모드」 (ADR-077 §2): while on, the hint to use the app as when the problem came goes across the row below. */
@@ -3424,6 +3426,39 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   grid-column: 1 / -1;
   line-height: var(--leading-normal);
 }
+/* 「키보드 단축키」의 ⓘ 목록(#1122): 스위치로 끄는 키와 늘 동작하는 키의 두 목록. 키는 검색 창의 키 표시와 같은 모양이다 */
+.key-list-head {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.key-list-items { list-style: none; margin: 0; padding: 0; }
+.key-list-item {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  font-size: var(--font-sm);
+  line-height: var(--leading-normal);
+  color: var(--text);
+  word-break: keep-all;
+}
+.key-cap {
+  flex: none;
+  min-width: 1.6em;
+  padding: 0.1em 0.4em;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--font-xs);
+  line-height: var(--leading-tight);
+  text-align: center;
+}
+
 /* 「해 질 때 저녁기도」 and 「오프라인 저장」 (#1048): the text sits in the name's cell, so a long one (320px, large text)
    makes the cell taller. The switch stays on the name's first line, as when the text went across the row below. Both
    cells start at the top and are centred on one first line: the row's inner height (52px less the padding) or the name's
@@ -4081,7 +4116,7 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   .search-kbd,
   .search-keys { display: none; }
 }
-/* 설정 「‘/’와 ‘?’로 검색, 스페이스 재생」을 끄면 글자 키 하나로 된 단축키의 표시(「/」, 「?」)를 숨긴다(ADR-091 §8). 「Enter」, 「Esc」, 「↑↓」는 그대로다 */
+/* 설정 「키보드 단축키」를 끄면 글자 키 하나로 된 단축키의 표시(「/」, 「?」)를 숨긴다(ADR-091 §8). 「Enter」, 「Esc」, 「↑↓」는 그대로다 */
 .key-shortcuts-off .key-shortcut-hint { display: none; }
 
 /* ── The panel under a search field (ADR-091 §1) ──
@@ -4205,6 +4240,28 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   font-size: var(--font-xs);
   line-height: var(--leading-snug);
   color: var(--text-secondary);
+}
+
+/* 검색 방법 끝의 「키보드 단축키 목록」 줄(#1122): 설정의 단축키 목록을 연다. 키 표시(.search-kbd)처럼 키보드가 있는 기기에서만 보인다 */
+.search-guide-keys {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  margin: var(--space-1) 0 0;
+  padding: 0 var(--space-1);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: var(--font-xs);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.search-guide-keys:focus-visible { outline: none; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+@media not all and (hover: hover) and (pointer: fine) {
+  .search-guide-keys { display: none; }
 }
 
 /* 「바로 가기」 줄(ADR-091 §5) */

@@ -2595,11 +2595,27 @@ function funnelIcon() {
 
 /**
  * A small key cap for the keyboard hints (shown on keyboard devices only, CSS `.search-kbd`). A single-key shortcut's
- * cap is hidden too while the 「‘/’와 ‘?’로 검색, 스페이스 재생」 setting is off (ADR-091 §8).
+ * cap is hidden too while the 「키보드 단축키」 setting is off (ADR-091 §8).
  * @param {string} key @param {boolean} [shortcut]
  */
 function kbd(key, shortcut = false) {
   return el("kbd", { className: shortcut ? "search-kbd key-shortcut-hint" : "search-kbd", "aria-hidden": "true" }, key);
+}
+
+// 검색 방법의 끝에 두는 단축키 목록 줄(#1122, PM의 기본값, 사용자 확인 대기). 설정까지 세 번 들어가야 하는 목록을 한 번에 연다
+const SEARCH_GUIDE_KEYS = "키보드 단축키 목록";
+
+/**
+ * The line at the end of the 검색 방법 that opens the shortcut list in the settings (#1122,
+ * `window.openKeyShortcutList`). Keyboard devices only, as the key caps (CSS `.search-guide-keys`). Focus goes back to
+ * `input` when the large layout's settings panel closes.
+ * @param {HTMLInputElement | null} input
+ * @returns {HTMLElement}
+ */
+function buildGuideKeysLine(input) {
+  const btn = el("button", { type: "button", className: "search-guide-keys", "data-panel-key": "keys" }, SEARCH_GUIDE_KEYS);
+  btn.addEventListener("click", () => window.openKeyShortcutList?.(input));
+  return btn;
 }
 
 /**
@@ -2858,6 +2874,7 @@ function createSearchPanel({ input, host, container, popover, results = false, f
       if (!popover) parent.appendChild(buildSearchEmptyState("검색해 보세요", SEARCH_INTRO_HELP));
       parent.appendChild(buildSearchExamples(false, currentSearchState().filterBooks.length > 0));
       parent.appendChild(el("p", { className: "search-guide-note" }, SEARCH_GUIDE_NOTE));
+      parent.appendChild(buildGuideKeysLine(input));
       return;
     }
     const wrap = el("section", { className: "search-recents", "aria-label": "최근 검색" });
@@ -2922,6 +2939,7 @@ function createSearchPanel({ input, host, container, popover, results = false, f
     parent.appendChild(head);
     parent.appendChild(buildSearchExamples(false, currentSearchState().filterBooks.length > 0, false));
     parent.appendChild(el("p", { className: "search-guide-note" }, SEARCH_GUIDE_NOTE));
+    parent.appendChild(buildGuideKeysLine(input));
   }
 
   /** @param {HTMLElement} parent @param {string} q */
@@ -4498,7 +4516,7 @@ _searchFields.push(_headerField);
 // right panel, a phone's sheet: `appOverlay.anyOverlayOpen`): the key is a letter then. A window that leaves the screen
 // usable (a right panel beside or over it, the large layout's player, the small layout's calendar) does not stop the keys,
 // and stays open when the search field takes focus (#1065, ADR-091 §8). The setting
-// 「‘/’와 ‘?’로 검색, 스페이스 재생」 turns these keys off (WCAG 2.1.4; `appStorage.keyShortcutAllowed` checks it with the modifiers), and CSS hides their key hints
+// 「키보드 단축키」 turns these keys off (WCAG 2.1.4; `appStorage.keyShortcutAllowed` checks it with the modifiers), and CSS hides their key hints
 // (`.key-shortcut-hint` under `html.key-shortcuts-off`, settings-ui.js applyKeyShortcuts).
 
 /** @param {EventTarget | null} t */
