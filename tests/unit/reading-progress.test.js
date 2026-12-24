@@ -774,3 +774,106 @@ test("축하 문구: 고르는 수가 0 이상 1 미만이 아니면 첫 문장�
   for (const pick of [1, -0.1, NaN, undefined, 2])
     assert.equal(cheerMessage(1, pick).split("\n")[1], cheerLines(1)[0]);
 });
+
+// ── 전례독서 화면과 전례시편 화면(ADR-078 §5, 설계 §8, §9, 3단계 계획) ──
+
+const passageCtx = { Math, Number, Array, String, Object, Map, Set, Infinity };
+vm.createContext(passageCtx);
+vm.runInContext(
+  `${extractBlock("PASSAGE_UNITS", SOURCE)}
+   this.fns = { groupedUnitsRead, validPsalmMap, psalmUnitsRead, secondsByKey, LECTIONARY_PLACES, PSALTER_PLACE };`,
+  passageCtx,
+  { filename: "reading-progress.js" },
+);
+const { groupedUnitsRead, validPsalmMap, psalmUnitsRead, secondsByKey, LECTIONARY_PLACES, PSALTER_PLACE } = passageCtx.fns;
+const unitsByKey = (m) => Object.fromEntries([...m].map(([k, v]) => [k, [...v].sort((a, b) => a - b)]));
+
+test("곳의 번호: 감사성찬례 2, 아침기도 3, 낮기도 4, 저녁기도 5, 밤기도 6, 전례시편 화면 7", () => {
+  assert.deepEqual(plain(LECTIONARY_PLACES), { eucharist: 2, morning: 3, midday: 4, evening: 5, compline: 6 });
+  assert.equal(PSALTER_PLACE, 7);
+});
+
+test("전례독서의 단위: 성서 본문의 줄만 세고, 기도문과 지시문(키가 없는 줄)은 시간만 나눠 받는다", () => {
+  // 줄: 기도문, 마태 5장 단위 0의 두 줄, 단위 1, 지시문
+  const read = [true, true, true, false, true];
+  const keyOf = [null, "matt:5", "matt:5", "matt:5", null];
+  const unitOf = [-1, 0, 0, 1, -1];
+  const groupOf = [-1, 0, 0, 0, -1];
+  assert.deepEqual(unitsByKey(groupedUnitsRead(read, keyOf, unitOf, groupOf)), { "matt:5": [0] });
+});
+
+test("반만 실린 절: 화면에 그린 반쪽의 줄이 모두 읽히면 그 단위를 센다(사용자 결정 2026-12-24)", () => {
+  // 운문 절의 줄 셋 가운데 독서표가 「8상」으로 앞의 둘만 실었다. 그린 두 줄을 읽으면 단위 7을 센다
+  assert.deepEqual(unitsByKey(groupedUnitsRead([true, true], ["isa:40", "isa:40"], [7, 7], [0, 0])), { "isa:40": [7] });
+  assert.deepEqual(unitsByKey(groupedUnitsRead([true, false], ["isa:40", "isa:40"], [7, 7], [0, 0])), {});
+});
+
+test("같은 절이 한 화면에 두 번 나오면 한 번만 세고, 어느 한 자리를 다 읽으면 센다", () => {
+  // 초대 시편과 그날의 시편이 같은 편: 두 자리(그룹 0, 1)에 같은 단위 2가 있다
+  const keyOf = ["lps:95", "lps:95", "lps:95", "lps:95"];
+  const unitOf = [2, 2, 2, 2];
+  const groupOf = [0, 0, 1, 1];
+  assert.deepEqual(unitsByKey(groupedUnitsRead([true, true, false, false], keyOf, unitOf, groupOf)), { "lps:95": [2] });
+  assert.deepEqual(unitsByKey(groupedUnitsRead([true, false, true, false], keyOf, unitOf, groupOf)), {}, "어느 자리도 다 읽지 않았다");
+  assert.deepEqual(unitsByKey(groupedUnitsRead([true, true, true, true], keyOf, unitOf, groupOf)), { "lps:95": [2] }, "두 번 읽어도 한 번");
+});
+
+test("같은 장을 지나는 두 독서와 장을 넘는 독서는 장마다 따로 모은다", () => {
+  const got = groupedUnitsRead([true, true, true], ["jonah:1", "jonah:2", "jonah:1"], [16, 0, 16], [0, 1, 2]);
+  assert.deepEqual(unitsByKey(got), { "jonah:1": [16], "jonah:2": [0] });
+});
+
+test("대조표의 형식: 전례시편 단위마다 비지 않은 오름차순 목록, 시편 단위 수 안", () => {
+  assert.equal(validPsalmMap([[0], [0, 1], [2]], 3, 3), true);
+  for (const [units, n, count] of [
+    [[[0], [0, 1]], 3, 3],        // 길이가 다르다
+    [[[0], [], [2]], 3, 3],       // 빈 목록
+    [[[0], [1, 0], [2]], 3, 3],   // 오름차순이 아니다
+    [[[0], [1, 1], [2]], 3, 3],   // 겹친다
+    [[[0], [1], [3]], 3, 3],      // 범위 밖
+    [[[0], [1], [2]], 3, "3"],    // 단위 수가 숫자가 아니다
+    [[[0], [1], [2]], 3, 0],
+    [null, 0, 1],
+    ["x", 1, 1],
+  ]) assert.equal(validPsalmMap(units, n, count), false, JSON.stringify(units));
+});
+
+test("전례시편을 시편의 단위로: 시편 단위에 대응하는 전례시편 단위가 모두 읽혀야 그 시편 단위를 읽은 것이다", () => {
+  // 23편: 전례시편 2절(단위 1)이 시편 1절의 끝 줄과 2절에 걸친다
+  const map = [[0], [0, 1], [2], [3], [3], [4], [5]];
+  assert.deepEqual(plain(psalmUnitsRead(new Set([0]), map, 6)), [], "시편 1절은 전례시편 1, 2절이 모두 읽혀야 한다");
+  assert.deepEqual(plain(psalmUnitsRead(new Set([0, 1]), map, 6)), [0, 1]);
+  assert.deepEqual(plain(psalmUnitsRead(new Set([3]), map, 6)), [], "시편 4절은 전례시편 단위 둘(3, 4)에 나뉘어 있다");
+  assert.deepEqual(plain(psalmUnitsRead(new Set([0, 1, 2, 3, 4, 5, 6]), map, 6)), [0, 1, 2, 3, 4, 5]);
+  // 대응하는 전례시편 단위가 없는 시편 단위는 읽히지 않는다
+  assert.deepEqual(plain(psalmUnitsRead(new Set([0, 1]), [[0], [1]], 3)), [0, 1]);
+});
+
+test("장마다의 시간: 방문의 보인 시간을 줄에 나눠 준 몫의 비율로 나누고, 기도문의 몫은 어느 장에도 들지 않는다", () => {
+  // 방문 60초, 몫은 기도문 1, 마태 5장 3, 시편 23편 2: 마태 30초, 시편 20초, 기도문의 10초는 어느 장에도 없다
+  const got = secondsByKey([10000, 10000, 20000, 20000], [null, "matt:5", "matt:5", "ps:23"], 60000);
+  assert.deepEqual(Object.fromEntries(got), { "matt:5": 30, "ps:23": 20 });
+  assert.deepEqual(Object.fromEntries(secondsByKey([0, 0], ["matt:5", null], 9000)), { "matt:5": 0 }, "나눠 준 몫이 없으면 0");
+});
+
+test("addReadLog: 전례독서 탭의 건은 화면의 날짜를 여덟째 값으로 적고, 다른 곳과 어긋난 날짜는 적지 않는다(ADR-103 설계 §4)", () => {
+  const r = {};
+  assert.deepEqual(plain(addReadLog(r, "matt", 5, 1766534400, 212, 3, "0-11", 48, "2026-12-24")),
+    [1766534400, "matt", 5, 212, 3, "0-11", 48, "2026-12-24"]);
+  assert.deepEqual(plain(addReadLog(r, "ps", 23, 1766534400, 20, 2, "0-5", 6, "2026-12-24")).length, 8);
+  assert.deepEqual(plain(addReadLog(r, "matt", 5, 1766534400, 212, 0, "0-11", 48, "2026-12-24")),
+    [1766534400, "matt", 5, 212, 0, "0-11", 48], "장 화면에는 적지 않는다");
+  assert.deepEqual(plain(addReadLog(r, "ps", 23, 1766534400, 20, 7, "0-5", 6, "2026-12-24")).length, 7, "전례시편 화면에도 적지 않는다");
+  for (const bad of ["2026-13-01", "2026-1-1", "", 20261224, undefined]) {
+    assert.equal(addReadLog(r, "matt", 5, 1766534400, 212, 3, "0-11", 48, /** @type {any} */ (bad)).length, 7, String(bad));
+  }
+});
+
+test("여덟째 값이 날짜인 건은 지금의 병합이 받는 형식이라 옛 버전도 버리지 않는다(ADR-103 설계 §4)", () => {
+  const entry = [1766534400, "matt", 5, 212, 3, "0-11", 48, "2026-12-24"];
+  assert.equal(store.isLogEntry(entry), true);
+  const merged = JSON.parse(JSON.stringify(store.mergeLog([entry], [[1766534300, "matt", 4, 100]])));
+  assert.deepEqual(merged, [[1766534300, "matt", 4, 100], entry]);
+  assert.deepEqual(merge({ log: [entry] }, { log: [] }).log, [entry]);
+  assert.equal(store.isLogEntry([...entry, "x"]), false, "아홉 값은 받지 않는다: 날짜가 옛 버전과 맞는 형식의 마지막 자리다");
+});
