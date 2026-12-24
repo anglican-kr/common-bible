@@ -182,10 +182,13 @@ def test_창이_좁아지면_포커스가_든_패널이_남는다(browser, focus
     page.wait_for_timeout(30)
     leaving = _box(page, closed)
     if leaving:   # it slides from where it stood, as far from its window edge as it was: no jump to the edge's 12px first
+        # The place it is pinned at (`left`, `right`), not its box: the box moves with the slide-out, and how far it has gone
+        # 30ms after the resize depends on when its first frame came (it failed now and then by 1-2px under load).
+        off = page.evaluate("(s) => { const cs = getComputedStyle(document.querySelector(s)); return { left: parseFloat(cs.left), right: parseFloat(cs.right) }; }", closed)
         if closed == DRAWER:
-            assert leaving["left"] <= was["left"] + 0.5 and was["left"] > 30, (was, leaving)
+            assert abs(off["left"] - was["left"]) <= 0.5 and was["left"] > 30, (was, off)
         else:
-            assert 1500 - leaving["right"] >= (1700 - was["right"]) - 0.5 and 1700 - was["right"] > 30, (was, leaving)
+            assert abs(off["right"] - (1700 - was["right"])) <= 0.5 and 1700 - was["right"] > 30, (was, off)
     page.wait_for_timeout(600)
     assert not _open_now(page, closed)
     kept = CITE if closed == DRAWER else DRAWER

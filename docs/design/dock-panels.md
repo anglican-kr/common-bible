@@ -41,8 +41,8 @@
 - **패널의 방식.** `createOverlay({ sidePanel })`가 큰 화면의 오른쪽 패널을 만든다. 방식은 `sidePanelMode`가 정한다. 작은 화면이면 없음(시트), `asSheet`이면 없음, `popover`이면 팝오버, 두 열(`isTwoColumn`, `(min-width: 1180px)`)이면 `dock`, 아니면 `cover`나 `float`이다. 방식은 패널의 `data-side-mode`에 적는다.
 - **한 번에 하나.** `open`이 다른 오른쪽 패널(레지스트리에서 `relayout`이 있는 것)을 모두 닫는다. PR #1119는 글자 팝오버(`overOthers`)가 다른 팝오버만 닫게 바꾼다. 1단계는 이 고리를 「같은 쪽」과 「양쪽이 들어가지 않을 때」로 바꾼다(§5). `overOthers`의 규칙은 그대로 둔다.
 - **두 열의 자리.** `placeTwoColumns`가 열린 `dock` 패널 하나(또는 붙인 플레이어)로 `--two-col-left`, `--two-col-right`(화면의 좌우 여백), `--two-col-panel-right`(패널과 창 오른쪽 가장자리), `--two-col-panel-edge`(패널의 왼쪽 끝과 창 오른쪽 가장자리)를 뿌리에 적고, `data-two-col`에 `still`, `bundle`, `beside`를 적는다. 읽기 칸과 패널의 최솟값은 상수 `TWO_COLUMN_GAP`(40)이고, `beside`에서만 16px을 쓴다. CSS의 `--side-dock-space`(패널, 12px, 16px을 더한 428.5px)는 떠 있는 패널 옆에서 오디오 바를 가운데에 두는 데 쓴다.
-- **뿌리의 표시.** `side-docked`(두 열의 패널이나 붙인 플레이어가 있음), `side-aside`(오른쪽 열에 무언가 있음, 팝오버 제외). `side-aside:change` 이벤트가 장 고르기 패널에 칸 수를 다시 세게 한다. 장 고르기 패널의 오른쪽 끝은 CSS `--side-aside-right`다.
-- **움직임.** `syncDockedColumns`가 `side-docked`를 붙이고 뗄 때만 화면을 옮긴다(FLIP, 대상 `SHIFTED`). 패널을 바꿔 열어도 `side-docked`가 그대로면 옮기지 않는다. 패널의 들어오고 나가는 움직임은 CSS 키프레임 `side-panel-in`, `side-panel-out`이고, 오른쪽으로 `--side-panel-off`만큼 더 나간다.
+- **뿌리의 표시.** `side-docked`(두 열의 패널이나 붙인 플레이어가 있음), `side-aside`(오른쪽 열에 무언가 있음, 팝오버 제외). `side-aside:change` 이벤트가 장 고르기 패널에 칸 수를 다시 세게 한다. 이슈 #1142가 `side-aside`와 `side-aside:change`를 없앴다(큰 화면의 장 고르기가 팝오버가 됨, §8). 장 고르기 패널의 오른쪽 끝은 CSS `--side-aside-right`다.
+- **움직임.** `syncDockedColumns`(이슈 #1142부터 `syncDockedRoot`)가 `side-docked`를 붙이고 뗄 때만 화면을 옮긴다(FLIP, 대상 `SHIFTED`). 패널을 바꿔 열어도 `side-docked`가 그대로면 옮기지 않는다. 패널의 들어오고 나가는 움직임은 CSS 키프레임 `side-panel-in`, `side-panel-out`이고, 오른쪽으로 `--side-panel-off`만큼 더 나간다.
 - **패널의 CSS.** 다섯 패널(`#bookmark-drawer`, `#cite-sheet`, `#propers-sheet`, `#type-sheet`, `#book-filter-sheet`)과 `.settings-popover`가 `right`로 선다. `dock`이면 `right: var(--two-col-panel-right)`다. 프로필 편집은 `.profile-edit-popover`다.
 - **리본.** `html.side-docked #chapter-ribbon`의 `--ribbon-right`가 `--two-col-panel-edge`를 읽는다. 오른쪽 열이 없을 때 이 변수가 없으면 식 전체가 무효가 되어 리본의 자리를 잃는다(§8에서 대비).
 - **패널의 문서 안 자리.** `index.html`에서 `main#app`(177줄) 뒤에 `#bookmark-drawer`(271줄), `#cite-sheet`(484줄), `#propers-sheet`(496줄)가 있고, 설정과 프로필 편집 패널은 `helpers.js` `buildSidePanel`로 만들어 `body` 끝에 넣는다.
@@ -216,8 +216,8 @@ createOverlay({
 | --- | --- | --- |
 | `html[data-dock-left]` | 지금 왼쪽에 설 등록 패널의 `id`를 빈칸으로 이은 것(`"bookmarks citations"`). 두 열이 아니면 지운다 | 단추의 CSS(§9) |
 | 패널의 `data-side-at` | `"left"`나 `"right"`. 방식이 있는 동안과, 닫혀 미끄러져 나가는 동안(§10) | 패널의 CSS(자리, 들어오고 나가는 쪽) |
-| `html.side-aside` | 오른쪽 열에 무언가 있음(지금과 같은 뜻) | 장 고르기 패널의 오른쪽 끝 |
-| `html.side-aside-left` | 왼쪽 열에 패널이 있음(새로) | 장 고르기 패널의 왼쪽 끝 |
+| `html.side-aside` | 오른쪽 열에 무언가 있음(지금과 같은 뜻). 이슈 #1142가 없앴다 | 장 고르기 패널의 오른쪽 끝 |
+| `html.side-aside-left` | 왼쪽 열에 패널이 있음(새로). 이슈 #1142가 없앴다 | 장 고르기 패널의 왼쪽 끝 |
 | `html.side-docked` | 두 열의 패널이나 붙인 플레이어가 있음(지금과 같은 뜻) | 화면의 여백 |
 | `--two-col-left`, `--two-col-right` | 화면의 좌우 여백(지금과 같다) | 화면, 탭, 절 선택 바, 오디오 바 |
 | `--two-col-panel-right`, `--two-col-panel-edge` | 오른쪽 열의 패널과 창 오른쪽 가장자리, 그 왼쪽 끝과 창 오른쪽 가장자리. 오른쪽 열이 있을 때만 | 오른쪽 패널, 붙인 플레이어, 리본, 장 고르기 패널 |

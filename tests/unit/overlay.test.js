@@ -1378,6 +1378,44 @@ test("sidePanel popover: a pointer pressed and let go outside closes it; one tha
   assert.equal(env.document._listenerCount("pointerup"), 0);
 });
 
+test("popover: a non-modal panel opened as a popover closes on a press outside, and it and a right panel shown as one close each other (#1142)", () => {
+  const env = makeEnv();
+  env.setViewport(1180, 820);
+  const picker = new env.StubEl();
+  picker.hidden = true;
+  let large = true;
+  const ov = env.createOverlay({ panel: picker, modal: false, popover: () => large, outsideIgnore: ".opener" });
+  ov.open();
+  env.flushRaf();
+  assert.equal(env.document._listenerCount("pointerup"), 1);
+  const outside = new env.StubEl();
+  env.document._dispatch("pointerdown", clickOn(outside, [outside]));
+  env.document._dispatch("pointerup", clickOn(outside, [outside]));
+  assert.equal(ov.isOpen, false);
+  // Where `popover` says no (the phone's drop-down panel), a press outside leaves it open.
+  large = false;
+  ov.open();
+  env.flushRaf();
+  assert.equal(env.document._listenerCount("pointerup"), 0);
+  env.document._dispatch("click", clickOn(outside, [outside]));
+  assert.equal(ov.isOpen, true);
+  ov.close();
+  // The tablet's bookmark popover and the picker: opening either closes the other.
+  large = true;
+  const { panel } = popoverPanel(env);
+  const bm = env.createOverlay({ panel, sidePanel: { cover: false, popover: () => true } });
+  bm.open();
+  ov.open();
+  assert.equal(bm.isOpen, false);
+  bm.open();
+  assert.equal(ov.isOpen, false);
+  // Two right panels shown as popovers keep their own rule (the 글자 popover, `overOthers`, closes the other itself).
+  const { panel: typePanel } = popoverPanel(env);
+  const type = env.createOverlay({ panel: typePanel, sidePanel: { cover: false, popover: () => true, overOthers: true } });
+  type.open();
+  assert.equal(bm.isOpen, false);
+});
+
 test("sidePanel popover: closed by a press that took focus elsewhere, it leaves focus there", () => {
   const env = makeEnv();
   env.setViewport(1180, 820);

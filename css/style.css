@@ -3834,7 +3834,7 @@ html.drop-push .drop-backing {
 }
 .picker-cells { --pick-cols: 5; }
 /* 큰 화면의 팝오버(이슈 #1142): 폭은 10칸의 격자와 좌우 여백이고, 창이 좁거나 글자가 크면 창의 양 끝에서 8px 안쪽까지다. 그때는 칸이 좁아진다.
-   좌우에 둔 패널과 PC에 붙인 플레이어 위에 뜬다(그 패널들은 z-index 60, 71). 책 격자는 패널의 칸 수를 받는다 */
+   좌우에 둔 패널(덮지 않는 방식 19)과 PC에 붙인 플레이어(18) 위에 뜬다. 책 격자는 패널의 칸 수를 받는다 */
 @media (min-width: 700px) and (min-height: 600px) {
   .chapter-popover { --pick-cols: 10; --pick-cell: 2.875rem; }
   .chapter-popover .picker-cells { --pick-cols: inherit; }

@@ -747,11 +747,13 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       // neighbouring buttons of the title row (one opened from the keyboard, with no press outside the other).
       // One panel a side (ADR-104 §2): a panel that takes a column closes the one on its side, and the other side's too where
       // the window does not hold both. Popovers and panels close each other as before.
-      // Two popovers do not hang together (the chapter picker under the title button and the tablet's bookmark popover, issue
-      // #1142): opening one closes the other, focus left where it is, as a press outside it would.
+      // A popover that is not a right panel (`popover`, the chapter picker under the title button) and a right panel shown as a
+      // popover (the tablet's bookmark popover, the 글자 popover) do not hang together (issue #1142): opening one closes the
+      // other, focus left where it is, as a press outside it would. Two right panels shown as popovers close each other below.
       if (isPopover()) {
         for (const entry of _overlayRegistry) {
-          if (entry.controller !== controller && entry.controller.isOpen && (entry.controller.sideMode === "popover" || entry.asPopover())) {
+          if (entry.controller === controller || !entry.controller.isOpen) continue;
+          if (_asPopover ? entry.controller.sideMode === "popover" || entry.asPopover() : entry.asPopover()) {
             entry.controller.close({ fromOutside: true });
           }
         }
@@ -1072,10 +1074,6 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   const SHIFTED = "main#app, #lect-tabs-slot .top-tabs, #division-tabs-slot .top-tabs, #chapter-ribbon, #audio-bar";
   /** @type {Animation[]} */
   let _shiftAnims = [];
-
-  // The chapter picker no longer narrows beside the left and the right column: on the large layout it is a popover under the
-  // title button, over the columns (ADR-099 §3, issue #1142). Until then (#1078, ADR-104 §9) the root's `side-aside` and
-  // `side-aside-left` ended it and its backing short of the columns, and its grid's columns were counted again.
 
   /** @param {boolean} [animate] */
   function syncDockedRoot(animate = false) {
