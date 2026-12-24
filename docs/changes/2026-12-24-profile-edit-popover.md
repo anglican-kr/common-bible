@@ -23,7 +23,8 @@ title: "feat: 큰 화면의 프로필 편집을 프로필 단추 아래의 팝�
 ## 검증
 
 - 유닛과 `npm run typecheck` 통과
-- e2e: 아래에 적는다
+- e2e(머지 전 트리): `test_side_panel.py`, `test_profile_menu.py`, `test_dock_sides.py`, `test_fonts.py`, `test_settings_popover.py`, `test_update_dialog.py`, `test_confirm_dialogs.py` 212 통과, 1 실패. 실패한 `test_dock_sides.py`의 `test_창이_좁아지면_포커스가_든_패널이_남는다`는 이 PR이 건드리지 않은 시험으로, 창을 좁힌 30ms 뒤의 자리를 재는 시험이라 다시 돌린 열한 번 가운데 한 번만 실패했다
+- `release/3.0`을 합친 뒤 `test_side_panel.py`, `test_dock_sides.py`, `test_profile_menu.py`를 다시 돌렸다
 
 ## 갱신한 문서
 
