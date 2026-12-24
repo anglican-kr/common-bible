@@ -2453,15 +2453,16 @@ def test_psalter_verse_reference_and_book_name(page):
     assert page.inner_text("h2.search-count") == lps_days
     assert page.inner_text(".search-result-ref-title") == "시편 23편"
 
+    # 송가의 책 바로가기는 송가 목록이다(ADR-091 §5, #1130)
     _goto_search(page, "송가")
-    assert page.inner_text(".search-result-ref-title") == "성모 마리아 송가"
-    assert page.locator(".search-result-ref-card").get_attribute("href") == "/cant/12"
+    assert page.inner_text(".search-result-ref-title") == "성무일과 송가 목록"
+    assert page.locator(".search-result-ref-card").get_attribute("href") == "/cant"
     assert page.inner_text("h2.search-count") == "성서 본문 2건 (1/1쪽)"
 
     _goto_search(page, "성무일과 송가")
-    assert page.inner_text(".search-result-ref-title") == "성모 마리아 송가"
+    assert page.inner_text(".search-result-ref-title") == "성무일과 송가 목록"
     assert page.inner_text(".search-note") == (
-        "‘성무일과 송가’가 들어간 성서 본문, 성시, 전례일은 없습니다. 검색창에서 Enter를 누르면 성모 마리아 송가를 바로 엽니다."
+        "‘성무일과 송가’가 들어간 성서 본문, 성시, 전례일은 없습니다. 검색창에서 Enter를 누르면 성무일과 송가 목록을 바로 엽니다."
     )
 
 
@@ -2734,15 +2735,15 @@ def test_go_lines_for_a_book_name_are_the_books_it_names(mobile_context):
 
 
 
-def test_go_line_for_the_canticles_opens_the_first_listed_canticle(mobile_context):
-    """「성무일과」를 치면 「성무일과 송가」 책 줄은 책 바로가기 카드와 같이 목록에 보이는 차례의 첫 송가(성모 마리아 송가)로 가고,
-    줄 끝에 그 송가의 이름을 적는다(ADR-047 §6)."""
+def test_go_line_for_the_canticles_opens_the_list(mobile_context):
+    """「성무일과」를 치면 「성무일과 송가」의 책 줄은 「성무일과 송가 목록」이고 송가 목록으로 간다(ADR-091 §5, #1130 사용자 결정)."""
     page = mobile_context.new_page()
     _type_in_page(page, "성무일과")
     page.wait_for_function("""() => [...document.querySelectorAll('#search-inpage-panel a.search-go-row .search-go-label')]
-      .some((n) => n.textContent === '성무일과 송가')""", timeout=20_000)
-    lines = [l for l in _go_lines(page, "#search-inpage-panel") if l["label"] == "성무일과 송가"]
-    assert lines == [{"label": "성무일과 송가", "end": "성모 마리아 송가", "href": "/cant/12"}], lines
+      .some((n) => n.textContent === '성무일과 송가 목록')""", timeout=20_000)
+    lines = [l for l in _go_lines(page, "#search-inpage-panel") if l["href"] == "/cant"]
+    assert lines == [{"label": "성무일과 송가 목록", "end": "13개", "href": "/cant"}], lines
+
 
 def test_go_line_for_a_chapter_opens_it_without_the_results(mobile_context):
     """「창세 12」는 「창세기 12장」 줄이고, 누르면 결과 화면을 거치지 않고 그 장을 연다(ADR-091 §5)."""
@@ -2790,6 +2791,53 @@ def test_go_lines_for_a_canticle_name_come_after_the_book(mobile_context):
     page.locator("#search-inpage-panel a.search-go-row", has_text="이사야 셋째 송가").click()
     page.wait_for_url("**/cant/6", timeout=10_000)
     page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
+
+
+def test_go_line_for_the_canticle_book_opens_the_list(desktop_context):
+    """「송가」의 첫 줄은 「성무일과 송가 목록」이고 끝에 「13개」, 그 아래 송가 넷이다. 화살표로 그 줄을 골라 Enter를 누르면 송가 목록을
+    연다. 따로 「모두 보기」 줄은 없다(ADR-091 §5, #1130 사용자 결정)."""
+    page = desktop_context.new_page()
+    page.goto(f"{BASE_URL}/")
+    wait_app_ready(page)
+    page.locator("#search-input").click()
+    page.keyboard.type("송가")
+    page.wait_for_selector('#search-panel a.search-go-row[href="/cant"]', timeout=20_000)
+    page.wait_for_function("() => document.querySelectorAll('#search-panel a.search-go-row').length === 5", timeout=20_000)
+    lines = _go_lines(page, "#search-panel")
+    assert lines[0] == {"label": "성무일과 송가 목록", "end": "13개", "href": "/cant"}, lines
+    assert all(l["href"].startswith("/cant/") and l["end"] == "성시" for l in lines[1:]), lines
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("document.activeElement.getAttribute('href')") == "/cant"
+    page.keyboard.press("Enter")
+    page.wait_for_url("**/cant", timeout=10_000)
+    page.wait_for_selector(".chapter-names", timeout=20_000)
+
+
+def test_go_line_for_the_canticle_list_on_the_phone(mobile_context):
+    """휴대폰의 검색 화면도 「성무일과 송가」의 줄이 송가 목록이다. 「이사야」처럼 송가 셋에만 맞으면 그 줄이 없다. 띄어 친 「송 가」는
+    책 줄 없이 송가 넷과 마지막의 송가 목록 줄이다."""
+    page = mobile_context.new_page()
+    _type_in_page(page, "이사야")
+    page.wait_for_function("() => document.querySelectorAll('#search-inpage-panel a.search-go-row').length === 4", timeout=20_000)
+    assert not [l for l in _go_lines(page, "#search-inpage-panel") if l["href"] == "/cant"]
+    field = page.locator("#search-inpage-input")
+    field.fill("")
+    field.click()
+    page.keyboard.type("송 가")
+    page.wait_for_function("() => document.querySelectorAll('#search-inpage-panel a.search-go-row').length === 5", timeout=20_000)
+    lines = _go_lines(page, "#search-inpage-panel")
+    assert all(l["href"].startswith("/cant/") for l in lines[:4]), lines
+    assert lines[4]["href"] == "/cant", lines
+    field.fill("")
+    field.click()
+    page.keyboard.type("성무일과 송가")
+    row = page.locator('#search-inpage-panel a.search-go-row[href="/cant"]')
+    row.wait_for(timeout=20_000)
+    assert row.locator(".search-go-label").inner_text() == "성무일과 송가 목록"
+    row.click()
+    page.wait_for_url("**/cant", timeout=10_000)
+    page.wait_for_selector(".chapter-names", timeout=20_000)
 
 
 def test_go_line_for_a_canticle_takes_other_spacings_and_names(mobile_context):
