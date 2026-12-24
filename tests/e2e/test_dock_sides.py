@@ -387,3 +387,45 @@ def test_본문에_포커스가_있으면_Esc는_북마크를_빼고_나중에_�
     page.wait_for_timeout(500)
     assert not _open_now(page, DRAWER) and _open_now(page, ".profile-edit-popover")
     ctx.close()
+
+
+_ITEMS = [{"type": "bookmark", "id": f"bm-{i}", "bookId": "gen", "chapter": i, "label": f"창세 {i}장", "verseSpec": "all"} for i in range(1, 4)]
+
+
+def test_홈의_모두_보기에서_연_왼쪽_팝오버는_창_안이다(browser):
+    """⑨-3 1366px 터치 기기, 북마크가 왼쪽: 홈 오른쪽의 「모두 보기」에서 연 팝오버도 창의 오른쪽 가장자리에서 12px 안에 선다."""
+    ctx = _ctx(browser, 1366, 1024, touch=True, sides={"bookmarks": "left"})
+    ctx.add_init_script(f"try {{ localStorage.setItem('bible-bookmarks', {json.dumps(json.dumps(_ITEMS, ensure_ascii=False))}); }} catch(_) {{}}")
+    page = ctx.new_page()
+    page.goto(f"{BASE}/")
+    page.wait_for_selector(".home-all", timeout=20_000)
+    page.wait_for_timeout(300)
+    if not page.evaluate("() => window.appHelpers.isTouchInput()"):
+        ctx.close()
+        pytest.skip("this Chromium does not report a coarse, non-hovering pointer")
+    page.tap(".home-all")
+    page.wait_for_selector(f"{DRAWER}:not([hidden])")
+    page.wait_for_timeout(450)
+    pop = _box(page, DRAWER)
+    assert pop["left"] >= 12 - 0.5 and pop["right"] <= 1366 - 12 + 0.5, pop
+    ctx.close()
+
+
+def test_Esc가_고른_패널은_그_키가_끝나면_잊는다(browser):
+    """⑥-3 왼쪽 북마크와 오른쪽 프로필 편집에서 북마크 안의 Esc로 북마크를 닫은 뒤, 프로필 편집을 닫는 다른 길(`closeProfileEdit`)은
+    지난 Esc의 고름에 막히지 않는다."""
+    ctx = _ctx(browser, 1920, sides={"bookmarks": "left"})
+    page = _page(ctx)
+    _open_list(page)
+    page.click("#settings-anchor .profile-btn")
+    page.click("#profile-menu .profile-menu-item:has-text('프로필 편집')")
+    page.wait_for_selector(".profile-edit-popover:not([hidden])")
+    page.wait_for_timeout(450)
+    page.focus("#bookmark-drawer-close")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(500)
+    assert not _open_now(page, DRAWER) and _open_now(page, ".profile-edit-popover")
+    assert page.evaluate("() => window.closeProfileEdit()") is True
+    page.wait_for_timeout(500)
+    assert not _open_now(page, ".profile-edit-popover")
+    ctx.close()

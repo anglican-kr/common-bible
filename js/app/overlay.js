@@ -322,6 +322,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   const _escNone = /** @type {HTMLElement} */ (/** @type {unknown} */ ({}));
   window.addEventListener?.("keydown", (e) => {
     if (e.key !== "Escape") return;
+    // The choice is this key's alone: a later call of a panel's close (a button that closes the profile editor) is not.
+    setTimeout(() => { _escChoice = null; }, 0);
     const cols = columnEntries();
     if (cols.length < 2) { _escChoice = null; return; }
     const active = document.activeElement;
@@ -614,8 +616,10 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       panel.style.setProperty("--popover-top", `${Math.round(top)}px`);
       // A panel placed left hangs from the left end of its button there (ADR-104 §5), the right one from the right end.
       if (_side === "left") {
+        // An anchor far right (the home's 「모두 보기」) would push it past the window: at most its width from the right edge.
+        const width = columnMetrics()?.panelW ?? panel.offsetWidth;
         panel.style.removeProperty("--popover-right");
-        panel.style.setProperty("--popover-left", `${Math.max(POPOVER_EDGE, Math.round(r.left))}px`);
+        panel.style.setProperty("--popover-left", `${Math.max(POPOVER_EDGE, Math.round(Math.min(r.left, vw - POPOVER_EDGE - width)))}px`);
       } else {
         panel.style.removeProperty("--popover-left");
         panel.style.setProperty("--popover-right", `${Math.max(POPOVER_EDGE, Math.round(vw - r.right))}px`);
