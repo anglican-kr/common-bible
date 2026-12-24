@@ -222,7 +222,7 @@ def test_cell_opens_the_lectionary_of_the_day_and_the_tab_returns_to_its_month(d
 
 
 PEEK_STATE = """() => { const p = document.getElementById('cal-peek'); const r = p.getBoundingClientRect();
-    return { shown: !p.hidden, role: p.getAttribute('role'), text: p.innerText, left: r.left, right: r.right, top: r.top,
+    return { shown: !p.hidden, role: p.getAttribute('role'), text: p.innerText, left: r.left, right: r.right, top: r.top, bottom: r.bottom,
              described: [...document.querySelectorAll('.cal-week-row > a.cal-cell[aria-describedby="cal-peek"]')].map((a) => a.dataset.date) }; }"""
 
 
@@ -233,8 +233,8 @@ def _cell_box(page, date):
 
 def test_hovering_a_cell_previews_its_list_row_and_esc_hides_it_in_place(desktop_context):
     """마우스를 칸에 올리고 잠깐 두면 칸 옆에 그날의 목록 줄을 작은 창으로 보인다. 칸에 적지 않은 아침기도와 저녁기도의 장절도 있다. 창은 칸의
-    설명이다(`aria-describedby`). 칸 위를 잠깐 지나가기만 하면 열지 않는다. 칸에서 창으로 옮겨도 닫히지 않고, 칸과 창을 모두 벗어나면 닫힌다. Esc는
-    창만 닫고 마우스와 화면은 그대로이며 같은 칸에서 다시 열지 않는다. 창을 누르면 그날의 전례독서로 간다(ADR-093 §3, WCAG 1.4.13)."""
+    설명이다(`aria-describedby`). 칸 위를 잠깐 지나가기만 하면 열지 않는다. 칸을 벗어나면 닫힌다. Esc는 창만 닫고 마우스와 화면은 그대로이며 같은
+    칸에서 다시 열지 않는다. 창은 마우스를 받지 않아, 창이 덮은 자리를 누르면 그 아래 칸의 날로 간다(ADR-093 §3, #1129)."""
     page = desktop_context.new_page()
     _open(page, "calendar/2026-12")
     cell = _cell_box(page, "2026-12-09")
@@ -246,11 +246,7 @@ def test_hovering_a_cell_previews_its_list_row_and_esc_hides_it_in_place(desktop
     assert peek["shown"] and peek["role"] == "tooltip" and peek["described"] == ["2026-12-09"], peek
     assert "아침기도" in peek["text"] and "저녁기도" in peek["text"], peek
     assert abs(peek["left"] - (cell["right"] - 1)) <= 1, (peek, cell)   # 칸 오른쪽에 붙인다
-    # 칸에서 창으로 옮겨도 닫히지 않는다
-    page.mouse.move(peek["left"] + 20, peek["top"] + 20, steps=4)
-    page.wait_for_timeout(400)
-    assert page.evaluate(PEEK_STATE)["shown"] is True
-    # 칸과 창을 모두 벗어나면 닫힌다
+    # 칸을 벗어나면 닫힌다
     head = page.locator(".cal-weekdays").bounding_box()
     page.mouse.move(head["x"] + 10, head["y"] + head["height"] / 2, steps=4)
     page.wait_for_timeout(400)
@@ -264,15 +260,17 @@ def test_hovering_a_cell_previews_its_list_row_and_esc_hides_it_in_place(desktop
     page.wait_for_timeout(500)
     assert page.evaluate(PEEK_STATE)["shown"] is False
     assert (page.url, page.evaluate("scrollY")) == (url, y)
-    # 다른 칸으로 옮기면 다시 연다. 창을 누르면 그날의 전례독서다
+    # 다른 칸으로 옮기면 다시 연다. 창이 덮은 자리를 누르면 그 아래 칸의 날이다(창이 오른쪽에 자리가 없어 왼쪽에 뜨면 9일, 아니면 11일)
     other = _cell_box(page, "2026-12-10")
     page.mouse.move(other["x"], other["y"])
     page.wait_for_function("() => !document.getElementById('cal-peek').hidden")
     assert page.evaluate(PEEK_STATE)["described"] == ["2026-12-10"]
     peek = page.evaluate(PEEK_STATE)
-    page.mouse.move(peek["left"] + 20, peek["top"] + 20, steps=4)
-    page.mouse.click(peek["left"] + 20, peek["top"] + 20)
-    page.wait_for_url("**/lectionary/2026-12-10*")
+    covered = "2026-12-11" if peek["left"] > other["x"] else "2026-12-09"
+    under = _cell_box(page, covered)
+    assert peek["left"] < under["x"] < peek["right"] and peek["top"] < under["y"] < peek["bottom"], (peek, under)
+    page.mouse.click(under["x"], under["y"])
+    page.wait_for_url(f"**/lectionary/{covered}*")
     page.wait_for_selector(".lect-day", timeout=20_000)
 
 
@@ -300,6 +298,35 @@ def test_keyboard_focus_on_a_cell_previews_its_list_row_and_esc_keeps_the_focus(
     page.evaluate("() => document.querySelector('#page-title .cal-title-btn').focus()")
     page.wait_for_timeout(200)
     assert page.evaluate(PEEK_STATE)["shown"] is False
+
+
+@pytest.mark.parametrize("width", [1280, 1920])
+def test_peek_lets_the_mouse_reach_the_cells_it_covers(desktop_context, width):
+    """미리 보기 창은 마우스를 받지 않는다(#1129). 2027년 3월 3일 칸의 창은 오른쪽의 4일 칸을 덮지만, 마우스를 4일 칸으로 옮기면 미리 보기가 4일의
+    것으로 바뀌고, 3일의 창이 덮은 4일 칸의 자리를 누르면 4일의 전례독서로 간다. 창이 마우스를 받던 때는 3일의 창이 그대로였고 3일로 갔다(ADR-093 §3)."""
+    page = desktop_context.new_page()
+    page.set_viewport_size({"width": width, "height": 900})
+    _open(page, "calendar/2027-03")
+    cell = _cell_box(page, "2027-03-03")
+    nxt = _cell_box(page, "2027-03-04")
+    shown_for = "d => document.querySelector('a.cal-cell[aria-describedby=\"cal-peek\"]')?.dataset.date === d"
+    page.mouse.move(cell["x"], cell["y"])
+    page.wait_for_function(shown_for, arg="2027-03-03")
+    assert page.evaluate("getComputedStyle(document.getElementById('cal-peek')).pointerEvents") == "none"
+    # 4일 칸에 잠깐 들어갔다가 0.15초 안에 돌아오면 3일의 창 그대로다
+    page.mouse.move(nxt["x"], nxt["y"])
+    page.mouse.move(cell["x"], cell["y"])
+    page.wait_for_timeout(400)
+    assert page.evaluate(PEEK_STATE)["described"] == ["2027-03-03"]
+    page.mouse.move(nxt["x"], nxt["y"], steps=4)
+    page.wait_for_function(shown_for, arg="2027-03-04")
+    # 3일로 돌아가 그 창이 4일 칸을 덮게 한 뒤, 창 안의 그 자리를 바로 누른다(칸을 바꾸는 0.15초 안)
+    page.mouse.move(cell["x"], cell["y"], steps=4)
+    page.wait_for_function(shown_for, arg="2027-03-03")
+    peek = page.evaluate(PEEK_STATE)
+    assert peek["left"] < nxt["x"] < peek["right"] and peek["top"] < nxt["y"] < peek["bottom"], (peek, nxt)   # 창이 4일 칸의 가운데를 덮는다
+    page.mouse.click(nxt["x"], nxt["y"])
+    page.wait_for_url("**/lectionary/2027-03-04*")
 
 
 def _top_week(page):
