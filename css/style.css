@@ -8230,6 +8230,13 @@ body.cites-shown .note-anchor--variant:focus-visible {
   html[data-dock-left~="bookmarks"] #page-title:has(> .title-back-btn) > .title-bookmark-btn { left: calc(var(--space-6) + var(--icon-btn-touch)); }
   html[data-dock-left~="bookmarks"] #page-title:has(> .title-bookmark-btn) > .title-start { left: calc(var(--space-6) + var(--icon-btn-touch)); }
   html[data-dock-left~="bookmarks"] #page-title > .title-type-btn { right: var(--space-6); }
+  /* The headphone button follows the PC's player docked on the right (ADR-104 §5, user decision 2026-12-24, #1158), also
+     while the player is hidden: one step inside the bookmark list button, or outermost when that button stands left. The
+     글자 button goes one step in. `player-dock-right` comes from audio-sheet.js `_paintHeadphoneSide`. */
+  html.player-dock-right #page-title:has(> .title-audio-btn) > .title-audio-btn.title-start { left: auto; right: calc(var(--space-6) + var(--icon-btn-touch)); }
+  html.player-dock-right #page-title:has(> .title-audio-btn) > .title-type-btn { right: calc(var(--space-6) + 2 * var(--icon-btn-touch)); }
+  html.player-dock-right[data-dock-left~="bookmarks"] #page-title:has(> .title-audio-btn) > .title-audio-btn.title-start { right: var(--space-6); }
+  html.player-dock-right[data-dock-left~="bookmarks"] #page-title:has(> .title-audio-btn) > .title-type-btn { right: calc(var(--space-6) + var(--icon-btn-touch)); }
   #page-title {
     grid-area: title;
     position: relative;
@@ -11005,8 +11012,8 @@ body.bm-select-active .bm-reading-folder a {
 }
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode] {
   position: fixed;
-  /* Under the PC's docked player when it is there (ADR-100 §6, `--player-dock-stack`). A covering panel covers it. */
-  top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap) + var(--player-dock-stack, 0px));
+  /* Under the PC's docked player when it is on the right (ADR-100 §6, `--player-stack-right`). A covering panel covers it. */
+  top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap) + var(--player-stack-right, 0px));
   right: calc(var(--side-panel-gap) + env(safe-area-inset-right));
   bottom: calc(var(--side-panel-gap) + env(safe-area-inset-bottom));
   left: auto;
@@ -11047,11 +11054,11 @@ body.bm-select-active .bm-reading-folder a {
   --side-panel-off: var(--two-col-panel-right, var(--side-panel-gap));
 }
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode="dock"][data-side-at="left"] {
-  /* A panel placed left (ADR-104 §3): beside the screen on its left, and in and out over the left edge. The PC's docked
-     player stands in the right column only, so nothing stands above it. */
+  /* A panel placed left (ADR-104 §3): beside the screen on its left, and in and out over the left edge. Under the PC's
+     docked player when it is on the left (ADR-104 §8, `--player-stack-left`). */
   left: calc(var(--two-col-panel-left, var(--side-panel-gap)) + env(safe-area-inset-left));
   right: auto;
-  top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap));
+  top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap) + var(--player-stack-left, 0px));
   --side-panel-off: var(--two-col-panel-left, var(--side-panel-gap));
   --side-panel-dir: -1;
 }
@@ -11638,10 +11645,12 @@ a.title-step:focus-visible { background: var(--bg-card); }
 
 /* ── 큰 화면의 플레이어(ADR-100) ──
    큰 화면에는 오디오 바가 없다. 제목 줄 왼쪽 끝의 헤드폰 단추(audio-player.js)가 플레이어(#audio-sheet)를 보이고 숨긴다. audio-sheet.js가
-   자리를 `data-place`에 적는다: 떠 있는 한 줄짜리 바(float, 태블릿과 PC), PC의 오른쪽 끝에 붙인 패널(dock). 바탕은 시트의 규칙대로 절기의
+   자리를 `data-place`에 적는다: 떠 있는 한 줄짜리 바(float, 태블릿과 PC), PC의 왼쪽이나 오른쪽 열에 붙인 패널(dock, `data-side`). 바탕은 시트의 규칙대로 절기의
    바탕색이고(`--sheet-bg`), 다크에서는 오른쪽 패널처럼 흰색 10%를 섞는다(이슈 #1037, ADR-097 §3). 오른쪽 패널(z 19)과 상단 바 아래(z 18)에 서서 그 위의 창과 시트가 덮는다. */
 :root { --player-float-w: min(40rem, calc(100vw - 2 * var(--side-panel-gap))); }
-html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(--side-panel-gap)); }
+/* The panels on the docked player's side stand under it (ADR-104 §8): its height and the gap, on that side only. */
+html.player-docked:not(.player-docked-left) { --player-stack-right: calc(var(--player-dock-h, 0px) + var(--side-panel-gap)); }
+html.player-docked.player-docked-left { --player-stack-left: calc(var(--player-dock-h, 0px) + var(--side-panel-gap)); }
 
 .title-audio-btn {
   display: flex;
@@ -11721,7 +11730,9 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
     border: 1px solid var(--border);
   }
   #audio-sheet[data-place] #audio-sheet-handle { display: none; }
-  #audio-sheet[data-place] .audio-sheet-close-text {
+  /* The floating bar's hide button is a cross; docked, the player's head ends in 「닫기」 as a panel's does (ADR-105 §2,
+     #1158): the sheet's text button (`.sheet-close`). */
+  #audio-sheet[data-place="float"] .audio-sheet-close-text {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -11730,7 +11741,7 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
     white-space: nowrap;
   }
   #audio-sheet-move,
-  #audio-sheet[data-place] #audio-sheet-close {
+  #audio-sheet[data-place="float"] #audio-sheet-close {
     flex-shrink: 0;
     display: flex;
     align-items: center;
@@ -11751,10 +11762,11 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
   .audio-sheet-close-icon { width: 1.25rem; height: 1.25rem; }
   @media (hover: hover) {
     #audio-sheet-move:hover,
-    #audio-sheet[data-place] #audio-sheet-close:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+    #audio-sheet[data-place="float"] #audio-sheet-close:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
   }
   #audio-sheet-move:focus-visible,
-  #audio-sheet[data-place] #audio-sheet-close:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  #audio-sheet[data-place="float"] #audio-sheet-close:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  #audio-sheet[data-place="dock"] .audio-sheet-close-icon { display: none; }
 
   /* ── The floating one-line bar (ADR-100 §4): the move handle, previous, play, next, the elapsed time, the position, the
      length, the speed, the timer, the hide button. The header, the body and their rows give their items to the bar's one
@@ -11879,8 +11891,8 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
   }
   #audio-sheet[data-place="float"][data-picker-below="true"] .audio-timer-picker { bottom: auto; top: calc(100% + var(--space-2)); }
 
-  /* ── The PC's docked player (ADR-100 §6): the player sheet's shape, where the bookmark panel stands, as tall as its
-     content. The panels that do not cover the screen stand under it (`--player-dock-stack` above). ── */
+  /* ── The PC's docked player (ADR-100 §6): the player sheet's shape, where a panel on its side stands, as tall as its
+     content. The panels on that side that do not cover the screen stand under it (`--player-stack-*` above). ── */
   /* It stands where the right panels do: with the screen in the middle when the two columns put them there (ADR-097 §4,
      `--two-col-panel-right`), and slides in and out over that distance. */
   #audio-sheet[data-place="dock"] {
@@ -11896,6 +11908,13 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
     border-radius: var(--radius-modal);
     box-shadow: var(--shadow-drawer);
     overflow: hidden;
+  }
+  /* Docked on the left (issue #1158, ADR-104 §8): where a left panel stands, and in and out over the left edge. */
+  #audio-sheet[data-place="dock"][data-side="left"] {
+    left: calc(var(--two-col-panel-left, var(--side-panel-gap)) + env(safe-area-inset-left));
+    right: auto;
+    --side-panel-off: var(--two-col-panel-left, var(--side-panel-gap));
+    --side-panel-dir: -1;
   }
   #audio-sheet[data-place="dock"] #audio-sheet-header { padding: var(--space-2) var(--space-2) var(--space-2) var(--space-1); }
 

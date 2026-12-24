@@ -1921,6 +1921,15 @@ export interface SidePanelDock {
   escInside?: boolean;
 }
 
+// 손잡이 메뉴의 줄 하나(ADR-104 §4). `side`는 왼쪽과 오른쪽의 줄이 갖고, `disabled`는 지금 할 수 없는 줄이다(흐리게, 누를 수 없게).
+export interface SideMenuRow {
+  label: string;
+  run: () => void;
+  side?: "left" | "right";
+  id?: string;
+  disabled?: boolean;
+}
+
 export interface AppOverlay {
   createOverlay: (opts: OverlayOptions) => OverlayController;
   // Dismiss every currently-open overlay (route() calls this on navigation).
@@ -1948,8 +1957,18 @@ export interface AppOverlay {
     sheet: HTMLElement,
     opts?: { minWidthRem?: number; maxRatio?: number },
   ) => void;
-  // 큰 화면의 플레이어를 PC의 오른쪽 끝에 붙였는가(ADR-100 §6). 두 열이 되는 창이면 붙인 패널처럼 화면을 왼쪽 칸으로 옮긴다.
+  // 큰 화면의 플레이어를 PC에 붙였는가(ADR-100 §6). 두 열이 되는 창이면 붙인 패널처럼 화면을 옆 칸으로 옮긴다.
   setPlayerDocked: (on: boolean) => void;
+  // 붙인 플레이어가 지금 설 쪽(ADR-104 §8, 이슈 #1158). 두 열이 아니거나 왼쪽에 설 수 없으면 오른쪽이다.
+  playerSide: () => "left" | "right";
+  // 플레이어가 지금 왼쪽에 설 수 있는가. 두 열의 창이고, 양쪽이 들어가지 않는 창에 책 선택이 열려 있지 않을 때다.
+  playerCanLeft: () => boolean;
+  // 플레이어의 쪽을 기억한다(`bible-panel-sides`의 `player`). 붙어 있으면 옮기고, 따라가는 패널도 함께 옮긴다.
+  setPlayerSide: (side: "left" | "right") => void;
+  // 손잡이의 자리 메뉴를 열거나, 그 손잡이가 연 메뉴면 닫는다(플레이어의 손잡이, ADR-100 §5).
+  toggleSideMenu: (handle: HTMLElement, panel: HTMLElement, label: string, rows: SideMenuRow[]) => void;
+  // 그 패널이나 플레이어의 손잡이가 연 메뉴를 닫는다.
+  closeSideMenu: (panel: HTMLElement) => void;
   // 등록한 패널이 지금 설 쪽(ADR-104 §5, 설계 §5 `sideOf`). 단추의 자리와 팝오버가 맞추는 끝이 읽는다.
   dockSide: (id: string) => "left" | "right";
   // 패널의 자리를 바꾼다(손잡이의 메뉴, ADR-104 §4). 기억하고, 열린 패널을 옮기고, 단추의 자리를 다시 정한다.

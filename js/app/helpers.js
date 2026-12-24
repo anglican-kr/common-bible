@@ -701,7 +701,8 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   // of an open side panel that leaves the screen usable (ADR-104, #1143, #1153). Under two columns (700-1179px) a floating
   // panel or the tablet's popover stands over the screen, whose box is then the window's width (ADR-097 §5). A covering one
   // blocks the screen, so nothing there can be hovered or pressed.
-  const OPEN_SIDE_PANELS = ":is([data-side-mode='dock'], [data-side-mode='float'], [data-side-mode='popover']):not([hidden])";
+  // The PC's docked player stands in a panel's column too (ADR-100 §6), on the left or the right (#1158).
+  const OPEN_SIDE_PANELS = ":is([data-side-mode='dock'], [data-side-mode='float'], [data-side-mode='popover'], #audio-sheet[data-place='dock']):not([hidden])";
 
   /**
    * Narrow the span [left, right] across the window to what the open side panels leave around `x`, each kept `gap` away:
