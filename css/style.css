@@ -705,9 +705,12 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   color: var(--text-secondary);
 }
 
+/* 줄 묶음의 위아래 여백(#1171): 44px 줄만으로는 글자가 위아래 구분선에서 8px쯤이라 머리 줄과 저작권 줄(12px)보다 좁아 보이고,
+   누를 때의 바탕이 구분선에 붙는다. */
 .profile-menu-items {
   display: flex;
   flex-direction: column;
+  padding-block: var(--space-2);
 }
 .profile-menu-item {
   display: flex;
