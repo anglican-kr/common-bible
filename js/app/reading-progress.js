@@ -1297,9 +1297,11 @@ function cheerIfDue() {
   const reading = store.loadReading();
   const n = readThroughs(reading, books);
   const now = Math.floor(Date.now() / 1000);
+  // A clock before 1970 gives no time to write: write none, or each call would save and upload the same record again
+  const canStamp = Number.isSafeInteger(now) && now >= 0;
   // 옛 버전 기기가 마치고 축하한 회차: 축하의 판단과 따로 저장하고, 결과와 상관없이 판단을 이어 간다(설계 reading-grid §5)
   const { late } = roundsToFinish(reading, n);
-  if (late.length) {
+  if (late.length && canStamp) {
     reading.rounds = withRoundDone(reading, late, now);
     if (store.saveReading(reading) === "saved") window.driveSync?.scheduleUpload("round-done");
   }
@@ -1307,7 +1309,7 @@ function cheerIfDue() {
   if (n <= cheered) return;
   // 새로 마친 회차의 완독 시각은 올린 축하 횟수와 같은 저장에 넣는다. 저장이 거절되면 둘 다 남지 않고 다음 호출에서 다시 한다
   const { fresh } = roundsToFinish(reading, n);
-  if (fresh.length) reading.rounds = withRoundDone(reading, fresh, now);
+  if (fresh.length && canStamp) reading.rounds = withRoundDone(reading, fresh, now);
   reading.cheered = n;
   if (store.saveReading(reading) !== "saved") return;
   // 올린 축하 횟수는 바로 동기화한다. 다른 기기의 기록을 합쳐 통독을 마친 때에는 그 동기화가 올릴지 판단한 뒤에 이 값을 저장하므로,

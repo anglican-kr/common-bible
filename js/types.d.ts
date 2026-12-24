@@ -220,8 +220,8 @@ export type ReadingRecord = {
 
 // One read-through round (ADR-102 §4, 설계 reading-grid §5): p the picture id (16 lowercase hex digits) and t the time
 // it was picked (UTC seconds) — a picture record only with both in form —, c 1 when picked signed in to Google, done the
-// time the round was finished (UTC seconds). A round finished before ADR-102 holds done alone. Fields a later build adds
-// stay with the picture record kept.
+// time the round was finished (UTC seconds). A round finished with no picture holds done alone; a round finished before
+// ADR-102 has no entry. Fields a later build adds stay with the picture record kept.
 export type ReadingRound = { p?: string; t?: number; c?: 1; done?: number; [key: string]: unknown };
 
 // What a write to localStorage came to: "saved"; "full" when the browser refused it for its storage quota

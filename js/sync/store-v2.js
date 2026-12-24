@@ -884,8 +884,9 @@ function _mergeOffices(a, b) {
 // record keeps done alone. Choosing by a fixed total order and taking a minimum are commutative, associative and
 // idempotent, so any order of merging gives the same result (ADR-081 §3). Comparing with done left in would let it
 // sway _tieKeeps' key count and text and keep different pictures in different orders (설계 §7). The kept record's other
-// fields stay, as a later build's; a record with no picture keeps none. Keys come out in a fixed order — p, t, c, the
-// others sorted, done — so two devices write the same JSON (dataHash). js/app/reading-rounds.js holds the same patterns
+// fields stay, as a later build's; a record with no picture keeps none. Keys go in in a fixed order — p, t, c, the
+// others sorted, done (JS still lists integer-like names first) — so two devices write the same top-level JSON (dataHash);
+// a later build's nested values keep their own key order, which at most costs one more upload. js/app/reading-rounds.js holds the same patterns
 // (this file cannot import it) — keep them in step.
 const _ROUND_KEY_RE = /^[1-9]\d*$/;
 const _ROUND_PICTURE_RE = /^[0-9a-f]{16}$/;

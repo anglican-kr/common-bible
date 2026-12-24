@@ -1555,6 +1555,20 @@ test("rounds: 같은 내용의 두 사본은 키 순서가 달라도 같은 JSON
   assert.equal(one, two);
   assert.equal(JSON.stringify(roundsOf(store, a, undefined)), one);
   assert.equal(one, `{"2":{"p":"${PA}","t":100,"c":1,"z":1,"done":9}}`);
+  // 나중 버전의 필드가 둘 이상이어도 이름 순이다
+  const x = JSON.parse(`{"2": {"zz": 1, "aa": 2, "p": "${PA}", "t": 100}}`);
+  const y = JSON.parse(`{"2": {"aa": 2, "p": "${PA}", "t": 100, "zz": 1}}`);
+  assert.equal(JSON.stringify(roundsOf(store, x, y)), `{"2":{"p":"${PA}","t":100,"aa":2,"zz":1}}`);
+  assert.equal(JSON.stringify(roundsOf(store, y, x)), `{"2":{"p":"${PA}","t":100,"aa":2,"zz":1}}`);
+});
+
+test("rounds: 배열 색인보다 큰 회차 번호도 번호 순이다 — 자바스크립트가 넣은 차례로 늘어놓는 키", () => {
+  const { store } = load();
+  const a = { "4294967296": { done: 2 }, "10": { done: 1 }, "4294967295": { done: 3 } };
+  const b = { "4294967295": { done: 4 }, "99999999999": { done: 5 }, "3": { done: 6 }, "4294967296": { done: 7 } };
+  const want = '{"3":{"done":6},"10":{"done":1},"4294967295":{"done":3},"4294967296":{"done":2},"99999999999":{"done":5}}';
+  assert.equal(JSON.stringify(roundsOf(store, a, b)), want);
+  assert.equal(JSON.stringify(roundsOf(store, b, a)), want);
 });
 
 test("rounds: 형식에 맞지 않는 회차 키는 버리고, __proto__ 키가 프로토타입에 새지 않는다(설계 §5)", () => {

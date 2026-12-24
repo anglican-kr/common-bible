@@ -1343,6 +1343,25 @@ def test_옛_버전이_마치고_축하한_회차에는_확인한_때의_시각�
         ctx.close()
 
 
+def test_기기_시계가_1970년_전이면_완독_시각을_적지_않고_올리기도_요청하지_않는다(browser):
+    """적을 시각이 없으면 회차 기록을 그대로 두고 따로 저장하지 않는다. 저장하고 올리기를 요청하면, 동기화가 끝날 때마다
+    `cheerIfDue`를 다시 불러 같은 기록을 끝없이 올린다(PR 전 리뷰 2026-12-25)."""
+    ctx = _seed_reading(browser, {"counts": _all_read_once(), "cheered": 1, "rounds": {"1": {"p": _PICTURE, "t": 100}}})
+    page = ctx.new_page()
+    try:
+        _open(page, "/gen/1")
+        page.evaluate("""() => {
+            window.__reasons = [];
+            window.driveSync = { ...window.driveSync, scheduleUpload: (r) => window.__reasons.push(r) };
+            Date.now = () => -5000;
+            window.readingProgress.cheerIfDue();
+        }""")
+        assert _reading(page)["rounds"] == {"1": {"p": _PICTURE, "t": 100}}
+        assert page.evaluate("() => window.__reasons") == []
+    finally:
+        ctx.close()
+
+
 def test_이_기능_전에_마친_회차에는_완독_시각을_지어내지_않는다(browser):
     """`cheered`가 이미 통독 횟수와 같고 회차 기록이 없는 옛 형식의 기록은 그대로 둔다. `rounds`를 만들지 않는다(설계 reading-grid §5)."""
     ctx = _seed_reading(browser, {"counts": _all_read_once(), "cheered": 1})
