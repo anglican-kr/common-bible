@@ -36,7 +36,7 @@ function extractBlock(name) {
 
 const ctx = { module: { exports: {} } };
 vm.createContext(ctx);
-vm.runInContext(`${extractBlock("CHAPTER_STEP")}\nmodule.exports = { playOrder, audioKey, stepChapter, spotPath, readingStep };`, ctx);
+vm.runInContext(`${extractBlock("CHAPTER_STEP")}\nmodule.exports = { playOrder, audioKey, stepChapter, spotPath, readingStep, readingLine, chapterOrder };`, ctx);
 const { audioKey, spotPath } = ctx.module.exports;
 // Objects made inside the vm have another realm's prototypes, so deepStrictEqual needs them copied into this realm.
 const local = (value) => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
@@ -136,19 +136,41 @@ test("loopWrapped: 길이를 모르거나 아주 짧으면 거짓이다", () => 
 });
 
 
-// 장 화면의 ‹ ›(ADR-099 §2): 연속 재생의 차례에서 녹음이 없는 장도 건너뛰지 않고, 전례시편과 송가는 그 책 안에서만 옮긴다
+// 장 화면의 ‹ ›(ADR-099 §2): 연속 재생의 차례에서 녹음이 없는 장도 건너뛰지 않고, 성서 뒤에 전례시편과 송가가 이어진다(#1113)
 const readingStep = (...args) => local(ctx.module.exports.readingStep(...args));
 test("readingStep: 연속 재생과 같은 차례이고 녹음이 없는 장도 간다", () => {
   assert.deepStrictEqual(readingStep(BOOKS, "vulgate", { bookId: "neh", chapter: 5 }, 1), { bookId: "neh", chapter: 6 });
   assert.deepStrictEqual(readingStep(BOOKS, "vulgate", { bookId: "neh", chapter: 5 }, 1),
     stepChapter(BOOKS, "vulgate", { bookId: "neh", chapter: 5 }, 1, null));
 });
-test("readingStep: 전례시편과 송가는 그 책 안에서만 옮긴다", () => {
-  const books = [...BOOKS,
-    { id: "lps", division: "liturgical", chapter_count: 150, has_prologue: false },
-    { id: "cant", division: "liturgical", chapter_count: 13, has_prologue: false }];
+test("readingStep: 요한의 묵시록 22장과 전례시편 1편이 이어지고, 전례시편 150편 다음은 송가의 첫 장이다(ADR-099 §2, #1113)", () => {
+  const books = [...BOOKS, { id: "cant", division: "liturgical", chapter_count: 13, has_prologue: false, titles: { 1: "모세송가" } }];
+  for (const order of ["vulgate", "canonical"]) {
+    assert.deepStrictEqual(readingStep(books, order, { bookId: "rev", chapter: 22 }, 1), { bookId: "lps", chapter: 1 });
+    assert.deepStrictEqual(readingStep(books, order, { bookId: "lps", chapter: 1 }, -1), { bookId: "rev", chapter: 22 });
+  }
   assert.deepStrictEqual(readingStep(books, "vulgate", { bookId: "lps", chapter: 1 }, 1), { bookId: "lps", chapter: 2 });
-  assert.equal(readingStep(books, "vulgate", { bookId: "lps", chapter: 150 }, 1), null);
-  assert.equal(readingStep(books, "vulgate", { bookId: "cant", chapter: 1 }, -1), null);
+  assert.deepStrictEqual(readingStep(books, "vulgate", { bookId: "lps", chapter: 150 }, 1), { bookId: "cant", chapter: 1 });
+  assert.deepStrictEqual(readingStep(books, "vulgate", { bookId: "cant", chapter: 1 }, -1), { bookId: "lps", chapter: 150 });
+  // 줄의 처음과 끝, 줄에 없는 장
+  assert.equal(readingStep(books, "vulgate", { bookId: "cant", chapter: 13 }, 1), null);
+  assert.equal(readingStep(books, "vulgate", { bookId: "gen", chapter: 1 }, -1), null);
   assert.equal(readingStep(books, "vulgate", { bookId: "nope", chapter: 1 }, 1), null);
+  assert.equal(readingStep(books, "vulgate", { bookId: "lps", chapter: 151 }, -1), null);
+  // 연속 재생은 성서 안에서 멈춘다
+  assert.equal(stepChapter(books, "vulgate", { bookId: "rev", chapter: 22 }, 1, null), null);
+});
+test("readingLine: 성서(연속 재생의 차례, 머리말 포함) 뒤에 성시의 책이 books.json의 차례로, 책마다 chapterOrder의 차례로 온다", () => {
+  const books = [...BOOKS, { id: "cant", division: "liturgical", chapter_count: 3, has_prologue: false }];
+  const line = local(ctx.module.exports.readingLine(books, "canonical"));
+  const bible = local(ctx.module.exports.playOrder(books, "canonical")).reduce((n, b) => n + b.chapter_count + (b.has_prologue ? 1 : 0), 0);
+  assert.equal(line.length, bible + 150 + 3);
+  assert.deepStrictEqual(line.slice(bible - 1, bible + 1), [{ bookId: "rev", chapter: 22 }, { bookId: "lps", chapter: 1 }]);
+  assert.deepStrictEqual(line.slice(-3), [{ bookId: "cant", chapter: 1 }, { bookId: "cant", chapter: 2 }, { bookId: "cant", chapter: 3 }]);
+});
+test("chapterOrder: 목록에 보이는 장의 차례(지금은 1장부터), 장 수가 이상하면 빈 차례", () => {
+  const order = (b) => local(ctx.module.exports.chapterOrder(b));
+  assert.deepStrictEqual(order({ chapter_count: 3 }), [1, 2, 3]);
+  assert.deepStrictEqual(order({ chapter_count: 0 }), []);
+  assert.deepStrictEqual(order({ chapter_count: "x" }), []);
 });

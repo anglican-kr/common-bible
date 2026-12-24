@@ -94,11 +94,50 @@ def test_집회서_머리말은_지혜서와_1장_사이다(open_page):
     page.wait_for_selector('#page-title a.title-step[data-dir="next"][href="/sir/1"]')
 
 
-def test_전례시편의_끝에서는_다른_책으로_넘어가지_않는다(open_page):
-    page = open_page("/lps/150", PC)
+def test_요한의_묵시록_22장과_전례시편_1편이_서로_이어진다(open_page):
+    """성서 73권 다음에 전례시편과 송가가 이어진다(ADR-099 §2, 사용자 결정 2026-12-24, 이슈 #1113). 제목 줄의 ‹ ›, 휴대폰의 장 끝 링크,
+    화면 읽기 프로그램의 이름이 같은 곳을 가리킨다."""
+    page = open_page("/lps/1", PHONE, touch=True)
     page.wait_for_selector('#page-title a.title-step[data-dir="prev"]')
+    assert page.get_attribute('#page-title .title-step[data-dir="prev"]', "href") == "/rev/22"
+    assert page.get_attribute('#page-title .title-step[data-dir="prev"]', "aria-label") == "이전 장, 요한의 묵시록 22장"
+    first = page.locator("#app > .chapter-nav a").first
+    assert first.get_attribute("href") == "/rev/22" and first.inner_text() == "← 요한묵시록 22장"   # 휴대폰은 신약의 짧은 이름
+    page.click('#page-title .title-step[data-dir="prev"]')
+    page.wait_for_url(f"{BASE}/rev/22")
+    page.wait_for_selector('#page-title a.title-step[data-dir="next"]')
+    assert page.get_attribute('#page-title .title-step[data-dir="next"]', "href") == "/lps/1"
+    assert page.get_attribute('#page-title .title-step[data-dir="next"]', "aria-label") == "다음 편, 전례시편 1편"
+    assert page.locator("#app > .chapter-nav a").last.inner_text() == "전례시편 1편 →"
+
+
+@pytest.mark.parametrize("order", ["vulgate", "canonical"])
+def test_전례시편_150편_다음은_송가의_첫_장이고_송가의_마지막_장에서_줄이_끝난다(open_page, order):
+    """외경을 따로 보여도 요한의 묵시록이 성서의 마지막이라 잇는 자리는 같다. 송가의 차례는 목록에 보이는 차례(`chapterOrder`)다."""
+    page = open_page("/lps/150", PC, init=f"localStorage.setItem('bible-book-order', '{order}');")
+    page.wait_for_selector('#page-title a.title-step[data-dir="next"]')
     assert page.get_attribute('#page-title .title-step[data-dir="prev"]', "href") == "/lps/149"
+    first, last = page.evaluate("""() => { const b = (window.getBooksCache?.() ?? []).find((x) => x.id === 'cant'); return [1, b ? b.chapter_count : 13]; }""")
+    assert page.get_attribute('#page-title .title-step[data-dir="next"]', "href") == f"/cant/{first}"
+    page.goto(f"{BASE}/cant/{first}")
+    page.wait_for_selector('#page-title a.title-step[data-dir="prev"]')
+    assert page.get_attribute('#page-title .title-step[data-dir="prev"]', "href") == "/lps/150"
+    page.goto(f"{BASE}/cant/{last}")
+    page.wait_for_selector('#page-title a.title-step[data-dir="prev"]')
     assert page.locator('#page-title .title-step[data-dir="next"]').evaluate("(e) => e.tagName") == "SPAN"
+    page.goto(f"{BASE}/rev/22")
+    page.wait_for_selector('#page-title a.title-step[data-dir="next"]')
+    assert page.get_attribute('#page-title .title-step[data-dir="next"]', "href") == "/lps/1"
+
+
+def test_전례시편_1편에서_왼쪽_화살표_키는_요한의_묵시록_22장으로_간다(open_page):
+    page = open_page("/lps/1", PC)
+    page.wait_for_selector('#page-title a.title-step[data-dir="prev"]')
+    page.keyboard.press("ArrowLeft")
+    page.wait_for_url(f"{BASE}/rev/22")
+    page.wait_for_selector('#page-title a.title-step[data-dir="next"][href="/lps/1"]')
+    page.keyboard.press("ArrowRight")
+    page.wait_for_url(f"{BASE}/lps/1")
 
 
 # ── ② 화살표 키 ─────────────────────────────────────────────────────────────
