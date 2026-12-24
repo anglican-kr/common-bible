@@ -212,15 +212,59 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   }
 
   /**
-   * The side a registered panel stands on now (ADR-104 §5, design §5 `sideOf`): left where the reader put it there, the
-   * window is two columns wide, and the PC's docked player does not hold the right column of a window too narrow for both.
+   * The side a registered panel stands on now (ADR-104 §5, design §5 `sideOf`): where the reader put it, on a window two
+   * columns wide; on a window too narrow for both while the PC's player is docked, the player's side, under it (§8).
    * @param {string} id @returns {"left" | "right"}
    */
   function sideOf(id) {
     if (!isLargeLayout() || !isTwoColumn()) return "right";
-    if (sides()[id] !== "left") return "right";
-    if (_playerDocked && !bothFit()) return "right";
-    return "left";
+    if (_playerDocked && !bothFit()) return playerSide();
+    return sides()[id] === "left" ? "left" : "right";
+  }
+
+  /**
+   * Whether the PC's docked player may stand on the left now (ADR-100 §6, ADR-104 §8, issue #1158): on a window two columns
+   * wide, and not while the search's book choice, which stands on the right only, is open in a window too narrow for both.
+   * The player's menu cannot press its left rows otherwise.
+   */
+  function playerCanLeft() {
+    if (!isLargeLayout() || !isTwoColumn()) return false;
+    return bothFit() || !columnEntries().some((e) => !e.dock);
+  }
+
+  /** The side the docked player stands on now: the one the reader put it on (`player`, kept with the panels' sides), where it may. @returns {"left" | "right"} */
+  function playerSide() {
+    return sides().player === "left" && playerCanLeft() ? "left" : "right";
+  }
+
+  /**
+   * The reader put the player on a side (its menu, a drag to an edge; audio-sheet.js): kept on the device; a docked player
+   * moves there, and the panels that follow it on a window too narrow for both move with it (ADR-104 §8, §11).
+   * @param {"left" | "right"} side
+   */
+  function setPlayerSide(side) {
+    const s = sides();
+    if ((s.player ?? "right") === side) return;
+    s.player = side;
+    window.appStorage?.savePanelSide?.("player", side);
+    if (!_playerDocked) return;
+    for (const entry of [..._overlayRegistry]) if (entry.dock && entry.controller.isOpen && entry.panel.isConnected) entry.relayout?.({ animate: true });
+    enforceFit();
+    syncDockedRoot(true);
+    updateDockRoot();
+  }
+
+  /** @type {"left" | "right" | null} */
+  let _playerSideSeen = null;
+  /**
+   * `player-side:change` when the side a docked player stands on changes (a resize, the book choice, its menu): audio-sheet.js
+   * moves the player, and the headphone button that follows it, also while the player is hidden (#1158).
+   */
+  function notePlayerSide() {
+    const now = playerSide();
+    if (now === _playerSideSeen) return;
+    _playerSideSeen = now;
+    window.dispatchEvent?.(new CustomEvent("player-side:change"));
   }
 
   /** The open panels that stand in a column, first opened first. */
@@ -271,6 +315,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * (ADR-104 §5). `panel-side:change` tells the title row to measure its ends again.
    */
   function updateDockRoot() {
+    notePlayerSide();
     const root = document.documentElement;
     if (!root?.dataset) return;
     const ids = [...new Set(_overlayRegistry.filter((e) => e.dock && e.panel.isConnected).map((e) => /** @type {import("../types.js").SidePanelDock} */ (e.dock).id))]
@@ -346,7 +391,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   }
 
   // ── The handle and its menu (ADR-104 §4) ──
-  /** The menu open now and the panel its handle is in. @type {{ handle: HTMLButtonElement, panel: HTMLElement, dock: import("../types.js").SidePanelDock } | null} */
+  /** The menu open now, the handle that opened it and the panel (or the docked player) that handle is in. @type {{ handle: HTMLElement, panel: HTMLElement } | null} */
   let _menuFor = null;
   /** @type {HTMLElement | null} */
   let _menu = null;
@@ -384,33 +429,14 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     return btn;
   }
 
-  /** The one side menu, made the first time. */
+  /** The one side menu, made the first time; its rows are made at each open (`fillSideMenu`). */
   function dockMenu() {
     if (_menu) return _menu;
     const menu = document.createElement("div");
     menu.setAttribute("role", "menu");
     menu.hidden = true;
-    // The bookmark list's 「더 보기」 menu's look (title-action-menu). Each row is a move, so the side the panel stands on now
-    // is a row that cannot be pressed (`aria-disabled`), not a checked one (PM's default, awaiting the user, ADR-104 §4).
+    // The bookmark list's 「더 보기」 menu's look (title-action-menu).
     menu.className = "title-action-menu dock-menu";
-    for (const [side, label] of /** @type {const} */ ([["left", "왼쪽으로 이동"], ["right", "오른쪽으로 이동"]])) {
-      const item = document.createElement("button");
-      item.type = "button";
-      item.className = "title-action-menu-item title-action-menu-item--action dock-menu-item";
-      item.setAttribute("role", "menuitem");
-      item.dataset.side = side;
-      item.tabIndex = -1;
-      const text = document.createElement("span");
-      text.className = "title-action-menu-label";
-      text.textContent = label;
-      item.appendChild(text);
-      item.addEventListener("click", () => {
-        // The side it stands on: nothing to do, and the menu stays open (a disabled menu item, WAI-ARIA APG).
-        if (item.getAttribute("aria-disabled") === "true") return;
-        pickDockSide(/** @type {"left" | "right"} */ (side));
-      });
-      menu.appendChild(item);
-    }
     menu.addEventListener("keydown", (e) => {
       const items = /** @type {HTMLElement[]} */ ([...menu.querySelectorAll(".dock-menu-item")]);
       const at = items.indexOf(/** @type {HTMLElement} */ (document.activeElement));
@@ -436,25 +462,56 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     return menu;
   }
 
-  /** @param {HTMLButtonElement} handle @param {HTMLElement} panel @param {import("../types.js").SidePanelDock} d */
-  function openDockMenu(handle, panel, d) {
+  /**
+   * The menu's rows. Each row is an action (`menuitem`); one that would do nothing now (the side the panel stands on) stays
+   * in its place, dimmed, and cannot be pressed (`aria-disabled`, not a checked row: PM's default, ADR-104 §4).
+   * @param {HTMLElement} menu @param {import("../types.js").SideMenuRow[]} rows
+   */
+  function fillSideMenu(menu, rows) {
+    menu.replaceChildren();
+    for (const row of rows) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "title-action-menu-item title-action-menu-item--action dock-menu-item";
+      item.setAttribute("role", "menuitem");
+      if (row.side) item.dataset.side = row.side;
+      if (row.id) item.dataset.row = row.id;
+      if (row.disabled) item.setAttribute("aria-disabled", "true");
+      item.tabIndex = -1;
+      const text = document.createElement("span");
+      text.className = "title-action-menu-label";
+      text.textContent = row.label;
+      item.appendChild(text);
+      item.addEventListener("click", () => {
+        // Nothing to do, and the menu stays open (a disabled menu item, WAI-ARIA APG).
+        if (item.getAttribute("aria-disabled") === "true") return;
+        row.run();
+      });
+      menu.appendChild(item);
+    }
+  }
+
+  /**
+   * Open the side menu under its handle (above it where the window has no room below: the floating player near the
+   * window's bottom), focus its first row that can be pressed, and close it on a press outside.
+   * @param {HTMLElement} handle @param {HTMLElement} panel @param {string} label @param {import("../types.js").SideMenuRow[]} rows
+   */
+  function openSideMenu(handle, panel, label, rows) {
     closeDockMenu();
     const menu = dockMenu();
-    const current = sideOf(d.id);
-    for (const item of menu.querySelectorAll(".dock-menu-item")) {
-      if (/** @type {HTMLElement} */ (item).dataset.side === current) item.setAttribute("aria-disabled", "true");
-      else item.removeAttribute("aria-disabled");
-    }
-    menu.setAttribute("aria-label", `${d.name} 패널 자리`);
+    fillSideMenu(menu, rows);
+    menu.setAttribute("aria-label", label);
     const r = handle.getBoundingClientRect();
     const vw = document.documentElement.clientWidth || window.innerWidth;
+    const vh = document.documentElement.clientHeight || window.innerHeight;
     menu.hidden = false;
     const w = menu.offsetWidth;
-    menu.style.top = `${Math.round(r.bottom + 4)}px`;
+    const h = menu.offsetHeight;
+    const below = r.bottom + 4;
+    menu.style.top = `${Math.round(below + h > vh - POPOVER_EDGE && r.top - 4 - h >= POPOVER_EDGE ? r.top - 4 - h : below)}px`;
     menu.style.left = `${Math.round(Math.max(POPOVER_EDGE, Math.min(r.left, vw - POPOVER_EDGE - w)))}px`;
-    _menuFor = { handle, panel, dock: d };
+    _menuFor = { handle, panel };
     handle.setAttribute("aria-expanded", "true");
-    // The first row that moves it: the other side.
     /** @type {HTMLElement | null} */ (menu.querySelector(".dock-menu-item:not([aria-disabled='true'])"))?.focus();
     // A press outside closes it; focus goes back to the handle only when it was in the menu (ADR-097 §9).
     _menuOutside = (e) => {
@@ -465,6 +522,22 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       if (hadFocus) requestAnimationFrame(() => { if (document.activeElement === document.body) handle.focus(); });
     };
     document.addEventListener("pointerdown", _menuOutside, true);
+  }
+
+  /**
+   * The handle's press: the menu opens, or closes when this handle opened it (audio-sheet.js, the player's handle).
+   * @param {HTMLElement} handle @param {HTMLElement} panel @param {string} label @param {import("../types.js").SideMenuRow[]} rows
+   */
+  function toggleSideMenu(handle, panel, label, rows) {
+    if (_menuFor?.handle === handle) closeDockMenu({ focusHandle: true });
+    else openSideMenu(handle, panel, label, rows);
+  }
+
+  /** @param {HTMLButtonElement} handle @param {HTMLElement} panel @param {import("../types.js").SidePanelDock} d */
+  function openDockMenu(handle, panel, d) {
+    const current = sideOf(d.id);
+    openSideMenu(handle, panel, `${d.name} 패널 자리`, /** @type {const} */ ([["left", "왼쪽으로 이동"], ["right", "오른쪽으로 이동"]])
+      .map(([side, label]) => ({ label, side, disabled: side === current, run: () => pickDockSide(handle, d, side) })));
   }
 
   /** @param {{ focusHandle?: boolean }} [opts] */
@@ -478,16 +551,19 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     if (focusHandle && !handle.hidden) handle.focus();
   }
 
-  /** @param {"left" | "right"} side */
-  function pickDockSide(side) {
-    const at = _menuFor;
-    if (!at) return;
+  /** The menu is closed when what its handle is in closes or changes its place (the player). @param {HTMLElement} panel */
+  function closeSideMenu(panel) {
+    if (_menuFor?.panel === panel) closeDockMenu();
+  }
+
+  /** @param {HTMLButtonElement} handle @param {import("../types.js").SidePanelDock} d @param {"left" | "right"} side */
+  function pickDockSide(handle, d, side) {
     closeDockMenu({ focusHandle: true });
-    if (sideOf(at.dock.id) === side) return;
-    setDockSide(at.dock.id, side);
+    if (sideOf(d.id) === side) return;
+    setDockSide(d.id, side);
     // Focus stays on the handle: the panel is the same element, moved (ADR-104 §10).
-    if (!at.handle.hidden) at.handle.focus();
-    window.announce?.(`${at.dock.name} 패널을 ${side === "left" ? "왼쪽" : "오른쪽"}으로 옮겼습니다`);
+    if (!handle.hidden) handle.focus();
+    window.announce?.(`${d.name} 패널을 ${side === "left" ? "왼쪽" : "오른쪽"}으로 옮겼습니다`);
   }
 
   /**
@@ -671,8 +747,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
     /**
      * The handle in the head (ADR-104 §4): made at the first open, shown only where the panel can stand on either side — two
-     * columns, docked or the bookmark popover, and not while the PC's docked player holds the right column of a window too
-     * narrow for both (§8).
+     * columns, docked or the bookmark popover, and not while the PC's docked player holds a column of a window too narrow for
+     * both (§8: the panels follow the player then).
      */
     function syncHandle() {
       if (!dock?.head) return;
@@ -762,6 +838,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
           // replaces leaves focus where it is too: this one takes it next frame.
           if (shut) entry.controller.close(entry.overOthers || (column && takesColumn(other)) ? { fromOutside: true } : undefined);
         }
+        // Closing the search's book choice may let the PC's docked player go back left on a window too narrow for both; a
+        // panel opened then stands on the player's side (ADR-104 §8).
+        if (dock) _side = sideNow();
       }
       // One layer at a time: a blocking overlay closes any open non-blocking one first. The small layout's drop-down
       // calendar sits above every sheet and scrim, so a sheet opened from the screen it pushed down (a citation chip in
@@ -1050,7 +1129,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
   // ── The right panel's second column (ADR-097 §4, §11) ──
   // `side-docked` on the root while an open right panel stands beside the screen; CSS lays the screen out in what is left.
-  // The PC's player docked on the right edge (ADR-100 §6) takes the same second column while the window is that wide.
+  // The PC's docked player (ADR-100 §6) takes the same column, left or right, while the window is that wide.
   let _playerDocked = false;
   // An open or a close moves the screen there and back in the time and curve the panel slides in and out with: the new
   // layout is set at once (the lines wrap once, not on every frame) and the screen is moved from where it was with a
@@ -1203,7 +1282,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     const root = document.documentElement;
     if (typeof root.style?.setProperty !== "function") return;
     let left = false;
-    let right = _playerDocked && isTwoColumn();
+    let right = false;
+    if (_playerDocked && isTwoColumn()) {
+      if (playerSide() === "left") left = true;
+      else right = true;
+    }
     for (const entry of columnEntries()) {
       if (entry.controller.sideMode !== "dock") continue;
       if (entry.side() === "left") left = true;
@@ -1230,6 +1313,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       root.style.removeProperty("--two-col-panel-left-edge");
     }
     root.dataset.twoCol = p.mode;
+    // The player's side may have changed with the columns (the book choice opened or closed): the opening buttons follow it.
+    updateDockRoot();
   }
 
   function reducedMotion() {
@@ -1295,15 +1380,19 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   }
 
   /**
-   * The player is docked on the PC's right edge, or no longer (audio-sheet.js, ADR-100 §6): the screen moves into the
-   * left column as for a docked panel when the window is two columns wide, with the same motion (FLIP above).
+   * The player is docked on the PC, or no longer (audio-sheet.js, ADR-100 §6): on the side `playerSide` says, the screen
+   * moves beside it as for a docked panel when the window is two columns wide, with the same motion (FLIP above).
    * @param {boolean} on
    */
   function setPlayerDocked(on) {
     if (_playerDocked === on) return;
     _playerDocked = on;
-    // A panel placed left goes under the player on a window too narrow for both, and back when it leaves (ADR-104 §8).
-    for (const entry of [..._overlayRegistry]) if (entry.dock && entry.controller.isOpen && entry.panel.isConnected) entry.relayout?.();
+    // On a window too narrow for both the panels go under the player, on its side, and back when it leaves (ADR-104 §8):
+    // from where they stood, as the screen moves (ADR-104 §11). Only on a window two columns wide, where this changes their
+    // side and never their mode: a player closed because the window left the large layout may come before the panels' own
+    // relayout, and a resize shows no motion (ADR-097 §11).
+    const animate = isTwoColumn();
+    for (const entry of [..._overlayRegistry]) if (entry.dock && entry.controller.isOpen && entry.panel.isConnected) entry.relayout?.({ animate });
     enforceFit();
     syncDockedRoot(true);
     updateDockRoot();
@@ -1543,6 +1632,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
   return {
     createOverlay, closeAllOverlays, whenNoOverlayOpen, anyOverlayOpen, anyOverlayShown, attachSheetDrag, attachSheetResize, setPlayerDocked,
+    playerSide, playerCanLeft, setPlayerSide, toggleSideMenu, closeSideMenu,
     dockSide: sideOf, setDockSide, dockButtons, escClaims, twoColumnPlaces,
   };
 })();

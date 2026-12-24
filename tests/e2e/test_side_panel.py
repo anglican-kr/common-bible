@@ -999,10 +999,10 @@ def test_keys_work_while_the_large_player_is_shown(browser, docked):
     """⑩ 큰 화면의 플레이어는 장 화면에 늘 보이고 뒤를 막지 않는다(ADR-100). 떠 있는 바나 붙인 플레이어가 보이는 채 「/」와 「?」가
     검색 창을 열고, 스페이스 키가 재생을 바꾼다."""
     from .test_audio_continuous import _NATURAL_PLAYER
-    from .test_audio_large_player import MOVE, SHEET, _open
+    from .test_audio_large_player import SHEET, _dock, _open
     ctx, page = _open(browser)
     if docked:
-        page.locator(MOVE).click()
+        _dock(page)
         page.wait_for_selector(f"{SHEET}[data-place='dock']")
     _slash_and_question_open_the_field(page)
     page.evaluate(_NATURAL_PLAYER)

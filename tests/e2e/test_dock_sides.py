@@ -306,6 +306,7 @@ def test_붙인_플레이어가_있으면_좁은_창에서는_왼쪽_북마크�
     page.wait_for_selector("#audio-sheet:not([hidden])")
     page.wait_for_timeout(400)
     page.click("#audio-sheet-move")
+    page.click(".dock-menu-item[data-side='right']")
     expect(page.locator("#audio-sheet")).to_have_attribute("data-place", "dock")
     page.wait_for_timeout(400)
     assert _box(page, LIST_BTN)["left"] > 1300, "the list button is on the right while the player holds that column"
