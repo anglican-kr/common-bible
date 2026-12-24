@@ -4441,7 +4441,9 @@ function noteSlotReading(date, resolved, tab, obs, eucharist = null) {
   const form = settingForm();
   const rite = form !== "readings";
   const eveningStart = eveningStartOf(loadSunsetPlace(), now, Intl.DateTimeFormat().resolvedOptions().timeZone).minutes;
-  const timed = timedLiturgyId(resolved.candidates, minutes, eveningStart);
+  // 시각으로 여는 전례는 기기 날짜의 교회력으로 본다. 전날의 밤기도(위에서 date가 전날)를 그린 때에는 그 전례가 없다. 12월 26일 새벽에 그린
+  // 12월 25일의 밤기도를 25일의 성탄 밤으로 보아 기억하지 않던 것을 막는다
+  const timed = date === todayKey(now) ? timedLiturgyId(resolved.candidates, minutes, eveningStart) : null;
   const slotTab = timed ? "eucharist" : officeTabAt(minutes, rite, eveningStart) ?? "eucharist";
   if (tab !== slotTab || (timed && obs !== timed)) return;
   slotReading = { date, start: slotStartAt(minutes, rite, eveningStart, date.slice(5)), tab, obs: timed, form, eucharist, path: location.pathname + location.search };
@@ -4505,9 +4507,10 @@ async function renderLectionaryView(parsed) {
     if (isStale()) return PAGE_TITLE;
     if (timedObs) office = null;
   }
-  // 날짜 없는 시각의 주소가 5시 전에 밤기도를 고르면 전날의 밤기도다(ADR-074 §1, 사용자 결정 2026-12-25, 이슈 #1187). 아래 `base`가 주소에 그
-  // 날짜를 적는다. 날짜를 적은 시각의 주소(캘린더 목록의 줄)는 그 날짜를 연다. 성탄 밤은 위에서 감사성찬례 탭이 되어 여기에 오지 않는다
-  const nightBefore = parsed.byTime && !parsed.date && office === "compline" ? officeDayOf("compline", date, minutes) : date;
+  // 날짜 없는 밤기도의 주소는 5시 전이면 전날의 밤기도다(ADR-074 §1, 사용자 결정 2026-12-25, 이슈 #1187). 시각으로 고른 밤기도도, 21시부터
+  // 홈의 단추나 오늘의 탭 줄이 만든 `?office=compline`을 자정 뒤에 다시 그린 것(다른 탭에 다녀옴, 새로 고침)도 같다. 아래 `base`가 주소에 그
+  // 날짜를 적는다. 날짜를 적은 주소(캘린더 목록의 줄)는 그 날짜를 연다. 성탄 밤은 위에서 감사성찬례 탭이 되어 여기에 오지 않는다
+  const nightBefore = !parsed.date && office === "compline" ? officeDayOf("compline", date, minutes) : date;
   const shiftedNight = nightBefore !== date;
   date = nightBefore;
   // 캘린더나 시작 화면에서 열면 탭 줄이 아직 없다. 그 줄의 밑줄은 앞 시간대의 탭에서 온다(ADR-066 §4). 탭 줄이 있으면 누른 탭처럼 앞 탭에서 온다

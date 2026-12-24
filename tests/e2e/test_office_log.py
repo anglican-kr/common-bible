@@ -476,3 +476,19 @@ def test_가려진_밤기도를_5시가_지나_다시_켜면_전날로_적지_�
     _settle(page)
     _read_at(page, 22)
     assert _offices(page) == {}
+
+
+def test_자정_전에_연_날짜_없는_밤기도를_자정_뒤에_다시_그려도_전날의_밤기도이고_전날에_저장한다(desktop_context):
+    """21시부터 홈의 단추가 만드는 날짜 없는 밤기도의 주소를 0시부터 5시 전에 다시 그려도(다른 탭에 다녀옴, 새로 고침) 전날의 밤기도다(ADR-074 §1)."""
+    page = desktop_context.new_page()
+    _open(page, "/lectionary?office=compline", "2026-12-24T23:50:00")
+    assert page.evaluate("() => location.pathname + location.search") == "/lectionary?office=compline"
+    page.clock.set_system_time(datetime.datetime.fromisoformat("2026-12-25T00:10:00"))
+    page.reload()
+    page.wait_for_function("() => location.pathname === '/lectionary/2026-12-24'", timeout=20_000)
+    _wait_tracked(page)
+    assert page.evaluate("() => location.search") == "?office=compline"
+    assert page.evaluate("() => window.readingProgress.lectionaryVisit().openedDay") == "2026-12-24"
+    _read_at(page, 22)
+    assert _offices(page) == {"2026-12-24": "c"}
+

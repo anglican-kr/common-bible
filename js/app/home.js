@@ -409,12 +409,16 @@ function buildHero(now, heroDay) {
   day.append(dot, name);
   const prayers = el("div", { className: "home-prayers" });
   fillPrayers(prayers, now);
-  // 밤기도 단추의 날은 누른 때의 시각으로 다시 정한다. 1분마다 고치므로 자정을 넘긴 직후 그 틈에 누르면 날짜 없는 주소가 새 날의 밤기도를 연다.
-  // 이 처리기는 문서의 라우터보다 먼저 돌고, 라우터는 누른 때의 `href`를 읽는다(이슈 #1187)
-  prayers.addEventListener("click", (e) => {
+  // 밤기도 단추의 날은 누르는 때의 시각으로 다시 정한다. 1분마다 고치므로 자정을 넘긴 직후 그 틈에 누르면 날짜 없는 주소가 새 날의 밤기도를 연다.
+  // 누르기 시작할 때(가운데 단추, 길게 눌러 새 탭) 고치고, 키보드로 누를 때는 click에서 고친다. 이 처리기는 문서의 라우터보다 먼저 돌고, 라우터는
+  // 누른 때의 `href`를 읽는다(이슈 #1187)
+  /** @param {Event} e */
+  const refreshCompline = (e) => {
     const a = e.target instanceof Element ? e.target.closest("a.home-prayer[data-prayer='compline']") : null;
     if (a) a.setAttribute("href", prayerHref("compline", settingForm(), new Date()));
-  });
+  };
+  prayers.addEventListener("pointerdown", refreshCompline);
+  prayers.addEventListener("click", refreshCompline);
   // 기도 단추와 이번 주 줄 사이의 가는 선(사용자 결정 2026-12-21). 넓은 히어로의 상자에서는 두지 않는다(CSS)
   const rule = el("div", { className: "home-week-rule", "aria-hidden": "true" });
   const today = toKey(now.getFullYear(), now.getMonth() + 1, now.getDate());
