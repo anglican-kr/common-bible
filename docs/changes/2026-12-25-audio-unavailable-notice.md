@@ -2,6 +2,7 @@
 date: 2026-12-25
 branch: fix/audio-unavailable-notice-1180
 title: "fix: 「오디오 파일을 준비 중입니다.」 안내 바를 없앤다"
+pr: 1184
 ---
 
 ## 요약
