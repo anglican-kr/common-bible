@@ -425,7 +425,8 @@ async function deleteRemoteFile() {
  * reading-progress.js with `"screen-count"` or `"audio-count"` when a chapter read or heard to the end is counted,
  * `"leave-lectionary"` when leaving or redrawing the lectionary screen saved units read there (ADR-078 §5), and
  * office-log.js with `"office"` when a lectionary tab read to the end on its day was written (ADR-103), and
- * `"cheer"` when the read-through count it congratulated rises, and here with `"position-idle"` 10 s after the reading
+ * `"cheer"` when the read-through count it congratulated rises, `"round-done"` when it wrote a round's finish time apart from
+ * the cheer (ADR-102 §4), and here with `"position-idle"` 10 s after the reading
  * position was last saved (positionSaved, ADR-079 §1).
  * The reason goes into the sync log, so a sent log tells which moment asked for the sync.
  * @param {string} [reason]

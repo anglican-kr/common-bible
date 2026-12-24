@@ -103,6 +103,7 @@ const SHELL_FILES = [
   "/js/app/home.js",
   "/js/app/reading-progress.js",
   "/js/app/office-log.js",
+  "/js/app/reading-rounds.js",
   "/js/app/bookmark-read.js",
   "/js/app/tabbar.js",
   "/js/drive-sync.js",
