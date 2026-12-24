@@ -457,6 +457,23 @@ def test_두_열이_아닌_창의_북마크_팝오버는_오른쪽에_붙인_플
     ctx.close()
 
 
+def test_두_열이_아닌_창의_인용_시트는_오른쪽에_붙인_플레이어에_가리지_않는다(browser):
+    """창 1000×800의 PC에서 플레이어를 오른쪽에 붙이고 인용 칩을 누르면 인용된 구절은 아래의 시트다(ADR-105 §5). 시트의 머리와
+    「닫기」는 플레이어에 가리지 않는다(#1147)."""
+    ctx, page = _open(browser, viewport={"width": 1000, "height": 800}, path="matt/16")
+    _dock(page)
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    page.wait_for_timeout(400)
+    page.locator(".cite-chip").first.click()
+    page.wait_for_selector("#cite-sheet:not([hidden])")
+    page.wait_for_timeout(500)
+    hit = page.evaluate("""() => { const b = document.querySelector('#cite-sheet-close').getBoundingClientRect();
+        const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        return !!e && !!e.closest('#cite-sheet'); }""")
+    assert hit, "the sheet's close button is on top"
+    ctx.close()
+
+
 def test_타이머_고르기의_바탕은_플레이어의_바탕이다(browser):
     ctx, page = _open(browser)
     page.locator("#audio-sheet .audio-sheet-timer").click()

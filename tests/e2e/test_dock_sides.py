@@ -510,3 +510,20 @@ def test_절기에_맞는_다른_글과_인용된_구절을_연_채_1180px_아�
     assert page.get_attribute(CITE, "role") == "dialog"
     page.locator(SHEET).wait_for(state="hidden")
     ctx.close()
+
+
+def test_1180px_아래로_줄이면_포커스가_든_북마크가_남고_포커스는_그대로다(browser):
+    """인용된 구절을 오른쪽에 먼저, 북마크를 왼쪽에 나중에 열고 포커스를 북마크 목록에 둔 채 창을 1000px로 줄이면, 포커스가 든 북마크가
+    팝오버로 남고 인용된 구절이 닫힌다. 시트가 되며 가져간 포커스는 북마크로 돌아온다(ADR-104 §2, #1147)."""
+    ctx = _ctx(browser, 1920, sides={"bookmarks": "left"})
+    page = _page(ctx)
+    _open_cite(page)
+    _open_list(page)
+    assert _open_now(page, DRAWER) and _open_now(page, CITE)
+    page.locator(f"{DRAWER} #bookmark-drawer-close").focus()
+    page.set_viewport_size({"width": 1000, "height": 1000})
+    page.wait_for_timeout(450)
+    page.locator(CITE).wait_for(state="hidden")
+    assert page.get_attribute(DRAWER, "data-side-mode") == "popover"
+    assert page.evaluate("() => document.activeElement && document.activeElement.id") == "bookmark-drawer-close"
+    ctx.close()

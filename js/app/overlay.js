@@ -316,27 +316,35 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
   /**
    * Out of the columns (below two columns: popovers, floating and covering panels, the sheet a panel is kept as) one right
-   * panel stands at a time, as `open()` leaves it: the one opened last stays and the others close (ADR-097 §3, #1147). A
-   * window narrowed from 1180px turns two panels of two sides into two of these, and enforceFit counts only columns: the
-   * bookmark popover or a floating panel would stay beside a blocking sheet, out of reach of Tab and of a press outside it.
-   * The 글자 popover (`overOthers`) stays over a panel that leaves the screen usable and closes under a blocking one, as on
-   * an open. One that had focus hands it back as a close does; the others close as a press outside would.
+   * panel stands at a time, as `open()` leaves it (ADR-097 §3). A window narrowed from 1180px turns two panels of two sides
+   * into two of these, and enforceFit counts only columns, so the bookmark popover or a floating panel would stay beside a
+   * blocking sheet, out of reach of Tab and of a press outside it (#1147). The rule is enforceFit's (ADR-104 §2): the one
+   * focus was in before the panels were set again stays, else the one opened last; a dialog open over them holds the close
+   * back; the others close without moving focus. A panel that became a blocking sheet took focus as it was set again: focus
+   * goes back where it was. The 글자 popover (`overOthers`) stays over a panel that leaves the screen usable and closes
+   * under a blocking one, as on an open.
+   * @param {Element | null} active  the focused element before the panels were set again
    */
-  function keepOneOutOfColumns() {
+  function keepOneOutOfColumns(active) {
     const out = _overlayRegistry.filter((e) => e.relayout && e.controller.isOpen && e.panel.isConnected && e.controller.sideMode !== "dock");
     const main = out.filter((e) => !e.overOthers);
     if (!main.length) return;
-    const keep = main.reduce((a, b) => (b.openSeq() > a.openSeq() ? b : a));
-    for (const entry of out) {
-      if (entry === keep || (entry.overOthers && !keep.blocking())) continue;
-      entry.controller.close(entry.panel.contains(document.activeElement) ? undefined : { fromOutside: true });
+    const keep = main.find((e) => active instanceof Node && e.panel.contains(active)) ?? main.reduce((a, b) => (b.openSeq() > a.openSeq() ? b : a));
+    const shut = out.filter((e) => e !== keep && !(e.overOthers && !keep.blocking()));
+    if (!shut.length) return;
+    if (_overlayRegistry.some((e) => e.panel.isConnected && e.controller.isOpen && e.blocking() && !out.includes(e))) {
+      _fitPending = true;
+      return;
     }
+    for (const entry of shut) entry.controller.close({ fromOutside: true });
+    if (active instanceof HTMLElement && active.isConnected && active !== document.activeElement && keep.panel.contains(active)) active.focus();
   }
 
   /** Set every open panel's mode and side again, close one of two that no longer fit, and place the columns. */
   function refit(animate = false) {
+    const active = document.activeElement;
     for (const entry of [..._overlayRegistry]) if (entry.relayout && entry.controller.isOpen && entry.panel.isConnected) entry.relayout();
-    if (isLargeLayout()) keepOneOutOfColumns();
+    if (isLargeLayout()) keepOneOutOfColumns(active);
     enforceFit();
     for (const entry of [..._overlayRegistry]) if (entry.dock && entry.controller.isOpen && entry.panel.isConnected) entry.relayout?.();
     syncDockedRoot(animate);
