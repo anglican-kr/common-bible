@@ -2,6 +2,7 @@
 date: 2026-12-24
 branch: feat/search-canticle-titles-1116
 title: "feat: 검색 창에서 송가의 이름으로 바로 가기, Delete로 검색어 지우기"
+pr: 1120
 ---
 
 ## 요약
