@@ -522,18 +522,23 @@ function setPartial(reading, bookId, chapter, n, v, d, u, units) {
   Object.defineProperty(book, String(chapter), { value, writable: true, enumerable: true, configurable: true });
 }
 
+/** A screen's date as the read log's eighth value writes it (ADR-103 설계 §4). */
+const LOG_DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
 /**
  * Add one entry to the read log (ADR-078 §4): [t, bookId, chapter, d, place, units, n] — read at `t` (UTC seconds) for
- * `d` seconds, at `place` (0 the chapter screen, 1 audio), the units newly read as formatUnitRanges writes them, of a
- * chapter of `n` units. Without units or n it is the old entry of a counted chapter, [t, bookId, chapter, d] and 1 after it
- * by audio (ADR-069 §2). A time that is not a count adds nothing; a duration that is not a positive number is 0.
+ * `d` seconds, at `place` (0 the chapter screen, 1 audio, 2-6 the lectionary's tabs, 7 the liturgical psalter's chapter
+ * screen), the units newly read as formatUnitRanges writes them, of a chapter of `n` units. An entry of a lectionary tab
+ * (place 2-6) gets the screen's date ("YYYY-MM-DD") as its eighth value (ADR-103 설계 §4); a date that is not one, or of
+ * another place, is left out. Without units or n it is the old entry of a counted chapter, [t, bookId, chapter, d] and 1
+ * after it by audio (ADR-069 §2). A time that is not a count adds nothing; a duration that is not a positive number is 0.
  * 시각은 기기 시계를 그대로 믿는다. 시간대는 적지 않고, 보일 때 보는 기기의 시간대로 바꾼다(사용자 결정 2026-12-05).
  * Mutates `reading`.
  * @param {ReadingRecord} reading @param {string} bookId @param {number} chapter @param {number} t @param {number} d
- * @param {number} place @param {string} [units] @param {number} [n]
+ * @param {number} place @param {string} [units] @param {number} [n] @param {string} [date]
  * @returns {import("../types.js").ReadingLogEntry | null}  the entry added, or null when nothing was added
  */
-function addReadLog(reading, bookId, chapter, t, d, place, units, n) {
+function addReadLog(reading, bookId, chapter, t, d, place, units, n, date) {
   if (!isCountValue(t)) return null;
   /** @type {any} */
   let log = ownValue(reading, "log");
@@ -547,6 +552,7 @@ function addReadLog(reading, bookId, chapter, t, d, place, units, n) {
   const entry = typeof units === "string" && units !== "" && Number.isSafeInteger(n) && /** @type {number} */ (n) >= 1
     ? [t, bookId, chapter, sec, where, units, /** @type {number} */ (n)]
     : where === 1 ? [t, bookId, chapter, sec, 1] : [t, bookId, chapter, sec];
+  if (entry.length === 7 && where >= 2 && where <= 6 && typeof date === "string" && LOG_DATE.test(date)) entry.push(date);
   log.push(entry);
   return entry;
 }
@@ -760,6 +766,110 @@ function unitsRead(read, unitOf, n) {
 }
 
 // ── END READING_TIMING ──
+
+// ── BEGIN PASSAGE_UNITS ──
+// 전례독서 화면과 전례시편의 장 화면에서 센 단위(ADR-078 §5, 설계 verse-reading-progress §8, §9). Pure functions over line
+// facts (read, chapter key, unit, where it appears), so unit tests run them in node:vm.
+
+/** The read log's place of each lectionary tab (ADR-078 §4). */
+const LECTIONARY_PLACES = Object.freeze({ eucharist: 2, morning: 3, midday: 4, evening: 5, compline: 6 });
+/** The read log's place of the liturgical psalter's chapter screen. */
+const PSALTER_PLACE = 7;
+
+/**
+ * Units read per chapter (key "bookId:chapter"): a unit counts when, at one place it appears on the screen (`groupOf`,
+ * an excerpt), every one of its lines there was read. The same verse drawn twice (two readings, the invitatory psalm and
+ * the day's psalm) counts once, and reading either place is enough (설계 §8, 구현 계획 3). Lines with no key or unit
+ * (prayers, rubrics, canticles) belong to none.
+ * @param {ReadonlyArray<boolean>} read  per line
+ * @param {ReadonlyArray<string | null>} keyOf  per line, the chapter key or null
+ * @param {ReadonlyArray<number>} unitOf  per line, the unit number in that chapter
+ * @param {ReadonlyArray<number>} groupOf  per line, the place it appears
+ * @returns {Map<string, Set<number>>}
+ */
+function groupedUnitsRead(read, keyOf, unitOf, groupOf) {
+  /** @type {Map<string, { key: string, unit: number, lines: number, done: number }>} */
+  const parts = new Map();
+  for (let i = 0; i < read.length; i++) {
+    const key = keyOf[i];
+    const unit = unitOf[i];
+    if (typeof key !== "string" || !Number.isSafeInteger(unit) || unit < 0) continue;
+    const id = `${key}|${unit}|${groupOf[i]}`;
+    let part = parts.get(id);
+    if (!part) parts.set(id, part = { key, unit, lines: 0, done: 0 });
+    part.lines++;
+    if (read[i]) part.done++;
+  }
+  /** @type {Map<string, Set<number>>} */
+  const out = new Map();
+  for (const { key, unit, lines, done } of parts.values()) {
+    if (done !== lines) continue;
+    let units = out.get(key);
+    if (!units) out.set(key, units = new Set());
+    units.add(unit);
+  }
+  return out;
+}
+
+/**
+ * Whether a liturgical psalm's map (데이터 ADR-039 v2.2 `psalm_units`) fits: one list per liturgical unit, each a
+ * non-empty ascending list of psalm units below `psalmCount`.
+ * @param {unknown} units @param {number} lpsCount @param {unknown} psalmCount
+ * @returns {boolean}
+ */
+function validPsalmMap(units, lpsCount, psalmCount) {
+  if (!Array.isArray(units) || units.length !== lpsCount || !Number.isSafeInteger(psalmCount)) return false;
+  const top = /** @type {number} */ (psalmCount);
+  if (top < 1 || top > 4096) return false;
+  return units.every((row) => Array.isArray(row) && row.length > 0
+    && row.every((u, i) => Number.isSafeInteger(u) && u >= 0 && u < top && (i === 0 || u > row[i - 1])));
+}
+
+/**
+ * The psalm's units read when these liturgical units were (ADR-078 §5): a psalm unit is read when every liturgical unit
+ * the map gives it was read in this visit. A psalm unit no liturgical unit maps to is never read here.
+ * @param {ReadonlySet<number>} lpsRead
+ * @param {ReadonlyArray<ReadonlyArray<number>>} units  the map, validPsalmMap
+ * @param {number} psalmCount
+ * @returns {number[]}  ascending
+ */
+function psalmUnitsRead(lpsRead, units, psalmCount) {
+  const need = new Array(psalmCount).fill(0);
+  const got = new Array(psalmCount).fill(0);
+  units.forEach((row, i) => {
+    for (const u of row) {
+      need[u]++;
+      if (lpsRead.has(i)) got[u]++;
+    }
+  });
+  /** @type {number[]} */
+  const out = [];
+  for (let u = 0; u < psalmCount; u++) if (need[u] > 0 && got[u] === need[u]) out.push(u);
+  return out;
+}
+
+/**
+ * Each chapter's share of the visit's time (key → whole seconds, rounded): the time the app was shown in the visit, split
+ * by the reading (syllable-ms, allotReading) its lines got against all lines'. A visit of several chapters leaves each its
+ * share, and the share of prayers and rubrics goes to none (구현 계획 5). The share is of real time, as the chapter
+ * screen's entry has the visit's time.
+ * @param {ReadonlyArray<number>} filled @param {ReadonlyArray<string | null>} keyOf @param {number} shownMs
+ * @returns {Map<string, number>}
+ */
+function secondsByKey(filled, keyOf, shownMs) {
+  /** @type {Map<string, number>} */
+  const sums = new Map();
+  let total = 0;
+  for (let i = 0; i < filled.length; i++) {
+    total += filled[i];
+    const key = keyOf[i];
+    if (typeof key === "string") sums.set(key, (sums.get(key) ?? 0) + filled[i]);
+  }
+  const shown = shownMs > 0 ? shownMs : 0;
+  for (const [key, sum] of sums) sums.set(key, total > 0 ? Math.round((shown * sum) / total / 1000) : 0);
+  return sums;
+}
+// ── END PASSAGE_UNITS ──
 
 // ── BEGIN AUDIO_HEARD ──
 // Heard ranges of a chapter's audio (설계 §5 「오디오」). Pure functions; the audio player stores the result under
@@ -1200,10 +1310,11 @@ function startReadingTracker(bookId, chapter, verses) {
 }
 
 /**
- * Stop measuring (leaving the chapter): the visit ends and is saved (endVisit).
+ * Stop measuring (leaving the chapter or the passage screen): the visit ends and is saved (endVisit, endPassageVisit).
  * @returns {void}
  */
 function stopReadingTracker() {
+  stopPassageTracker();
   const t = _tracker;
   if (!t) return;
   _tracker = null;
@@ -1228,17 +1339,334 @@ function chapterHeard(bookId, chapter, heardSec = 0) {
   return true;
 }
 
+// ── Passage tracker (DOM) ──
+// The lectionary's tabs and the liturgical psalter's chapter screen (ADR-078 §5, 설계 verse-reading-progress §8). The
+// same rule as the chapter tracker (READING_TIMING): every text line of the screen takes time in document order, and only
+// the Bible's lines count as units. No stopped read (`partial`); each visit leaves extra reads and one read log entry per
+// chapter it read units of. A liturgical psalm's units become the psalm's through the map in its chapter file.
+
+/**
+ * The lectionary screen drawn last (ADR-103 설계 §5 「재는 방문」): its date, tab and the device's date when it was drawn.
+ * lectionary.js sets it when a tab's draw succeeds and clears it when a draw starts; the router starts the tracker after.
+ * @typedef {{ date: string, tab: string, openedDay: string }} LectionaryVisitInfo
+ */
+/** @type {LectionaryVisitInfo | null} */
+let _lectionaryDrawn = null;
+
+/**
+ * Called by lectionary.js: the screen it drew (null when a draw starts or failed).
+ * @param {LectionaryVisitInfo | null} info
+ * @returns {void}
+ */
+function noteLectionaryDrawn(info) {
+  _lectionaryDrawn = info ? { ...info } : null;
+}
+
+/**
+ * A chapter whose units the passage screen counts. A liturgical psalm counts as the psalm (`bookId` "ps") through `map`.
+ * @typedef {{ bookId: string, chapter: number, n: number, map: number[][] | null }} PassageTarget
+ */
+
+/**
+ * @typedef {object} PassageTracker
+ * @property {"lectionary" | "psalter"} kind
+ * @property {string} key  a redraw of the same screen within REDRAW_MS keeps what was written ("lect|place|date", "lps|n")
+ * @property {number} place  the read log's place (LECTIONARY_PLACES, PSALTER_PLACE)
+ * @property {LectionaryVisitInfo | null} info  the lectionary screen's date and tab; null on the psalter screen
+ * @property {Element[]} items  every text line, document order
+ * @property {number[]} needs
+ * @property {Array<string | null>} keyOf  per line, the chapter key ("matt:5", "lps:23") of a Bible line, else null
+ * @property {number[]} unitOf  per line, its unit in that chapter's file
+ * @property {number[]} groupOf  per line, the excerpt it is in
+ * @property {Map<string, PassageTarget>} targets  chapter key → the chapter counted
+ * @property {Map<string, Set<number>>} recorded  target "bookId:chapter" → units written while the screen stayed open
+ * @property {number[]} filled
+ * @property {number} shown
+ * @property {number} last
+ * @property {boolean} ended
+ * @property {ReturnType<typeof setInterval> | null} interval
+ * @property {AbortController} listeners
+ */
+
+/** @type {PassageTracker | null} */
+let _passage = null;
+/** @type {{ key: string, recorded: Map<string, Set<number>>, at: number } | null} */
+let _stoppedPassage = null;
+
+const PASSAGE_LINES = ".verse[data-vkey], .rite-line, .rite-rubric, .lect-collect-text";
+
+/**
+ * A line's share: its visible text's Hangul syllables (lineNeed). Text only screen readers read (`.sr-only`) and hidden
+ * marks (`aria-hidden`) are left out (ADR-103 설계 §5).
+ * @param {Element} el
+ * @returns {number}
+ */
+function visibleNeed(el) {
+  let text = "";
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const hidden = n.parentElement?.closest(".sr-only, [aria-hidden='true']");
+    if (hidden && el.contains(hidden)) continue;
+    text += n.textContent ?? "";
+  }
+  return lineNeed(text);
+}
+
+/**
+ * The psalm a liturgical psalm's article counts as, from its map (`data-psalm-units`, `data-psalm-unit-count`); null
+ * without a map that fits, so the psalm is not counted (설계 §9: no map, no count).
+ * @param {Element} article @param {number} chapter @param {number} lpsCount
+ * @returns {PassageTarget | null}
+ */
+function psalmTargetOf(article, chapter, lpsCount) {
+  let map;
+  try { map = JSON.parse(article.getAttribute("data-psalm-units") ?? ""); } catch { return null; }
+  const psalmCount = Number(article.getAttribute("data-psalm-unit-count"));
+  return validPsalmMap(map, lpsCount, psalmCount) ? { bookId: "ps", chapter, n: psalmCount, map } : null;
+}
+
+/**
+ * Start a visit (ADR-078 §2): every line is measured from nothing; nothing is recorded before VISIT_MIN_MS.
+ * @param {PassageTracker} t
+ */
+function startPassageVisit(t) {
+  t.filled = t.needs.map(() => 0);
+  t.shown = 0;
+  t.ended = false;
+  t.last = performance.now();
+}
+
+/** @param {PassageTracker} t */
+function measurePassage(t) {
+  const now = performance.now();
+  const elapsed = now - t.last;
+  t.last = now;
+  if (document.visibilityState !== "visible" || t.ended) return;
+  const viewTop = window.appBars?.barBottom() ?? 0;
+  const viewBottom = window.appBars?.bottomBarsTop() ?? window.innerHeight;
+  const seen = t.items.map((el) => {
+    const box = el.getBoundingClientRect();
+    return isSeen(box.top, box.bottom, viewTop, viewBottom);
+  });
+  allotReading(t.filled, t.needs, seen, elapsed);
+  t.shown += tickTime(elapsed);
+  // 이번 주 줄의 판정(ADR-103 설계 §5)이 같은 측정을 읽는다. 판정은 그 단계가 더한다
+  if (t.kind === "lectionary") window.dispatchEvent(new CustomEvent("reading-measured"));
+}
+
+/**
+ * End the visit (leaving the screen, the app hidden, the page closed): for each chapter, the units read in this visit and
+ * not written while the screen stayed open get one extra read on this device (올림 when they complete the chapter), and
+ * one read log entry with the chapter's share of the time (설계 §7, 구현 계획 5). One save. A completed chapter syncs at
+ * once and may bring the congratulation, as on the chapter screen; otherwise leaving the lectionary syncs what it saved
+ * (구현 계획 6). Nothing before VISIT_MIN_MS.
+ * @param {PassageTracker} t @param {boolean} leaving  the screen is left (not hidden)
+ */
+function endPassageVisit(t, leaving) {
+  const store = window.syncStoreV2;
+  const wasEnded = t.ended;
+  t.ended = true;
+  if (!store || wasEnded || t.shown < VISIT_MIN_MS) return;
+  const read = linesRead(t.filled, t.needs);
+  const bySource = groupedUnitsRead(read, t.keyOf, t.unitOf, t.groupOf);
+  const secs = secondsByKey(t.filled, t.keyOf, t.shown);
+  /** @type {Map<string, { target: PassageTarget, units: Set<number>, sec: number }>} */
+  const fresh = new Map();
+  for (const [key, units] of bySource) {
+    const target = t.targets.get(key);
+    if (!target) continue;
+    const got = target.map ? psalmUnitsRead(units, target.map, target.n) : [...units].filter((u) => u < target.n);
+    const tkey = `${target.bookId}:${target.chapter}`;
+    const done = t.recorded.get(tkey);
+    const entry = fresh.get(tkey) ?? { target, units: new Set(), sec: 0 };
+    for (const u of got) if (!done?.has(u)) entry.units.add(u);
+    entry.sec += secs.get(key) ?? 0;
+    if (entry.units.size) fresh.set(tkey, entry);
+  }
+  if (!fresh.size) return;
+  const reading = store.loadReading();
+  const dev = store.getDeviceId();
+  const now = Math.floor(Date.now() / 1000);
+  let completed = false;
+  /** @type {Array<import("../types.js").ReadingLogEntry | null>} */
+  const entries = [];
+  for (const { target, units, sec } of fresh.values()) {
+    const before = chapterCount(reading, target.bookId, target.chapter, target.n);
+    const extra = [...units];
+    // 장 화면에서 멈춘 기록(앞부분)과 이번에 읽은 단위가 함께 장을 덮으면, 멈춘 기록의 단위도 더 읽은 횟수에 넣어 장 횟수로 올리고
+    // 멈춘 기록을 지운다. 장 화면의 방문과 같다(설계 §6 「올림」, PR 전 리뷰 2026-12-24). 건의 구간은 이번 방문의 단위만이다
+    const u = validPartial(reading, target.bookId, target.chapter, target.n)?.u ?? 0;
+    if (u && partialCompletes(reading, dev, target.bookId, target.chapter, target.n, u, extra)) {
+      for (let i = 0; i < u; i++) if (!units.has(i)) extra.push(i);
+    }
+    const raised = addUnitReads(reading, dev, target.bookId, target.chapter, target.n, extra);
+    if (raised || chapterCount(reading, target.bookId, target.chapter, target.n) > before) completed = true;
+    entries.push(addReadLog(reading, target.bookId, target.chapter, now, sec, t.place, formatUnitRanges([...units]), target.n,
+      t.info?.date));
+  }
+  const saved = store.saveReading(reading) === "saved";
+  for (const entry of entries) moveSavedEntry(saved, entry);
+  if (!saved) return;
+  for (const [tkey, { units }] of fresh) {
+    const done = t.recorded.get(tkey) ?? new Set();
+    for (const u of units) done.add(u);
+    t.recorded.set(tkey, done);
+  }
+  if (completed) {
+    window.driveSync?.scheduleUpload("screen-count");
+    window.readingProgress?.cheerIfDue?.();
+  } else if (leaving && t.kind === "lectionary") {
+    // 장 화면의 일부만 읽은 단위는 화면을 떠날 때의 동기화(leave-reading)로 올라간다. 전례독서 화면에도 같은 때를 둔다
+    window.driveSync?.scheduleUpload("leave-lectionary");
+  }
+}
+
+/**
+ * Start measuring a passage screen whose lines are drawn: hidden lines (a folded rite part) stay in the list and take
+ * time once shown (ADR-103 설계 §5).
+ * @param {Omit<PassageTracker, "items" | "needs" | "filled" | "shown" | "last" | "ended" | "interval" | "listeners" | "recorded">} base
+ * @param {Element[]} items
+ */
+function startPassage(base, items) {
+  stopReadingTracker();
+  const kept = _stoppedPassage && _stoppedPassage.key === base.key && performance.now() - _stoppedPassage.at < REDRAW_MS
+    ? new Map([..._stoppedPassage.recorded].map(([k, v]) => [k, new Set(v)])) : new Map();
+  /** @type {PassageTracker} */
+  const t = {
+    ...base, items, needs: items.map(visibleNeed), recorded: kept, filled: [], shown: 0, last: performance.now(), ended: false,
+    interval: null, listeners: new AbortController(),
+  };
+  for (const target of t.targets.values()) rememberUnitCount(target.bookId, target.chapter, target.n);
+  startPassageVisit(t);
+  _passage = t;
+  // 셀 장이 없는 탭(대조표가 없는 데이터의 낮기도와 밤기도)도 전례독서 화면이면 잰다. 이번 주 줄의 판정이 같은 측정을 읽는다
+  if (!items.length || (!t.targets.size && t.kind !== "lectionary")) return;
+  t.interval = setInterval(() => measurePassage(t), TICK_MS);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") endPassageVisit(t, false);
+    else if (t.ended) startPassageVisit(t);
+    else t.last = performance.now();
+  }, { signal: t.listeners.signal });
+  window.addEventListener("pagehide", () => endPassageVisit(t, false), { signal: t.listeners.signal });
+  window.addEventListener("pageshow", () => {
+    if (document.visibilityState === "visible" && t.ended) startPassageVisit(t);
+  }, { signal: t.listeners.signal });
+}
+
+/**
+ * Start measuring the lectionary screen just drawn (ADR-078 §5): the Bible's lines in its reading sections count as the
+ * units of the chapter file they were drawn from (a liturgical psalm as the psalm), canticles not. Does nothing when the
+ * draw did not leave its date and tab (noteLectionaryDrawn).
+ * @returns {void}
+ */
+function startLectionaryTracker() {
+  stopReadingTracker();
+  const info = _lectionaryDrawn;
+  const place = info ? LECTIONARY_PLACES[/** @type {keyof typeof LECTIONARY_PLACES} */ (info.tab)] : undefined;
+  if (!info || !place) return;
+  /** @type {Map<string, PassageTarget>} */
+  const targets = new Map();
+  /** @type {Map<Element, { key: string, group: number }>} */
+  const articles = new Map();
+  document.querySelectorAll("#app section.lect-reading article.chapter-text[data-book-id]").forEach((article, group) => {
+    const bookId = article.getAttribute("data-book-id") ?? "";
+    const chapter = Number(article.getAttribute("data-chapter"));
+    const n = Number(article.getAttribute("data-units"));
+    if (bookId === "cant" || !bookId || !Number.isSafeInteger(chapter) || chapter < 1 || !Number.isSafeInteger(n) || n < 1) return;
+    const key = `${bookId}:${chapter}`;
+    if (!targets.has(key)) {
+      const target = bookId === "lps" ? psalmTargetOf(article, chapter, n) : { bookId, chapter, n, map: null };
+      if (!target) return;
+      targets.set(key, target);
+    }
+    articles.set(article, { key, group });
+  });
+  const all = [...document.querySelectorAll(`#app :is(${PASSAGE_LINES})`)];
+  const items = all.filter((el) => !el.parentElement?.closest(PASSAGE_LINES));
+  /** @type {Array<string | null>} */
+  const keyOf = [];
+  /** @type {number[]} */
+  const unitOf = [];
+  /** @type {number[]} */
+  const groupOf = [];
+  for (const el of items) {
+    const at = el.matches(".verse[data-unit]") ? articles.get(/** @type {Element} */ (el.closest("article.chapter-text"))) : undefined;
+    keyOf.push(at ? at.key : null);
+    unitOf.push(at ? Number(el.getAttribute("data-unit")) : -1);
+    groupOf.push(at ? at.group : -1);
+  }
+  startPassage({
+    kind: "lectionary", key: `lect|${place}|${info.date}`, place, info, keyOf, unitOf, groupOf, targets,
+  }, items);
+}
+
+/**
+ * Start measuring a liturgical psalm's chapter screen (`/lps/<n>`, ADR-078 §5): its units count as the psalm's through
+ * the map in the chapter data. Without a map that fits nothing is measured.
+ * @param {number} chapter
+ * @param {import("../types.js").BibleChapter} data
+ * @returns {void}
+ */
+function startPsalterTracker(chapter, data) {
+  stopReadingTracker();
+  const verses = Array.isArray(data?.verses) ? data.verses : [];
+  if (!validPsalmMap(data?.psalm_units, verses.length, data?.psalm_unit_count)) return;
+  const key = `lps:${chapter}`;
+  /** @type {Map<string, PassageTarget>} */
+  const targets = new Map([[key, {
+    bookId: "ps", chapter, n: /** @type {number} */ (data.psalm_unit_count), map: /** @type {number[][]} */ (data.psalm_units),
+  }]]);
+  const unitIndex = new Map(verseInstanceKeys(/** @type {any} */ (verses)).map((k, i) => [k, i]));
+  const items = [...document.querySelectorAll("#app .verse[data-vkey]")].filter((el) => el.getClientRects().length > 0);
+  const unitOf = items.map((el) => {
+    const vkey = el.getAttribute("data-vkey") ?? "";
+    const slash = vkey.indexOf("/");
+    return slash < 0 ? -1 : unitIndex.get(vkey.slice(0, slash)) ?? -1;
+  });
+  startPassage({
+    kind: "psalter", key: `lps|${chapter}`, place: PSALTER_PLACE, info: null,
+    keyOf: unitOf.map((u) => (u >= 0 ? key : null)), unitOf, groupOf: items.map(() => 0), targets,
+  }, items);
+}
+
+/** Stop the passage tracker: the visit ends and is saved; a redraw of the same screen soon after keeps what it wrote. */
+function stopPassageTracker() {
+  const t = _passage;
+  if (!t) return;
+  _passage = null;
+  endPassageVisit(t, true);
+  _stoppedPassage = { key: t.key, recorded: t.recorded, at: performance.now() };
+  if (t.interval !== null) clearInterval(t.interval);
+  t.interval = null;
+  t.listeners.abort();
+}
+
+/**
+ * The lectionary visit being measured, for the week line's judgement (ADR-103 설계 §5): the screen's date and tab, and
+ * per text line (document order) whether it was read in this visit. null on any other screen.
+ * @returns {(LectionaryVisitInfo & { lines: Element[], read: boolean[] }) | null}
+ */
+function lectionaryVisit() {
+  const t = _passage;
+  if (!t || t.kind !== "lectionary" || !t.info) return null;
+  return { ...t.info, lines: [...t.items], read: linesRead(t.filled, t.needs) };
+}
+
 // ── Window facade ──
 window.readingProgress = {
   chapterCount, unitReadCounts, rememberUnitCount, bookRounds, readThroughs, cheerLines, cheerMessage, cheerIfDue, readingPlace,
   readingHref, bookListHref, addChapterRead, addUnitReads, formatUnitRanges, setPartial, partialSeconds, addReadLog, placeRecord,
   isSeen, tickTime, wholeSeconds, lineNeed, allotReading, linesRead, initialFilled, leadingCount, unitsRead,
-  startReadingTracker, stopReadingTracker, chapterHeard, unionRanges, recordHeard, heardEnough, heardSeconds,
+  startReadingTracker, stopReadingTracker, chapterHeard, startLectionaryTracker, startPsalterTracker, noteLectionaryDrawn,
+  lectionaryVisit, groupedUnitsRead, validPsalmMap, psalmUnitsRead, secondsByKey, LECTIONARY_PLACES, PSALTER_PLACE,
+  unionRanges, recordHeard, heardEnough, heardSeconds,
 };
 
 export {
   chapterCount, unitReadCounts, rememberUnitCount, bookRounds, readThroughs, cheerLines, cheerMessage, cheerIfDue, readingPlace,
   readingHref, bookListHref, addChapterRead, addUnitReads, formatUnitRanges, setPartial, partialSeconds, addReadLog, placeRecord,
   isSeen, tickTime, wholeSeconds, lineNeed, allotReading, linesRead, initialFilled, leadingCount, unitsRead,
-  startReadingTracker, stopReadingTracker, chapterHeard, unionRanges, recordHeard, heardEnough, heardSeconds,
+  startReadingTracker, stopReadingTracker, chapterHeard, startLectionaryTracker, startPsalterTracker, noteLectionaryDrawn,
+  lectionaryVisit, groupedUnitsRead, validPsalmMap, psalmUnitsRead, secondsByKey, LECTIONARY_PLACES, PSALTER_PLACE,
+  unionRanges, recordHeard, heardEnough, heardSeconds,
 };
