@@ -1824,7 +1824,7 @@ export interface OverlayOptions {
   // 큰 화면에서 떠 있는 오른쪽 패널로 연다(ADR-097). 창이 1180px 이상이면 두 열("dock"), 아니면 `cover`대로 덮거나("cover") 덮지 않는다("float").
   // 열린 채 창이 그 폭이나 큰 화면의 경계를 넘으면 방식을 다시 정하고 `onLayoutChange`를 부른다. 작은 화면이 되면 방식을 정하지 않고 그것만 부른다.
   // `popover`가 참이면 큰 화면에서 패널 대신 `anchor` 아래의 팝오버("popover")로 연다. 덮지 않고 화면을 옮기지 않으며, 밖을 누르면 닫는다(태블릿의 북마크 목록, ADR-097 §7).
-  sidePanel?: { cover?: boolean | (() => boolean); asSheet?: (() => boolean) | null; popover?: (() => boolean) | null; anchor?: (() => HTMLElement | null) | null; overOthers?: boolean; onLayoutChange?: (() => void) | null } | null;
+  sidePanel?: { cover?: boolean | (() => boolean); asSheet?: (() => boolean) | null; popover?: (() => boolean) | null; anchor?: (() => HTMLElement | null) | null; overOthers?: boolean; dock?: SidePanelDock | null; onLayoutChange?: (() => void) | null } | null;
   // 주소가 바뀔 때(closeAllOverlays) 새 주소로 묻는다. 참이면 열린 패널을 새 화면 위에 그대로 둔다(PC의 북마크 패널, ADR-097 §7).
   staysOnNavigate?: (() => boolean) | null;
   // 닫을 때 돌아갈 요소가 문서에서 빠졌거나 숨었으면(남은 패널 밑에서 화면을 다시 그렸을 때) 대신 포커스를 줄 곳.
@@ -1904,6 +1904,17 @@ export interface AppDropPanel {
   foldUp: (panel: HTMLElement, closingClass: string, finalizeHide: () => void) => () => void;
 }
 
+// 왼쪽에도 둘 수 있는 큰 화면의 패널(ADR-104 §12). `id`는 자리를 기억하는 키, `name`은 손잡이와 알림의 이름, `buttons`는 여는 단추의 선택자,
+// `head`는 손잡이를 맨 앞에 넣을 패널의 머리다.
+export interface SidePanelDock {
+  id: string;
+  name: string;
+  buttons?: string | null;
+  head?: (() => HTMLElement | null) | null;
+  // 그 패널의 Esc 처리기가 포커스가 패널 안이거나 아무 데도 없을 때만 닫는다(북마크 목록, ADR-097 §9). 패널이 둘일 때 Esc가 고르는 데 쓴다.
+  escInside?: boolean;
+}
+
 export interface AppOverlay {
   createOverlay: (opts: OverlayOptions) => OverlayController;
   // Dismiss every currently-open overlay (route() calls this on navigation).
@@ -1933,6 +1944,24 @@ export interface AppOverlay {
   ) => void;
   // 큰 화면의 플레이어를 PC의 오른쪽 끝에 붙였는가(ADR-100 §6). 두 열이 되는 창이면 붙인 패널처럼 화면을 왼쪽 칸으로 옮긴다.
   setPlayerDocked: (on: boolean) => void;
+  // 등록한 패널이 지금 설 쪽(ADR-104 §5, 설계 §5 `sideOf`). 단추의 자리와 팝오버가 맞추는 끝이 읽는다.
+  dockSide: (id: string) => "left" | "right";
+  // 패널의 자리를 바꾼다(손잡이의 메뉴, ADR-104 §4). 기억하고, 열린 패널을 옮기고, 단추의 자리를 다시 정한다.
+  setDockSide: (id: string, side: "left" | "right") => void;
+  // 그 쪽에 서는 여는 단추의 선택자들(views.js `fitTopBar`가 제목 줄의 양 끝을 잰다).
+  dockButtons: (side: "left" | "right") => string[];
+  // 이 Esc가 그 패널을 닫을 차례인가(ADR-104 §10). 열을 차지한 패널이 둘이면 포커스가 든 패널, 없으면 나중에 연 패널만 참이다.
+  escClaims: (panel: HTMLElement) => boolean;
+  // 두 열의 자리 계산(ADR-104 §3). 유닛 시험이 읽는다.
+  twoColumnPlaces: (o: { vw: number; width: number; panelW: number; edge: number; gap: number; left: boolean; right: boolean }) => TwoColumnPlaces | null;
+}
+
+export interface TwoColumnPlaces {
+  mode: "still" | "bundle" | "beside";
+  colLeft: number;
+  colWidth: number;
+  leftPanel: number | null;
+  rightPanel: number | null;
 }
 
 // ── App storage facade (js/app/storage.js) ──────────────────────────────────
@@ -1984,6 +2013,9 @@ export interface AppStorage {
   saveAudioPlayerPrefs: (prefs: AudioPlayerPrefs) => void;
   // 태블릿의 북마크 목록을 핀으로 고정했는지(`bible-bookmark-pinned`, ADR-097 §7). 기기마다, 동기화하지 않는다.
   loadBookmarkPinned: () => boolean;
+  // 큰 화면의 패널마다 왼쪽에 둘지 오른쪽에 둘지(`bible-panel-sides`, ADR-104 §6). 기기마다, 동기화하지 않는다.
+  loadPanelSides: () => Record<string, "left" | "right">;
+  savePanelSide: (id: string, side: "left" | "right") => void;
   saveBookmarkPinned: (on: boolean) => void;
 
   // Search history
@@ -2267,6 +2299,8 @@ export type ReadingProgressFacade = {
   unitReadCounts: (reading: ReadingRecord, bookId: string, chapter: number, n: number) => number[];
   rememberUnitCount: (bookId: string, chapter: number, n: number) => void;
   bookRounds: (reading: ReadingRecord, book: BookEntry) => number;
+  bookProgress: (reading: ReadingRecord, book: BookEntry) => { flags: boolean[]; read: number; total: number; rate: number } | null;
+  readingRate: (read: number, total: number) => number;
   readThroughs: (reading: ReadingRecord, books: ReadonlyArray<BookEntry>) => number;
   readingPlace: (reading: ReadingRecord, book: BookEntry) => { chapter: number; verse: number | null; rounds: number; started: boolean };
   readingHref: (reading: ReadingRecord, book: BookEntry) => string;

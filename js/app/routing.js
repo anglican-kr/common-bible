@@ -783,6 +783,7 @@ async function route(opts) {
   // 성서 목록의 모습(제목 줄 없음, 상단 바의 북마크 목록 단추, ADR-097 §2)은 그 화면이 그릴 때 다시 붙인다(views.js `commitBookListTitle`)
   document.documentElement.classList.remove("book-list-view");
   document.getElementById("header-list-slot")?.replaceChildren();
+  document.getElementById("header-list-slot-start")?.replaceChildren();
   clearNode($divisionTabsSlot);
   // 전례독서의 탭 줄은 그 화면 안에서 옮기는 동안(날짜, 탭) 그대로 둔다. 여기서 비우면 새 화면을 그릴 때까지 상단 바가 탭 줄만큼 낮아졌다가
   // 다시 높아진다. 새 화면이 탭을 다시 그리고, 실패 화면은 비운다(views.js `commitLiturgicalTitle`)

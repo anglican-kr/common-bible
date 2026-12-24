@@ -788,29 +788,63 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   // 고른다: 아이폰은 기기의 설정(위치 서비스, 브라우저의 위치 접근), Android와 PC는 권한 창에서 막으면 브라우저의 사이트 권한이다.
   // 메뉴 이름은 판마다 달라 확인할 수 있는 이름만 쓴다
   const SUNSET_UNTIL = "그때까지 저녁기도는 오후 5시부터 엽니다.";
+  // 「위치 다시 확인」에서 받지 못하면 저장해 둔 앞의 위치를 그대로 쓴다(#1118)
+  const SUNSET_KEPT = "앞서 확인한 위치를 그대로 씁니다.";
   /** @type {Record<"ios" | "android" | "desktop", string>} */
   const SUNSET_DENIED_HOW = {
-    ios: "기기의 설정에서 위치 서비스가 켜져 있는지, Safari(또는 쓰는 브라우저)와 이 사이트에 위치 접근이 허용되어 있는지 확인한 뒤 다시 켜 주세요.",
-    android: "기기의 설정에서 위치가 켜져 있는지, 브라우저의 사이트 설정에서 이 사이트의 위치가 허용되어 있는지 확인한 뒤 다시 켜 주세요.",
-    desktop: "브라우저의 사이트 설정에서 이 사이트의 위치를 허용하고 컴퓨터의 위치 서비스가 켜져 있는지 확인한 뒤 다시 켜 주세요.",
+    ios: "기기의 설정에서 위치 서비스가 켜져 있는지, Safari(또는 쓰는 브라우저)와 이 사이트에 위치 접근이 허용되어 있는지 확인한 뒤",
+    android: "기기의 설정에서 위치가 켜져 있는지, 브라우저의 사이트 설정에서 이 사이트의 위치가 허용되어 있는지 확인한 뒤",
+    desktop: "브라우저의 사이트 설정에서 이 사이트의 위치를 허용하고 컴퓨터의 위치 서비스가 켜져 있는지 확인한 뒤",
   };
   /**
    * The notice for a failed request: the browser's error code tells a refusal from a position that could not be had
    * (GeolocationPositionError: 1 denied, 2 unavailable, 3 timeout); no error means the device has no geolocation or zone.
-   * @param {GeolocationPositionError | undefined} err @returns {{ title: string, message: string }}
+   * `refresh`: the request came from 「위치 다시 확인」, which keeps the place stored before (ADR-074 §3).
+   * @param {GeolocationPositionError | undefined} err @param {boolean} [refresh] @returns {{ title: string, message: string }}
    */
-  const sunsetFailNotice = (err) => {
-    if (!err) return { title: "위치를 받을 수 없습니다", message: "이 기기에서는 위치를 받을 수 없어 저녁기도를 오후 5시부터 엽니다." };
-    if (err.code === 1) return { title: "위치가 허용되지 않았습니다", message: `${SUNSET_DENIED_HOW[detectOS()]} ${SUNSET_UNTIL}` };
-    return { title: "위치를 확인하지 못했습니다", message: `잠시 뒤 다시 켜 주세요. ${SUNSET_UNTIL}` };
+  const sunsetFailNotice = (err, refresh = false) => {
+    const again = refresh ? "다시 확인해 주세요." : "다시 켜 주세요.";
+    if (!err) {
+      return { title: "위치를 받을 수 없습니다",
+        message: refresh ? `이 기기에서는 위치를 받을 수 없어 ${SUNSET_KEPT}` : "이 기기에서는 위치를 받을 수 없어 저녁기도를 오후 5시부터 엽니다." };
+    }
+    const tail = refresh ? SUNSET_KEPT : SUNSET_UNTIL;
+    if (err.code === 1) return { title: "위치가 허용되지 않았습니다", message: `${SUNSET_DENIED_HOW[detectOS()]} ${again} ${tail}` };
+    return { title: "위치를 확인하지 못했습니다", message: `잠시 뒤 ${again} ${tail}` };
+  };
+  const SUNSET_REFRESH = "위치 다시 확인";
+  /**
+   * The 「위치 다시 확인」 button's icons (#1118): `refresh`, a circular arrow, turns while asking; `done`, a check, shows for
+   * 2.5 s after the place was found. Drawn like the ⓘ icon: stroked with the text colour at the text size.
+   * @param {"refresh" | "done"} kind @returns {SVGSVGElement}
+   */
+  const sunsetIcon = (kind) => {
+    const svgNs = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNs, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("class", `sunset-refresh-icon sunset-refresh-icon--${kind}`);
+    svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "1.8");
+    svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round");
+    for (const d of kind === "refresh" ? ["M20 11a8 8 0 1 0-2.3 5.7", "M20 4v7h-7"] : ["M5 12.5l4.5 4.5L19 7"]) {
+      const path = document.createElementNS(svgNs, "path"); path.setAttribute("d", d); svg.appendChild(path);
+    }
+    return svg;
   };
   // Every 「해 질 때 저녁기도」 row built so far, so a location that arrives after the settings surface was rebuilt
   // (the user left and came back, a sync change redrew it) shows on the row now on screen too. Rows no longer on
   // screen are dropped when the rows are redrawn.
-  /** @type {Set<{ row: HTMLElement, input: HTMLInputElement, show: () => void }>} */
+  /** @type {Set<{ row: HTMLElement, input: HTMLInputElement, refreshBtn: HTMLButtonElement, show: () => void }>} */
   const _sunsetRows = new Set();
   // One count for all rows: any later change, on whichever row, drops a location still on its way.
   let _sunsetAsking = 0;
+  // The turn of a 「위치 다시 확인」 still on its way (0 when none): rows drawn meanwhile show it as asking too.
+  let _sunsetRefreshing = 0;
+  // 「확인했습니다」 on the refresh button for 2.5 s after a refresh found the place. One timer for all rows: a press or a
+  // switch change meanwhile ends it, so a late timer never cuts the next result short.
+  let _sunsetRefreshed = false;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let _sunsetRefreshedTimer;
+  const endSunsetRefreshed = () => { _sunsetRefreshed = false; clearTimeout(_sunsetRefreshedTimer); };
   const showSunsetRows = () => {
     for (const r of _sunsetRows) {
       if (r.row.isConnected) r.show();
@@ -846,60 +880,110 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     row.appendChild(sw);
 
     const caption = el("span", { className: "settings-toggle-caption sunset-caption", id: `${id}-cap` });
-    textWrap.appendChild(caption);
+    // 켜 둔 동안 시각 뒤에 「위치 다시 확인」 아이콘 단추(사용자 결정 2026-12-24, #1118. ADR-074 §3). 옮겨 간 곳에서 껐다 켜지 않고
+    // 위치를 바꾼다. ⓘ 안내 안에 두면 한 번 더 눌러야 하고 있는 줄 모른다(사용자 결정). 시각과 함께 줄을 바꾼다(`.sunset-time`)
+    const refreshBtn = /** @type {HTMLButtonElement} */ (el("button", {
+      className: "sunset-refresh", type: "button", "aria-label": SUNSET_REFRESH, title: SUNSET_REFRESH,
+    }));
+    refreshBtn.append(sunsetIcon("refresh"), sunsetIcon("done"));
+    textWrap.appendChild(el("span", { className: "sunset-time" }, caption, refreshBtn));
     const infoRow = makeInfoRow(infoBtn, SUNSET_INFO);
 
     const zoneNow = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-    // The switch and the caption always come from what is stored, so they can never disagree with it.
+    // The switch and the caption always come from what is stored, so they can never disagree with it. A refresh still on
+    // its way shows as asking, on a row drawn meanwhile too.
     const show = () => {
       const place = loadSunsetPlace();
+      const refreshing = _sunsetRefreshing !== 0 && _sunsetRefreshing === _sunsetAsking;
       input.checked = !!place;
-      caption.textContent = eveningCaption(eveningStartOf(place, new Date(), zoneNow()));
+      refreshBtn.hidden = !place;
+      // Not `disabled` while asking: a disabled button drops the focus it has to <body> (the press is ignored instead)
+      refreshBtn.setAttribute("aria-disabled", String(refreshing));
+      // The icon turns while asking and becomes a check for 2.5 s after (CSS); the name stays 「위치 다시 확인」
+      refreshBtn.dataset.state = refreshing ? "asking" : _sunsetRefreshed ? "done" : "";
+      caption.textContent = refreshing && place ? SUNSET_ASKING : eveningCaption(eveningStartOf(place, new Date(), zoneNow()));
     };
     show();
 
-    _sunsetRows.add({ row, input, show });
+    _sunsetRows.add({ row, input, refreshBtn, show });
 
-    input.addEventListener("change", () => {
+    const onScreen = () => [..._sunsetRows].find((r) => r.row.isConnected && r.row.getClientRects().length > 0);
+    /**
+     * Ask for the location once: turning the switch on, or 「위치 다시 확인」 while it is on (`refresh`). 위치는 사용자가 고를 때만
+     * 받는다. 앱을 열 때마다나 주기적으로 받지 않는다(ADR-074 §2)
+     * @param {boolean} refresh
+     */
+    const askPlace = (refresh) => {
       const turn = ++_sunsetAsking;
-      if (!input.checked) {
-        saveSunsetPlace(null);
+      _sunsetRefreshing = refresh ? turn : 0;
+      endSunsetRefreshed();
+      if (refresh) {
+        showSunsetRows();
+        announce(SUNSET_ASKING);
+      } else {
+        caption.textContent = SUNSET_ASKING;
+      }
+      const done = () => {
+        if (_sunsetRefreshing === turn) _sunsetRefreshing = 0;
         show();
         showSunsetRows();
-        announce(`${SUNSET_LABEL} 끄기`);
-        return;
-      }
-      caption.textContent = SUNSET_ASKING;
-      // 받지 못하면 스위치를 끈 채로 두고 이름 옆의 글은 꺼진 때의 글로 돌아가며, 받지 못한 까닭을 알림 창으로 알린다(ADR-074 §3,
-      // pitfalls §29). 창은 설정의 이 줄이 화면에 있을 때만 띄운다: 위치는 15초까지 걸려, 그사이 다른 화면으로 갔으면 끼워 넣지 않는다.
-      // 설정 안에서 다른 줄을 만지는 중이면 띄운다. 다른 창이 열려 있으면 그 창을 덮어쓰지 않는다. 띄우지 않으면 제목만 알린다
+      };
+      // 받지 못하면 이름 옆의 글은 저장한 것으로 돌아가고(켤 때는 꺼진 때의 글, 다시 확인할 때는 앞의 위치와 켜진 스위치를 그대로),
+      // 받지 못한 까닭을 알림 창으로 알린다(ADR-074 §3, pitfalls §29). 창은 설정의 이 줄이 화면에 있을 때만 띄운다: 위치는 15초까지 걸려,
+      // 그사이 다른 화면으로 갔으면 끼워 넣지 않는다. 설정 안에서 다른 줄을 만지는 중이면 띄운다. 다른 창이 열려 있으면 그 창을
+      // 덮어쓰지 않는다. 띄우지 않으면 제목만 알린다
       /** @param {GeolocationPositionError} [err] */
       const fail = (err) => {
         if (turn !== _sunsetAsking) return;
-        show();
-        showSunsetRows();
-        const notice = sunsetFailNotice(err);
-        const onScreen = () => [..._sunsetRows].find((r) => r.row.isConnected && r.row.getClientRects().length > 0);
+        done();
+        const notice = sunsetFailNotice(err, refresh);
         const shown = onScreen();
         const otherDialog = [...document.querySelectorAll("[aria-modal='true']")].some((d) =>
           d instanceof HTMLElement && !d.hidden && d.getClientRects().length > 0 && !(shown && d.contains(shown.row)));
         if (shown && !otherDialog && window.appBookmark?.openNoticeModal) {
-          // Focus goes back to the switch of the row on screen at close: a sync change may redraw the rows meanwhile
-          window.appBookmark.openNoticeModal({ ...notice, returnTo: () => onScreen()?.input ?? null });
+          // Focus goes back to what was pressed, on the row on screen at close: a sync change may redraw the rows meanwhile.
+          const back = () => {
+            const r = onScreen();
+            if (!r) return null;
+            return refresh && r.refreshBtn.getClientRects().length > 0 ? r.refreshBtn : r.input;
+          };
+          window.appBookmark.openNoticeModal({ ...notice, returnTo: back });
         } else {
           announce(notice.title);
         }
       };
       const zone = zoneNow();
       if (!navigator.geolocation || !zone) { fail(); return; }
-      // 위치는 설정을 켤 때 한 번만 받는다. 앱을 열 때마다 받지 않는다(ADR-074 §2)
       navigator.geolocation.getCurrentPosition((pos) => {
         if (turn !== _sunsetAsking) return;
         saveSunsetPlace({ lat: pos.coords.latitude, lon: pos.coords.longitude, zone });
+        done();
+        if (!refresh) { announce(`${SUNSET_LABEL} 켜기`); return; }
+        // 새 위치가 앞과 같아 시각이 그대로여도 끝났다는 것이 보이게 단추의 글을 잠시 바꾼다(설정 「업데이트」의 「지금 확인」과 같다)
+        _sunsetRefreshed = true;
+        showSunsetRows();
+        _sunsetRefreshedTimer = setTimeout(() => { _sunsetRefreshed = false; showSunsetRows(); }, 2500);
+        const time = eveningCaption(eveningStartOf(loadSunsetPlace(), new Date(), zone));
+        announce(`위치를 새로 확인했습니다. ${time}`);
+      }, fail, { enableHighAccuracy: false, timeout: 15000, maximumAge: refresh ? 0 : 600000 });
+    };
+
+    input.addEventListener("change", () => {
+      if (!input.checked) {
+        ++_sunsetAsking;
+        _sunsetRefreshing = 0;
+        endSunsetRefreshed();
+        saveSunsetPlace(null);
         show();
         showSunsetRows();
-        announce(`${SUNSET_LABEL} 켜기`);
-      }, fail, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+        announce(`${SUNSET_LABEL} 끄기`);
+        return;
+      }
+      askPlace(false);
+    });
+    refreshBtn.addEventListener("click", () => {
+      if (!loadSunsetPlace() || refreshBtn.getAttribute("aria-disabled") === "true") return;
+      askPlace(true);
     });
     // role="switch" toggles on Enter as well as Space (same as makeToggleRow).
     input.addEventListener("keydown", (e) => {

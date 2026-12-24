@@ -30,7 +30,8 @@ function loadCalc() {
   vm.createContext(c);
   vm.runInContext(
     `${extractBlock("READING_CALC", SOURCE)}
-     this.fns = { chapterCount, unitReadCounts, rememberUnitCount, parseUnitEntry, bookRounds, readThroughs, cheerLines,
+     this.fns = { chapterCount, unitReadCounts, rememberUnitCount, parseUnitEntry, bookRounds, bookProgress, readingRate,
+       readThroughs, cheerLines,
        cheerMessage, readingPlace, readingHref, bookListHref, addChapterRead, addUnitReads, removeUnitReads, partialCompletes,
        formatUnitRanges, setPartial, partialSeconds, addReadLog, placeRecord };`,
     c,
@@ -38,7 +39,7 @@ function loadCalc() {
   );
   return c.fns;
 }
-const { chapterCount, unitReadCounts, parseUnitEntry, bookRounds, readThroughs, cheerLines, cheerMessage, readingPlace,
+const { chapterCount, unitReadCounts, parseUnitEntry, bookRounds, bookProgress, readingRate, readThroughs, cheerLines, cheerMessage, readingPlace,
   readingHref, bookListHref, addChapterRead, addUnitReads, removeUnitReads, partialCompletes, formatUnitRanges, setPartial,
   partialSeconds, addReadLog, placeRecord } = loadCalc();
 
@@ -94,6 +95,36 @@ test("책의 완독 횟수는 가장 적게 읽은 장의 횟수이고, 장 수�
   assert.equal(bookRounds(rec([2, 2, 2, 2, 2, 0]), gen), 2);
   assert.equal(bookRounds({}, gen), 0);
   assert.equal(bookRounds(rec([1]), { id: "x", chapter_count: 0 }), 0);
+});
+
+test("성서 목록의 독서율: 반올림한 정수이고, 읽기 시작한 책은 1% 아래로, 다 읽기 전에는 99% 위로 가지 않는다 (ADR-099 §5)", () => {
+  assert.equal(readingRate(12, 50), 24);
+  assert.equal(readingRate(2, 34), 6);           // 5.88은 6
+  assert.equal(readingRate(1, 150), 1);          // 0.67도 0%가 아니다
+  assert.equal(readingRate(149, 150), 99);
+  assert.equal(readingRate(199, 200), 99);       // 99.5를 반올림해도 100%는 다 읽은 책에만
+  assert.equal(readingRate(1, 1000), 1);
+  assert.equal(readingRate(4, 4), 100);
+  assert.equal(readingRate(0, 4), 0);
+  assert.equal(readingRate(3, 0), 0);
+});
+
+test("성서 목록의 장별 표시: 다 읽은 장마다 참이고, 다 읽은 장이 없는 책과 전례 책은 null이다 (ADR-099 §5)", () => {
+  assert.deepEqual(plain(bookProgress(rec([1, 0, 2, 0, 1]), gen)),
+    { flags: [true, false, true, false, true], read: 3, total: 5, rate: 60 });
+  assert.equal(bookProgress({}, gen), null, "기록이 없는 책");
+  assert.equal(bookProgress(rec([0, 0, 0, 0, 0, 1]), gen), null, "장 수 밖의 장은 보지 않는다");
+  assert.deepEqual(plain(bookProgress(rec([1, 1, 1, 1, 1, 1]), gen)).flags, [true, true, true, true, true]);
+  // 일부만 읽은 장(멈춘 곳, 가운데만 읽은 단위)만 있는 책은 읽기 시작하지 않은 책이다(PM의 기본값)
+  assert.equal(bookProgress({ partial: { gen: { 2: { r: 0, n: 31, v: 12 } } } }, gen), null);
+  assert.equal(bookProgress({ verses: { A: { gen: { 2: [31, 0, 20, 25, 1] } } } }, gen), null);
+  // 모든 단위를 읽은 장은 장의 횟수가 없어도 읽은 장이다(ADR-078 §3, 전례독서에서 읽은 것도 이렇게 들어온다)
+  assert.deepEqual(plain(bookProgress({ verses: { A: { gen: { 2: [31, 0, 0, 30, 1] } } } }, gen)),
+    { flags: [false, true, false, false, false], read: 1, total: 5, rate: 20 });
+  assert.equal(bookProgress({ counts: { A: { lps: [1, 1, 1] } } }, lps), null, "전례시편은 시편 줄에 보인다");
+  assert.equal(bookProgress(rec([1]), { id: "x", chapter_count: 0 }), null);
+  // 여러 기기의 기록을 합친다
+  assert.equal(bookProgress({ counts: { A: { exo: [1, 0] }, B: { exo: [0, 1] } } }, exo)?.rate, 100);
 });
 
 test("통독 횟수는 전례 책을 뺀 책들의 완독 횟수 가운데 가장 작은 값이다", () => {
