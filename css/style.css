@@ -8670,15 +8670,19 @@ body.cites-shown .note-anchor--variant:focus-visible {
   /* Large layout: the ribbon stands a little into the column's right margin (user decision 2026-12-23), --space-2 right of
      where the lines end. This is the distance from the column's outer right edge to the ribbon's right edge. */
   --ribbon-inset: calc(var(--space-4) - var(--space-2) - var(--ribbon-w));
+  /* The 44px target's right edge, from the window's right edge: centred on the ribbon, unless something beside it moves the
+     target alone (html.side-docked below). The ribbon stands --ribbon-right from the window's right edge either way, set by
+     the target's right padding (both lengths read their percentages against the same containing block). */
+  --ribbon-hit-right: calc(var(--ribbon-right) - (var(--touch-target) - var(--ribbon-w)) / 2);
   position: absolute;
   top: 100%;
-  right: calc(var(--ribbon-right) - (var(--touch-target) - var(--ribbon-w)) / 2);
+  right: var(--ribbon-hit-right);
   width: var(--touch-target);
   height: var(--touch-target);
   display: flex;
-  justify-content: center;
+  justify-content: flex-end;
   align-items: flex-start;
-  padding: 0;
+  padding: 0 calc(var(--ribbon-right) - var(--ribbon-hit-right)) 0 0;
   margin: 0;
   background: none;
   border: none;
@@ -8958,12 +8962,19 @@ body.bm-select-active .bm-select-allbtn { display: inline-flex; }
   opacity: 0.4;
   cursor: not-allowed;
 }
+/* The side menu's row for the side the panel stands on (ADR-104 §4): it stays in place, dimmed as a disabled row is, and takes
+   focus (WAI-ARIA APG) but no press. Only its words are dimmed: dimming the row would dim the focus background with it, and
+   the focused row could not be seen (WCAG 2.4.7). */
+.title-action-menu-item[aria-disabled="true"] { cursor: not-allowed; }
+.title-action-menu-item[aria-disabled="true"] .title-action-menu-label { opacity: 0.4; }
 
+.title-action-menu-item[aria-disabled="true"]:not(:focus-visible):active,
 .title-action-menu-item:disabled:active {
   background: none;
 }
 
 @media (hover: hover) {
+  .title-action-menu-item[aria-disabled="true"]:not(:focus-visible):hover,
   .title-action-menu-item:disabled:hover {
     background: none;
   }
@@ -11181,6 +11192,8 @@ body.bm-select-active .bm-reading-folder a {
 /* The side menu: the bookmark list's 「더 보기」 menu (.title-action-menu), hung under the handle (its place set in script). */
 .title-action-menu.dock-menu {
   position: fixed;
+  /* It hangs at the body's end, whose font is the text's (`--font-body`): a menu is the interface's (DESIGN.md §3). */
+  font-family: var(--font-ui);
   right: auto;
   min-width: 11rem;
   z-index: 30;
@@ -11221,11 +11234,15 @@ html.side-docked #verse-select-bar {
   left: calc(var(--two-col-left) + (100% - var(--two-col-left) - var(--two-col-right)) / 2);
 }
 /* The ribbon hangs at the right end of the reading column, which moved with the column (ADR-096 §1). Its containing block
-   is the whole window (the top bar group). Its 44px target stops at the panel's left edge rather than reach over it (a large
-   font fills the room beside the panel with the column). */
+   is the whole window (the top bar group). The ribbon stands where it stands without the panel, 6px past the column's edge
+   and so 10px short of the panel's left edge; its 44px target, centred, would reach 5px over the panel, so the target alone
+   stops at the panel's edge and the ribbon stands off its centre, to the right (사용자 지적 2026-12-24: the ribbon moved a
+   little as a right panel opened and closed). */
 html.side-docked #chapter-ribbon {
-  /* With a panel on the left alone there is no right panel's edge: the ribbon follows the column (ADR-104 §8). */
-  --ribbon-right: max(var(--two-col-panel-edge, 0px) + (var(--touch-target) - var(--ribbon-w)) / 2, var(--two-col-right) + var(--ribbon-inset));
+  /* With a panel on the left alone there is no right panel's edge: the ribbon follows the column, and stays as far in from
+     the window's edge as its centred target needs (ADR-104 §8). */
+  --ribbon-right: max(var(--two-col-panel-edge, (var(--touch-target) - var(--ribbon-w)) / 2), var(--two-col-right) + var(--ribbon-inset));
+  --ribbon-hit-right: max(var(--two-col-panel-edge, 0px), var(--ribbon-right) - (var(--touch-target) - var(--ribbon-w)) / 2);
 }
 
 /* ── 큰 화면의 팝오버, 메뉴, 확인 창과 뒤를 덮는 막이 나타나고 사라지는 움직임(ADR-097 §11, 이슈 #1045) ──
