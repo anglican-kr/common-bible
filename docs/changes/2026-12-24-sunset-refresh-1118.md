@@ -1,6 +1,7 @@
 ---
 date: 2026-12-24
 branch: feat/sunset-refresh-1118
+pr: 1123
 title: "feat: 「해 질 때 저녁기도」에 위치 다시 확인 단추"
 ---
 
