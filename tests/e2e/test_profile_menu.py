@@ -27,6 +27,16 @@ TARGETS = f"""async () => {{ await Promise.all(document.querySelector('{MENU}').
     .map((e) => [e.textContent.trim(), Math.round(e.getBoundingClientRect().height)]); }}"""
 
 
+# 줄 묶음의 첫 줄과 끝 줄의 글자가 위아래 구분선에서 떨어진 거리(#1171). 머리 줄과 저작권 줄의 글자가 구분선에서 떨어진 거리(12px)보다
+# 좁으면 그 줄만 구분선에 붙어 보인다. 메뉴가 커지며 나타나는 동안은 작게 재므로 그 움직임이 끝난 뒤에 잰다.
+ITEM_GAPS = f"""async () => {{ const m = document.querySelector('{MENU}');
+  await Promise.all(m.getAnimations().map((a) => a.finished));
+  const labels = [...m.querySelectorAll('.profile-menu-items .profile-menu-label')].map((e) => e.getBoundingClientRect());
+  const above = m.querySelector('.profile-menu-head, .profile-menu-connect').getBoundingClientRect().bottom;
+  const below = m.querySelector('.profile-menu-about').getBoundingClientRect().top;
+  return [Math.round(labels[0].top - above), Math.round(below - labels[labels.length - 1].bottom)]; }}"""
+
+
 def _phone(browser, *, size=None, script=""):
     ctx = browser.new_context(viewport=size or MOBILE_VIEWPORT, user_agent=IPHONE_UA, has_touch=True, is_mobile=True)
     ctx.add_init_script(CLEAR_APP_STORAGE + script)
@@ -53,7 +63,8 @@ def _box(page, selector):
 
 def test_menu_for_someone_not_connected(browser):
     """연결하지 않은 사람의 메뉴는 「Google 계정 연결」 단추와 설명, 「설정」, 맨 아래의 저작권과 버전이다. 기능이 없는 줄(독서 통계,
-    알림, 편집)은 없다. 휴대폰에서는 뒤를 덮고, 메뉴는 단추 바로 아래에서 단추의 오른쪽 끝에 맞춘다(ADR-092 §2)."""
+    알림, 편집)은 없다. 줄 묶음은 위아래 구분선에서 띄운다(#1171). 휴대폰에서는 뒤를 덮고, 메뉴는 단추 바로 아래에서 단추의 오른쪽
+    끝에 맞춘다(ADR-092 §2)."""
     ctx, page = _phone(browser)
     try:
         btn = page.locator(HOME_BTN)
@@ -74,6 +85,7 @@ def test_menu_for_someone_not_connected(browser):
         assert page.locator(".profile-menu-scrim").is_visible()
         for name, height in page.evaluate(TARGETS):
             assert height >= 44, (name, height)
+        assert all(gap >= 12 for gap in page.evaluate(ITEM_GAPS)), page.evaluate(ITEM_GAPS)
         page.evaluate(f"() => Promise.all(document.querySelector('{MENU}').getAnimations().map((a) => a.finished))")
         b, m = _box(page, HOME_BTN), _box(page, MENU)
         assert b["y"] + b["height"] <= m["y"] <= b["y"] + b["height"] + 12, (b, m)
@@ -310,6 +322,7 @@ def test_large_screen_menu_opens_the_settings_popover_below_the_profile_button(b
         page.locator(BAR_BTN).click()
         page.locator(MENU).wait_for(state="visible")
         assert page.locator(".profile-menu-scrim").is_hidden()
+        assert all(gap >= 12 for gap in page.evaluate(ITEM_GAPS)), page.evaluate(ITEM_GAPS)   # #1171
         page.locator(f"{MENU} .profile-menu-item[href='/settings']").click()
         pop = page.locator(".settings-popover")
         pop.wait_for(state="visible")
@@ -339,7 +352,8 @@ def test_settings_address_on_a_large_screen_opens_the_popover(browser):
 
 
 def test_menu_fits_a_320px_screen_with_large_text(browser):
-    """폭 320px에 글자 24px에서도 메뉴는 화면 안에 있고 가로로 넘치지 않으며, 줄은 44px 이상이다. 긴 이메일도 같다."""
+    """폭 320px에 글자 24px에서도 메뉴는 화면 안에 있고 가로로 넘치지 않으며, 줄은 44px 이상이고 줄 묶음은 위아래 구분선에서 띄운다.
+    긴 이메일도 같다."""
     ctx, page = _phone(browser, size={"width": 320, "height": 568}, script="localStorage.setItem('bible-font-size', '24');")
     try:
         for signed_in in (False, True):
@@ -353,6 +367,7 @@ def test_menu_fits_a_320px_screen_with_large_text(browser):
             assert facts["left"] >= 0 and facts["right"] <= 320 and facts["over"] <= 0 and facts["page"] <= 320, (signed_in, facts)
             for name, height in page.evaluate(TARGETS):
                 assert height >= 44, (signed_in, name, height)
+            assert all(gap >= 12 for gap in page.evaluate(ITEM_GAPS)), (signed_in, page.evaluate(ITEM_GAPS))
             page.keyboard.press("Escape")
             page.locator(MENU).wait_for(state="hidden")
     finally:
