@@ -120,7 +120,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * `place` puts an open popover under its anchor again (a resize). `overOthers` marks the 글자 popover (`sidePanel.overOthers`).
    * `dock`, `side` and `openSeq` are a panel's registration to stand left too, the side it stands on, and when it was opened (ADR-104).
    * `asPopover` says whether it is open as a popover that is not a right panel (`popover`, the large layout's chapter picker).
-   * @type {{ panel: HTMLElement, controller: { close: (opts?: { fromOutside?: boolean }) => void, readonly isOpen: boolean, readonly sideMode: SidePanelMode | null }, onNavigateAway: (() => void) | null, blocking: () => boolean, followsAudio: boolean, relayout: ((opts?: { animate?: boolean }) => void) | null, staysOnNavigate: (() => boolean) | null, place: (() => void) | null, overOthers: boolean, dock: import("../types.js").SidePanelDock | null, side: () => "left" | "right", openSeq: () => number, asPopover: () => boolean }[]}
+   * @type {{ panel: HTMLElement, controller: { close: (opts?: { fromOutside?: boolean, keepFocus?: boolean }) => void, readonly isOpen: boolean, readonly sideMode: SidePanelMode | null }, onNavigateAway: (() => void) | null, blocking: () => boolean, followsAudio: boolean, relayout: ((opts?: { animate?: boolean }) => void) | null, staysOnNavigate: (() => boolean) | null, place: (() => void) | null, overOthers: boolean, dock: import("../types.js").SidePanelDock | null, side: () => "left" | "right", openSeq: () => number, asPopover: () => boolean }[]}
    */
   const _overlayRegistry = [];
 
@@ -274,6 +274,10 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       .sort((a, b) => a.openSeq() - b.openSeq());
   }
 
+  /** Whether a dialog that is not a right panel (a new folder, a confirmation) is open over the panels. */
+  function dialogOpen() {
+    return _overlayRegistry.some((e) => !e.relayout && e.panel.isConnected && e.controller.isOpen && e.blocking());
+  }
   /** Two panels that no longer fit wait for a dialog over them to close. */
   let _fitPending = false;
   /**
@@ -321,43 +325,39 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * blocking sheet, out of reach of Tab and of a press outside it (#1147). The rule is enforceFit's (ADR-104 §2): the one
    * focus was in before the panels were set again stays, else the one opened last; a dialog open over them holds the close
    * back; the others close without moving focus. A panel that became a blocking sheet took focus as it was set again: focus
-   * goes back where it was before they close. The 글자 popover (`overOthers`) stays over a panel that leaves the screen usable and closes
-   * under a blocking one, as on an open.
+   * goes back where it was before they close, and they hand none back to what opened them (a chip far up the chapter: the
+   * page would scroll there). The 글자 popover (`overOthers`) closes beside the bookmark popover and under a panel that has
+   * just become blocking, as on an open (ADR-101 §6), and stays over the others.
    * @param {Element | null} active  the focused element before the panels were set again
+   * @param {Set<unknown>} wasBlocking  the panels that blocked the screen before they were set again
    */
-  function keepOneOutOfColumns(active) {
+  function keepOneOutOfColumns(active, wasBlocking) {
     const out = _overlayRegistry.filter((e) => e.relayout && e.controller.isOpen && e.panel.isConnected && e.controller.sideMode !== "dock");
     const main = out.filter((e) => !e.overOthers);
     if (!main.length) return;
     const keep = main.find((e) => active instanceof Node && e.panel.contains(active)) ?? main.reduce((a, b) => (b.openSeq() > a.openSeq() ? b : a));
-    const shut = out.filter((e) => e !== keep && !(e.overOthers && !keep.blocking()));
+    const overShut = keep.controller.sideMode === "popover" || (keep.blocking() && !wasBlocking.has(keep));
+    const shut = out.filter((e) => e !== keep && (!e.overOthers || overShut));
     if (!shut.length) return;
-    if (_overlayRegistry.some((e) => e.panel.isConnected && e.controller.isOpen && e.blocking() && !out.includes(e))) {
+    if (dialogOpen()) {
       _fitPending = true;
       return;
     }
-    // Focus a closing panel took as it became a sheet goes back first: closed with focus inside, a panel hands it to what
-    // opened it (a chip far up the chapter), and the page would scroll there.
     const now = document.activeElement;
     if (now instanceof HTMLElement && shut.some((e) => e.panel.contains(now))) {
-      if (active instanceof HTMLElement && active.isConnected && active !== document.body && !shut.some((e) => e.panel.contains(active))) {
+      if (active instanceof HTMLElement && active !== document.body && active.isConnected && !shut.some((e) => e.panel.contains(active))) {
         active.focus({ preventScroll: true });
       } else now.blur();
     }
-    for (const entry of shut) entry.controller.close({ fromOutside: true });
+    for (const entry of shut) entry.controller.close({ fromOutside: true, keepFocus: true });
   }
 
   /** Set every open panel's mode and side again, close one of two that no longer fit, and place the columns. */
   function refit(animate = false) {
-    // A dialog over the panels (a new folder, a confirmation) holds the whole change back until it closes (ADR-104 §2): a
-    // panel turning into the blocking sheet below two columns would take focus from the dialog's field (#1147).
-    if (isLargeLayout() && _overlayRegistry.some((e) => !e.relayout && e.panel.isConnected && e.controller.isOpen && e.blocking())) {
-      _fitPending = true;
-      return;
-    }
     const active = document.activeElement;
+    const wasBlocking = new Set(_overlayRegistry.filter((e) => e.relayout && e.controller.isOpen && e.blocking()));
     for (const entry of [..._overlayRegistry]) if (entry.relayout && entry.controller.isOpen && entry.panel.isConnected) entry.relayout();
-    if (isLargeLayout()) keepOneOutOfColumns(active);
+    if (isLargeLayout()) keepOneOutOfColumns(active, wasBlocking);
     enforceFit();
     for (const entry of [..._overlayRegistry]) if (entry.dock && entry.controller.isOpen && entry.panel.isConnected) entry.relayout?.();
     syncDockedRoot(animate);
@@ -1068,7 +1068,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       // The handler a popover attaches differs from a blocking one's: drop it on any change and attach the new mode's.
       detachOutside();
       if (wantsOutside()) attachOutside();
-      if (_modal && !wasModal && !panel.contains(document.activeElement)) {
+      // Not from a dialog open over it (a new folder's field): that dialog keeps focus, and the panel is reached once it closes.
+      if (_modal && !wasModal && !panel.contains(document.activeElement) && !dialogOpen()) {
         const target = resolveInitialFocus() ?? panel;
         if (typeof target.focus === "function") target.focus();
       }
@@ -1076,10 +1077,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     }
 
     /**
-     * @param {{ fromOutside?: boolean }} [opts]  `fromOutside`: a popover closed by a press outside it hands focus back only
-     *   when that press left focus in the popover or on nothing (ADR-097 §9).
+     * @param {{ fromOutside?: boolean, keepFocus?: boolean }} [opts]  `fromOutside`: a popover closed by a press outside it
+     *   hands focus back only when that press left focus in the popover or on nothing (ADR-097 §9). `keepFocus`: it hands
+     *   none back (a panel the window no longer holds, ADR-104 §2).
      */
-    function close({ fromOutside = false } = {}) {
+    function close({ fromOutside = false, keepFocus = false } = {}) {
       if (!_open) return;
       _open = false;
       const mySeq = ++_seq;
@@ -1111,7 +1113,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       let target = _returnTarget;
       if (target && (!target.isConnected || !target.getClientRects?.().length) && returnFocusFallback) target = returnFocusFallback();
       const active = document.activeElement;
-      if (fromOutside && active && active !== document.body && !panel.contains(active)) target = null;
+      if (keepFocus || (fromOutside && active && active !== document.body && !panel.contains(active))) target = null;
       if (target && typeof target.focus === "function") {
         // Guard: a re-render in onClose may have detached the element. A popover's button may be scrolled away (the
         // home's 「모두 보기」): focus goes back without moving the page the reader scrolled.

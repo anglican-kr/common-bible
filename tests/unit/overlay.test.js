@@ -1113,23 +1113,23 @@ test("sidePanel: a right panel kept as the large layout's sheet closes the popov
   assert.equal(list.isOpen, false, "the popover closes");
 });
 
-test("sidePanel: a crossing waits for a dialog over the panels, so a panel turning into a sheet takes no focus from it (#1147)", async () => {
+test("sidePanel: a panel turning into the sheet under a dialog takes no focus from the dialog (#1147)", () => {
   const env = makeEnv();
   env.setViewport(1280, 800);
   let narrow = false;
   const cite = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false, asSheet: () => narrow } });
   cite.open();
   assert.equal(cite.sideMode, "dock");
-  const dialog = env.createOverlay({ panel: new env.StubEl() });
+  const dialogPanel = new env.StubEl();
+  const dialog = env.createOverlay({ panel: dialogPanel });
   dialog.open();
   assert.equal(cite.isOpen, true, "a dialog leaves the panel open (ADR-097 §9)");
+  const field = new env.StubEl("input");
+  env.setActive(field);
   narrow = true;
   env.fireMedia();
-  assert.equal(cite.sideMode, "dock", "set again only once the dialog closes");
-  dialog.close();
-  await Promise.resolve();
-  await Promise.resolve();
-  assert.equal(cite.sideMode, null, "then the sheet");
+  assert.equal(cite.sideMode, null, "the sheet at once (ADR-097 §11)");
+  assert.equal(env.getActive(), field, "focus stays in the dialog");
 });
 
 test("staysOnNavigate: a route change keeps the panel open while it says so", () => {

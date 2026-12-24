@@ -1842,7 +1842,8 @@ export type SidePanelMode = "dock" | "float" | "cover" | "popover";
 export interface OverlayController {
   open: (returnFocusEl?: HTMLElement | null) => void;
   // `fromOutside`: 바깥 누르기처럼 닫는다. 초점이 이미 다른 곳으로 갔으면 여는 단추로 돌려주지 않는다(ADR-097 §9).
-  close: (opts?: { fromOutside?: boolean }) => void;
+  // `keepFocus`: 초점을 여는 단추로 돌려주지 않는다(창이 더는 담지 못해 닫는 패널, ADR-104 §2).
+  close: (opts?: { fromOutside?: boolean, keepFocus?: boolean }) => void;
   // 열린 오른쪽 패널의 방식을 지금의 조건으로 다시 정한다. `animate`는 사용자가 바꾼 때(손잡이 메뉴로 다른 쪽에 둘 때, ADR-104 §4)라 화면과 패널이 움직인다.
   relayout: (opts?: { animate?: boolean }) => void;
   readonly isOpen: boolean;

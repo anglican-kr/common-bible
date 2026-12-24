@@ -531,3 +531,38 @@ def test_1180px_아래로_줄이면_포커스가_든_북마크가_남고_포커�
     # The closing citations do not hand focus to their chip, so the page does not scroll down to it.
     assert page.evaluate("() => document.querySelector('.cite-chip').getBoundingClientRect().top > innerHeight")
     ctx.close()
+
+
+def test_포커스가_본문에_있어도_1180px_아래로_줄이면_화면이_인용_칩으로_가지_않는다(browser):
+    """본문을 눌러 포커스가 어느 패널에도 없을 때 줄이면 나중에 연 북마크가 남고, 시트가 되며 포커스를 가져간 인용된 구절은 포커스를
+    인용 칩으로 돌려주지 않고 닫힌다. 화면은 칩으로 스크롤되지 않는다(ADR-104 §2, #1147)."""
+    ctx = _ctx(browser, 1920, sides={"bookmarks": "left"})
+    page = _page(ctx)
+    _open_cite(page)
+    _open_list(page)
+    page.evaluate("() => { document.activeElement?.blur(); window.scrollTo(0, 0); }")   # the chip is out of view below
+    page.wait_for_timeout(200)
+    page.set_viewport_size({"width": 1000, "height": 1000})
+    page.wait_for_timeout(450)
+    page.locator(CITE).wait_for(state="hidden")
+    assert page.get_attribute(DRAWER, "data-side-mode") == "popover"
+    assert page.evaluate("() => !document.activeElement?.closest('.cite-chip')")
+    assert page.evaluate("() => document.querySelector('.cite-chip').getBoundingClientRect().top > innerHeight")
+    ctx.close()
+
+
+def test_북마크_패널_위에_글자_팝오버를_연_채_1180px_아래로_줄이면_팝오버_둘이_함께_뜨지_않는다(browser):
+    """두 열에서 북마크 패널 위에 글자 팝오버를 연 채 창을 1000px로 줄이면 북마크는 팝오버가 된다. 이웃한 단추의 팝오버 둘은 함께
+    뜨지 않으므로 글자 팝오버가 닫힌다(ADR-101 §6, #1147)."""
+    ctx = _ctx(browser, 1920)
+    page = _page(ctx)
+    _open_list(page)
+    page.click("#page-title .title-type-btn")
+    page.wait_for_selector("#type-sheet:not([hidden])")
+    page.wait_for_timeout(450)
+    assert _open_now(page, DRAWER) and _open_now(page, "#type-sheet")
+    page.set_viewport_size({"width": 1000, "height": 1000})
+    page.wait_for_timeout(450)
+    assert page.get_attribute(DRAWER, "data-side-mode") == "popover"
+    page.locator("#type-sheet").wait_for(state="hidden")
+    ctx.close()
