@@ -11,6 +11,7 @@
   ⑨ 태블릿의 북마크 팝오버는 왼쪽 목록 단추의 왼쪽 끝에 맞추고, 핀을 누르면 왼쪽 열의 패널이 된다
   ⑩ PC에 붙인 플레이어가 있고 양쪽이 들어가지 않으면 왼쪽에 둔 북마크도 플레이어 아래 오른쪽이다
   ⑪ 성서 목록에서는 상단 바의 목록 단추가 주 내비게이션 뒤로 간다
+  ⑫ 「절기에 맞는 다른 글」도 같은 틀로 왼쪽에 선다
 """
 
 import json
@@ -305,4 +306,25 @@ def test_성서_목록의_목록_단추는_주_내비게이션_뒤로_간다(bro
     assert start and start["left"] >= tabs["right"] - 1, (start, tabs)
     assert page.locator("#header-list-slot .title-bookmark-btn").is_hidden()
     assert page.evaluate("() => !document.getElementById('header-nav').contains(document.querySelector('#header-list-slot-start'))")
+    ctx.close()
+
+
+def test_절기에_맞는_다른_글도_같은_틀로_왼쪽에_선다(browser):
+    """⑫ 등록한 다른 패널(「절기에 맞는 다른 글」)도 머리의 손잡이로 왼쪽에 두면 1920px에서 읽기 칸의 왼쪽 16px에 선다."""
+    from .test_eucharist_rite import DAY, SHEET, _open_sheet
+    ctx = _ctx(browser, 1920)
+    page = ctx.new_page()
+    page.goto(f"{BASE}/{DAY}?rite=1")
+    page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
+    _open_sheet(page, "절기에 맞는 다른 축복문")
+    page.wait_for_timeout(450)
+    handle = f"{SHEET} .dock-handle"
+    expect(page.locator(handle)).to_have_attribute("aria-label", "절기에 맞는 다른 글 패널 자리")
+    page.click(handle)
+    page.click(".dock-menu-item[data-side='left']")
+    page.wait_for_timeout(450)
+    app = _box(page, "main#app")
+    sheet = _box(page, SHEET)
+    assert abs(app["left"] - GAP - sheet["right"]) < 1, (app, sheet)
+    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-panel-sides'))") == {"propers": "left"}
     ctx.close()
