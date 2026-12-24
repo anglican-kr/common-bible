@@ -2,6 +2,7 @@
 date: 2026-12-24
 branch: feat/player-dock-1158
 title: "feat: 큰 화면 플레이어의 손잡이 메뉴와 왼쪽 열"
+pr: 1161
 ---
 
 ## 요약
