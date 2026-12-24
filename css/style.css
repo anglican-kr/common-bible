@@ -3430,13 +3430,24 @@ html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
   grid-column: 1 / -1;
   line-height: var(--leading-normal);
 }
-/* 「해 질 때 저녁기도」 and 「오프라인 저장」 (#1048): the text sits in the name's cell, so a long one (a failure, 320px)
-   makes the cell taller. The switch stays on the name's first line, as when the text went across the row below: the
-   line is the label's font size × --leading-relaxed, and the switch (--switch-h, 28px or Android's 32px) is centred on it. */
+/* 「해 질 때 저녁기도」 and 「오프라인 저장」 (#1048): the text sits in the name's cell, so a long one (320px, large text)
+   makes the cell taller. The switch stays on the name's first line, as when the text went across the row below. Both
+   cells start at the top and are centred on one first line: the row's inner height (52px less the padding) or the name's
+   line (font size × --leading-relaxed) when that is taller. Centring only the text in the row (a one-line row is taller
+   than its text) left the switch 2-4px above the name's middle, unlike the other switch rows (#1105). */
+.sunset-row,
+.offline-row {
+  --toggle-first-line: max(calc(var(--settings-row-h) - 2 * var(--space-2)), calc(var(--font-base) * var(--leading-relaxed)));
+}
+.sunset-row > .settings-toggle-text,
+.offline-row > .settings-toggle-text {
+  align-self: start;
+  margin-top: calc((var(--toggle-first-line) - var(--font-base) * var(--leading-relaxed)) / 2);
+}
 .sunset-row .switch,
 .offline-row .switch {
   align-self: start;
-  margin-top: max(0px, calc((var(--font-base) * var(--leading-relaxed) - var(--switch-h)) / 2));
+  margin-top: calc((var(--toggle-first-line) - var(--switch-h)) / 2);
 }
 .offline-caption { line-height: var(--leading-normal); }
 .offline-caption--warn { color: var(--danger-text); }
