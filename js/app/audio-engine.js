@@ -76,13 +76,7 @@ function spotPath(spot) {
  * @returns {AudioSpot | null}
  */
 function stepChapter(books, bookOrder, spot, step, listed) {
-  /** @type {AudioSpot[]} */
-  const spots = [];
-  for (const b of playOrder(books, bookOrder)) {
-    for (let chapter = b.has_prologue ? 0 : 1; chapter <= b.chapter_count; chapter++) {
-      spots.push({ bookId: b.id, chapter });
-    }
-  }
+  const spots = bibleLine(books, bookOrder);
   let i = spots.findIndex((s) => s.bookId === spot.bookId && s.chapter === spot.chapter);
   if (i < 0) return null;
   // Walk one spot at a time; the loop ends at either end of the list, so it cannot run forever.
@@ -93,8 +87,26 @@ function stepChapter(books, bookOrder, spot, step, listed) {
 }
 
 /**
- * A book's chapters in the order lists show them (1..chapter_count). The one place that decides the canticles' order, so
- * which canticle follows 전례시편 150편 and which one ends the line (ADR-099 §2). The prologue is not in it.
+ * Every Bible chapter in continuous playback's order (`playOrder`), a book with a prologue having chapter 0 before
+ * chapter 1. Continuous playback (`stepChapter`) and the chapter screen's reading line (`readingLine`) share it, so the
+ * Bible part of the two orders is the same.
+ * @param {readonly BookEntry[]} books
+ * @param {"canonical" | "vulgate"} bookOrder
+ * @returns {AudioSpot[]}
+ */
+function bibleLine(books, bookOrder) {
+  /** @type {AudioSpot[]} */
+  const spots = [];
+  for (const b of playOrder(books, bookOrder)) {
+    for (let chapter = b.has_prologue ? 0 : 1; chapter <= b.chapter_count; chapter++) spots.push({ bookId: b.id, chapter });
+  }
+  return spots;
+}
+
+/**
+ * A book's chapters in the order its list shows them (1..chapter_count). The reading line takes the liturgical books'
+ * order from here, so this is where it is decided which canticle follows 전례시편 150편 and which one ends the line
+ * (ADR-099 §2). The prologue is not in it.
  * @param {{ chapter_count: number }} book
  * @returns {number[]}
  */
@@ -104,8 +116,7 @@ function chapterOrder(book) {
 }
 
 /**
- * Every chapter in reading order (ADR-099 §2): the Bible in continuous playback's order (`playOrder`, prologues as
- * chapter 0), then the liturgical books — the prayer book's psalter and canticles — in books.json's order, each in the
+ * Every chapter in reading order (ADR-099 §2): the Bible in continuous playback's order (`bibleLine`), then the liturgical books — the prayer book's psalter and canticles — in books.json's order, each in the
  * order its list shows (`chapterOrder`). They follow the Bible rather than sit among its books (ADR-037 §3): 요한의
  * 묵시록 22장 is followed by 전례시편 1편 (사용자 결정 2026-12-24, 이슈 #1113).
  * @param {readonly BookEntry[]} books
@@ -113,11 +124,7 @@ function chapterOrder(book) {
  * @returns {AudioSpot[]}
  */
 function readingLine(books, bookOrder) {
-  /** @type {AudioSpot[]} */
-  const spots = [];
-  for (const b of playOrder(books, bookOrder)) {
-    for (let chapter = b.has_prologue ? 0 : 1; chapter <= b.chapter_count; chapter++) spots.push({ bookId: b.id, chapter });
-  }
+  const spots = bibleLine(books, bookOrder);
   for (const b of books.filter((x) => x.division === "liturgical")) {
     for (const chapter of chapterOrder(b)) spots.push({ bookId: b.id, chapter });
   }

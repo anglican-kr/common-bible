@@ -113,11 +113,12 @@ def test_요한의_묵시록_22장과_전례시편_1편이_서로_이어진다(o
 
 @pytest.mark.parametrize("order", ["vulgate", "canonical"])
 def test_전례시편_150편_다음은_송가의_첫_장이고_송가의_마지막_장에서_줄이_끝난다(open_page, order):
-    """외경을 따로 보여도 요한의 묵시록이 성서의 마지막이라 잇는 자리는 같다. 송가의 차례는 목록에 보이는 차례(`chapterOrder`)다."""
+    """외경을 따로 보여도 요한의 묵시록이 성서의 마지막이라 잇는 자리는 같다."""
     page = open_page("/lps/150", PC, init=f"localStorage.setItem('bible-book-order', '{order}');")
     page.wait_for_selector('#page-title a.title-step[data-dir="next"]')
     assert page.get_attribute('#page-title .title-step[data-dir="prev"]', "href") == "/lps/149"
-    first, last = page.evaluate("""() => { const b = (window.getBooksCache?.() ?? []).find((x) => x.id === 'cant'); return [1, b ? b.chapter_count : 13]; }""")
+    # 송가의 보이는 첫 장과 마지막 장(`chapterOrder`). 지금은 1장과 13장이고, #1108(PR #1117)이 머지되면 그 차례의 첫 장과 마지막 장으로 바꾼다
+    first, last = 1, 13
     assert page.get_attribute('#page-title .title-step[data-dir="next"]', "href") == f"/cant/{first}"
     page.goto(f"{BASE}/cant/{first}")
     page.wait_for_selector('#page-title a.title-step[data-dir="prev"]')

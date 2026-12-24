@@ -36,7 +36,7 @@ function extractBlock(name) {
 
 const ctx = { module: { exports: {} } };
 vm.createContext(ctx);
-vm.runInContext(`${extractBlock("CHAPTER_STEP")}\nmodule.exports = { playOrder, audioKey, stepChapter, spotPath, readingStep, readingLine, chapterOrder };`, ctx);
+vm.runInContext(`${extractBlock("CHAPTER_STEP")}\nmodule.exports = { playOrder, audioKey, stepChapter, spotPath, readingStep, readingLine, chapterOrder, bibleLine };`, ctx);
 const { audioKey, spotPath } = ctx.module.exports;
 // Objects made inside the vm have another realm's prototypes, so deepStrictEqual needs them copied into this realm.
 const local = (value) => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
@@ -163,7 +163,9 @@ test("readingStep: 요한의 묵시록 22장과 전례시편 1편이 이어지�
 test("readingLine: 성서(연속 재생의 차례, 머리말 포함) 뒤에 성시의 책이 books.json의 차례로, 책마다 chapterOrder의 차례로 온다", () => {
   const books = [...BOOKS, { id: "cant", division: "liturgical", chapter_count: 3, has_prologue: false }];
   const line = local(ctx.module.exports.readingLine(books, "canonical"));
-  const bible = local(ctx.module.exports.playOrder(books, "canonical")).reduce((n, b) => n + b.chapter_count + (b.has_prologue ? 1 : 0), 0);
+  const bibleSpots = local(ctx.module.exports.bibleLine(books, "canonical"));
+  const bible = bibleSpots.length;
+  assert.deepStrictEqual(line.slice(0, bible), bibleSpots);   // 성서 부분은 연속 재생과 같은 차례다
   assert.equal(line.length, bible + 150 + 3);
   assert.deepStrictEqual(line.slice(bible - 1, bible + 1), [{ bookId: "rev", chapter: 22 }, { bookId: "lps", chapter: 1 }]);
   assert.deepStrictEqual(line.slice(-3), [{ bookId: "cant", chapter: 1 }, { bookId: "cant", chapter: 2 }, { bookId: "cant", chapter: 3 }]);

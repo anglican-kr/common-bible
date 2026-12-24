@@ -20,7 +20,7 @@
   - 테스트: 유닛(`home.test.js`, `sunset.test.js`의 `officeTabAt`과 `homePrayersAt`, `routing.test.js`의 `parsePath`, `tab-history.test.js`의 `tabOf`, `tabbar.test.js`의 `syncHeaderNav`), e2e(`test_home.py`).
 
 - **장 화면의 이전 장과 다음 장, 장 고르기의 책** (2026-12-23, ADR-099 §1-§3, 이슈 #1011).
-  - 장과 머리말 화면의 제목에 ‹ ›(`a.title-step`)를 둔다. 휴대폰은 장 이름 바로 오른쪽, 큰 화면은 제목 줄 가운데의 장 이름 앞뒤다. DOM의 차례를 보이는 차례에 맞추려고 레이아웃이 바뀌면 ‹를 옮긴다(`views.js`의 `placeChapterSteps`). 갈 곳은 연속 재생과 같은 차례 함수(`audio-engine.js`의 `readingStep`, 녹음이 없는 장도 간다)가 정하고, 책의 목록(`getBooksCache`)을 아직 받지 못했거나 줄의 처음(창세기 1장)과 끝(송가의 마지막 장)이면 자리만 두는 `span`이다. 성서 73권 뒤에 전례시편과 송가가 이어진다(`readingLine`, 송가의 차례는 `chapterOrder`, 2026-12-24 #1113). 단추의 이름은 갈 곳이다(「다음 장, 출애굽기 1장」, 단위는 갈 곳의 책). 누르면 라우터가 새 화면의 같은 단추로 포커스를 돌려주고(`data-focus-key`), 끝에 다다라 그 단추가 없으면 제목 단추가 받는다.
+  - 장과 머리말 화면의 제목에 ‹ ›(`a.title-step`)를 둔다. 휴대폰은 장 이름 바로 오른쪽, 큰 화면은 제목 줄 가운데의 장 이름 앞뒤다. DOM의 차례를 보이는 차례에 맞추려고 레이아웃이 바뀌면 ‹를 옮긴다(`views.js`의 `placeChapterSteps`). 갈 곳은 `audio-engine.js`의 `readingStep`이 정한다. 성서 부분은 연속 재생과 같은 차례(`bibleLine`)이고 녹음이 없는 장도 가며, 책의 목록(`getBooksCache`)을 아직 받지 못했거나 줄의 처음(창세기 1장)과 끝(송가의 마지막 장)이면 자리만 두는 `span`이다. 성서 73권 뒤에 전례시편과 송가가 이어진다(`readingLine`, 송가의 차례는 `chapterOrder`, 2026-12-24 #1113). 단추의 이름은 갈 곳이다(「다음 장, 출애굽기 1장」, 단위는 갈 곳의 책). 누르면 라우터가 새 화면의 같은 단추로 포커스를 돌려주고(`data-focus-key`), 끝에 다다라 그 단추가 없으면 제목 단추가 받는다.
   - 키보드의 왼쪽과 오른쪽 화살표 키가 ‹ ›를 누른다(`onChapterArrowKey`). 본문과 상단 바에서 누른 키만 듣고, 글을 쓰는 칸, 탭 줄과 목록 상자 같은 위젯, 장 고르기 패널, 뒤를 막는 창, 절 선택 모드, 다른 키와 함께 누른 때는 듣지 않는다.
   - 장 끝의 링크(`buildChapterNav`)도 같은 함수로 앞뒤 책을 넘는다. 다른 책이면 책 이름과 장이다(신약은 휴대폰의 짧은 이름). 큰 화면에서는 CSS가 숨긴다.
   - 휴대폰의 제목 줄은 장 이름, ‹, ›가 한 줄에 선 flex 줄이다. 장 이름이 들어가는지 잴 때 ‹ ›의 폭을 뺀다(`measureTitleCompactness`). 장 이름은 줄어드는 flex 항목이라, 한 줄 폭을 잴 때는 줄어들지 않게 한다(`pickerNaturalWidth`).
