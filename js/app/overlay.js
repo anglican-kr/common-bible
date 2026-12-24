@@ -318,12 +318,20 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   // is in, else the one opened last. Chosen once at the start of the key (window, capture), before any handler closes one.
   /** @type {HTMLElement | null} */
   let _escChoice = null;
+  /** Chosen when no panel is this Escape's to close: matches none of them. */
+  const _escNone = /** @type {HTMLElement} */ (/** @type {unknown} */ ({}));
   window.addEventListener?.("keydown", (e) => {
     if (e.key !== "Escape") return;
     const cols = columnEntries();
     if (cols.length < 2) { _escChoice = null; return; }
     const active = document.activeElement;
-    _escChoice = (cols.find((c) => active instanceof Node && c.panel.contains(active)) ?? cols[cols.length - 1]).panel;
+    const focused = cols.find((c) => active instanceof Node && c.panel.contains(active));
+    if (focused) { _escChoice = focused.panel; return; }
+    // Focus on something outside both (a button in the text): a panel whose Escape needs focus in it or on nothing (the
+    // bookmark list, ADR-097 §9) is left out; of the rest, the one opened last. None left: this Escape closes no panel.
+    const onNothing = !active || active === document.body;
+    const rest = onNothing ? cols : cols.filter((c) => !c.dock?.escInside);
+    _escChoice = rest.length ? rest[rest.length - 1].panel : _escNone;
   }, true);
   /** @param {HTMLElement} panel  whether this Escape is that panel's to close */
   function escClaims(panel) {
@@ -422,7 +430,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
         e.stopPropagation();
         closeDockMenu({ focusHandle: true });
       } else if (e.key === "Tab") {
-        closeDockMenu();
+        // Back on the handle first: the key's own move then goes on to the element after it (or before, with Shift)
+        // instead of from the menu at the body's end to the page's start.
+        closeDockMenu({ focusHandle: true });
       }
     });
     document.body.appendChild(menu);
@@ -669,7 +679,12 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       }
       const can = _open && (_sideMode === "dock" || _sideMode === "popover") && isTwoColumn() && !(_playerDocked && !bothFit());
       _handle.hidden = !can;
-      if (!can && _menuFor?.handle === _handle) closeDockMenu();
+      if (!can && _menuFor?.handle === _handle) {
+        // Focus in the menu would fall to the page as the handle goes: it goes into the panel instead.
+        const hadFocus = !!_menu && _menu.contains(document.activeElement);
+        closeDockMenu();
+        if (hadFocus && _open) (resolveInitialFocus() ?? panel).focus?.();
+      }
     }
 
     /** A docked panel sliding out keeps the place it stood at (ADR-104 §10): the column's variables go as it leaves. */
@@ -771,7 +786,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
       if (closeOnEsc) {
         _escHandler = (e) => {
-          if (e.key === "Escape") {
+          // With a panel on each side open, one Escape closes one (ADR-104 §10).
+          if (e.key === "Escape" && !(_sideMode && !escClaims(panel))) {
             e.preventDefault();
             close();
           }
@@ -807,7 +823,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       requestAnimationFrame(() => {
         if (!_open || attachSeq !== _seq || _outsideHandler || !wantsOutside()) return;
         /** @param {Event} e */
-        const inside = (e) => e.composedPath().includes(panel) || (e.target instanceof Node && panel.contains(e.target));
+        // The side menu its handle opened (ADR-104 §4) hangs at the body's end: a press on it is not a press outside.
+        const inside = (e) => e.composedPath().includes(panel) || (e.target instanceof Node && panel.contains(e.target))
+          || (_menuFor?.panel === panel && !!_menu && e.target instanceof Node && _menu.contains(e.target));
         if (_sideMode === "popover") {
           _downHandler = (e) => {
             _downIgnored = inside(e) || _overlayRegistry.some(({ panel: other, controller: c, blocking }) =>
@@ -1119,7 +1137,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   /** @param {boolean} [animate] */
   function syncDockedColumns(animate = false) {
     const docked = _overlayRegistry.some(({ panel, controller, relayout }) =>
-      relayout && controller.isOpen && panel.isConnected && panel.dataset.sideMode === "dock") || (_playerDocked && isTwoColumn());
+      relayout && panel.isConnected && controller.sideMode === "dock") || (_playerDocked && isTwoColumn());
     const root = document.documentElement;
     // The screen may wrap its lines anew where it narrows beside the panel: the chapter and the lectionary keep the line read
     // at the top where it was (routing.js `holdReadingPlace`). Their move is horizontal only, so this works under it.
@@ -1383,8 +1401,10 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     if (app && typeof MutationObserver === "function") new MutationObserver(replace).observe(app, { childList: true });
     // Turning a tablet that stays below 1180px both ways (an iPad mini: 744 ↔ 1133px) crosses neither width.
     for (const q of [LARGE_LAYOUT_QUERY, TWO_COLUMN_QUERY, "(orientation: portrait)"]) window.matchMedia(q).addEventListener?.("change", relayoutAll);
-    // An open popover hangs under its anchor again when the window changes (its anchor may have moved).
+    // An open popover hangs under its anchor again when the window changes (its anchor may have moved). The side menu hung
+    // from a handle that may have moved: it closes.
     window.addEventListener?.("resize", () => {
+      if (_menuFor) closeDockMenu({ focusHandle: true });
       for (const entry of _overlayRegistry) if (entry.place && entry.controller.isOpen && entry.panel.isConnected) entry.place();
     });
   }

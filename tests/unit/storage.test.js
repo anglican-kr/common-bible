@@ -1575,6 +1575,7 @@ test("loadPanelSides and savePanelSide: an object of left and right by panel; ot
   assert.deepEqual({ ...h.appStorage.loadPanelSides() }, { notes: "left" });
   h.appStorage.savePanelSide("bookmarks", "left");
   assert.deepEqual({ ...h.appStorage.loadPanelSides() }, { notes: "left", bookmarks: "left" });
+  assert.equal(JSON.parse(h.localStorage._raw["bible-panel-sides"]).citations, "up", "another key's unknown value is kept");
   h.appStorage.savePanelSide("bookmarks", "right");
   assert.deepEqual({ ...h.appStorage.loadPanelSides() }, { notes: "left", bookmarks: "right" });
 });

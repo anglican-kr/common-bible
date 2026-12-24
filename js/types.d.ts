@@ -1907,6 +1907,8 @@ export interface SidePanelDock {
   name: string;
   buttons?: string | null;
   head?: (() => HTMLElement | null) | null;
+  // 그 패널의 Esc 처리기가 포커스가 패널 안이거나 아무 데도 없을 때만 닫는다(북마크 목록, ADR-097 §9). 패널이 둘일 때 Esc가 고르는 데 쓴다.
+  escInside?: boolean;
 }
 
 export interface AppOverlay {

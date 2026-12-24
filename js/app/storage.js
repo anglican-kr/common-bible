@@ -423,7 +423,12 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
    */
   function savePanelSide(id, side) {
     try {
-      const sides = loadPanelSides();
+      // Only this key changes: a value a newer version wrote for another panel (stage 2's "left-top") is kept as it is.
+      /** @type {unknown} */
+      let raw = {};
+      try { raw = JSON.parse(localStorage.getItem(PANEL_SIDES_KEY) || "{}"); } catch { raw = {}; }
+      /** @type {Record<string, unknown>} */
+      const sides = raw && typeof raw === "object" && !Array.isArray(raw) ? /** @type {Record<string, unknown>} */ (raw) : {};
       sides[id] = side;
       localStorage.setItem(PANEL_SIDES_KEY, JSON.stringify(sides));
     } catch { /* storage blocked: kept until reload */ }

@@ -350,7 +350,7 @@ const drawerOverlay = createOverlay({
     popover: showsPopover,
     anchor: popoverAnchor,
     // On a window two columns wide the list can stand on the left too, and its list buttons go with it (ADR-104 §1, §5).
-    dock: { id: "bookmarks", name: "북마크", buttons: ".title-bookmark-btn", head: () => document.getElementById("bookmark-drawer-header") },
+    dock: { id: "bookmarks", name: "북마크", buttons: ".title-bookmark-btn", head: () => document.getElementById("bookmark-drawer-header"), escInside: true },
     // Crossing into or out of the small layout: the sheet locks the page, the panel frees it.
     onLayoutChange: () => {
       syncListClasses();

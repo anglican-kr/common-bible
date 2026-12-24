@@ -534,6 +534,8 @@ function openProfileEdit(focusFirst = false) {
 function closeProfileEdit() {
   if (_cropper) { _cropper.close(); return true; }
   if (closePhotoMenu()) return true;
+  // With a panel on each side open, one Escape closes one: this panel only when it is the one chosen (ADR-104 §10)
+  if (_popoverOverlay?.isOpen && _popover && !window.appOverlay.escClaims(_popover)) return false;
   if (_popoverOverlay?.isOpen) { _popoverOverlay.close(); return true; }
   return false;
 }

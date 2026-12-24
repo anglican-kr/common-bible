@@ -328,3 +328,62 @@ def test_절기에_맞는_다른_글도_같은_틀로_왼쪽에_선다(browser):
     assert abs(app["left"] - GAP - sheet["right"]) < 1, (app, sheet)
     assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-panel-sides'))") == {"propers": "left"}
     ctx.close()
+
+
+def test_태블릿의_팝오버에서_손잡이_메뉴로_왼쪽에_둔다(browser):
+    """⑨-2 1366px 터치 기기: 팝오버 머리의 손잡이 메뉴는 팝오버 밖에 뜨지만, 그 메뉴를 누른 것은 바깥 누름이 아니다. 고르면 팝오버가
+    열린 채 왼쪽 목록 단추 아래로 가고 기억한다."""
+    ctx = _ctx(browser, 1366, 1024, touch=True)
+    page = _page(ctx)
+    if not page.evaluate("() => window.appHelpers.isTouchInput()"):
+        ctx.close()
+        pytest.skip("this Chromium does not report a coarse, non-hovering pointer")
+    _open_list(page)
+    assert page.evaluate("() => document.querySelector('#bookmark-drawer').dataset.sideMode") == "popover"
+    page.tap(HANDLE)
+    page.wait_for_selector(f"{MENU}:not([hidden])")
+    page.tap(".dock-menu-item[data-side='left']")
+    page.wait_for_timeout(450)
+    assert _open_now(page, DRAWER), "picking a side is not a press outside the popover"
+    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-panel-sides'))") == {"bookmarks": "left"}
+    btn = _box(page, LIST_BTN)
+    assert btn["left"] < 100 and abs(_box(page, DRAWER)["left"] - max(12, btn["left"])) < 1.5
+    ctx.close()
+
+
+def test_메뉴의_Tab은_손잡이_다음으로_간다(browser):
+    """⑧-2 메뉴에서 Tab을 누르면 메뉴가 닫히고 포커스는 손잡이 다음의 요소(패널 머리의 다음 단추)로 간다. 문서의 처음으로 가지 않는다."""
+    ctx = _ctx(browser, 1920)
+    page = _page(ctx)
+    _open_list(page)
+    page.focus(HANDLE)
+    page.keyboard.press("Enter")
+    page.wait_for_selector(f"{MENU}:not([hidden])")
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(300)   # the menu fades out in 0.15s
+    assert page.locator(MENU).is_hidden()
+    assert page.evaluate("() => document.querySelector('#bookmark-drawer').contains(document.activeElement) && !document.activeElement.classList.contains('dock-handle')")
+    ctx.close()
+
+
+def test_본문에_포커스가_있으면_Esc는_북마크를_빼고_나중에_연_패널을_닫는다(browser):
+    """⑥-2 인용된 구절을 먼저, 북마크를 나중에 열고 본문의 단추에 포커스: 북마크는 포커스가 밖에 있으면 Esc에 닫히지 않으므로(ADR-097 §9)
+    인용된 구절이 닫힌다. 프로필 편집(오른쪽)과 왼쪽 북마크에서 북마크에 포커스를 두면 북마크만 닫힌다."""
+    ctx = _ctx(browser, 1920, sides={"bookmarks": "left"})
+    page = _page(ctx)
+    _open_cite(page)
+    _open_list(page)
+    page.focus("#page-title .title-picker-btn")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(500)
+    assert _open_now(page, DRAWER) and not _open_now(page, CITE)
+    page.click("#settings-anchor .profile-btn")
+    page.click("#profile-menu .profile-menu-item:has-text('프로필 편집')")
+    page.wait_for_selector(".profile-edit-popover:not([hidden])")
+    page.wait_for_timeout(450)
+    assert _open_now(page, DRAWER)
+    page.focus("#bookmark-drawer-close")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(500)
+    assert not _open_now(page, DRAWER) and _open_now(page, ".profile-edit-popover")
+    ctx.close()
