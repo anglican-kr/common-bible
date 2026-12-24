@@ -33,6 +33,9 @@ title: "feat: 큰 화면의 설정을 프로필 단추 아래의 팝오버로"
 
 - 유닛과 `npm run typecheck` 통과
 - e2e: 설정을 쓰는 열네 파일(677개)을 먼저 돌려 오른쪽 패널을 전제한 실패 14개를 찾았다(나머지 실패 12개는 시험 사본에 `data/`를 잇지 않은 탓이라, 이은 뒤 그 12개를 다시 돌려 통과했다). 고친 뒤 실패했던 시험과 새 파일을 다시 돌려 통과했다. 리뷰를 반영한 뒤 관련 열두 파일(`test_settings_popover.py`, `test_settings.py`, `test_side_panel.py`, `test_profile_menu.py`, `test_evening_prayer.py`, `test_confirm_dialogs.py`, `test_drive_sync.py`, `test_auto_update.py`, `test_update_dialog.py`, `test_a11y_keyboard.py`, `test_a11y_axe.py`, `test_office_rite.py`) 494개 가운데 493개가 통과했다. 실패한 하나는 「진단 정보 보내기」의 창이 열린 창이 없어질 때까지 기다리게(`whenNoOverlayOpen`) 되어 있어 팝오버가 남으면 뜨지 않던 것이다. 설정 팝오버 위에서는 바로 열게 고친 뒤 진단 정보와 드라이브 확인 시험 11개가 통과했다
+- PR 뒤 `/code-review high`: 첫 회차에 important 하나(바깥 누르기가 검색 창으로 옮긴 포커스를 프로필 단추로 끌어옴)와 전부터 있던 문제 하나(ⓘ 링크로 연 뒤 화면이 다시 그려지면 닫을 때 포커스를 잃음)를 고쳤다(`close({ fromOutside: true })`, `returnFocusFallback`). 둘째 회차에 important는 없었다
+- 도킹 패널 1단계(#1138)를 합쳤다. 충돌한 `app.js`의 설정 Esc 분기는 팝오버의 것으로 두었다. 도킹의 `escClaims`는 오른쪽 패널끼리 Esc를 나누는 장치이고, 설정 팝오버는 열려 있으면 늘 맨 위의 층이다. ADR-104는 도킹 쪽의 「설정은 팝오버다」 문장을 두고 표의 겹친 줄을 하나로 줄였다. `fonts.js`의 `UI_CHARS`는 다시 만들어도 바뀌지 않았다. 합친 트리에서 유닛과 타입 검사, `test_settings_popover.py`, `test_side_panel.py`, `test_settings.py`, `test_profile_menu.py`, `test_evening_prayer.py` 254개가 통과했다
+- #1123의 「위치 다시 확인」: 큰 화면의 설정 팝오버에서 받지 못하면 알림 창이 팝오버 위에 뜨고, 「확인」 뒤에도 팝오버가 남으며 포커스가 그 단추로 돌아온다(새 e2e)
 - 그림: 프로필 메뉴와 세 안(`common-bible-newdesign/settings-popover.png`)
 
 ## 갱신한 문서

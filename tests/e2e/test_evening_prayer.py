@@ -964,6 +964,35 @@ def test_위치_다시_확인에서_받지_못하면_앞의_위치를_그대로_
         ctx.close()
 
 
+def test_큰_화면의_설정_팝오버에서_위치_다시_확인이_실패하면_알림_창이_팝오버_위에_뜬다(browser):
+    """큰 화면의 설정 팝오버(ADR-092 §3, #1131) 안에서도 「위치 다시 확인」이 받지 못하면 알림 창이 팝오버 위에 뜬다. 「확인」을 눌러도 팝오버는
+    열린 채이고, 포커스는 팝오버 안의 「위치 다시 확인」으로 돌아온다(#1118)."""
+    ctx = _place_context(browser, viewport={"width": 1280, "height": 800}, user_agent=None)
+    try:
+        page = ctx.new_page()
+        _set_place(page)
+        page.add_init_script("localStorage.setItem('bible-office-body', 'rite');")
+        _at(page, 2026, 12, 10, 12, 0)
+        page.goto(f"{BASE}/")
+        page.wait_for_selector("#settings-anchor .profile-btn")
+        page.locator("#settings-anchor .profile-btn").click()
+        page.locator("#profile-menu .profile-menu-item[href='/settings']").click()
+        panel = page.locator("#settings-panel")
+        panel.wait_for(state="visible")
+        page.evaluate(f"() => {{ {_fail_with(3)} }}")
+        refresh = panel.locator(".sunset-row").get_by_role("button", name=REFRESH)
+        refresh.click()
+        page.locator(NOTICE).wait_for(state="visible", timeout=20_000)
+        assert page.locator("#bm-confirm-body").inner_text().endswith(KEPT)
+        assert panel.is_visible()
+        page.locator("#bm-confirm-ok").click()
+        page.locator(NOTICE).wait_for(state="hidden")
+        assert panel.is_visible()
+        page.wait_for_function("() => document.activeElement === document.querySelector('#settings-panel .sunset-refresh')")
+    finally:
+        ctx.close()
+
+
 def test_받은_뒤의_체크_표시는_곧바로_다시_눌러도_다음_결과에서_2초_넘게_보인다(browser):
     """받은 뒤의 체크 표시가 보이는 동안 다시 누르면 받는 동안의 모습으로 돌아가고, 다음 결과의 체크 표시는 앞의 타이머에 잘리지 않고
     2.5초 보인다(#1118 리뷰)."""
