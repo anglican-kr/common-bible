@@ -266,11 +266,13 @@ def test_성서_목록의_성시는_성모_마리아_송가부터다(browser):
     want = [f"/cant/{n}" for n in (12, *range(1, 12), 13)]
     for viewport in ({"width": 402, "height": 874}, {"width": 1280, "height": 820}):
         ctx = browser.new_context(viewport=viewport)
-        ctx.add_init_script(CLEAR_APP_STORAGE)
-        page = ctx.new_page()
-        page.goto(f"{BASE}/liturgical")
-        page.wait_for_selector('.book-group[data-div="liturgical"] a.book-row[data-book-id="cant"]')
-        rows = page.locator('.book-group[data-div="liturgical"] a.book-row[data-book-id="cant"]')
-        assert [a.get_attribute("href") for a in rows.all()] == want, viewport
-        assert rows.first.inner_text() == "성모 마리아 송가"
-        ctx.close()
+        try:
+            ctx.add_init_script(CLEAR_APP_STORAGE)
+            page = ctx.new_page()
+            page.goto(f"{BASE}/liturgical")
+            page.wait_for_selector('.book-group[data-div="liturgical"] a.book-row[data-book-id="cant"]')
+            rows = page.locator('.book-group[data-div="liturgical"] a.book-row[data-book-id="cant"]')
+            assert [a.get_attribute("href") for a in rows.all()] == want, viewport
+            assert rows.first.inner_text() == "성모 마리아 송가"
+        finally:
+            ctx.close()
