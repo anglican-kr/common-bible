@@ -844,6 +844,15 @@ function audioKeys() {
   return _keysReading;
 }
 
+/**
+ * The audio manifest's keys if audioKeys has read them already, else null. For the bar to know before drawing that a
+ * chapter has no recording (audio-player.js `showAudioPlayer`).
+ * @returns {ReadonlySet<string> | null}
+ */
+function knownAudioKeys() {
+  return _keys;
+}
+
 /** @returns {Promise<ReadonlySet<string> | null>} never rejects */
 async function _readKeys() {
   /** @param {Response} res @returns {Promise<ReadonlySet<string> | null>} */
@@ -1167,5 +1176,5 @@ function setRate(rate) {
 }
 
 export { readingStep, spotPath, chapterOrder };
-export { mp3Path, attach, detach, element, spot, chapterName, toggle, seek, setRate, savePosition, go, audioKeys, advancing, playAsked };
+export { mp3Path, attach, detach, element, spot, chapterName, toggle, seek, setRate, savePosition, go, audioKeys, knownAudioKeys, advancing, playAsked };
 export { setSleepTimer, sleepTimerLeftSec, pausedByTimer };

@@ -23,6 +23,7 @@ import urllib.parse
 import urllib.request
 
 from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT
+from .test_audio import _KEEP_AUDIO_BAR
 
 BASE = "http://localhost:8080"
 ENGINE = "/js/app/liturgical-engine.js"
@@ -49,6 +50,8 @@ def _context(browser, mobile=False):
         opts.update(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
     ctx = browser.new_context(**opts)
     ctx.add_init_script(CLEAR_APP_STORAGE)
+    # The local server has no mp3: a 404 would take the bar away (ADR-016 D4) before the check that it goes down.
+    ctx.add_init_script(_KEEP_AUDIO_BAR)
     return ctx
 
 
@@ -191,6 +194,7 @@ def test_calendar_module_failure_shows_reload_that_recovers(browser):
     try:
         page.goto(f"{BASE}/john/3")
         page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
+        page.wait_for_selector("#audio-bar:not([hidden]) .audio-player", state="attached")
         page.route(f"**{CALENDAR}", lambda route: route.abort())
         _calendar_tab(page).click()
         page.wait_for_selector(".calendar .empty-state-title", timeout=20_000)
@@ -251,6 +255,7 @@ def test_view_that_throws_while_rendering_shows_its_failure_screen(browser):
                    lambda route: route.fulfill(status=200, content_type="text/javascript; charset=utf-8", body=broken))
         page.goto(f"{BASE}/gen/1")
         page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
+        page.wait_for_selector("#audio-bar:not([hidden]) .audio-player", state="attached")
         page.evaluate("() => window.navigate('/lectionary/2026-10-18')")
         page.wait_for_selector(".lectionary .empty-state-title", timeout=20_000)
         assert page.inner_text(".empty-state-title") == "전례독서 자료를 불러오지 못했습니다"

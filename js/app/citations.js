@@ -1290,6 +1290,27 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     attachSheetResize(handle, sheet);
   }
 
+  // ── The sheet's name (ADR-027, #1170) ──
+  // Opened from a parallel passage's ※ (parallels.js) the sheet shows a parallel passage, not a citation: its title, the
+  // name the dialog reads (aria-labelledby points at the title) and the panel handle's name say 「병행 본문」. A cite chip,
+  // the parallel refs written on it included (they are citations, ADR-022 §2), keeps 「인용된 구절」.
+  const SHEET_TITLES = { cite: "인용된 구절", parallel: "병행 본문" };
+  /** The sheet's name now: the dock registration reads it for the handle's menu and its announcements. */
+  let _sheetTitle = SHEET_TITLES.cite;
+
+  /**
+   * @param {HTMLElement} sheet
+   * @param {HTMLElement} titleEl
+   * @param {"cite" | "parallel"} kind
+   */
+  function _setSheetTitle(sheet, titleEl, kind) {
+    _sheetTitle = SHEET_TITLES[kind] ?? SHEET_TITLES.cite;
+    titleEl.textContent = _sheetTitle;
+    // The handle is made at the first open as a panel, named then (overlay.js makeDockHandle): a later open from the other
+    // kind renames it here.
+    sheet.querySelector(".dock-handle")?.setAttribute("aria-label", `${_sheetTitle} 패널 자리`);
+  }
+
   /**
    * Open the cite sheet showing the cited passage(s). Primary src first, then
    * each parallel divided by a horizontal rule (ADR-022 §6).
@@ -1298,15 +1319,16 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
    * @param {ReadonlyArray<CiteParallelRef> | null} parallels
    * @param {string | null} tradition
    * @param {HTMLElement | null} returnFocusEl
+   * @param {"cite" | "parallel"} [kind]  where it was opened from: a cite chip, or a parallel passage's ※ (ADR-027, #1170)
    */
-  async function openCiteSheet(src, parallels, tradition, returnFocusEl) {
+  async function openCiteSheet(src, parallels, tradition, returnFocusEl, kind = "cite") {
     const sheet  = /** @type {HTMLElement | null} */ (document.getElementById("cite-sheet"));
     const titleEl = /** @type {HTMLElement | null} */ (document.getElementById("cite-sheet-title"));
     const bodyEl = /** @type {HTMLElement | null} */ (document.getElementById("cite-sheet-body"));
     if (!sheet || !titleEl || !bodyEl || !_citeSheetOverlay) return;
 
     _sheetState = { src, parallels: parallels || null, tradition: tradition || null, expandedRefIndex: null, listPlace: null };
-    titleEl.textContent = "인용된 구절";
+    _setSheetTitle(sheet, titleEl, kind);
     // Reset any drag-resize from a previous open. The body stays interactive
     // while the sheet is open (only a focus trap, no scrim) so cite chips
     // visible in the unobscured portion can re-trigger openCiteSheet without
@@ -1518,7 +1540,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
         sidePanel: {
           cover: false,
           asSheet: () => !window.appHelpers.isTwoColumn(),
-          dock: { id: "citations", name: "인용된 구절", head: () => document.getElementById("cite-sheet-header") },
+          dock: { id: "citations", get name() { return _sheetTitle; }, head: () => document.getElementById("cite-sheet-header") },
         },
         initialFocus: () => document.getElementById("cite-sheet-close"),
         onOpen: () => {

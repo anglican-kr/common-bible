@@ -5,11 +5,11 @@ Tests cover the bar's teardown (AbortController) and rebuild:
   - audio bar is hidden when leaving a chapter page
   - navigating chapter-to-chapter replaces the player without JS errors
   - rapid chapter changes don't cause errors (teardown resilience)
-  - error state (404 audio) shows the 「준비 중」 notice
+  - error state (404 audio) takes the bar and the headphone button away with no notice (2026-12-24, 이슈 #1180)
 
-and the notice when the mp3 cannot load (ADR-016 D4, known-issues §26):
+and what takes the player's place when the mp3 cannot load (ADR-016 D4, known-issues §26):
   - offline, a chapter with audio that this device has not saved: 「인터넷에 연결하면 들을 수 있습니다.」
-  - offline, a chapter with no audio (Tobit 1): 「오디오 파일을 준비 중입니다.」
+  - offline, a chapter with no audio (Tobit 1): no notice, the bar goes
   - a Wi-Fi with no internet (navigator.onLine stays true): the offline notice
   - a check still waiting when the user moves on does not cover the next chapter's bar
 
@@ -55,7 +55,11 @@ BASE = "http://localhost:8080"
 DATA = Path(__file__).resolve().parents[2] / "data"
 
 OFFLINE_NOTICE = "인터넷에 연결하면 들을 수 있습니다."
-UNAVAILABLE_NOTICE = "오디오 파일을 준비 중입니다."
+UNAVAILABLE_NOTICE = "오디오 파일을 준비 중입니다."  # said to screen readers only, when the sound it stops was asked for
+# The mp3 failed for a reason other than being offline: the bar and the headphone button are gone and the player emptied
+# (ADR-016 D4). The chapter's bar is drawn with the page, so a hidden bar after the verses means it went.
+BAR_GONE = ("() => document.getElementById('audio-bar').hidden && !window.getCurrentAudio()"
+            " && !document.querySelector('#page-title .title-audio-btn')")
 
 
 # The audio bar and the player sheet are the small layout's (ADR-100 §1); the large layout's player is
@@ -64,11 +68,16 @@ PHONE = {"width": 390, "height": 844}
 
 
 def _open_chapter(browser, path: str, *, audio_404: bool = True, init_script: str = "", clock: bool = False,
-                  viewport: dict = PHONE):
+                  viewport: dict = PHONE, keep_bar: bool = True):
     """Open a chapter page. Routes audio to 404 by default to avoid network dependency. `clock` installs Playwright's
-    fake clock before the page loads (it keeps flowing until a test moves it)."""
+    fake clock before the page loads (it keeps flowing until a test moves it).
+
+    The mp3 that cannot load would take the bar away (ADR-016 D4), so the player does not hear its `error` unless
+    `keep_bar` is False: the tests of that path pass it."""
     ctx = browser.new_context(service_workers="block", viewport=viewport)
     ctx.add_init_script("localStorage.clear();")
+    if keep_bar:
+        ctx.add_init_script(_KEEP_AUDIO_BAR)
     if init_script:
         ctx.add_init_script(init_script)
     page = ctx.new_page()
@@ -131,8 +140,9 @@ def test_audio_bar_replaced_on_chapter_nav_link(browser):
 
 
 def test_rapid_chapter_changes_no_errors(browser):
-    """Rapidly switching chapters doesn't throw JS errors (teardown + init cycle)."""
-    ctx, page = _open_chapter(browser, "gen/1")
+    """Rapidly switching chapters doesn't throw JS errors (teardown + init cycle). Every mp3 404s, so each chapter's
+    check of why is cut short by the next one."""
+    ctx, page = _open_chapter(browser, "gen/1", keep_bar=False)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
 
@@ -149,7 +159,7 @@ def test_rapid_chapter_changes_no_errors(browser):
 def test_liturgical_books_show_no_audio_bar(browser):
     """전례시편과 송가는 녹음이 없어 오디오 바를 보이지 않고, mp3도 요청하지 않는다(2026-11-19, ADR-016 D4).
 
-    The 「준비 중」 notice must not appear there either. Switching the player setting on while on such a chapter
+    No notice appears there either. Switching the player setting on while on such a chapter
     (applyAudioShow) keeps the bar hidden, and a chapter with audio brings the bar back.
     """
     ctx = browser.new_context(service_workers="block")
@@ -171,21 +181,73 @@ def test_liturgical_books_show_no_audio_bar(browser):
     assert not _is_visible(page, "#audio-bar"), "turning the player on must not bring the bar to a 송가 chapter"
     assert audio_requests == [], f"no mp3 may be requested for 전례시편 or 송가: {audio_requests}"
 
+    page.evaluate(_KEEP_AUDIO_BAR)   # Genesis 1's mp3 404s too: the bar must stay for this check
     page.evaluate("() => navigate('/gen/1')")
-    page.wait_for_function("() => document.getElementById('audio-bar')?.hidden === false")
+    # The default window is the large layout, whose CSS keeps the bar out of sight (the player does its work).
+    page.wait_for_selector("#audio-bar:not([hidden]) .audio-player", state="attached")
     ctx.close()
 
 
-def test_audio_error_shows_unavailable_message(browser):
-    """When the server answers 404 for the mp3, the 「준비 중」 notice replaces the player.
+def test_mp3를_받지_못하면_안내_없이_오디오_바와_헤드폰_단추를_치운다(browser):
+    """서버가 mp3에 404로 답하면 「오디오 파일을 준비 중입니다.」 안내 없이 바와 헤드폰 단추를 치운다(2026-12-24, 이슈 #1180).
 
     The chapter has audio in the manifest and the device is online, so the check asks the server (HEAD): an answer,
     even 404, means the network works and the offline notice would be wrong. preload="metadata" requests the mp3
-    as soon as the chapter opens.
+    as soon as the chapter opens (that nothing is announced then is test_audio_continuous.py's). With the bar gone the page
+    and the tab bar's search button stand as on a chapter that never had a bar (전례시편).
     """
-    ctx, page = _open_chapter(browser, "gen/1")
+    ctx, page = _open_chapter(browser, "gen/1", keep_bar=False)
+    page.wait_for_function(BAR_GONE)
+    expect(page.locator(".audio-unavailable")).to_have_count(0)
+    place = """() => ({ pad: getComputedStyle(document.getElementById('app')).paddingBottom,
+                       search: JSON.stringify(document.getElementById('tab-search').getBoundingClientRect()) })"""
+    gone = page.evaluate(place)
 
-    expect(page.locator(".audio-unavailable")).to_have_text(UNAVAILABLE_NOTICE)
+    page.evaluate("() => navigate('/lps/23')")
+    page.wait_for_function("() => location.pathname === '/lps/23'")
+    page.wait_for_selector("article.chapter-text .verse")
+    assert page.evaluate(place) == gone, "the page and the search button stand as with no bar"
+    ctx.close()
+
+
+def test_녹음이_없는_장은_오디오_목록을_읽었으면_바를_그리지_않는다(browser):
+    """재생 모듈이 오디오 목록을 이미 읽었으면(처음 재생할 때) 목록에 없는 장(토비트 1장)은 바와 헤드폰 단추를 처음부터 그리지 않고
+    mp3도 요청하지 않는다. 그려 두고 mp3 오류를 기다리면 바가 잠깐 보였다가 사라진다(ADR-016 D4, 2026-12-24). 바에 있던 키보드
+    포커스는 본문으로 간다."""
+    ctx, page = _open_chapter(browser, "gen/1")
+    page.wait_for_function("() => window.getCurrentAudio() !== null")
+    page.evaluate("() => window.getCurrentAudio().dispatchEvent(new Event('play'))")   # the first play reads the list
+    page.wait_for_timeout(500)
+    requests = []
+    page.on("request", lambda r: requests.append(r.url) if "/data/audio/tob-" in r.url else None)
+    page.evaluate("""() => {
+      window.__barShown = false;
+      const bar = document.getElementById('audio-bar');
+      new MutationObserver(() => { if (!bar.hidden && location.pathname === '/tob/1') window.__barShown = true; })
+        .observe(bar, { attributes: true, childList: true });
+    }""")
+    page.locator("#audio-bar .audio-play-btn").focus()
+    page.evaluate("() => navigate('/tob/1')")
+    page.wait_for_function("() => location.pathname === '/tob/1'")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.wait_for_function(BAR_GONE)
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => window.__barShown") is False, "the bar must not show on a chapter with no recording"
+    assert requests == [], requests
+    assert page.evaluate("() => document.activeElement.matches('main#app')")
+    ctx.close()
+
+
+def test_전례시편으로_옮기면_바에_있던_포커스는_본문으로_간다(browser):
+    """전례시편에는 바가 없다(ADR-016 D4). 바의 재생 단추에 포커스를 둔 채 옮겨도 포커스가 페이지 처음으로 가지 않는다(WCAG 2.4.3)."""
+    ctx, page = _open_chapter(browser, "gen/1")
+    page.locator("#audio-bar .audio-play-btn").focus()
+    page.evaluate("() => navigate('/lps/23')")
+    page.wait_for_function("() => location.pathname === '/lps/23'")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.wait_for_function("() => document.getElementById('audio-bar').hidden")
+    assert page.evaluate("() => document.activeElement.matches('main#app')"), \
+        page.evaluate("() => document.activeElement.outerHTML.slice(0, 120)")
     ctx.close()
 
 
@@ -195,19 +257,20 @@ def test_error_state_then_chapter_change_no_errors(browser):
         "localStorage.setItem('bible-audio-pos', "
         "JSON.stringify({bookId:'gen', chapter:1, time:10}));"
     )
-    ctx, page = _open_chapter(browser, "gen/1", init_script=init)
+    ctx, page = _open_chapter(browser, "gen/1", init_script=init, keep_bar=False)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.wait_for_timeout(800)
+    page.wait_for_function(BAR_GONE)
 
-    page.locator(".audio-unavailable").wait_for(state="visible")
-
-    # Navigate to another chapter — teardown must work even from error state
+    # Navigate to another chapter — teardown must work even from error state. 2장's mp3 404s too: from here the player
+    # does not hear its error, so the bar the new chapter draws stays.
+    page.evaluate(_KEEP_AUDIO_BAR)
     page.evaluate("() => navigate('/gen/2')")
     page.wait_for_selector("article.chapter-text .verse")
     page.wait_for_timeout(300)
 
     assert _is_visible(page, "#audio-bar"), "#audio-bar must be visible after recovery nav"
+    expect(page.locator("#audio-bar .audio-player")).to_have_count(1)
     assert not errors, f"JS errors after navigating from error state: {errors}"
     ctx.close()
 
@@ -256,13 +319,14 @@ def test_offline_chapter_with_audio_says_connect(browser):
     ctx.close()
 
 
-def test_offline_chapter_without_audio_says_preparing(browser):
-    """오프라인이어도 오디오가 없는 장(토비트 1장)은 「오디오 파일을 준비 중입니다.」"""
+def test_offline_chapter_without_audio_hides_the_bar(browser):
+    """오프라인이어도 오디오가 없는 장(토비트 1장)은 안내 없이 바를 숨긴다(2026-12-24, 이슈 #1180)."""
     ctx, page = _open_home_with_saved_manifest(browser)
     ctx.set_offline(True)
     _go_to_chapter(page, "tob/1")
 
-    expect(page.locator(".audio-unavailable")).to_have_text(UNAVAILABLE_NOTICE)
+    page.wait_for_function(BAR_GONE)
+    expect(page.locator(".audio-unavailable")).to_have_count(0)
     ctx.close()
 
 
@@ -284,11 +348,11 @@ def test_no_internet_wifi_says_connect(browser):
 
 
 def test_late_notice_does_not_cover_next_chapter(browser):
-    """앞 장의 확인을 기다리는 동안 다른 장으로 옮기면, 앞 장의 안내가 새 장의 오디오 바를 덮지 않는다.
+    """앞 장의 확인을 기다리는 동안 다른 장으로 옮기면, 앞 장의 안내가 새 장에 나오지 않는다.
 
     Genesis 1's check waits on the server probe (HEAD, held unanswered) when the user opens Tobit 1. Leaving cancels
     the probe, so Genesis 1's check ends right after the move; unless it sees its player's signal aborted, it puts the
-    offline notice over Tobit 1's bar.
+    offline notice where Tobit 1 has taken its bar away (no recording, 2026-12-24).
     """
     ctx = browser.new_context(service_workers="block")
     ctx.add_init_script(CLEAR_APP_STORAGE)
@@ -312,10 +376,10 @@ def test_late_notice_does_not_cover_next_chapter(browser):
 
     page.evaluate("() => navigate('/tob/1')")
     page.wait_for_function("() => location.pathname === '/tob/1'")
-    expect(page.locator(".audio-unavailable")).to_have_text(UNAVAILABLE_NOTICE)
+    page.wait_for_function(BAR_GONE)
     page.wait_for_timeout(500)
-    expect(page.locator(".audio-unavailable")).to_have_text(UNAVAILABLE_NOTICE)
-    assert page.locator(".audio-unavailable").count() == 1
+    expect(page.locator(".audio-unavailable")).to_have_count(0)
+    assert page.evaluate("() => document.getElementById('audio-bar').hidden")
     ctx.close()
 
 

@@ -13,11 +13,13 @@ Covers:
   - 폭 320px와 글자 크기 24에서 일곱 칸이 한 줄에 들어간다
   - 데스크톱 1280px은 히어로 오른쪽 아래의 상자(폭 320px, 기도 단추와 아래 끝을 맞춤), 세로로 든 태블릿(820×1180)은 단추 아래
   - 다크 테마와 다섯 절기에서 요일 글자와 날짜 숫자의 대비가 4.5:1 이상이다
+  - 기도 단추와 줄 사이의 가는 선은 양 끝 30%에서 투명해지고 가운데는 히어로 글자 색 20%다(이슈 #1172)
   - 홈을 보는 동안 다른 탭이 기록을 저장하면 1분 틱 뒤에 점이 생긴다. 동기화로 받은 기록도 홈을 다시 그린다
 """
 
 import datetime
 import json
+import re
 
 import pytest
 
@@ -256,6 +258,39 @@ def test_세로로_든_태블릿은_기도_단추_아래다(browser):
             rule: getComputedStyle(document.querySelector('.home-week-rule')).display };
         }""")
         assert m == {"below": True, "full": True, "rule": "block"}, m
+    finally:
+        ctx.close()
+
+
+def _color(c):
+    """계산된 색을 (r, g, b, 불투명도)로 읽는다. Chromium은 color-mix를 `color(srgb r g b / a)`로, 그 밖은 `rgb()`나 `rgba()`로 적는다."""
+    nums = [float(v) for v in re.findall(r"[\d.]+", c)]
+    if c.startswith("color("):
+        return (*[round(v * 255) for v in nums[:3]], nums[3] if len(nums) > 3 else 1.0)
+    return (*[round(v) for v in nums[:3]], nums[3] if len(nums) > 3 else 1.0)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_기도_단추_아래의_선은_양_끝이_투명해진다(browser, theme):
+    """양 끝 30%는 투명에서 가운데의 짙기까지 옅어지고, 가운데 40%는 히어로 글자 색 20%다(이슈 #1172, 설계 §9 「자리」)."""
+    ctx = _context(browser, script=_seed({}) + ("localStorage.setItem('bible-theme', 'dark');" if theme == "dark" else ""))
+    try:
+        page = ctx.new_page()
+        _open(page)
+        m = page.evaluate("""() => {
+          const rule = document.querySelector('.home-week-rule'), cs = getComputedStyle(rule);
+          const probe = document.createElement('span'); probe.style.color = getComputedStyle(document.querySelector('.home-hero')).color;
+          rule.append(probe); const text = getComputedStyle(probe).color; probe.remove();
+          return { image: cs.backgroundImage, color: cs.backgroundColor, text, height: rule.getBoundingClientRect().height };
+        }""")
+        stops = re.fullmatch(r"linear-gradient\(to right, (\w+\([^)]*\)), (\w+\([^)]*\)) 30%, (\w+\([^)]*\)) 70%, (\w+\([^)]*\))\)", m["image"])
+        assert stops, m
+        start, mid, mid2, end = (_color(c) for c in stops.groups())
+        assert start[3] == 0 and end[3] == 0, m
+        assert mid == mid2, m
+        # 가운데의 색은 히어로의 글자 색(rgb)에 불투명도 20%다
+        assert mid[:3] == _color(m["text"])[:3] and abs(mid[3] - 0.2) < 0.005, m
+        assert m["color"] == "rgba(0, 0, 0, 0)" and m["height"] == 1, m
     finally:
         ctx.close()
 

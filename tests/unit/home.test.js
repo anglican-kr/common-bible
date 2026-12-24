@@ -54,13 +54,17 @@ test("homeDateLabel: 「12월 23일 수요일」", () => {
 });
 
 test("greetingOf: 세례명, 없으면 앱 안의 이름, 둘 다 없으면 앱의 이름(ADR-094 §7)", () => {
-  assert.equal(F.greetingOf("요한", "Via Media", "홍길동"), "요한님에게 평화를", "세례명이 앞선다");
-  assert.equal(F.greetingOf("", "Via Media", "홍길동"), "홍길동님에게 평화를");
+  assert.equal(F.greetingOf("요한", "Via Media", "홍길동"), "주님께서 요한님과 함께", "세례명이 앞선다");
+  assert.equal(F.greetingOf("", "Via Media", "홍길동"), "주님께서 홍길동님과 함께");
   assert.equal(F.greetingOf("", "Via Media", ""), "Via Media");
+  assert.equal(F.greetingOf("  ", "Via Media", " "), "Via Media", "공백만 있으면 이름이 없다");
 });
 
-test("greetingOf: 이름이 있으면 「○○님에게 평화를」이고 문장 부호가 없다. 없으면 앱의 이름(ADR-090 §5)", () => {
-  assert.equal(F.greetingOf("요한", "Via Media"), "요한님에게 평화를");
+test("greetingOf: 이름이 있으면 「주님께서 ○○님과 함께」이고 문장 부호가 없다. 없으면 앱의 이름(ADR-090 §5)", () => {
+  // 조사를 고르지 않는다: 받침이 없는 이름, 한글이 아닌 이름도 「님과」를 붙여 쓴다(사용자 결정 2026-12-24)
+  assert.equal(F.greetingOf("마리아", "Via Media"), "주님께서 마리아님과 함께");
+  assert.equal(F.greetingOf("Maria", "Via Media"), "주님께서 Maria님과 함께");
+  assert.equal(F.greetingOf(" 요한 ", "Via Media"), "주님께서 요한님과 함께", "앞뒤 공백은 지운다");
   assert.equal(F.greetingOf("", "Via Media"), "Via Media");
 });
 

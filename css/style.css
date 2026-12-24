@@ -477,8 +477,8 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   html.vv-shifted #audio-bar { translate: 0 var(--vv-bottom-shift); }
 }
 /* The large layout's player (ADR-100): in its first place it stands from the bottom, like the bars; at the top, moved
-   anywhere (`top` from the layout viewport) or docked under the top bar it moves with the top bar. The notice of an mp3
-   that cannot load stands in the first place. */
+   anywhere (`top` from the layout viewport) or docked under the top bar it moves with the top bar. The offline notice of
+   an mp3 that cannot load stands in the first place. */
 @media (min-width: 700px) and (min-height: 600px) {
   html.vv-shifted #audio-bar { translate: -50% var(--vv-bottom-shift); }
   html.vv-shifted #audio-sheet[data-place="float"]:not([data-at]) { translate: -50% var(--vv-bottom-shift); }
@@ -5903,6 +5903,8 @@ html.home-view #app-header { background: var(--home-top); }
   width: 1.5rem;
   height: 1.5rem;
 }
+/* 비둘기가 있을 때 인사말이 한 줄에 들어가지 않으면 숨긴다(ADR-090 §5). 판정은 home.js의 fitDove가 한다 */
+.home-greeting--no-dove .home-dove { display: none; }
 .home-dove g {
   fill: none;
   stroke: currentColor;
@@ -5918,6 +5920,9 @@ html.home-view #app-header { background: var(--home-top); }
   font-size: var(--font-lg);
   font-weight: 700;
   line-height: 1.3;
+  /* 글자가 크거나 이름이 길어 두 줄이 되면 두 줄의 길이를 고르게 나눈다(「주님께서 / 바르톨로메오님과 함께」, 「함께」만 홀로 남지 않게, 이슈 #1175).
+     낱말 가운데서 끊지 않는 것은 .home의 keep-all이다. 지원하지 않는 브라우저는 앞줄을 채우고 넘친 낱말만 다음 줄로 보낸다 */
+  text-wrap: balance;
 }
 /* The circle sits on the row's right edge; the 44px button around it reaches past by the difference. */
 .home-greeting .profile-btn {
@@ -6006,10 +6011,12 @@ html.home-view #app-header { background: var(--home-top); }
    낮기도와 밤기도의 별표(8px)를 칸의 가운데에 모은다. 점과 별표가 없는 날도 두 줄의 높이는 비워 둔다. 오늘은 요일 글자 위 10px에
    비둘기(14px)다. 글자, 숫자, 비둘기, 별표는 처음 글자 크기 18px에서 그림의 크기이고 글자 크기를 따른다(--wk: 18px에서 1px). 색은 모두
    히어로의 글자 색이고 흐리게 하지 않는다. 다크 테마에서 흐린 글자는 부활의 끝 색 위에서 4.5:1에 못 미쳐(설계 §9 「대비」) 오늘은 굵기로만
-   구별하고, 지난 날과 오는 날의 숫자도 같은 짙기다. */
+   구별하고, 지난 날과 오는 날의 숫자도 같은 짙기다.
+   기도 단추와 줄 사이의 가는 선은 양 끝 30%에서 투명해진다(이슈 #1172). 끝이 사라진 만큼 옅어 보여 가운데는 글자 색 20%다(끝까지 같은 짙기였을 때는 14%). */
 .home-week-rule {
+  --week-rule: color-mix(in srgb, var(--hero-text) 20%, transparent);
   height: 1px;
-  background: color-mix(in srgb, var(--hero-text) 14%, transparent);
+  background: linear-gradient(to right, transparent, var(--week-rule) 30%, var(--week-rule) 70%, transparent);
 }
 .home-week {
   --wk: calc(1rem / 18);
@@ -6295,7 +6302,10 @@ html.home-view #app-header { background: var(--home-top); }
 /* A started book's reading line (ADR-099 §5, 사용자 결정 2026-12-24: 이어진 선, 수묵의 농담). The row keeps its 1px line;
    the ink (views.js bookGaugeImage: dark over the chapters read, fading at both ends) sits on it, its bottom on the line's
    bottom and its top --book-gauge-rise above. The vertical mask keeps the bottom 1px solid (a clean bottom edge, like
-   the line's) and fades the rise to nothing, so the top edge is soft. One element and one background per book. */
+   the line's) and fades the rise to nothing, so the top edge is soft. One element and one background per book.
+   A run that reaches the row's end has no room to fade (chapter 1, or the last chapter), so its end was cut square: the
+   top corners are rounded with an ellipse --book-gauge-end-round wide and the rise high (사용자 결정 2026-12-24, 이슈 #1177),
+   so only the rise eases down to the end and the bottom 1px stays square with the line. Inner run ends already fade. */
 .book-row.has-progress {
   position: relative;
   isolation: isolate;
@@ -6303,6 +6313,7 @@ html.home-view #app-header { background: var(--home-top); }
 .book-row-gauge {
   --book-gauge-read: var(--text);
   --book-gauge-rise: 2px;
+  --book-gauge-end-round: 4%;   /* of the row, half the inner fade (BOOK_GAUGE_FADE) */
   position: absolute;
   inset-inline: 0;
   bottom: -1px;
@@ -6310,15 +6321,18 @@ html.home-view #app-header { background: var(--home-top); }
   z-index: -1;   /* under the keyboard focus ring (outline-offset: -2px), above the row's own background and line */
   pointer-events: none;
   background-image: var(--book-gauge-ink);
+  border-start-start-radius: var(--book-gauge-end-round) var(--book-gauge-rise);
+  border-start-end-radius: var(--book-gauge-end-round) var(--book-gauge-rise);
   -webkit-mask-image: linear-gradient(to top, #000 1px, transparent);
   mask-image: linear-gradient(to top, #000 1px, transparent);
 }
-/* High contrast: the read runs as a solid 3px line with hard ends over the row's 1px line, no fades, so read and unread
-   differ in thickness and not only in colour. */
+/* High contrast: the read runs as a solid 3px line with hard square ends over the row's 1px line, no fades, so read
+   and unread differ in thickness and not only in colour. */
 @media (forced-colors: active) {
   .book-row-gauge {
     --book-gauge-read: CanvasText;
     background-image: var(--book-gauge-hard);
+    border-radius: 0;
     forced-color-adjust: none;
     -webkit-mask-image: none;
     mask-image: none;
@@ -8218,8 +8232,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   font-weight: 600;
 }
 
-/* Unavailable message — sized to match .audio-player so the sticky bar
-   keeps the same footprint whether audio is available or not. */
+/* The offline notice of an mp3 that cannot load (ADR-016 D4) — sized to match .audio-player so the bar keeps the same
+   footprint when the notice replaces the player. */
 .audio-unavailable {
   display: flex;
   align-items: center;
@@ -11808,8 +11822,8 @@ a.title-step:focus-visible { background: var(--bg-card); }
     pointer-events: none;
   }
 
-  /* No bar on the large layout: the player does its work. Only the notice of an mp3 that cannot load shows, floating in
-     the player's first place (ADR-100 §2). */
+  /* No bar on the large layout: the player does its work. Only the offline notice of an mp3 that cannot load shows,
+     floating in the player's first place (ADR-100 §2); any other reason hides the bar (ADR-016 D4). */
   #audio-bar:not(:has(.audio-unavailable)) { display: none; }
   #audio-bar:has(.audio-unavailable) {
     position: fixed;

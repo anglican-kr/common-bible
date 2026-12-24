@@ -200,7 +200,8 @@ export type ReadingLogEntry = [t: number, bookId: string, chapter: number, d: nu
 
 // Reading progress in the sync document (설계 reading-progress §2). counts[device][bookId][i] is how many times chapter
 // i+1 was read on that device; partial[bookId][chapter] a stopped read; cheered how many whole-Bible reads were celebrated;
-// log one entry per counted read, with its time and duration; offices the days a lectionary office was read on its day.
+// log one entry per counted read, with its time and duration; offices the days a lectionary office was read on its day;
+// rounds the picture and finish time of each read-through round.
 export type ReadingRecord = {
   counts?: Record<string, Record<string, number[]>>;
   partial?: Record<string, Record<string, ReadingPartial>>;
@@ -212,8 +213,16 @@ export type ReadingRecord = {
   // order: e 감사성찬례, m 아침기도, d 낮기도, v 저녁기도, c 밤기도 (ADR-103, 설계 office-days-week-line §4). Letters a later
   // build adds are kept.
   offices?: Record<string, string>;
+  // rounds["2"] = one read-through round (ADR-102 §4, 설계 reading-grid §5), keyed by its number from 1
+  rounds?: Record<string, ReadingRound>;
   [key: string]: unknown;
 };
+
+// One read-through round (ADR-102 §4, 설계 reading-grid §5): p the picture id (16 lowercase hex digits) and t the time
+// it was picked (UTC seconds) — a picture record only with both in form —, c 1 when picked signed in to Google, done the
+// time the round was finished (UTC seconds). A round finished with no picture holds done alone; a round finished before
+// ADR-102 has no entry. Fields a later build adds stay with the picture record kept.
+export type ReadingRound = { p?: string; t?: number; c?: 1; done?: number; [key: string]: unknown };
 
 // What a write to localStorage came to: "saved"; "full" when the browser refused it for its storage quota
 // (QuotaExceededError); "failed" for any other refusal. Bookmark saves and the sync's merge result report it
@@ -2226,6 +2235,8 @@ export interface AppCitations {
     parallels: ReadonlyArray<CiteParallelRef> | null,
     tradition: string | null,
     returnFocusEl: HTMLElement | null,
+    // 연 곳: 인용 칩("cite", 기본)이면 제목 「인용된 구절」, 병행 본문 ※("parallel")이면 「병행 본문」(ADR-027, #1170)
+    kind?: "cite" | "parallel",
   ) => Promise<void>;
   closeCiteSheet: () => void;
   initCiteSheet: () => void;
