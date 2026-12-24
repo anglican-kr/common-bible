@@ -1551,7 +1551,7 @@ function buildAnswer(result, screen) {
   if (result.bookOnly) {
     const { bookId, bookNameKo } = result.bookOnly;
     const first = firstListedChapter(bookId);
-    // 송가는 첫 송가의 이름이다(「모세송가」, ADR-046 §4)
+    // 송가는 목록에 보이는 차례의 첫 송가 이름이다(「성모 마리아 송가」, ADR-046 §4, ADR-047 §6)
     const title = first.title || result.bookOnly.title || `${bookNameKo} 1${chUnit(bookId)}`;
     const wrap = el("div", { className: "search-answer" });
     const list = el("ul", { className: "search-results", role: "list" });
@@ -2653,7 +2653,8 @@ function goDayText(date, today) {
 
 /**
  * Where a book's 「바로 가기」 line goes: where its card in the book list goes (`bookListHref`, ADR-069 §4), and what the
- * line's end says — 「1장」 for a book with no record, else 「읽던 곳 3장」.
+ * line's end says — 「1장」 for a book with no record, else 「읽던 곳 3장」. A book with no record opens the first chapter its
+ * list shows, and the canticles' line ends with that canticle's name (성모 마리아 송가, ADR-047 §6), as the book shortcut card does.
  * @param {(reading: any, book: BookEntry, lastRead: any) => string} bookListHref  reading-progress.js
  * @param {BookEntry} book @param {any} reading @param {any} lastRead
  * @returns {{ href: string, end: string }}
@@ -2661,7 +2662,10 @@ function goDayText(date, today) {
 function bookGoOf(bookListHref, book, reading, lastRead) {
   const href = bookListHref(reading, book, lastRead);
   const unit = chUnit(book.id);
-  if (href === `/${book.id}/1`) return { href, end: `1${unit}` };
+  if (href === `/${book.id}/1`) {
+    const chapter = chapterOrder(book)[0] ?? 1;
+    return { href: `/${book.id}/${chapter}`, end: chapterTitle(book, chapter) ?? `${chapter}${unit}` };
+  }
   const chapter = /^\/[^/]+\/([^/?]+)/.exec(href)?.[1] || "1";
   return { href, end: chapter === "prologue" ? "읽던 곳 머리말" : `읽던 곳 ${chapter}${unit}` };
 }

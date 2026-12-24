@@ -2733,6 +2733,16 @@ def test_go_lines_for_a_book_name_are_the_books_it_names(mobile_context):
     page.wait_for_function("() => new URLSearchParams(location.search).get('q') === '요한'", timeout=10_000)
 
 
+
+def test_go_line_for_the_canticles_opens_the_first_listed_canticle(mobile_context):
+    """「성무일과」를 치면 「성무일과 송가」 책 줄은 책 바로가기 카드와 같이 목록에 보이는 차례의 첫 송가(성모 마리아 송가)로 가고,
+    줄 끝에 그 송가의 이름을 적는다(ADR-047 §6)."""
+    page = mobile_context.new_page()
+    _type_in_page(page, "성무일과")
+    page.wait_for_selector("#search-inpage-panel a.search-go-row", timeout=20_000)
+    lines = [l for l in _go_lines(page, "#search-inpage-panel") if l["label"] == "성무일과 송가"]
+    assert lines == [{"label": "성무일과 송가", "end": "성모 마리아 송가", "href": "/cant/12"}], lines
+
 def test_go_line_for_a_chapter_opens_it_without_the_results(mobile_context):
     """「창세 12」는 「창세기 12장」 줄이고, 누르면 결과 화면을 거치지 않고 그 장을 연다(ADR-091 §5)."""
     page = mobile_context.new_page()
