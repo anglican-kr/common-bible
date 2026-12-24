@@ -5973,11 +5973,12 @@ html.home-view #app-header { background: var(--home-top); }
 }
 [data-theme="dark"] .home-prayer:focus-visible { outline: 2px solid var(--hero-text); outline-offset: 2px; }
 
-/* 이번 주 줄(ADR-103 §5, 설계 docs/design/office-days-week-line.md §9). 일곱 칸이 폭을 똑같이 나누고, 요일 글자 아래에 그날 읽은 기도의 점
-   (지름 6px, 사이 3px, 감사성찬례, 아침기도, 저녁기도의 차례), 그 아래 5px에 낮기도와 밤기도의 별표(8px)를 칸의 가운데에 모은다. 점과 별표가
-   없는 날도 두 줄의 높이는 비워 둔다. 오늘은 요일 글자 위 10px에 비둘기(14px)다. 글자, 비둘기, 별표는 처음 글자 크기 18px에서 그림의
-   크기이고 글자 크기를 따른다(--wk: 18px에서 1px). 색은 모두 히어로의 글자 색이고 흐리게 하지 않는다. 다크 테마에서 흐린 글자는 부활의
-   끝 색 위에서 4.5:1에 못 미쳐(설계 §9 「대비」) 오늘은 굵기로만 구별한다. */
+/* 이번 주 줄(ADR-103 §5, 설계 docs/design/office-days-week-line.md §9). 일곱 칸이 폭을 똑같이 나누고, 요일 글자(11px) 바로 아래에 그날의
+   날짜 숫자(15px, 이슈 #1157), 그 아래 5px에 그날 읽은 기도의 점(지름 6px, 사이 3px, 감사성찬례, 아침기도, 저녁기도의 차례), 그 아래 5px에
+   낮기도와 밤기도의 별표(8px)를 칸의 가운데에 모은다. 점과 별표가 없는 날도 두 줄의 높이는 비워 둔다. 오늘은 요일 글자 위 10px에
+   비둘기(14px)다. 글자, 숫자, 비둘기, 별표는 처음 글자 크기 18px에서 그림의 크기이고 글자 크기를 따른다(--wk: 18px에서 1px). 색은 모두
+   히어로의 글자 색이고 흐리게 하지 않는다. 다크 테마에서 흐린 글자는 부활의 끝 색 위에서 4.5:1에 못 미쳐(설계 §9 「대비」) 오늘은 굵기로만
+   구별하고, 지난 날과 오는 날의 숫자도 같은 짙기다. */
 .home-week-rule {
   height: 1px;
   background: color-mix(in srgb, var(--hero-text) 14%, transparent);
@@ -5997,11 +5998,19 @@ html.home-view #app-header { background: var(--home-top); }
 .home-week-letter {
   position: relative;
   height: calc(26 * var(--wk));
-  font-size: calc(12 * var(--wk));
+  font-size: calc(11 * var(--wk));
   font-weight: 500;
   line-height: calc(26 * var(--wk));
 }
-.home-week-day--today .home-week-letter { font-weight: 700; }
+.home-week-num {
+  height: calc(18 * var(--wk));
+  font-size: calc(15 * var(--wk));
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: calc(18 * var(--wk));
+}
+.home-week-day--today .home-week-letter,
+.home-week-day--today .home-week-num { font-weight: 700; }
 .home-week-dove {
   position: absolute;
   left: 50%;
@@ -6015,7 +6024,7 @@ html.home-view #app-header { background: var(--home-top); }
   display: flex;
   gap: 3px;
   height: 6px;
-  margin-top: 6px;
+  margin-top: 5px;
 }
 .home-week-dot {
   width: 6px;

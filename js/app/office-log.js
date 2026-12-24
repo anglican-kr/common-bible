@@ -14,9 +14,9 @@
 /** @typedef {"eucharist" | "morning" | "evening"} DotOffice */
 /** @typedef {"midday" | "compline"} BonusOffice */
 /**
- * One day of the week line (설계 §8): its date, weekday letter, whether it is today, the offices shown as dots (in
- * DOT_OFFICES' order) and those shown as the bonus mark (in BONUS_OFFICES' order).
- * @typedef {{ date: string, weekday: string, today: boolean, dots: DotOffice[], bonus: BonusOffice[] }} WeekDay
+ * One day of the week line (설계 §8): its date, weekday letter, day of the month (1-31), whether it is today, the offices
+ * shown as dots (in DOT_OFFICES' order) and those shown as the bonus mark (in BONUS_OFFICES' order).
+ * @typedef {{ date: string, weekday: string, day: number, today: boolean, dots: DotOffice[], bonus: BonusOffice[] }} WeekDay
  */
 
 // ── BEGIN OFFICE_LOG ──
@@ -131,6 +131,7 @@ function weekDays(reading, today) {
     return {
       date,
       weekday: WEEKDAY_LETTERS[i],
+      day: Number(date.slice(8)),
       today: date === today,
       dots: DOT_OFFICES.filter((tab) => on.includes(tab)),
       bonus: BONUS_OFFICES.filter((tab) => on.includes(tab)),
@@ -145,13 +146,21 @@ function _joinNames(names) {
 }
 
 /**
- * 이번 주 줄의 접근성 이름(설계 §9 「접근성」). 기록이 있는 날을 차례로 「요일 기도」로 잇고, 덤 표시의 기도는 「덤으로」를 붙여 뒤에 둔다.
- * 오늘이면 요일 뒤에 「(오늘)」. 기록이 있지만 오늘은 없으면 끝에 「, 오늘은 X요일」, 기록이 없으면 「이번 주 기록 없음, 오늘은 X요일」.
+ * 이번 주 줄의 접근성 이름(설계 §9 「접근성」). 기록이 있는 날을 차례로 「날짜 요일 기도」로 잇고, 덤 표시의 기도는 「덤으로」를 붙여 뒤에
+ * 둔다. 날짜는 화면의 날짜 숫자와 같은 날이고(이슈 #1157), 처음 말하는 날짜와 앞에서 말한 날짜와 달이 다른 날짜에만 달을 붙인다(「12월 20일」,
+ * 「22일」, 「1월 1일」). 오늘이면 요일 뒤에 「(오늘)」. 기록이 있지만 오늘은 없으면 끝에 「, 오늘은 D일 X요일」, 기록이 없으면
+ * 「이번 주 기록 없음, 오늘은 M월 D일 X요일」.
  * @param {WeekDay[]} days @returns {string}
  */
 function weekLabel(days) {
-  const todayDay = days.find((d) => d.today);
-  const todayName = todayDay ? `오늘은 ${todayDay.weekday}요일` : "";
+  let saidMonth = 0;
+  /** @param {WeekDay} d @returns {string} */
+  const dayName = (d) => {
+    const month = Number(d.date.slice(5, 7));
+    const name = `${month === saidMonth ? "" : `${month}월 `}${d.day}일 ${d.weekday}요일`;
+    saidMonth = month;
+    return name;
+  };
   /** @type {string[]} */
   const parts = [];
   for (const day of days) {
@@ -160,11 +169,14 @@ function weekLabel(days) {
     const said = [];
     if (day.dots.length) said.push(_joinNames(day.dots.map((tab) => OFFICE_NAMES[tab])));
     if (day.bonus.length) said.push("덤으로 " + _joinNames(day.bonus.map((tab) => OFFICE_NAMES[tab])));
-    parts.push(`${day.weekday}요일${day.today ? "(오늘)" : ""} ${said.join(", ")}`);
+    parts.push(`${dayName(day)}${day.today ? "(오늘)" : ""} ${said.join(", ")}`);
   }
+  const todayDay = days.find((d) => d.today);
+  const hasToday = !!todayDay && (todayDay.dots.length > 0 || todayDay.bonus.length > 0);
+  // The tail comes after the parts so that its month follows the same rule (said only when it differs from the last date)
+  const todayName = todayDay && !hasToday ? `오늘은 ${dayName(todayDay)}` : "";
   if (!parts.length) return todayName ? `이번 주 기록 없음, ${todayName}` : "이번 주 기록 없음";
-  const hasToday = days.some((d) => d.today && (d.dots.length || d.bonus.length));
-  return `이번 주 기록: ${parts.join(", ")}${!hasToday && todayName ? `, ${todayName}` : ""}`;
+  return `이번 주 기록: ${parts.join(", ")}${todayName ? `, ${todayName}` : ""}`;
 }
 
 /**

@@ -263,8 +263,8 @@ function buildBonusMark(office) {
 }
 
 /**
- * 이번 주 줄(ADR-103 §5, 설계 §9). 일요일부터 토요일까지 요일 글자, 기록이 있는 날에만 점(감사성찬례, 아침기도, 저녁기도)과 그 아래 덤 표시(낮기도,
- * 밤기도), 오늘은 요일 글자 위의 비둘기다. 줄 전체가 하나의 이름으로 읽히는 그림이다(`role="img"`). 통계 화면이 생기기 전이라 누르는 것이 아니다.
+ * 이번 주 줄(ADR-103 §5, 설계 §9). 일요일부터 토요일까지 요일 글자와 그 아래 날짜 숫자(이슈 #1157), 기록이 있는 날에만 점(감사성찬례, 아침기도,
+ * 저녁기도)과 그 아래 덤 표시(낮기도, 밤기도), 오늘은 요일 글자 위의 비둘기다. 줄 전체가 하나의 이름으로 읽히는 그림이다(`role="img"`). 통계 화면이 생기기 전이라 누르는 것이 아니다.
  * @param {import("../types.js").ReadingRecord} reading @param {string} today "YYYY-MM-DD"
  * @returns {HTMLElement}
  */
@@ -279,11 +279,12 @@ function buildWeekLine(reading, today) {
       cell.classList.add("home-week-day--today");
       letter.appendChild(buildTodayDove());
     }
+    const num = el("span", { className: "home-week-num" }, String(day.day));
     const dots = el("span", { className: "home-week-dots" });
     for (const office of day.dots) dots.appendChild(el("span", { className: "home-week-dot", "data-office": office }));
     const bonus = el("span", { className: "home-week-bonus" });
     for (const office of day.bonus) bonus.appendChild(buildBonusMark(office));
-    cell.append(letter, dots, bonus);
+    cell.append(letter, num, dots, bonus);
     line.appendChild(cell);
   }
   return line;
