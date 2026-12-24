@@ -784,14 +784,21 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   const SUNSET_LABEL = "해 질 때 저녁기도";
   const SUNSET_INFO = "켜면 이 기기의 위치로 그날 해 지는 시각을 계산해, 그때부터 저녁기도를 먼저 보여줍니다. 성 토요일에는 그때부터 부활밤을 먼저 보여줍니다. 위치는 이 기기에만 저장합니다.";
   const SUNSET_ASKING = "위치를 확인하는 중…";
-  // 받지 못한 까닭마다의 글(사용자 결정 2026-12-24, #1088). 거부는 기기의 설정에서 허용해야 다시 켤 수 있다
-  const SUNSET_DENIED = "위치가 허용되지 않아 오후 5시부터 엽니다. 기기의 설정에서 위치를 허용해 주세요.";
-  const SUNSET_UNAVAILABLE = "위치를 확인하지 못해 오후 5시부터 엽니다. 잠시 뒤 다시 켜 주세요.";
-  const SUNSET_UNSUPPORTED = "이 기기에서는 위치를 받을 수 없어 오후 5시부터 엽니다.";
+  // 받지 못한 까닭마다의 글(사용자 결정 2026-12-24, #1088). 이름 옆의 다른 글(「오후 5시부터. 시간대가 바뀌었습니다」)처럼 끝에 마침표를
+  // 두지 않는다. 거부는 허용하는 곳이 운영체제마다 달라 고른다: 아이폰은 기기의 설정(위치 서비스, 브라우저의 위치 접근), Android와 PC는
+  // 권한 창에서 막으면 브라우저의 사이트 권한이다
+  /** @type {Record<"ios" | "android" | "desktop", string>} */
+  const SUNSET_DENIED = {
+    ios: "위치가 허용되지 않아 오후 5시부터 엽니다. 기기의 설정에서 위치를 허용해 주세요",
+    android: "위치가 허용되지 않아 오후 5시부터 엽니다. 브라우저의 설정에서 이 사이트의 위치를 허용해 주세요",
+    desktop: "위치가 허용되지 않아 오후 5시부터 엽니다. 브라우저의 설정에서 이 사이트의 위치를 허용해 주세요",
+  };
+  const SUNSET_UNAVAILABLE = "위치를 확인하지 못해 오후 5시부터 엽니다. 잠시 뒤 다시 켜 주세요";
+  const SUNSET_UNSUPPORTED = "이 기기에서는 위치를 받을 수 없어 오후 5시부터 엽니다";
   // ⓘ 안내의 둘째 문단: 위치를 허용하는 방법. 메뉴 이름은 판마다 달라 확인할 수 있는 이름만 쓴다(ADR-074 §3)
   /** @type {Record<"ios" | "android" | "desktop", string>} */
   const SUNSET_ALLOW_HOW = {
-    ios: "켜지지 않고 위치를 묻는 창도 뜨지 않으면, 아이폰의 설정에서 위치 서비스가 켜져 있는지, Safari(또는 쓰는 브라우저)에 위치 접근이 허용되어 있는지 확인해 주세요.",
+    ios: "켜지지 않고 위치를 묻는 창도 뜨지 않으면, 기기의 설정에서 위치 서비스가 켜져 있는지, Safari(또는 쓰는 브라우저)와 이 사이트에 위치 접근이 허용되어 있는지 확인해 주세요.",
     android: "켜지지 않고 위치를 묻는 창도 뜨지 않으면, 기기의 설정에서 위치가 켜져 있는지, 브라우저의 사이트 설정에서 이 사이트의 위치가 허용되어 있는지 확인해 주세요.",
     desktop: "켜지지 않고 위치를 묻는 창도 뜨지 않으면, 브라우저의 사이트 설정에서 이 사이트의 위치를 허용하고 컴퓨터의 위치 서비스가 켜져 있는지 확인해 주세요.",
   };
@@ -802,12 +809,12 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
    */
   const sunsetFailText = (err) => {
     if (!err) return SUNSET_UNSUPPORTED;
-    return err.code === 1 ? SUNSET_DENIED : SUNSET_UNAVAILABLE;
+    return err.code === 1 ? SUNSET_DENIED[detectOS()] : SUNSET_UNAVAILABLE;
   };
   // Every 「해 질 때 저녁기도」 row built so far, so a location that arrives after the settings surface was rebuilt
   // (the user left and came back, a sync change redrew it) shows on the row now on screen too. Rows no longer on
   // screen are dropped when the rows are redrawn.
-  /** @type {Set<{ row: HTMLElement, show: () => void }>} */
+  /** @type {Set<{ row: HTMLElement, show: () => void, showFailure: (text: string) => void }>} */
   const _sunsetRows = new Set();
   // One count for all rows: any later change, on whichever row, drops a location still on its way.
   let _sunsetAsking = 0;
@@ -857,8 +864,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       caption.textContent = eveningCaption(eveningStartOf(place, new Date(), zoneNow()));
     };
     show();
+    /** @param {string} text */
+    const showFailure = (text) => { show(); caption.textContent = text; };
 
-    _sunsetRows.add({ row, show });
+    _sunsetRows.add({ row, show, showFailure });
 
     input.addEventListener("change", () => {
       const turn = ++_sunsetAsking;
@@ -871,13 +880,16 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       }
       caption.textContent = SUNSET_ASKING;
       // 받지 못하면 스위치를 끈 채로 두고 받지 못한 까닭을 먼저 알린다(ADR-074 §3, pitfalls §29). 스위치만 다시 꺼지면 왜 꺼졌는지
-      // 보이지 않아 이름 옆의 글에도 다음에 바꿀 때까지 보인다
+      // 보이지 않아 이름 옆의 글에도 다음에 바꿀 때까지 보인다. 받는 동안 설정 화면을 다시 그렸으면 지금 보이는 줄에도 보인다
       /** @param {GeolocationPositionError} [err] */
       const fail = (err) => {
         if (turn !== _sunsetAsking) return;
         const text = sunsetFailText(err);
-        show();
-        caption.textContent = text;
+        showFailure(text);
+        for (const r of _sunsetRows) {
+          if (r.row.isConnected) r.showFailure(text);
+          else _sunsetRows.delete(r);
+        }
         announce(text);
       };
       const zone = zoneNow();

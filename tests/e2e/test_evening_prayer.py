@@ -411,9 +411,11 @@ def test_켜면_그날_해_지는_시각을_보인다(browser):
 
 
 # 받지 못한 까닭마다 이름 옆에 보이고 알리는 글(ADR-074 §3, 사용자 결정 2026-12-24, #1088)
-DENIED = "위치가 허용되지 않아 오후 5시부터 엽니다. 기기의 설정에서 위치를 허용해 주세요."
-UNAVAILABLE = "위치를 확인하지 못해 오후 5시부터 엽니다. 잠시 뒤 다시 켜 주세요."
-UNSUPPORTED = "이 기기에서는 위치를 받을 수 없어 오후 5시부터 엽니다."
+# 이름 옆의 다른 글처럼 끝에 마침표가 없다. 거부는 허용하는 곳이 운영체제마다 다르다(아이폰은 기기의 설정, Android와 PC는 브라우저)
+DENIED = "위치가 허용되지 않아 오후 5시부터 엽니다. 기기의 설정에서 위치를 허용해 주세요"
+DENIED_BROWSER = "위치가 허용되지 않아 오후 5시부터 엽니다. 브라우저의 설정에서 이 사이트의 위치를 허용해 주세요"
+UNAVAILABLE = "위치를 확인하지 못해 오후 5시부터 엽니다. 잠시 뒤 다시 켜 주세요"
+UNSUPPORTED = "이 기기에서는 위치를 받을 수 없어 오후 5시부터 엽니다"
 
 
 def _fail_with(code):
@@ -470,6 +472,28 @@ def test_위치_기능이_없는_기기는_받을_수_없다고_알린다(browse
         ctx.close()
 
 
+def test_거부한_뒤에_허용하고_다시_켜면_켜진다(browser):
+    """거부해 꺼진 뒤 기기에서 위치를 허용하고 다시 켜면 위치를 받아 켜진다. 끄고 다시 켜도 된다(2026-12-24 보고, #1088)."""
+    ctx = _place_context(browser, allow=False)
+    try:
+        page = ctx.new_page()
+        _open_settings(page)
+        _toggle(page)
+        _assert_failed(page, DENIED)
+        ctx.grant_permissions(["geolocation"], origin=BASE)
+        ctx.set_geolocation(SEOUL_CITY_HALL)
+        for _ in range(2):
+            _toggle(page)
+            page.wait_for_function(f"() => document.querySelector(\"{CAPTION}\").textContent === '오후 5시 14분부터'", timeout=20_000)
+            assert page.locator(SWITCH).is_checked() is True
+            assert json.loads(_stored(page)) == {"lat": 37.6, "lon": 127, "zone": "Asia/Seoul"}
+            _toggle(page)
+            assert page.locator(SWITCH).is_checked() is False
+            assert _stored(page) is None
+    finally:
+        ctx.close()
+
+
 def test_받지_못한_뒤에_다시_켜면_위치를_받는다(browser):
     """시간 초과로 꺼진 뒤 다시 켜서 위치를 받으면 켜진다. 허용한 뒤에는 끄고 다시 켜도 된다(2026-12-24 보고, #1088)."""
     ctx = _place_context(browser)
@@ -502,18 +526,23 @@ ANDROID_UA = ("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTM
               "Chrome/131.0.0.0 Mobile Safari/537.36")
 
 
-@pytest.mark.parametrize(("options", "how"), [
-    pytest.param({"has_touch": True, "is_mobile": True}, "아이폰의 설정에서 위치 서비스가 켜져 있는지, Safari(또는 쓰는 브라우저)에", id="ios"),
-    pytest.param({"user_agent": ANDROID_UA, "has_touch": True, "is_mobile": True}, "기기의 설정에서 위치가 켜져 있는지, 브라우저의 사이트 설정에서", id="android"),
+@pytest.mark.parametrize(("options", "denied", "how"), [
+    pytest.param({"has_touch": True, "is_mobile": True}, DENIED,
+                 "기기의 설정에서 위치 서비스가 켜져 있는지, Safari(또는 쓰는 브라우저)와 이 사이트에", id="ios"),
+    pytest.param({"user_agent": ANDROID_UA, "has_touch": True, "is_mobile": True}, DENIED_BROWSER,
+                 "기기의 설정에서 위치가 켜져 있는지, 브라우저의 사이트 설정에서", id="android"),
     pytest.param({"user_agent": ANDROID_UA.replace("Linux; Android 14; Pixel 8", "Windows NT 10.0; Win64; x64").replace(" Mobile", "")},
-                 "브라우저의 사이트 설정에서 이 사이트의 위치를 허용하고 컴퓨터의 위치 서비스가", id="desktop"),
+                 DENIED_BROWSER, "브라우저의 사이트 설정에서 이 사이트의 위치를 허용하고 컴퓨터의 위치 서비스가", id="desktop"),
 ])
-def test_안내에_위치를_허용하는_방법이_운영체제에_맞게_있다(browser, options, how):
-    """ⓘ 안내의 둘째 문단은 앱이 판별한 운영체제에 맞는 허용 방법이다. 메뉴 이름은 확인할 수 있는 것만 쓴다(ADR-074 §3, #1088)."""
+def test_거부의_글과_허용하는_방법이_운영체제에_맞다(browser, options, denied, how):
+    """거부의 글은 허용하는 곳을 운영체제에 맞게 알린다(아이폰은 기기의 설정, Android와 PC는 브라우저). ⓘ 안내의 둘째 문단은 앱이 판별한
+    운영체제에 맞는 허용 방법이다. 메뉴 이름은 확인할 수 있는 것만 쓴다(ADR-074 §3, #1088)."""
     ctx = _place_context(browser, allow=False, **options)
     try:
         page = ctx.new_page()
         _open_settings(page)
+        _toggle(page)
+        _assert_failed(page, denied)
         page.get_by_role("button", name="해 질 때 저녁기도 안내").click()
         paragraphs = page.locator(".settings-view .sunset-row + .settings-drive-info-row .settings-drive-info-desc").all_inner_texts()
         assert len(paragraphs) == 2, paragraphs
@@ -605,6 +634,31 @@ def test_위치를_받는_동안_설정_화면을_다시_열어도_맞게_보인
         page.wait_for_timeout(200)
         assert page.locator(SWITCH).is_checked() is True
         assert _caption(page) == "오후 5시 14분부터"
+    finally:
+        ctx.close()
+
+
+def test_위치를_받는_동안_설정_화면을_다시_열면_실패의_글도_새_줄에_보인다(browser):
+    """받는 동안 설정 화면을 떠났다 돌아온 뒤 받지 못하면, 지금 보이는 줄에도 까닭의 글이 보인다. 옛 줄에만 쓰면 새 줄은 「오후 5시부터」만
+    보여 왜 꺼졌는지 알 수 없다(#1088 리뷰)."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        page.add_init_script("""
+          navigator.geolocation.getCurrentPosition = (ok, fail) => {
+            setTimeout(() => fail({ code: 3, message: '' }), 1500);
+          };""")
+        _open_settings(page)
+        _toggle(page)
+        page.locator("#tab-bar [data-tab='home']").click()
+        page.wait_for_function("() => location.pathname === '/'")
+        open_settings_view(page)
+        page.wait_for_selector(SWITCH, state="attached")
+        page.evaluate(RECORD_ANNOUNCEMENTS)
+        _said(page, UNAVAILABLE)
+        assert page.locator(SWITCH).is_checked() is False
+        assert _caption(page) == UNAVAILABLE
+        assert _stored(page) is None
     finally:
         ctx.close()
 
