@@ -526,7 +526,12 @@ function openProfileEdit(focusFirst = false) {
     built.head.prepend(back);
     // A rebuild (updateEditor) keeps focus in the editor by focusing the body it drew into.
     _popoverBody.tabIndex = -1;
-    popover.addEventListener("click", (e) => e.stopPropagation());
+    // A click in it stops here, so the photo menu's own outside click (on the document) never hears it: close the menu here
+    // for any click but on the two controls that toggle it.
+    popover.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!(e.target instanceof Element && e.target.closest(".profile-edit-camera, .profile-edit-photo-btn"))) closePhotoMenu();
+    });
     document.body.appendChild(popover);
     // A press outside closes it. The photo menu and the crop dialog it opens are outside it in the page, and the file inputs
     // are clicked by script: none of them counts. Focus the press moved elsewhere stays there. With the photo menu open a

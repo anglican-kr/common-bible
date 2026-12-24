@@ -709,6 +709,12 @@ def test_pressing_the_photo_menu_over_the_profile_editor_does_not_close_it(brows
         page.keyboard.press("Escape")
         menu.wait_for(state="hidden")
         assert pop.is_visible(), "Escape closes the photo menu first"
+        # A press in the popover (the name field) closes the menu too: the popover stops its clicks short of the document
+        pop.locator(".profile-edit-camera").click()
+        menu.wait_for(state="visible")
+        pop.locator(".profile-name-input").click()
+        menu.wait_for(state="hidden", timeout=2000)
+        assert pop.is_visible()
         # A press outside with the photo menu open closes only the menu, as Escape does: one layer a press
         pop.locator(".profile-edit-camera").click()
         menu.wait_for(state="visible")
