@@ -3,8 +3,8 @@
 //
 // audio-player.js builds the player DOM at module top level (window.appHelpers, #audio-bar), so the player UI is e2e's
 // job (tests/e2e/test_audio.py). What IS unit-testable is two blocks: AUDIO_BOOKS, which books get an audio bar at all,
-// and AUDIO_ERROR_NOTICE, which notice the audio bar shows when a chapter's mp3 fails to load (ADR-016 D4, known-issues
-// §26). Each block is sliced out (BEGIN/END markers, as in tab-history.test.js) and run in a vm; for AUDIO_ERROR_NOTICE
+// and AUDIO_ERROR_NOTICE, why a chapter's mp3 failed to load: offline shows a notice, anything else takes the bar away
+// (ADR-016 D4, known-issues §26). Each block is sliced out (BEGIN/END markers, as in tab-history.test.js) and run in a vm; for AUDIO_ERROR_NOTICE
 // the vm's Cache Storage, fetch, navigator and timers are stubs, so each case states what the device has saved and how
 // the network answers, and checks which requests were sent.
 //
@@ -15,7 +15,7 @@
 //   - 오프라인 판단: navigator.onLine이 거짓이면 서버에 묻지 않는다. 참이면 HEAD 요청이 실패하거나
 //     기다리는 시간을 넘길 때 오프라인이다. 서버가 응답하면 404여도 연결된 것이다
 //   - 목록에 없는 장과 저장된 장은 네트워크에 묻지 않는다
-//   - 목록은 Cache Storage의 사본을 먼저 읽고, 사본이 없을 때만 받는다. 읽지 못하면 「준비 중」이다
+//   - 목록은 Cache Storage의 사본을 먼저 읽고, 사본이 없을 때만 받는다. 읽지 못하면 오프라인이 아닌 까닭(바를 숨긴다)이다
 //   - 장을 떠나면(플레이어의 신호 중단) 기다리던 요청을 멈춘다
 //   - 기다리는 시간과 플레이어의 신호는 목록의 본문을 다 읽을 때까지 지킨다(본문이 멈춘 목록, PR #520 리뷰)
 
@@ -245,7 +245,7 @@ test("목록을 받다가 본문이 멈추면 기다리는 시간(5초) 뒤 준�
   assert.equal(timer.ms, 5000);
   timer.fn();
   await settle();
-  assert.equal(notice, "unavailable", "목록을 읽지 못했으므로 준비 중 안내");
+  assert.equal(notice, "unavailable", "목록을 읽지 못했으므로 오프라인 안내가 아니다");
   assert.deepStrictEqual(device.requests.map((r) => r.method), ["GET"]);
 });
 

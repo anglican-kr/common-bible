@@ -31,6 +31,7 @@ import re
 import pytest
 
 from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT, freeze_today
+from .test_audio import _KEEP_AUDIO_BAR
 
 BASE = "http://localhost:8080"
 
@@ -533,6 +534,8 @@ def _failure_context(browser):
     """서비스 워커를 막는다. `page.route`는 서비스 워커가 처리한 요청을 가로채지 못한다."""
     ctx = browser.new_context(service_workers="block")
     ctx.add_init_script(CLEAR_APP_STORAGE)
+    # The local server has no mp3: a 404 would take the bar away (ADR-016 D4) before the check that it goes down.
+    ctx.add_init_script(_KEEP_AUDIO_BAR)
     return ctx
 
 
@@ -553,7 +556,7 @@ def _failure(page):
 def _open_chapter_with_audio_bar(page, path="/john/3"):
     page.goto(f"{BASE}{path}")
     page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
-    page.wait_for_function("() => document.getElementById('audio-bar').hidden === false")
+    page.wait_for_selector("#audio-bar:not([hidden]) .audio-player", state="attached")
 
 
 def test_missing_chapter_shows_the_book_head(browser):
