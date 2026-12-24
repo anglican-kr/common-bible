@@ -313,7 +313,12 @@ test("예식문 2026-11-26(연중 34주 목요일): 소제목의 차례와 그�
   ]);
   assert.deepStrictEqual(evening.filter((b) => b.kind === "psalms").map((b) => b.reading.label), ["시편 134, 135"]);
   assert.deepStrictEqual(evening.filter((b) => b.kind === "reading").map((b) => `${b.n} ${b.reading.label}`), ["1 에페 1:15-23", "2 루가 19:11-27"]);
-  assert.deepStrictEqual(titlesOf(evening), ["은혜로운 빛이여", "성모 마리아송가", "시므온송가"]);
+  // 기도서의 「성모 마리아송가」를 데이터가 화면의 표기 「성모 마리아 송가」로 싣게 된다(사용자 결정 2026-12-24, 이슈 #1108).
+  // 데이터는 앱과 따로 배포되므로(ADR-061) 두 표기를 모두 받는다
+  const titles = titlesOf(evening);
+  assert.ok(["성모 마리아송가", "성모 마리아 송가"].includes(titles[1]), titles[1]);
+  assert.deepStrictEqual([titles[0], titles[2]], ["은혜로운 빛이여", "시므온송가"]);
+  assert.strictEqual(titles.length, 3);
   assert.deepStrictEqual(evening.filter((b) => b.kind === "song").map((b) => `${b.ref.bookId} ${b.ref.chapter}`), ["cant 12", "cant 13"]);
   assert.strictEqual(evening.filter((b) => b.kind === "collect").length, 1);
 

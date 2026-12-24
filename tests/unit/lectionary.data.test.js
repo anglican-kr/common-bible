@@ -905,17 +905,20 @@ test("A3 송가 라벨 — 어느 날이나 한 가지이고, 송가 이름이 �
   const rows = read("eucharist-readings.json").entries.flatMap((e) => e.readings);
   // 송가 이름은 books.json의 `titles`다 — 전례독서 화면이 읽는 곳(ADR-047 §5)
   const titles = JSON.parse(fs.readFileSync(path.join(ROOT, "data", "books.json"), "utf8")).find((b) => b.id === "cant").titles;
-  for (const [id, chapter, name, label, count] of [
-    ["magnificat", 12, "성모송가", "루가 1:46하-55 (성모송가)", 10],
-    ["benedictus", 11, "즈가리야 송가", "루가 1:68-79 (즈가리야 송가)", 2],
-    ["ecce-deus", 4, "이사야 첫째 송가", "이사 12:2-6 (이사야 첫째 송가)", 2],
-    ["te-deum", 2, "하느님 찬미송가", "하느님 찬미송가", 1],
+  // 12번 송가의 이름은 「성모송가」에서 「성모 마리아 송가」로 바뀐다(사용자 결정 2026-12-24, 이슈 #1108). 데이터는 앱과 따로
+  // 배포되므로(ADR-061) 이 브랜치의 시험은 두 이름을 모두 받고, 라벨과 이름이 같은 이름인지 본다
+  for (const [id, chapter, names, labelOf, count] of [
+    ["magnificat", 12, ["성모송가", "성모 마리아 송가"], (/** @type {string} */ n) => `루가 1:46하-55 (${n})`, 10],
+    ["benedictus", 11, ["즈가리야 송가"], (/** @type {string} */ n) => `루가 1:68-79 (${n})`, 2],
+    ["ecce-deus", 4, ["이사야 첫째 송가"], (/** @type {string} */ n) => `이사 12:2-6 (${n})`, 2],
+    ["te-deum", 2, ["하느님 찬미송가"], (/** @type {string} */ n) => n, 1],
   ]) {
     const mine = rows.filter((r) => r.canticle === id);
     assert.strictEqual(mine.length, count, id);
-    assert.deepStrictEqual([...new Set(mine.map((r) => r.label))], [label], id);
     const title = titles[String(chapter)];
-    assert.strictEqual(title, name, id);
+    assert.ok(names.includes(title), `${id}: ${title}`);
+    const label = labelOf(title);
+    assert.deepStrictEqual([...new Set(mine.map((r) => r.label))], [label], id);
     assert.ok(label.includes(title), id);
   }
 });
