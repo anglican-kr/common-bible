@@ -758,8 +758,7 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   .profile-menu-about .profile-menu-privacy:hover { text-decoration: underline; }
 }
 
-/* Desktop top bar's destination tabs (ADR-043 §1, §3, §4). aria-current="page" comes from tabbar.js syncTabBarActive;
-   북마크 is a button with aria-expanded while its side panel is open (bookmark.js). */
+/* Desktop top bar's destination tabs (ADR-043 §1, §3, §4). aria-current="page" comes from tabbar.js syncTabBarActive. */
 #header-nav {
   display: flex;
   align-items: center;
@@ -794,8 +793,7 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   flex: none;
 }
 /* 고른 탭은 본문 색 8%의 알약이다(ADR-088 §6) */
-.header-nav-link[aria-current="page"],
-.header-nav-link[aria-expanded="true"] {
+.header-nav-link[aria-current="page"] {
   background: var(--selected-tint);
 }
 @media (hover: hover) {
@@ -803,8 +801,7 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
     background: var(--selected-tint);
   }
 }
-.header-nav-link[aria-current="page"],
-.header-nav-link[aria-expanded="true"] {
+.header-nav-link[aria-current="page"] {
   color: var(--text);
   font-weight: 700;
 }
@@ -859,7 +856,7 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
    its right edge on the button's (settings-ui.js `positionPopover` sets `--settings-top` and `--settings-right`), the
    menu's surface (paper, border, 20px corners, the menu's shadow) and above the bars as the menu is. As wide as the right
    panel was (`--settings-popover-w`), so the rows keep their layout, and as tall as the rows down to 12px above the
-   window's bottom edge; the head (‹ and 「설정」 beside it, no 「닫기」) stays while the body scrolls. It grows in from the corner by the
+   window's bottom edge; the head (‹, 「설정」 beside it, 「닫기」 at the end) stays while the body scrolls. It grows in from the corner by the
    button and fades out as the other popovers do (ADR-097 §11, the list under 「큰 화면에서 나타나고 사라지는 것」 below). */
 :root { --settings-popover-w: 22.25rem; }   /* 400px at the default 18px root, the right panel's width */
 #settings-panel {
@@ -879,8 +876,8 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
 }
 html.vv-shifted #settings-panel { translate: 0 var(--vv-shift); }
 #settings-panel > .side-panel-head { padding-inline-start: var(--space-1); gap: var(--space-1); }
-/* Without 「닫기」 the title holds the head's height, also when ‹ is hidden (opened from the lectionary's ⓘ link): then it
-   starts where the body's section titles do. */
+/* The title holds the head's height, also when ‹ is hidden (opened from the lectionary's ⓘ link): then it starts where
+   the body's section titles do. */
 #settings-panel .side-panel-title { min-height: var(--icon-btn-touch); display: flex; align-items: center; }
 #settings-panel .settings-popover-back[hidden] + .side-panel-title { padding-inline-start: calc(var(--space-4) + var(--space-1)); }
 .settings-popover-back {
@@ -8602,15 +8599,19 @@ body.cites-shown .note-anchor--variant:focus-visible {
   /* Large layout: the ribbon stands a little into the column's right margin (user decision 2026-12-23), --space-2 right of
      where the lines end. This is the distance from the column's outer right edge to the ribbon's right edge. */
   --ribbon-inset: calc(var(--space-4) - var(--space-2) - var(--ribbon-w));
+  /* The 44px target's right edge, from the window's right edge: centred on the ribbon, unless something beside it moves the
+     target alone (html.side-docked below). The ribbon stands --ribbon-right from the window's right edge either way, set by
+     the target's right padding (both lengths read their percentages against the same containing block). */
+  --ribbon-hit-right: calc(var(--ribbon-right) - (var(--touch-target) - var(--ribbon-w)) / 2);
   position: absolute;
   top: 100%;
-  right: calc(var(--ribbon-right) - (var(--touch-target) - var(--ribbon-w)) / 2);
+  right: var(--ribbon-hit-right);
   width: var(--touch-target);
   height: var(--touch-target);
   display: flex;
-  justify-content: center;
+  justify-content: flex-end;
   align-items: flex-start;
-  padding: 0;
+  padding: 0 calc(var(--ribbon-right) - var(--ribbon-hit-right)) 0 0;
   margin: 0;
   background: none;
   border: none;
@@ -8890,12 +8891,19 @@ body.bm-select-active .bm-select-allbtn { display: inline-flex; }
   opacity: 0.4;
   cursor: not-allowed;
 }
+/* The side menu's row for the side the panel stands on (ADR-104 §4): it stays in place, dimmed as a disabled row is, and takes
+   focus (WAI-ARIA APG) but no press. Only its words are dimmed: dimming the row would dim the focus background with it, and
+   the focused row could not be seen (WCAG 2.4.7). */
+.title-action-menu-item[aria-disabled="true"] { cursor: not-allowed; }
+.title-action-menu-item[aria-disabled="true"] .title-action-menu-label { opacity: 0.4; }
 
+.title-action-menu-item[aria-disabled="true"]:not(:focus-visible):active,
 .title-action-menu-item:disabled:active {
   background: none;
 }
 
 @media (hover: hover) {
+  .title-action-menu-item[aria-disabled="true"]:not(:focus-visible):hover,
   .title-action-menu-item:disabled:hover {
     background: none;
   }
@@ -11113,6 +11121,8 @@ body.bm-select-active .bm-reading-folder a {
 /* The side menu: the bookmark list's 「더 보기」 menu (.title-action-menu), hung under the handle (its place set in script). */
 .title-action-menu.dock-menu {
   position: fixed;
+  /* It hangs at the body's end, whose font is the text's (`--font-body`): a menu is the interface's (DESIGN.md §3). */
+  font-family: var(--font-ui);
   right: auto;
   min-width: 11rem;
   z-index: 30;
@@ -11153,11 +11163,15 @@ html.side-docked #verse-select-bar {
   left: calc(var(--two-col-left) + (100% - var(--two-col-left) - var(--two-col-right)) / 2);
 }
 /* The ribbon hangs at the right end of the reading column, which moved with the column (ADR-096 §1). Its containing block
-   is the whole window (the top bar group). Its 44px target stops at the panel's left edge rather than reach over it (a large
-   font fills the room beside the panel with the column). */
+   is the whole window (the top bar group). The ribbon stands where it stands without the panel, 6px past the column's edge
+   and so 10px short of the panel's left edge; its 44px target, centred, would reach 5px over the panel, so the target alone
+   stops at the panel's edge and the ribbon stands off its centre, to the right (사용자 지적 2026-12-24: the ribbon moved a
+   little as a right panel opened and closed). */
 html.side-docked #chapter-ribbon {
-  /* With a panel on the left alone there is no right panel's edge: the ribbon follows the column (ADR-104 §8). */
-  --ribbon-right: max(var(--two-col-panel-edge, 0px) + (var(--touch-target) - var(--ribbon-w)) / 2, var(--two-col-right) + var(--ribbon-inset));
+  /* With a panel on the left alone there is no right panel's edge: the ribbon follows the column, and stays as far in from
+     the window's edge as its centred target needs (ADR-104 §8). */
+  --ribbon-right: max(var(--two-col-panel-edge, (var(--touch-target) - var(--ribbon-w)) / 2), var(--two-col-right) + var(--ribbon-inset));
+  --ribbon-hit-right: max(var(--two-col-panel-edge, 0px), var(--ribbon-right) - (var(--touch-target) - var(--ribbon-w)) / 2);
 }
 
 /* ── 큰 화면의 팝오버, 메뉴, 확인 창과 뒤를 덮는 막이 나타나고 사라지는 움직임(ADR-097 §11, 이슈 #1045) ──
@@ -11566,10 +11580,10 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
   cursor: pointer;
 }
 .title-audio-btn .title-back-icon { width: 1.35rem; height: 1.35rem; }
-/* Shown: lightly filled, as the top bar's tab that is on. */
-.title-audio-btn[aria-expanded="true"] { background: color-mix(in srgb, var(--text) 10%, transparent); }
+/* No fill while the player is shown, as the list button beside it (ADR-100 §2, 사용자 결정 2026-12-24): the state is
+   `aria-expanded` alone. The pointer's fill stays. */
 @media (hover: hover) {
-  .title-audio-btn:not([aria-expanded="true"]):hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+  .title-audio-btn:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 }
 .title-audio-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* The phone's bar shows and opens the player (ADR-100 §1). */
@@ -11700,6 +11714,11 @@ html.player-docked { --player-dock-stack: calc(var(--player-dock-h, 0px) + var(-
   }
   html:has(.side-panel[data-side-mode="float"]:not([hidden])) #audio-sheet[data-place="float"] {
     width: min(40rem, max(27rem, calc(100vw - var(--side-dock-space) - 2 * var(--side-panel-gap))));
+  }
+  /* Beside a docked panel on either side (ADR-104) the bar is no wider than the reading column, so neither end goes under
+     a panel (#1144). A moved bar keeps out of the panels in audio-sheet.js `_freeRoom`. */
+  html.side-docked #audio-sheet[data-place="float"] {
+    width: min(var(--player-float-w), calc(100% - var(--two-col-left, 0px) - var(--two-col-right, 0px)));
   }
   #audio-sheet[data-place="float"][data-at="top"] { top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap)); bottom: auto; }
   #audio-sheet[data-place="float"][data-at="free"] { translate: none; bottom: auto; }

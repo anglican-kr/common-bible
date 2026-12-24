@@ -2165,10 +2165,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // profile button opens the same menu, whose 「설정」 is the settings screen.
     initProfileMenu();
     const btn = makeProfileButton();
-    const { panel: popover, head, body, close } = buildSidePanel({ className: "settings-popover", title: "설정", id: "settings-panel", onClose: () => closeSettings() });
-    // The head is 「‹ 설정」 alone (user decision 2026-12-24, #1131): no 「닫기」, as on the profile menu. A press outside and
-    // Escape close it. The right panels built with the same helper keep theirs.
-    close.remove();
+    // The head is 「‹ 설정 … 닫기」: a popover with a head keeps 「닫기」 at its end (user decision 2026-12-24, ADR-105 §2). A
+    // reader on a touch screen reader has no Escape key, and a popover opened from the lectionary's ⓘ link has no ‹.
+    const { panel: popover, head, body } = buildSidePanel({ className: "settings-popover", title: "설정", id: "settings-panel", onClose: () => closeSettings() });
     // A popover, not a right panel: no `.side-panel` rules apply to it (its own are under `#settings-panel` in style.css)
     popover.classList.remove("side-panel");
     // A dialog that keeps focus in it, like the profile menu it takes the place of

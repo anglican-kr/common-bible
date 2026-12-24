@@ -390,36 +390,25 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     const menu = document.createElement("div");
     menu.setAttribute("role", "menu");
     menu.hidden = true;
-    // The bookmark list's 「더 보기」 menu's look (title-action-menu): a check before the side it stands on now.
+    // The bookmark list's 「더 보기」 menu's look (title-action-menu). Each row is a move, so the side the panel stands on now
+    // is a row that cannot be pressed (`aria-disabled`), not a checked one (PM's default, awaiting the user, ADR-104 §4).
     menu.className = "title-action-menu dock-menu";
-    for (const [side, label] of /** @type {const} */ ([["left", "왼쪽에 두기"], ["right", "오른쪽에 두기"]])) {
+    for (const [side, label] of /** @type {const} */ ([["left", "왼쪽으로 이동"], ["right", "오른쪽으로 이동"]])) {
       const item = document.createElement("button");
       item.type = "button";
-      item.className = "title-action-menu-item title-action-menu-item--sort dock-menu-item";
-      item.setAttribute("role", "menuitemradio");
+      item.className = "title-action-menu-item title-action-menu-item--action dock-menu-item";
+      item.setAttribute("role", "menuitem");
       item.dataset.side = side;
       item.tabIndex = -1;
-      const ns = "http://www.w3.org/2000/svg";
-      const check = document.createElement("span");
-      check.className = "title-action-menu-check";
-      check.setAttribute("aria-hidden", "true");
-      const svg = document.createElementNS(ns, "svg");
-      svg.setAttribute("viewBox", "0 0 24 24");
-      svg.setAttribute("fill", "none");
-      const path = document.createElementNS(ns, "path");
-      path.setAttribute("d", "M5 12.5 10 17.5 19 7");
-      path.setAttribute("stroke", "currentColor");
-      path.setAttribute("stroke-width", "1.7");
-      path.setAttribute("stroke-linecap", "round");
-      path.setAttribute("stroke-linejoin", "round");
-      svg.appendChild(path);
-      check.appendChild(svg);
-      item.appendChild(check);
       const text = document.createElement("span");
       text.className = "title-action-menu-label";
       text.textContent = label;
       item.appendChild(text);
-      item.addEventListener("click", () => pickDockSide(/** @type {"left" | "right"} */ (side)));
+      item.addEventListener("click", () => {
+        // The side it stands on: nothing to do, and the menu stays open (a disabled menu item, WAI-ARIA APG).
+        if (item.getAttribute("aria-disabled") === "true") return;
+        pickDockSide(/** @type {"left" | "right"} */ (side));
+      });
       menu.appendChild(item);
     }
     menu.addEventListener("keydown", (e) => {
@@ -453,7 +442,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     const menu = dockMenu();
     const current = sideOf(d.id);
     for (const item of menu.querySelectorAll(".dock-menu-item")) {
-      item.setAttribute("aria-checked", String(/** @type {HTMLElement} */ (item).dataset.side === current));
+      if (/** @type {HTMLElement} */ (item).dataset.side === current) item.setAttribute("aria-disabled", "true");
+      else item.removeAttribute("aria-disabled");
     }
     menu.setAttribute("aria-label", `${d.name} 패널 자리`);
     const r = handle.getBoundingClientRect();
@@ -464,7 +454,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     menu.style.left = `${Math.round(Math.max(POPOVER_EDGE, Math.min(r.left, vw - POPOVER_EDGE - w)))}px`;
     _menuFor = { handle, panel, dock: d };
     handle.setAttribute("aria-expanded", "true");
-    /** @type {HTMLElement | null} */ (menu.querySelector(`.dock-menu-item[data-side="${current}"]`))?.focus();
+    // The first row that moves it: the other side.
+    /** @type {HTMLElement | null} */ (menu.querySelector(".dock-menu-item:not([aria-disabled='true'])"))?.focus();
     // A press outside closes it; focus goes back to the handle only when it was in the menu (ADR-097 §9).
     _menuOutside = (e) => {
       const t = e.target;
@@ -496,7 +487,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     setDockSide(at.dock.id, side);
     // Focus stays on the handle: the panel is the same element, moved (ADR-104 §10).
     if (!at.handle.hidden) at.handle.focus();
-    window.announce?.(`${at.dock.name} 패널을 ${side === "left" ? "왼쪽" : "오른쪽"}에 두었습니다`);
+    window.announce?.(`${at.dock.name} 패널을 ${side === "left" ? "왼쪽" : "오른쪽"}으로 옮겼습니다`);
   }
 
   /**
@@ -1067,11 +1058,13 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   // under the bundle's width, a large font) the chapter and the lectionary keep the line read at the top (`layout:*`
   // events, routing.js `holdReadingPlace`); the month table keeps its top row itself on a change of width (calendar.js).
   /** What moves with the screen: the screen, the tabs of the rows under the title row (their rows keep the window's left
-   * edge), the ribbon at the reading column's right end. */
+   * edge), the ribbon at the reading column's right end: its picture, not its button. Beside a right panel the 44px target
+   * stops at the panel's edge and the picture stands off its centre (css/style.css `--ribbon-hit-right`), so the button
+   * moves 5px more or less than the picture; moved as the button, the picture would jump 5px and slide back. */
   // While it moves (0.25s in, 0.4s out) the screen has a transform and so is the containing block of fixed elements inside it: none
   // is shown then but the month table's preview of a day (calendar.js `.cal-peek`), which a hover shows.
   // Not the floating player: the user may be dragging it, and a move under the pointer pulls it from the hand.
-  const SHIFTED = "main#app, #lect-tabs-slot .top-tabs, #division-tabs-slot .top-tabs, #chapter-ribbon, #audio-bar";
+  const SHIFTED = "main#app, #lect-tabs-slot .top-tabs, #division-tabs-slot .top-tabs, #chapter-ribbon svg, #audio-bar";
   /** @type {Animation[]} */
   let _shiftAnims = [];
 

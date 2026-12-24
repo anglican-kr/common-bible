@@ -366,20 +366,57 @@ function _savePrefs() {
   saveAudioPlayerPrefs(_prefs);
 }
 
+/** The gap the floating bar keeps from the window's edges and from a docked panel (`--side-panel-gap`, 12px). */
+function _freeGap() {
+  return parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--side-panel-gap")) || 12;
+}
+
+/** The narrowest the floating bar draws its controls in (27rem, as beside a floating right panel in css/style.css). */
+function _barMinWidth() {
+  return 27 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+}
+
 /**
- * Put the floating bar with its centre at (cx, cy), kept inside the window below the top bar and the title row.
+ * The room a moved bar may stand in across the window: inside the window, and beside a panel docked on either side
+ * (ADR-104) out of it, so the panel does not stand over the bar's play button (#1144).
+ * @returns {{ lo: number, hi: number }} the room's left and right ends in pixels from the window's left edge
+ */
+function _freeRoom() {
+  const root = document.documentElement;
+  const gap = _freeGap();
+  let lo = gap;
+  let hi = window.innerWidth - gap;
+  if (root.classList.contains("side-docked")) {
+    // overlay.js `placeTwoColumns`: the left panel's right edge from the window's left, the right panel's left edge from
+    // the window's right (each set only while a panel stands on that side).
+    const style = getComputedStyle(root);
+    const leftEdge = parseFloat(style.getPropertyValue("--two-col-panel-left-edge"));
+    const rightEdge = parseFloat(style.getPropertyValue("--two-col-panel-edge"));
+    if (Number.isFinite(leftEdge)) lo = Math.max(lo, leftEdge + gap);
+    if (Number.isFinite(rightEdge)) hi = Math.min(hi, (root.clientWidth || window.innerWidth) - rightEdge - gap);
+  }
+  return { lo, hi: Math.max(lo, hi) };
+}
+
+/**
+ * Put the floating bar with its centre at (cx, cy), kept inside the window below the top bar and the title row, and out
+ * of a docked panel (`_freeRoom`), narrowed to the room between two panels. Where that room is narrower than the bar's
+ * controls (both panels held over the screen, ADR-104 §2), the bar keeps its narrowest width from the room's left end and
+ * the right panel stands over its end, as beside a floating panel (ADR-100 §4).
  * @param {number} cx @param {number} cy
  * @returns {{ x: number, y: number }} its centre as fractions of the window, as stored
  */
 function _setFreeAt(cx, cy) {
   const sheet = _sheetEl();
   sheet.dataset.at = "free";
+  const { lo, hi } = _freeRoom();
+  sheet.style.maxWidth = `${Math.floor(Math.max(hi - lo, _barMinWidth()))}px`;
   const { width, height } = sheet.getBoundingClientRect();
-  const gap = 12;
+  const gap = _freeGap();
   const topBar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--top-bar-h")) || 0;
-  const maxLeft = Math.max(gap, window.innerWidth - width - gap);
+  const maxLeft = Math.max(lo, hi - width);
   const maxTop = Math.max(topBar + gap, window.innerHeight - height - gap);
-  const left = Math.min(maxLeft, Math.max(gap, cx - width / 2));
+  const left = Math.min(maxLeft, Math.max(lo, cx - width / 2));
   const top = Math.min(maxTop, Math.max(topBar + gap, cy - height / 2));
   sheet.style.left = `${Math.round(left)}px`;
   sheet.style.top = `${Math.round(top)}px`;
@@ -392,6 +429,7 @@ function _positionFloat() {
   const at = _placeNow() === "float" ? _prefs.at : null;
   sheet.style.left = "";
   sheet.style.top = "";
+  sheet.style.maxWidth = "";
   if (at === null || _placeNow() !== "float") delete sheet.dataset.at;
   else if (at === "top") sheet.dataset.at = "top";
   else if (!sheet.hidden) _setFreeAt(at.x * window.innerWidth, at.y * window.innerHeight);
@@ -476,9 +514,10 @@ function _applyPlace() {
   // The timer's choices open in the row's place or over the bar: fold them for the new place.
   _closePicker(false);
   _orderForPlace(place);
+  // Docking and undocking place the columns anew (overlay.js `setPlayerDocked`) before a moved bar keeps out of them.
+  _syncDock();
   _positionFloat();
   _paintMoveLabel();
-  _syncDock();
 }
 
 /** Remember the large layout's player shown or hidden, and show the headphone button's state (ADR-100 §2). */
@@ -612,7 +651,10 @@ function _attachMoveDrag(move) {
     if (!step) return;
     e.preventDefault();
     const r = _sheetEl().getBoundingClientRect();
-    _prefs.at = _setFreeAt(r.left + r.width / 2 + step[0] * ARROW_STEP_PX, r.top + r.height / 2 + step[1] * ARROW_STEP_PX);
+    const at = _setFreeAt(r.left + r.width / 2 + step[0] * ARROW_STEP_PX, r.top + r.height / 2 + step[1] * ARROW_STEP_PX);
+    // Up and down keep the remembered place across: a bar moved aside for a docked panel goes back there once it closes.
+    const was = _prefs.at;
+    _prefs.at = step[0] === 0 && was && typeof was === "object" ? { x: was.x, y: at.y } : at;
     _savePrefs();
     _paintMoveLabel();
   });
@@ -773,6 +815,20 @@ window.addEventListener("resize", () => {
     if (_overlay?.isOpen) { _positionFloat(); _paintMoveLabel(); }
   });
 });
+// A panel docked or closed on either side (ADR-104), or the columns moved: a moved bar keeps out of the panels and returns
+// to its place once they close (#1144). Its first place and the top follow by CSS. The root's class and style change for
+// other reasons too, so only a change of the panels' edges re-places it.
+let _roomKey = "";
+if (typeof MutationObserver === "function") {
+  new MutationObserver(() => {
+    const room = _freeRoom();
+    const key = `${room.lo},${room.hi}`;
+    if (key === _roomKey) return;
+    _roomKey = key;
+    if (_overlay?.isOpen && _placeNow() === "float" && _prefs.at && _prefs.at !== "top"
+      && !_sheetEl().classList.contains("audio-sheet-dragging")) _positionFloat();
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-two-col"] });
+}
 
 /** @param {HTMLElement | null} [returnFocusEl]  the bar's open button: focus goes back to it on close when it was in the sheet */
 function openPlayerSheet(returnFocusEl) {
