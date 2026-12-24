@@ -5851,7 +5851,7 @@ html.home-view #app-header { background: var(--home-top); }
 .home-place {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   height: 100%;
   padding: var(--space-3);
   border-radius: var(--radius-xl);
@@ -5865,17 +5865,19 @@ html.home-view #app-header { background: var(--home-top); }
   font-weight: 700;
   line-height: 1.3;
 }
+/* 한 줄의 카드는 가장 높은 카드에 맞춰 높이가 같다. 장 이름과 진행 막대를 아래 묶음으로 두고 남는 높이를 책 이름과 장 이름 사이에 두어,
+   책 이름이 몇 줄이든 장 이름과 막대가 같은 높이에 서고 막대는 카드의 아래 끝에 선다(#1083, #1090).
+   책 이름과 장 이름 사이는 적어도 `--space-1`(카드의 gap), 장 이름과 막대 사이는 `--space-3`(gap과 아래 여백)이다.
+   가장 높은 카드의 높이는 #1090 전과 같다 */
 .home-place-chapter {
-  margin-bottom: var(--space-3);
+  margin-top: auto;
+  margin-bottom: calc(var(--space-3) - var(--space-1));
   color: var(--text-secondary);
   font-size: var(--font-sm);
 }
-/* 진행 막대의 바탕은 제안한 값이다(seasonal-visual-system.md 「바탕과 글자」).
-   한 줄의 카드는 가장 높은 카드에 맞춰 높이가 같다. 남는 높이를 막대 위에 두어, 책 이름이 몇 줄이든 막대가 카드의 아래 끝에 선다.
-   장 이름과의 간격은 적어도 `--space-3`이다(장 이름의 아래 여백, #1083) */
+/* 진행 막대의 바탕은 제안한 값이다(seasonal-visual-system.md 「바탕과 글자」) */
 .home-place-bar {
   height: 4px;
-  margin-top: auto;
   border-radius: var(--radius-pill);
   background: #e8e3da;
   overflow: hidden;
