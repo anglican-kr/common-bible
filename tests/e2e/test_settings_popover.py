@@ -1,5 +1,5 @@
 """E2E: 큰 화면의 설정 팝오버(ADR-092 §3, 이슈 #1131). 프로필 메뉴의 「설정」을 누르면 메뉴가 있던 자리(프로필 단추 아래)의 팝오버가
-설정으로 바뀌고, 머리의 ‹ 단추가 프로필 메뉴로 돌아간다. 닫기, 포커스, 크기, 다른 패널과 팝오버, 다시 그리기, 작은 화면으로의 전환을 본다."""
+설정으로 바뀌고, 머리의 ‹ 단추가 프로필 메뉴로 돌아간다. 머리는 「‹ 설정」뿐이고 「닫기」가 없다. 닫기, 포커스, 크기, 다른 패널과 팝오버, 다시 그리기, 작은 화면으로의 전환을 본다."""
 import pytest
 
 from .conftest import CLEAR_APP_STORAGE, open_settings, wait_app_ready
@@ -65,17 +65,15 @@ def test_머리의_뒤로_단추는_프로필_메뉴로_돌아가고_포커스�
     ctx.close()
 
 
-@pytest.mark.parametrize("how", ["escape", "outside", "close"])
-def test_Esc와_바깥_누르기와_닫기는_팝오버_전체를_닫고_포커스는_프로필_단추로_간다(browser, how):
-    """Esc, 바깥 누르기, 「닫기」는 메뉴로 돌아가지 않고 팝오버 전체를 닫는다(PM의 기본값). 포커스는 프로필 단추로 돌아간다."""
+@pytest.mark.parametrize("how", ["escape", "outside"])
+def test_Esc와_바깥_누르기는_팝오버_전체를_닫고_포커스는_프로필_단추로_간다(browser, how):
+    """Esc와 바깥 누르기는 메뉴로 돌아가지 않고 팝오버 전체를 닫는다(PM의 기본값). 포커스는 프로필 단추로 돌아간다."""
     ctx, page = _page(browser, {"width": 1280, "height": 800})
     _open(page)
     if how == "escape":
         page.keyboard.press("Escape")
-    elif how == "outside":
-        page.mouse.click(300, 500)
     else:
-        page.locator(f"{SETTINGS} .side-panel-close").click()
+        page.mouse.click(300, 500)
     page.locator(SETTINGS).wait_for(state="hidden")
     st = page.evaluate(_STATE)
     assert not st["menu"], st
@@ -229,6 +227,12 @@ def test_다른_곳에서_연_팝오버에는_뒤로_단추가_없고_닫으면_
       document.querySelector('main#app').prepend(a); a.focus(); window.openSettings(true, a); }""")
     page.locator(SETTINGS).wait_for(state="visible")
     assert page.locator(".settings-popover-back").is_hidden()
+    # Without ‹ and 「닫기」 the head keeps its height and 「설정」 starts where the body's section titles do
+    head = page.evaluate("""() => { const p = document.getElementById('settings-panel'), h = p.querySelector('.side-panel-head'),
+      t = h.querySelector('.side-panel-title'), sec = p.querySelector('.settings-section-title'), left = p.getBoundingClientRect().left;
+      const text = (e) => e.getBoundingClientRect().left - left + parseFloat(getComputedStyle(e).paddingLeft);
+      return { h: h.getBoundingClientRect().height, title: text(t), section: text(sec) }; }""")
+    assert head["h"] >= 60 and abs(head["title"] - head["section"]) <= 1, head
     page.keyboard.press("Escape")
     page.locator(SETTINGS).wait_for(state="hidden")
     assert page.evaluate("() => document.activeElement?.id") == "probe-link"
@@ -280,4 +284,34 @@ def test_연_곳이_다시_그려져_없어지면_닫을_때_포커스는_프로
     page.keyboard.press("Escape")
     page.locator(SETTINGS).wait_for(state="hidden")
     assert page.evaluate("() => document.activeElement.matches('#settings-anchor .profile-btn')")
+    ctx.close()
+
+
+def test_머리는_뒤로_단추와_설정뿐이고_닫기가_없으며_키보드로_열고_Esc로_닫는다(browser):
+    """머리는 ‹ 단추와 그 옆의 「설정」뿐이다(사용자 결정 2026-12-24). 「닫기」 단추는 없고, 대화 상자의 이름은 「설정」이다. 키보드로 열면
+    첫 컨트롤에 포커스가 가고, Esc로 닫으면 포커스는 프로필 단추로 돌아온다. 오른쪽 패널(프로필 편집)의 「닫기」는 그대로다."""
+    ctx, page = _page(browser, {"width": 1280, "height": 800})
+    page.locator("#settings-anchor .profile-btn").focus()
+    page.keyboard.press("Enter")
+    page.locator("#profile-menu").wait_for(state="visible")
+    page.locator("#profile-menu a[href='/settings']").focus()
+    page.keyboard.press("Enter")
+    page.locator(SETTINGS).wait_for(state="visible")
+    page.wait_for_timeout(350)
+    head = page.evaluate("""() => { const h = document.querySelector('#settings-panel .side-panel-head'), b = h.querySelector('.settings-popover-back'),
+      t = h.querySelector('.side-panel-title'); return { kids: [...h.children].filter((c) => c.getClientRects().length).map((c) => c.className),
+      title: t.textContent, beside: Math.round(t.getBoundingClientRect().left - b.getBoundingClientRect().right),
+      buttons: [...h.querySelectorAll('button')].map((x) => x.getAttribute('aria-label') ?? x.textContent) }; }""")
+    assert head["kids"] == ["settings-popover-back", "side-panel-title"] and head["title"] == "설정", head
+    assert head["buttons"] == ["프로필 메뉴로 돌아가기"] and 0 <= head["beside"] <= 12, head
+    assert page.get_by_role("dialog", name="설정").count() == 1
+    assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == "외경을 구약에 포함"
+    page.keyboard.press("Escape")
+    page.locator(SETTINGS).wait_for(state="hidden")
+    assert page.evaluate("() => document.activeElement.matches('#settings-anchor .profile-btn')")
+    # The profile editor, a right panel built with the same helper, keeps its 「닫기」
+    page.click("#settings-anchor .profile-btn")
+    page.click("#profile-menu .profile-menu-item:has-text('프로필 편집')")
+    page.wait_for_selector(".profile-edit-popover:not([hidden])")
+    assert page.locator(".profile-edit-popover .side-panel-close").is_visible()
     ctx.close()

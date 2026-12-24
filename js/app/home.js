@@ -22,6 +22,7 @@ import { _bookmarkHref, _walkBookmarks, defaultBookmarkLabel } from "./bookmark-
 import { loadChapter } from "./data-fetch.js";
 import { hideAudioBar } from "./audio-player.js";
 import { makeProfileButton } from "./profile-menu.js";
+import { weekDays, weekLabel, weekMarksKey } from "./office-log.js";
 import { currentGreetingName, onProfileChange } from "./profile.js";
 
 const { _$, el, clearNode, chUnit, isModifiedClick, APP_NAME } = window.appHelpers;
@@ -224,6 +225,70 @@ function buildDove() {
   return svg;
 }
 
+// 이번 주 줄의 오늘 비둘기(ADR-088 §9, ADR-103 §5): 내려오는 정면 모습, 면. 디자인 작업 폴더 genvisual.py의 DOVE_FRONT 네 패스(몸, 꼬리, 두 날개)다
+const TODAY_DOVE = [
+  "M16 25.6 C14 24 12.4 20.8 12.4 16.8 C12.4 12.6 14 9.4 16 9.4 C18 9.4 19.6 12.6 19.6 16.8 C19.6 20.8 18 24 16 25.6 Z",
+  "M14.4 11.4 L12.9 5.8 Q16 7.2 19.1 5.8 L17.6 11.4 Z",
+  "M13.6 19.8 C9 19.4 4.2 15.8 1.2 9.8 C5.4 9.8 10.2 10.6 13.6 12 Z",
+  "M18.4 19.8 C23 19.4 27.8 15.8 30.8 9.8 C26.6 9.8 21.8 10.6 18.4 12 Z",
+];
+
+/** @param {string} name @param {Record<string, string>} attrs @returns {SVGElement} */
+function svgEl(name, attrs) {
+  const node = /** @type {SVGElement} */ (document.createElementNS("http://www.w3.org/2000/svg", name));
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  return node;
+}
+
+/** 오늘의 요일 글자 위의 작은 비둘기(설계 office-days-week-line §9). @returns {SVGElement} */
+function buildTodayDove() {
+  const svg = svgEl("svg", { class: "home-week-dove", viewBox: "0 0 32 32", "aria-hidden": "true" });
+  for (const d of TODAY_DOVE) svg.appendChild(svgEl("path", { d }));
+  return svg;
+}
+
+/**
+ * 낮기도와 밤기도의 덤 표시: 별표(여섯 갈래, 둥근 끝의 선). 사용자가 고른 안 B다(2026-12-24, 설계 §9 「덤 표시의 모양」).
+ * @param {string} office @returns {SVGElement}
+ */
+function buildBonusMark(office) {
+  const svg = svgEl("svg", {
+    class: "home-week-bonus-mark", viewBox: "0 0 16 16", "aria-hidden": "true", fill: "none", stroke: "currentColor",
+    "stroke-width": "2.2", "stroke-linecap": "round", "data-office": office,
+  });
+  for (const [x1, y1, x2, y2] of [["8", "2", "8", "14"], ["2.8", "5", "13.2", "11"], ["2.8", "11", "13.2", "5"]]) {
+    svg.appendChild(svgEl("line", { x1, y1, x2, y2 }));
+  }
+  return svg;
+}
+
+/**
+ * 이번 주 줄(ADR-103 §5, 설계 §9). 일요일부터 토요일까지 요일 글자, 기록이 있는 날에만 점(감사성찬례, 아침기도, 저녁기도)과 그 아래 덤 표시(낮기도,
+ * 밤기도), 오늘은 요일 글자 위의 비둘기다. 줄 전체가 하나의 이름으로 읽히는 그림이다(`role="img"`). 통계 화면이 생기기 전이라 누르는 것이 아니다.
+ * @param {import("../types.js").ReadingRecord} reading @param {string} today "YYYY-MM-DD"
+ * @returns {HTMLElement}
+ */
+function buildWeekLine(reading, today) {
+  const days = weekDays(reading, today);
+  const line = el("div", { className: "home-week", role: "img", "aria-label": weekLabel(days) });
+  line.dataset.week = weekMarksKey(reading, today);
+  for (const day of days) {
+    const cell = el("div", { className: "home-week-day", "aria-hidden": "true", "data-date": day.date });
+    const letter = el("span", { className: "home-week-letter" }, day.weekday);
+    if (day.today) {
+      cell.classList.add("home-week-day--today");
+      letter.appendChild(buildTodayDove());
+    }
+    const dots = el("span", { className: "home-week-dots" });
+    for (const office of day.dots) dots.appendChild(el("span", { className: "home-week-dot", "data-office": office }));
+    const bonus = el("span", { className: "home-week-bonus" });
+    for (const office of day.bonus) bonus.appendChild(buildBonusMark(office));
+    cell.append(letter, dots, bonus);
+    line.appendChild(cell);
+  }
+  return line;
+}
+
 /**
  * 인사말 줄. 세례명이 있으면 목록을 받은 뒤 이름을 적고, 그동안 글은 비어 있다(줄의 높이는 그대로다). 받지 못하면 앱의 이름이다.
  * @returns {HTMLElement}
@@ -290,7 +355,10 @@ function buildHero(now, heroDay) {
   day.append(dot, name);
   const prayers = el("div", { className: "home-prayers" });
   fillPrayers(prayers, now);
-  hero.append(date, day, prayers);
+  // 기도 단추와 이번 주 줄 사이의 가는 선(사용자 결정 2026-12-21). 넓은 히어로의 상자에서는 두지 않는다(CSS)
+  const rule = el("div", { className: "home-week-rule", "aria-hidden": "true" });
+  const today = toKey(now.getFullYear(), now.getMonth() + 1, now.getDate());
+  hero.append(date, day, prayers, rule, buildWeekLine(window.syncStoreV2?.loadReading() ?? {}, today));
   heroDay().then((d) => {
     if (!d || !hero.isConnected) return;
     name.textContent = d.name;
@@ -430,6 +498,10 @@ function watchPrayers(day) {
       return;
     }
     fillPrayers(box, now);
+    // 같은 기기의 다른 탭이 기도를 마쳐 기록이 바뀌었으면 줄만 다시 그린다(설계 §9 「그 밖의 상태」)
+    const line = /** @type {HTMLElement | null} */ ($app.querySelector(".home-week"));
+    const reading = window.syncStoreV2?.loadReading() ?? {};
+    if (line && line.dataset.week !== weekMarksKey(reading, day)) line.replaceWith(buildWeekLine(reading, day));
   };
   const onShown = () => { if (document.visibilityState === "visible") tick(); };
   document.removeEventListener("visibilitychange", _onShown);
