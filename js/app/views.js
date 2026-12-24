@@ -421,6 +421,8 @@ function ensureChapterPicker() {
     onOpen: () => {
       cancelFold?.();
       cancelFold = null;
+      // 큰 화면에서는 글자 팝오버와 함께 열리지 않는다. 둘 다 제목 줄에 매달리고, 이 패널이 팝오버를 덮는다(ADR-101 §6)
+      if (large.matches) window.closeTypePanel?.();
       const t = picker.target;
       picker.tab = null;
       picker.shown = t?.book ?? null;

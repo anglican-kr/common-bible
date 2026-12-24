@@ -81,6 +81,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    *   named region, and a press outside it closes it. Asked at each open and when the mode is set again.
    * @property {(() => (HTMLElement | null)) | null} [anchor]  The popover hangs under this element (its right edge on the
    *   element's); without one, or when it is not on screen, where a floating panel's top stands.
+   * @property {boolean} [overOthers]  As a popover it opens over an open right panel and leaves it open, instead of closing
+   *   it as a right panel does (the 글자 popover, ADR-101 §6). Opening a right panel still closes it.
    * @property {(() => void) | null} [onLayoutChange]  Runs after the mode was set again on a crossing of either width, with
    *   the panel still open. When the window became the small layout the panel is its sheet again by then (no mode); the
    *   hook decides whether it goes on as the sheet, is closed, or becomes a screen.
@@ -355,7 +357,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       // One right panel at a time (ADR-097 §3): opening one closes another that is open, a docked one too. The large
       // layout's player is not one of them: it floats over the screen, or on the PC stands above the panel on the same
       // right edge (ADR-100 §6), so neither closes the other.
-      if (_sideMode) {
+      // The 글자 popover opens over it instead (`overOthers`, ADR-101 §6).
+      if (_sideMode && !(_sideMode === "popover" && sidePanel?.overOthers)) {
         for (const entry of _overlayRegistry) {
           if (entry.controller !== controller && entry.controller.isOpen && entry.relayout) entry.controller.close();
         }

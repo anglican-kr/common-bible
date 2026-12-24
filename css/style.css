@@ -10739,6 +10739,9 @@ body.bm-select-active .bm-reading-folder a {
    (`--top-bar-h`) 아래에서 시작하고, 덮는 패널은 상단 바까지 덮는다. 아이디 선택자로 쓴 각 패널의 시트 규칙보다 앞서도록 `:is()`에 아이디를 둔다. */
 :root {
   --side-panel-w: 22.25rem;   /* 400px at the default 18px root (ADR-097 §3) */
+  /* The 글자 popover (ADR-101 §6): a row's name (at least 5em, `.settings-label`) and control (11rem), the 12px between them, the
+     card's and the body's padding (16px each side) and the border: 368px at the default 18px root, one line at every size. */
+  --type-popover-w: calc(16rem + 80px);
   --side-panel-gap: var(--space-3);   /* from the window's edges */
   /* The panel, its gap and 16px to the screen: what the panel takes off the window when the screen is too wide to stand
      beside it otherwise (overlay.js `placeTwoColumns`, "beside"). */
@@ -10851,13 +10854,37 @@ body.bm-select-active .bm-reading-folder a {
 @keyframes bm-popover-out {
   to { opacity: 0; scale: 0.97; }
 }
+/* The 글자 popover (ADR-101 §6, issue #1110): on the large layout, at every width, the panel hangs under the 글자 button as the
+   tablet's bookmark popover does (the same placement, the same tokens in and out). As wide as its four rows need: the names,
+   the 11rem controls and the card's and body's padding (`--type-popover-w`), and as tall as they are. Over an open right panel
+   (19) and level with the top bar (20), after it in the page: it hangs under the bar, so it never covers the bar itself. */
+#type-sheet.side-panel[data-side-mode="popover"] {
+  --popover-at: var(--popover-top, calc(var(--top-bar-h, 0px) + var(--side-panel-gap)));
+  top: var(--popover-at);
+  right: var(--popover-right, calc(var(--side-panel-gap) + env(safe-area-inset-right)));
+  bottom: auto;
+  width: var(--type-popover-w);
+  height: auto;
+  max-height: calc(100dvh - var(--popover-at) - var(--side-panel-gap) - env(safe-area-inset-bottom));
+  transform-origin: top right;
+  z-index: 20;
+}
+#type-sheet.side-panel[data-side-mode="popover"] > #type-sheet-body { flex: 0 1 auto; }
+#type-sheet.side-panel[data-side-mode="popover"]:not([hidden]) {
+  animation: popover-in var(--popover-in-duration) var(--popover-in-ease) both;
+}
+#type-sheet.side-panel[data-side-mode="popover"].type-sheet-closing {
+  animation: bm-popover-out var(--side-panel-out-duration) var(--popover-out-ease) both;
+  pointer-events: none;
+}
 /* A resize switched the panel to or from the popover: neither one's entry plays (overlay.js `side-panel-instant`). */
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #book-filter-sheet, .settings-popover).side-panel.side-panel-instant[data-side-mode]:not([hidden]) {
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel.side-panel-instant[data-side-mode]:not([hidden]) {
   animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  #bookmark-drawer.side-panel[data-side-mode="popover"]:not([hidden]) { animation: none; }
+  :is(#bookmark-drawer, #type-sheet).side-panel[data-side-mode="popover"]:not([hidden]) { animation: none; }
   #bookmark-drawer.side-panel[data-side-mode="popover"].drawer-closing { animation: bm-popover-out 1ms linear both; }
+  #type-sheet.side-panel[data-side-mode="popover"].type-sheet-closing { animation: bm-popover-out 1ms linear both; }
 }
 /* The head of a panel built in script (helpers.js `buildSidePanel`: the settings, the profile editor), as the sheets' heads
    (#cite-sheet-header). */

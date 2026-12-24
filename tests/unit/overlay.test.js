@@ -1460,3 +1460,19 @@ test("sidePanel popover: one right panel at a time holds for the popover too", (
   assert.equal(settings.isOpen, false);
   assert.equal(pop.sideMode, "popover");
 });
+
+test("sidePanel popover overOthers: opens over an open right panel and leaves it open; opening a right panel closes it (ADR-101 §6)", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  const type = env.createOverlay({ panel: popoverPanel(env).panel, sidePanel: { popover: () => true, overOthers: true } });
+  const bookmark = env.createOverlay({ panel: new env.StubEl(), sidePanel: { cover: false } });
+  bookmark.open();
+  assert.equal(bookmark.sideMode, "dock");
+  type.open();
+  assert.equal(type.sideMode, "popover");
+  assert.equal(bookmark.isOpen, true, "the docked panel stays under the 글자 popover");
+  assert.ok(env.classes.has("side-docked"), "and the screen keeps its two columns");
+  bookmark.close();
+  bookmark.open();
+  assert.equal(type.isOpen, false, "a right panel opened over it closes it");
+});
