@@ -2,7 +2,7 @@
 "use strict";
 
 // 프로필 편집(ADR-094 §4). 휴대폰은 `/profile` 화면(홈 탭, 제목 표시줄 왼쪽의 ‹ 단추가 프로필 메뉴가 열린 홈으로 간다), 큰 화면은 상단 바의 프로필 단추
-// 아래에 여는 팝오버다. 둘 다 `buildEditor`로 같은 내용을 그린다: 사진과 카메라 표시, 이름 칸, Google 계정 줄, 「이름과 사진
+// 아래, 프로필 메뉴가 있던 자리의 팝오버다(ADR-105 §5, 설정 팝오버와 같다. 머리는 「‹ 프로필 편집 … 닫기」). 둘 다 `buildEditor`로 같은 내용을 그린다: 사진과 카메라 표시, 이름 칸, Google 계정 줄, 「이름과 사진
 // 가져오기」, 「로그아웃」. 연결하지 않았으면 사진은 사람 아이콘이고 계정 줄들 대신 「Google 계정 연결」이다.
 // 카메라 표시는 터치 화면에서 「사진 고르기」와 「사진 찍기」 팝오버를, 마우스 화면에서 바로 사진 고르기 창을 연다. 고른 사진은
 // 「이동 및 크기 조절」 창에서 원 안에 맞춰 256×256 JPEG으로 자른다(`openCropper`).
@@ -14,7 +14,7 @@ import {
   importFromAccount, saveName, savePhoto, validName,
 } from "./profile.js";
 // profile-menu.js imports this module too. The cycle is safe: nothing here runs `makeBackButton` while the modules load.
-import { makeBackButton } from "./profile-menu.js";
+import { makeBackButton, reopenProfileMenu, hangUnderProfileButton, dialogOver, outsidePressCloser } from "./profile-menu.js";
 
 const { _$, el, clearNode } = window.appHelpers;
 
@@ -156,6 +156,15 @@ function onPhotoMenuScroll() {
   closePhotoMenu();
 }
 
+/**
+ * Leave the editor for something else (import, log out, connect): the photo menu, then the large layout's popover. One
+ * `closeProfileEdit` would close only the photo menu when it is open and leave the popover under what opens next.
+ */
+function leaveEditor() {
+  closePhotoMenu();
+  closeProfileEdit();
+}
+
 function closePhotoMenu() {
   if (!_photoMenuOverlay?.isOpen) return false;
   _photoMenuOverlay.close();
@@ -269,6 +278,9 @@ async function openCropper(file) {
 
   const overlay = window.appOverlay.createOverlay({
     panel, scrim, initialFocus: () => zoom,
+    // 「선택」 redraws the editor (a new photo key), taking the camera the dialog opened from out of the page: focus goes to
+    // the redrawn camera, so it stays inside the editor (the popover traps Tab only while focus is in it).
+    returnFocusFallback: () => document.querySelector(".profile-edit-camera"),
     onOpen: () => window.addEventListener("resize", layout),
     onClose: () => {
       window.removeEventListener("resize", layout);
@@ -387,7 +399,7 @@ function buildEditor(target, idPrefix) {
 
   if (connected) {
     const importBtn = el("button", { type: "button", className: "settings-action-btn profile-edit-action" }, "가져오기");
-    importBtn.addEventListener("click", () => { closeProfileEdit(); importFromAccount(); });
+    importBtn.addEventListener("click", () => { leaveEditor(); importFromAccount(); });
     target.appendChild(el("div", { className: "settings-card profile-edit-card" },
       el("div", { className: "settings-row profile-edit-row" },
         el("span", { className: "profile-edit-label" },
@@ -395,11 +407,11 @@ function buildEditor(target, idPrefix) {
         importBtn)));
     const logout = el("button", { type: "button", className: "profile-edit-logout" }, "로그아웃");
     // 하는 일은 설정 「백업 & 동기화」의 「로그아웃」과 같다(ADR-094 §5).
-    logout.addEventListener("click", () => { closeProfileEdit(); window.openDriveDisconnectModal?.(); });
+    logout.addEventListener("click", () => { leaveEditor(); window.openDriveDisconnectModal?.(); });
     target.appendChild(logout);
   } else if (window.driveSync) {
     const connect = el("button", { type: "button", className: "settings-action-btn profile-edit-action" }, "연결");
-    connect.addEventListener("click", () => { closeProfileEdit(); window.driveSync?.signIn(); });
+    connect.addEventListener("click", () => { leaveEditor(); window.driveSync?.signIn(); });
     target.appendChild(el("div", { className: "settings-card profile-edit-card" },
       el("div", { className: "settings-row profile-edit-row" },
         el("span", { className: "profile-edit-label" },
@@ -469,7 +481,7 @@ function renderProfileView() {
   };
 }
 
-// ── The large layout's right panel (ADR-097 §3) ──
+// ── The large layout's popover in the profile menu's place (ADR-105 §5) ──
 
 /** @type {HTMLElement | null} */
 let _popover = null;
@@ -484,6 +496,9 @@ function barButton() {
   return document.querySelector("#settings-anchor .profile-btn");
 }
 
+/** The address the popover was opened at: a redraw of the same address keeps it (`staysOnNavigate`). @type {string | null} */
+let _openedAt = null;
+
 /** @param {boolean} [focusFirst] */
 function openProfileEdit(focusFirst = false) {
   const btn = barButton();
@@ -493,39 +508,87 @@ function openProfileEdit(focusFirst = false) {
       className: "settings-popover profile-edit-popover", title: "프로필 편집", id: "profile-edit-panel",
       onClose: () => _popoverOverlay?.close(),
     });
-    _popover = built.panel;
+    const popover = built.panel;
+    _popover = popover;
     _popoverBody = built.body;
+    // A popover, not a right panel (ADR-105 §5): no `.side-panel` rules apply to it (its own are with the settings
+    // popover's in style.css). A dialog that keeps focus in it, as the profile menu whose place it takes.
+    popover.classList.remove("side-panel");
+    popover.setAttribute("aria-modal", "true");
+    // The head is 「‹ 프로필 편집 … 닫기」 (user decision 2026-12-24, ADR-105 §2): ‹ goes back to the menu, focus on its item
+    const back = el("button", { type: "button", className: "settings-popover-back", "aria-label": "프로필 메뉴로 돌아가기" },
+      window.appHelpers.headerIcon(window.appHelpers.HEADER_ICON_PATHS.back));
+    back.addEventListener("click", () => {
+      // Closed first, so the menu takes the profile button as where its own focus returns
+      _popoverOverlay?.close();
+      reopenProfileMenu(/** @type {HTMLButtonElement} */ (btn), "/profile");
+    });
+    built.head.prepend(back);
     // A rebuild (updateEditor) keeps focus in the editor by focusing the body it drew into.
     _popoverBody.tabIndex = -1;
-    _popover.addEventListener("click", (e) => e.stopPropagation());
-    document.body.appendChild(_popover);
+    // A click in it stops here, so the photo menu's own outside click (on the document) never hears it: close the menu here
+    // for any click but on the two controls that toggle it.
+    popover.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!(e.target instanceof Element && e.target.closest(".profile-edit-camera, .profile-edit-photo-btn"))) closePhotoMenu();
+    });
+    document.body.appendChild(popover);
+    // A press outside closes it. The photo menu and the crop dialog it opens are outside it in the page, and the file inputs
+    // are clicked by script: none of them counts. Focus the press moved elsewhere stays there. With the photo menu open a
+    // press closes only the menu, as Escape does: the menu (no aria-modal) would otherwise outlive the editor where no click
+    // follows the press (iOS on text), or hand focus back to its camera inside the fading popover.
+    const outside = outsidePressCloser(popover, () => { if (!closePhotoMenu()) overlay.close({ fromOutside: true }); },
+      ".profile-photo-menu, .profile-photo-input, .profile-crop, .profile-crop-scrim");
+    const onResize = () => {
+      if (!overlay.isOpen) return;
+      // Become the small layout: the profile screen takes its place
+      if (!window.appHelpers.isLargeLayout() || btn.getClientRects().length === 0) {
+        overlay.close();
+        window.navigate?.("/profile");
+        return;
+      }
+      hangUnderProfileButton(popover, btn);
+    };
     const overlay = window.appOverlay.createOverlay({
-      // The floating right panel. Without two columns it covers and dims the screen: what it changes (the name, the
-      // photo, the account) is not on the screen behind it, and a half-typed name should not be left by a stray press
-      // (ADR-097 §5). Covering, a press outside closes it — the photo menu, the file inputs (clicked by script) and the
-      // crop dialog it opens are outside it in the page, so they do not count. On the small layout the profile screen
-      // takes its place.
-      panel: _popover, closeOnOutside: true, outsideIgnore: ".profile-photo-menu, .profile-photo-input, .profile-crop, .profile-crop-scrim",
+      // Overlay lifecycle (focus trap, focus restore) is the shared controller's. Nothing dims, as the settings popover:
+      // a stray press outside closes it, and the name typed so far is saved as the field is left (`commit`).
+      panel: popover,
       returnFocus: btn,
-      sidePanel: {
-        cover: true,
-        onLayoutChange: () => {
-          if (window.appHelpers.isLargeLayout()) return;
-          overlay.close();
-          window.navigate?.("/profile");
-        },
+      staysOnNavigate: () => _openedAt === location.pathname + location.search,
+      onOpen: () => {
+        _openedAt = location.pathname + location.search;
+        window.addEventListener("resize", onResize);
+        outside.attach();
+      },
+      onClose: () => {
+        _openedAt = null;
+        window.removeEventListener("resize", onResize);
+        outside.detach();
+        // The photo menu hangs outside the popover (z-index 73) and closes on a click reaching the document, which a press
+        // in the popover never does (it stops there): every way out (‹, 「닫기」, a resize, a route) closes it too.
+        closePhotoMenu();
       },
     });
     _popoverOverlay = overlay;
+    window.addEventListener("font-size:change", () => { if (overlay.isOpen) hangUnderProfileButton(popover, btn); });
   }
-  if (_popoverOverlay?.isOpen || !_popoverBody) return;
+  if (_popoverOverlay?.isOpen || !_popoverBody || !_popover) return;
   window.closeSettings?.();
+  window.closeChapterPopover?.();
+  window.closeCalendarPicker?.();
+  if (document.getElementById("bookmark-drawer")?.dataset.sideMode === "popover") window.closeBookmarkDrawer?.();
   buildEditor(_popoverBody, "profile-popover");
   _popoverKey = editorKey();
+  hangUnderProfileButton(_popover, btn);
   _popoverOverlay?.open(btn);
   const first = focusFirst ? /** @type {HTMLElement | null} */ (_popoverBody.querySelector("button, input, a[href]")) : null;
-  (first ?? _popover).focus();
+  (first ?? _popover).focus({ preventScroll: true });
 }
+
+/** Whether the large layout's profile editor popover is open: the panels' own Escape handlers let the key pass then. */
+window.profileEditOpen = () => !!_popoverOverlay?.isOpen;
+/** Open with no dialog over it (the crop dialog closes on Escape through `closeProfileEdit` first). */
+const profileEditOnTop = () => !!_popoverOverlay?.isOpen && !!_popover && !dialogOver(_popover);
 
 /**
  * Closes the topmost layer of the profile editor: the crop dialog, the photo menu, then the popover. False when none was
@@ -534,9 +597,8 @@ function openProfileEdit(focusFirst = false) {
 function closeProfileEdit() {
   if (_cropper) { _cropper.close(); return true; }
   if (closePhotoMenu()) return true;
-  // With a panel on each side open, one Escape closes one: this panel only when it is the one chosen (ADR-104 §10)
-  if (_popoverOverlay?.isOpen && _popover && !window.appOverlay.escClaims(_popover)) return false;
-  if (_popoverOverlay?.isOpen) { _popoverOverlay.close(); return true; }
+  // The popover is the top layer while open (ADR-105 §5): a right panel under it waits for the next Escape
+  if (profileEditOnTop()) { _popoverOverlay?.close(); return true; }
   return false;
 }
 

@@ -3560,7 +3560,12 @@ function ensureBookSheet() {
     staysOnNavigate: () => atOnce(),
     // A pick beside the results draws the results again, and the 「책 선택」 it was opened from with them.
     returnFocusFallback: () => shownPickControl(),
-    initialFocus: () => (atOnce() ? tabs.find((t) => t.tab.getAttribute("aria-selected") === "true")?.tab ?? closeBtn : applyBtn),
+    // Turning to cover, overlay.js asks for this before `onLayoutChange` runs: show 「적용」 first, or focus lands on a hidden
+    // button and falls to <body> behind the inert screen.
+    initialFocus: () => {
+      syncAtOnce();
+      return atOnce() ? tabs.find((t) => t.tab.getAttribute("aria-selected") === "true")?.tab ?? closeBtn : applyBtn;
+    },
     onOpen: () => {
       syncAtOnce();
       if (_bookSheetCloseTimer) { clearTimeout(_bookSheetCloseTimer); _bookSheetCloseTimer = null; }

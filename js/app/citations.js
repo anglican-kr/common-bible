@@ -1386,9 +1386,9 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        // The 글자 popover and the settings popover hang over the sheet's panel: app.js closes them first, the sheet on the next
+        // The 글자, settings and profile-editor popovers hang over the sheet's panel: app.js closes them first, the sheet on the next
         // Escape (ADR-101 §6, ADR-092 §3)
-        if (window.typePopoverOpen?.() || window.settingsPopoverOpen?.()) return;
+        if (window.typePopoverOpen?.() || window.settingsPopoverOpen?.() || window.profileEditOpen?.()) return;
         const sheet = document.getElementById("cite-sheet");
         // With a panel on each side open, one Escape closes one: the one focus is in, else the one opened last (ADR-104 §10)
         if (sheet && !sheet.hidden && window.appOverlay.escClaims(sheet)) {

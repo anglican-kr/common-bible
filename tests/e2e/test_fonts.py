@@ -766,23 +766,24 @@ def test_큰_화면에서_글자_팝오버가_열린_채_단축키가_동작하�
     ctx.close()
 
 
-@pytest.mark.parametrize("panel", ["bookmark", "profile"])
+@pytest.mark.parametrize("panel", ["bookmark", "citations"])
 def test_오른쪽_패널_위의_글자_팝오버는_Esc가_먼저_닫고_다음_Esc가_패널을_닫는다(browser, panel):
-    """글자 팝오버는 열린 오른쪽 패널 위에 뜨므로 맨 위의 층이다(ADR-101 §6). Esc 한 번은 팝오버만 닫고 패널은 그대로 두며(초점은 글자 단추로
-    돌아간다), 다음 Esc가 패널을 닫는다. 북마크 패널은 초점이 패널 안에 있어도 한 번의 Esc가 두 층을 닫지 않는다. 북마크 패널은 초점이 패널
-    밖에 있으면 Esc로 닫히지 않으므로(ADR-097 §9) 둘째 Esc는 패널 안에서 누른다."""
+    """글자 팝오버는 열린 오른쪽 패널(북마크, 인용된 구절) 위에 뜨므로 맨 위의 층이다(ADR-101 §6). Esc 한 번은 팝오버만 닫고 패널은 그대로
+    두며(초점은 글자 단추로 돌아간다), 다음 Esc가 패널을 닫는다. 북마크 패널은 초점이 패널 안에 있어도 한 번의 Esc가 두 층을 닫지 않는다.
+    북마크 패널은 초점이 패널 밖에 있으면 Esc로 닫히지 않으므로(ADR-097 §9) 둘째 Esc는 패널 안에서 누른다. 인용된 구절은 초점이 글자 단추에
+    있어도 닫힌다."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
-    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(CLEAR_APP_STORAGE + "try { localStorage.setItem('bible-cite-coachmark-seen', '1'); } catch(_) {}")
     page = ctx.new_page()
-    page.goto(f"{BASE}/gen/1")
+    page.goto(f"{BASE}/{'gen/1' if panel == 'bookmark' else 'matt/16'}")
     wait_app_ready(page)
     if panel == "bookmark":
         page.click("#page-title .title-bookmark-btn")
         sel = "#bookmark-drawer"
     else:
-        page.click("#settings-anchor .profile-btn")
-        page.click("#profile-menu .profile-menu-item:has-text('프로필 편집')")
-        sel = ".profile-edit-popover"   # a right panel (the settings are a popover since #1131)
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.click(".cite-chip")
+        sel = "#cite-sheet"
     page.wait_for_selector(f"{sel}[data-side-mode='dock']:not([hidden])")
     page.wait_for_timeout(450)
     page.click("#page-title > .title-type-btn")

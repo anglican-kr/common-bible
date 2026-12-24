@@ -3,7 +3,9 @@
 
 import { eveningStartOf, eveningCaption } from "./sunset.js";
 import { toKey, seasonOf, seasonStarts } from "./season.js";
-import { makeProfileButton, initProfileMenu, refreshProfile, reopenProfileMenu, makeBackButton } from "./profile-menu.js";
+import {
+  makeProfileButton, initProfileMenu, refreshProfile, reopenProfileMenu, makeBackButton, hangUnderProfileButton, dialogOver, outsidePressCloser,
+} from "./profile-menu.js";
 import { fontList, offlineNoteFor, chooseFont, initFonts } from "./fonts.js";
 
 // Settings panel + theme/season/font apply + launch screen. Phase 3 of the app.js modularization (ADR-018).
@@ -2263,7 +2265,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     // profile button opens the same menu, whose 「설정」 is the settings screen.
     initProfileMenu();
     const btn = makeProfileButton();
-    // The head is 「‹ 설정 … 닫기」: a popover with a head keeps 「닫기」 at its end (user decision 2026-12-24, ADR-105 §2). A
+    // The head is 「‹ 설정 … 닫기」: a popover with a title keeps 「닫기」 at its end (user decision 2026-12-24, ADR-105 §2). A
     // reader on a touch screen reader has no Escape key, and a popover opened from the lectionary's ⓘ link has no ‹.
     const { panel: popover, head, body } = buildSidePanel({ className: "settings-popover", title: "설정", id: "settings-panel", onClose: () => closeSettings() });
     // A popover, not a right panel: no `.side-panel` rules apply to it (its own are under `#settings-panel` in style.css)
@@ -2303,15 +2305,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       (again ?? popover).focus({ preventScroll: true });
     }
 
-    /** Hang the popover under the profile button, its right edge on the button's, as the profile menu does (profile-menu.js). */
-    function positionPopover() {
-      const rect = btn.getBoundingClientRect();
-      // The button sits in the top bar, which is moved down while iOS has slid the visible page (known-issues §88). Leave that
-      // out here: CSS moves the popover by the same `--vv-shift`, so it keeps following the bar as the shift changes.
-      const top = Math.round(rect.bottom - window.appBars.barShift() + 6);
-      popover.style.setProperty("--settings-top", `${top}px`);
-      popover.style.setProperty("--settings-right", `${Math.max(12, Math.round(window.innerWidth - rect.right))}px`);
-    }
+    /** Hang the popover under the profile button, its right edge on the button's, as the profile menu does. */
+    const positionPopover = () => hangUnderProfileButton(popover, btn);
 
     /** The window changed: hang it again, or, become the small layout, give way to the settings screen. */
     function onResize() {
@@ -2324,26 +2319,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       positionPopover();
     }
 
-    // A press outside closes it (a pointer pressed and let go outside it, read in the capture phase as the 글자 popover's,
-    // overlay.js `attachOutside`): iOS sends no click for a tap on the page's plain text. A press that began inside it, or
-    // on a dialog opened over it (the 「해 질 때 저녁기도」 notice, ADR-074 §3) is not one. The profile button's press is: it
-    // closes the popover and opens the menu.
-    let downIgnored = false;
-    /** Whether another dialog is shown over the popover (anything modal but the popover itself). */
-    const dialogOver = () => [...document.querySelectorAll("[aria-modal='true']")].some((d) =>
-      d !== popover && d instanceof HTMLElement && !d.hidden && d.getClientRects().length > 0);
-    /** @param {Event} e */
-    const inside = (e) => e.composedPath().includes(popover);
-    /** @param {Event} e */
-    const onDown = (e) => { downIgnored = inside(e) || dialogOver(); };
-    /** @param {Event} e */
-    const onUp = (e) => {
-      const began = downIgnored;
-      downIgnored = false;
-      if (began || inside(e) || dialogOver()) return;
-      // Focus the press moved elsewhere (the search field) stays there
-      settingsOverlay.close({ fromOutside: true });
-    };
+    // A press outside closes it (profile-menu.js `outsidePressCloser`): not one that began inside it or on a dialog shown over
+    // it (the 「해 질 때 저녁기도」 notice, ADR-074 §3). Focus the press moved elsewhere (the search field) stays there.
+    const outside = outsidePressCloser(popover, () => settingsOverlay.close({ fromOutside: true }));
 
     // Overlay lifecycle (hidden toggle, focus trap, focus restore) is owned by the shared controller (ADR-032). A dialog,
     // like the menu it replaces: Tab stays in it and the screen behind cannot be reached until it closes, but nothing
@@ -2366,8 +2344,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       onOpen: () => {
         openedAt = location.pathname + location.search;
         window.addEventListener("resize", onResize);
-        document.addEventListener("pointerdown", onDown, true);
-        document.addEventListener("pointerup", onUp, true);
+        outside.attach();
       },
       // 팝오버에서 바꾼 소속교회가 뒤에 열린 화면(전례독서, 캘린더 목록)의 내용을 바꾸면 닫은 뒤 다시 그린다. 포커스가 프로필 단추로
       // 돌아온 다음에 그리도록 한 차례 미루고, 닫으면서 다른 창(앱 설치 안내, 동기화 해제 확인)을 열었으면 그 창이 닫힌 뒤에 그린다.
@@ -2375,9 +2352,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       onClose: () => {
         openedAt = null;
         window.removeEventListener("resize", onResize);
-        document.removeEventListener("pointerdown", onDown, true);
-        document.removeEventListener("pointerup", onUp, true);
-        downIgnored = false;
+        outside.detach();
         setTimeout(() => window.appOverlay.whenNoOverlayOpen(() => window.redrawIfSyncedSettingsChanged?.()), 0);
       },
     });
@@ -2390,7 +2365,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     window.closeSettings = closeSettings;
     window.settingsPopoverOpen = () => settingsOverlay.isOpen;
     // The top layer: open with no dialog over it (the notice the bookmark modules close on Escape)
-    window.settingsPopoverOnTop = () => settingsOverlay.isOpen && !dialogOver();
+    window.settingsPopoverOnTop = () => settingsOverlay.isOpen && !dialogOver(popover);
 
     // Open the popover below the profile button: the menu's 「설정」, `/settings` on the large layout, and the lectionary's
     // ⓘ link call this (ADR-092 §3). Keyboard users land on the first control; otherwise the popover itself takes focus,

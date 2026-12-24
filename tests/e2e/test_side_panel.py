@@ -4,8 +4,9 @@
 
   ① 두 열(폭 1180px 이상) — 패널은 창의 가장자리에서 12px, 제목 줄 아래에서 시작하고, 화면은 왼쪽 칸에 다시 놓인다. 상단 바와 제목 줄은
      창 전체 폭이고 뒤는 덮지 않는다. 패널은 dialog가 아닌 영역이다(§4, §9)
-  ② 두 열이 아닌 큰 화면 — 북마크와 설정은 덮지 않고, 프로필 편집과 책 선택은 덮는다(§5)
-  ③ 한 번에 하나 — 설정을 열면 북마크 패널이 닫힌다(§3)
+  ② 두 열이 아닌 큰 화면 — 북마크와 인용된 구절은 덮지 않고, 책 선택은 덮는다(§5). 설정과 프로필 편집은 프로필 단추 아래의 팝오버다
+     (ADR-105 §5, test_settings_popover.py, test_profile_menu.py)
+  ③ 한쪽에 하나 — 인용된 구절을 열면 같은 오른쪽의 북마크 패널이 닫힌다(§3, ADR-104 §2)
   ④ 창의 크기가 바뀔 때 — 태블릿을 돌리면 패널이 열린 채 방식이 바뀌고, 덮게 되면 포커스가 패널로 간다. 작은 화면이 되면 설정은 설정 화면으로
      간다(§6)
   ⑤ PC의 북마크 패널 — 장을 넘겨도 열려 있고 홈으로 가면 닫힌다(§7)
@@ -81,11 +82,39 @@ def _open_settings(page):
 
 
 def _open_profile_edit(page):
-    """The profile editor: a right panel (the settings are a popover under the profile button since #1131, ADR-092 §3)."""
+    """The profile editor: a popover under the profile button since #1147, as the settings since #1131 (ADR-105 §5)."""
     page.click("#settings-anchor .profile-btn")
     page.click("#profile-menu .profile-menu-item:has-text('프로필 편집')")
     page.wait_for_selector(f"{PROFILE}:not([hidden])")
     page.wait_for_timeout(400)
+
+
+def _open_cite(page):
+    """The citations panel from the first citation chip of a chapter that has one (matt/16)."""
+    page.click(".cite-chip")
+    page.wait_for_selector(f"{CITE}:not([hidden])")
+    page.wait_for_timeout(400)
+
+
+def _open_filter(page, query="사랑"):
+    """The search results' 「책 선택」: the only right panel that covers the screen below 1180px (ADR-097 §5)."""
+    page.goto(f"{BASE}/search?q={quote(query)}")
+    page.wait_for_selector(".search-pick-btn", timeout=20_000)
+    page.click(".search-pick-btn")
+    page.wait_for_selector(f"{FILTER}:not([hidden])")
+    page.wait_for_timeout(400)
+
+
+def _open_drawer_here(page):
+    """The bookmark list on a screen with no list button in its title row (calendar, lectionary, home)."""
+    page.evaluate("() => window.openBookmarkDrawer(null, null)")
+    page.wait_for_selector(f"{DRAWER}:not([hidden])")
+    page.wait_for_timeout(400)
+
+
+def _close_drawer(page):
+    page.click("#bookmark-drawer-close")
+    page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
 
 
 # ── ① 두 열 ──
@@ -142,55 +171,37 @@ def test_without_two_columns_the_list_floats_over_a_usable_screen(browser):
     ctx.close()
 
 
-def test_profile_editor_covers_an_upright_tablet_and_a_press_outside_closes_it(browser):
-    """② 세로로 든 태블릿(820 × 1180): 프로필 편집은 뒤를 어둡게 덮는 모달이다. 바깥을 누르면 닫히고 포커스는 프로필 단추로 돌아간다."""
+def test_book_filter_covers_an_upright_tablet_keeps_apply_and_a_press_outside_closes_it(browser):
+    """② ⑥ 세로로 든 태블릿(820 × 1180)의 검색 결과: 책 선택은 뒤를 어둡게 덮는 모달이고 「적용」을 둔다. 상단 바까지 덮는다. 바깥을 누르면
+    닫히고 포커스는 「책 선택」 단추로 돌아간다."""
     ctx = _ctx(browser, 820, 1180, touch=True)
     page = ctx.new_page()
-    _open_chapter(page)
-    page.click("#settings-anchor .profile-btn")
-    page.click("#profile-menu .profile-menu-item:has-text('프로필 편집')")
-    page.wait_for_selector(f"{PROFILE}:not([hidden])")
-    page.wait_for_timeout(400)
-    assert _mode(page, PROFILE) == "cover"
-    assert page.get_attribute(PROFILE, "role") == "dialog"
-    assert page.get_attribute(PROFILE, "aria-modal") == "true"
-    assert page.locator(".side-panel-scrim").is_visible()
-    assert _inert(page)
-    assert _box(page, PROFILE)["top"] <= 13, "a covering panel covers the top bar too"
-    page.mouse.click(100, 600)
-    page.wait_for_timeout(400)
-    page.locator(PROFILE).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
-    assert not _inert(page)
-    assert page.evaluate("() => document.activeElement.matches('#settings-anchor .profile-btn')")
-    ctx.close()
-
-
-def test_book_filter_covers_without_two_columns_and_keeps_apply(browser):
-    """② ⑥ 폭 820px의 검색 결과: 책 선택은 덮고 「적용」을 둔다."""
-    ctx = _ctx(browser, 820, 1180, touch=True)
-    page = ctx.new_page()
-    page.goto(f"{BASE}/search?q=%EC%82%AC%EB%9E%91")
-    page.wait_for_selector(".search-pick-btn", timeout=20_000)
-    page.click(".search-pick-btn")
-    page.wait_for_selector(f"{FILTER}:not([hidden])")
-    page.wait_for_timeout(400)
+    _open_filter(page)
     assert _mode(page, FILTER) == "cover"
+    assert page.get_attribute(FILTER, "role") == "dialog"
+    assert page.get_attribute(FILTER, "aria-modal") == "true"
     assert page.locator(".book-filter-scrim").is_visible()
     assert page.locator(f"{FILTER} .book-filter-apply").is_visible()
+    assert _inert(page)
+    assert _box(page, FILTER)["top"] <= 13, "a covering panel covers the top bar too"
+    page.mouse.click(100, 600)
+    page.locator(FILTER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
+    assert not _inert(page)
+    assert page.evaluate("() => document.activeElement.matches('.search-pick-btn')")
     ctx.close()
 
 
-# ── ③ 한 번에 하나 ──
+# ── ③ 한쪽에 하나 ──
 
-def test_opening_the_profile_editor_closes_the_bookmark_panel(browser):
-    """③ 오른쪽 패널은 한 번에 하나다."""
+def test_opening_the_citations_closes_the_bookmark_panel_on_the_same_side(browser):
+    """③ 한쪽에는 패널이 하나다(ADR-104 §2). 처음에는 둘 다 오른쪽이라 인용된 구절을 열면 북마크 패널이 닫히고 화면은 두 열에 남는다."""
     ctx = _ctx(browser, 1280, 800)
     page = ctx.new_page()
-    _open_chapter(page)
+    _open_chapter(page, "matt/16")
     _open_list(page)
-    _open_profile_edit(page)
+    _open_cite(page)
     page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
-    assert _mode(page, PROFILE) == "dock"
+    assert _mode(page, CITE) == "dock"
     assert page.evaluate("() => document.documentElement.classList.contains('side-docked')")
     ctx.close()
 
@@ -215,21 +226,18 @@ def test_turning_a_tablet_keeps_the_panel_open_in_the_new_mode(browser):
     ctx.close()
 
 
-def test_turning_a_tablet_with_the_profile_editor_moves_focus_into_it(browser):
-    """④ 두 열에서 연 프로필 편집을 세로로 돌리면 덮는 모달이 되고, 밖에 있던 포커스가 패널 안으로 간다."""
+def test_turning_a_tablet_with_the_book_filter_moves_focus_into_it(browser):
+    """④ 두 열(1180 × 820)에서 연 책 선택을 세로로 돌리면 덮는 모달이 되고, 밖에 있던 포커스가 패널 안으로 간다."""
     ctx = _ctx(browser, 1180, 820)
     page = ctx.new_page()
-    _open_chapter(page)
-    page.click("#settings-anchor .profile-btn")
-    page.click("#profile-menu .profile-menu-item:has-text('프로필 편집')")
-    page.wait_for_selector(f"{PROFILE}:not([hidden])")
-    assert _mode(page, PROFILE) == "dock"
-    page.focus("#search-input")
+    _open_filter(page)
+    assert _mode(page, FILTER) == "dock"
+    page.focus("#header-home")
     page.set_viewport_size({"width": 820, "height": 1180})
     page.wait_for_timeout(300)
-    assert _mode(page, PROFILE) == "cover"
-    assert page.get_attribute(PROFILE, "aria-modal") == "true"
-    assert page.evaluate("(s) => document.querySelector(s).contains(document.activeElement)", PROFILE)
+    assert _mode(page, FILTER) == "cover"
+    assert page.get_attribute(FILTER, "aria-modal") == "true"
+    assert page.evaluate("(s) => document.querySelector(s).contains(document.activeElement)", FILTER)
     assert _inert(page)
     ctx.close()
 
@@ -533,21 +541,20 @@ def test_one_escape_closes_the_chapter_picker_above_the_panel_only(browser):
     ctx.close()
 
 
-def test_one_escape_closes_the_profile_menu_above_the_profile_editor_only(browser):
-    """§9: 두 열의 프로필 편집 패널 위에 프로필 메뉴를 열고 Esc를 누르면 메뉴만 닫히고 패널은 남는다."""
+def test_pressing_the_profile_button_over_the_profile_editor_swaps_it_for_the_menu(browser):
+    """§9, ADR-105 §5: 프로필 편집은 프로필 메뉴의 자리에 뜨는 팝오버라 둘이 함께 열리지 않는다. 열린 채 프로필 단추를 누르면 팝오버가
+    닫히고 메뉴가 열린다. Esc 한 번은 메뉴를 닫고 포커스는 프로필 단추로 간다."""
     ctx = _ctx(browser, 1280, 800)
     page = ctx.new_page()
     _open_chapter(page)
     _open_profile_edit(page)
     page.click("#settings-anchor .profile-btn")
     page.wait_for_selector("#profile-menu:not([hidden])")
+    page.locator(PROFILE).wait_for(state="hidden")
     page.keyboard.press("Escape")
-    page.wait_for_timeout(300)
-    assert page.locator("#profile-menu").is_hidden()
-    assert page.locator(PROFILE).is_visible()
-    page.keyboard.press("Escape")
-    page.wait_for_timeout(300)
-    page.locator(PROFILE).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
+    page.locator("#profile-menu").wait_for(state="hidden")
+    assert page.locator(PROFILE).is_hidden()
+    assert page.evaluate("() => document.activeElement.matches('#settings-anchor .profile-btn')")
     ctx.close()
 
 
@@ -626,26 +633,27 @@ def test_two_columns_move_the_screen_with_the_panel_as_one_motion_both_ways(brow
 
 
 def test_a_closing_panel_takes_no_press_and_gives_focus_back_at_once(browser):
-    """⑩ 닫히는 동안 패널은 누를 수 없고(inert) 포커스는 바로 연 단추로 돌아간다. 다 나가면 숨는다. 덮는 프로필 편집 패널(폭 1024px)도 같다."""
+    """⑩ 닫히는 동안 패널은 누를 수 없고(inert) 포커스는 바로 연 단추로 돌아간다. 다 나가면 숨는다. 덮는 책 선택(폭 1024px)으로 본다."""
     ctx = _ctx(browser, 1024, 768)
     page = ctx.new_page()
-    _open_chapter(page)
-    _open_profile_edit(page)
+    _open_filter(page)
+    assert _mode(page, FILTER) == "cover"
     page.keyboard.press("Escape")
     state = page.evaluate("""(s) => { const p = document.querySelector(s); return { shown: p.getClientRects().length > 0, inert: p.inert,
-        pointer: getComputedStyle(p).pointerEvents, focus: document.activeElement.matches('#settings-anchor .profile-btn') }; }""", PROFILE)
+        pointer: getComputedStyle(p).pointerEvents, focus: document.activeElement.matches('.search-pick-btn') }; }""", FILTER)
     assert state == {"shown": True, "inert": True, "pointer": "none", "focus": True}, state
     page.wait_for_timeout(400)
-    page.locator(PROFILE).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
-    assert not page.evaluate("(s) => document.querySelector(s).inert", PROFILE)
+    page.locator(FILTER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
+    assert not page.evaluate("(s) => document.querySelector(s).inert", FILTER)
     ctx.close()
 
 
 def test_reopening_or_swapping_a_panel_while_it_slides_out_never_leaves_it_stuck(browser):
-    """⑩ 나가는 도중에 다시 열면 패널은 열린 채 누를 수 있고, 두 열도 그대로다. 나가는 도중에 다른 패널로 바꾸면 화면은 두 열에 남는다."""
+    """⑩ 나가는 도중에 다시 열면 패널은 열린 채 누를 수 있고, 두 열도 그대로다. 같은 쪽의 다른 패널(인용된 구절)로 바꾸면 북마크가 나가는
+    동안에도 화면은 두 열에 남는다."""
     ctx = _ctx(browser, 1280, 800)
     page = ctx.new_page()
-    _open_chapter(page)
+    _open_chapter(page, "matt/16")
     _open_list(page)
     docked_left = _box(page, ".chapter-text")["left"]
     page.evaluate("""() => { document.getElementById('bookmark-drawer-close').click();
@@ -656,13 +664,13 @@ def test_reopening_or_swapping_a_panel_while_it_slides_out_never_leaves_it_stuck
     assert state == {"hidden": False, "inert": False, "closing": False}, state
     assert _docked(page)
     assert abs(_box(page, ".chapter-text")["left"] - docked_left) <= 1
-    # The profile editor takes the list's place (one right panel at a time): the screen stays in the left column.
-    page.click("#settings-anchor .profile-btn")
-    page.click("#profile-menu .profile-menu-item:has-text('프로필 편집')")
+    # The citations take the list's place (one panel a side, both on the right at first): the screen stays in the left column.
+    page.click(".cite-chip")
+    page.wait_for_selector(f"{CITE}:not([hidden])")
     assert _anims(page, "main#app") == []
     page.wait_for_timeout(500)
     page.locator(DRAWER).wait_for(state="hidden")   # slides out in 0.4s (ADR-097 §11)
-    assert page.locator(PROFILE).is_visible()
+    assert page.locator(CITE).is_visible()
     assert _docked(page) and abs(_box(page, ".chapter-text")["left"] - docked_left) <= 1
     ctx.close()
 
@@ -792,7 +800,8 @@ _TOP_ROW = """() => { const line = document.getElementById('sticky-group').getBo
 
 def test_a_screen_that_rewraps_in_two_columns_keeps_the_row_read_at_the_top(browser):
     """⑩ 창의 폭을 채우는 월간 표는 두 열이 되면 칸의 폭이 바뀌어 글을 다시 감는다. 상단 바 아래에 보이던 주는 패널을 연 뒤에도, 닫은 뒤에도 맨 위의
-    주다(마지막 자리는 월간 표가 스크롤이 멈출 때 주를 맞추는 규칙이 정한다)."""
+    주다(마지막 자리는 월간 표가 스크롤이 멈출 때 주를 맞추는 규칙이 정한다). 제목 줄에 목록 단추가 없는 화면이라 북마크 패널을 스크립트로
+    연다."""
     ctx = _ctx(browser, 1280, 800)
     page = ctx.new_page()
     page.goto(f"{BASE}/calendar/2026-11")
@@ -803,13 +812,12 @@ def test_a_screen_that_rewraps_in_two_columns_keeps_the_row_read_at_the_top(brow
     top = page.evaluate(_TOP_ROW)
     assert top
     width = _box(page, "main#app")["width"]
-    page.click("#settings-anchor .profile-btn")
-    page.click("#profile-menu .profile-menu-item:has-text('프로필 편집')")
-    page.wait_for_selector(f"{PROFILE}:not([hidden])")
+    page.evaluate("() => window.openBookmarkDrawer(null, null)")
+    page.wait_for_selector(f"{DRAWER}:not([hidden])")
     assert _box(page, "main#app")["width"] < width - 100, "the table takes the left column's width"
     page.wait_for_timeout(800)
     assert page.evaluate(_TOP_ROW) == top
-    page.keyboard.press("Escape")
+    page.click("#bookmark-drawer-close")
     page.wait_for_timeout(800)
     assert page.evaluate(_TOP_ROW) == top
     ctx.close()
@@ -874,7 +882,7 @@ def test_two_columns_leave_a_wide_screen_and_centre_the_column_with_the_panel(br
 @pytest.mark.parametrize("width", [1330, 1720])
 def test_the_rows_under_the_title_row_keep_their_line_across_the_window(browser, width):
     """§4: 패널이 열려도 전례독서의 탭 줄은 창 전체 폭이고 아래의 가로선이 끊기지 않는다(사용자 요청 2026-12-23).
-    탭은 화면을 따르고, 패널은 그 줄 아래에서 시작한다. 큰 화면의 성서 목록에는 구분 탭 줄이 없다(ADR-099 §5)."""
+    탭은 화면을 따르고, 패널(북마크 목록)은 그 줄 아래에서 시작한다. 큰 화면의 성서 목록에는 구분 탭 줄이 없다(ADR-099 §5)."""
     ctx = _ctx(browser, width, 820)
     page = ctx.new_page()
     page.goto(f"{BASE}/new_testament")
@@ -884,26 +892,27 @@ def test_the_rows_under_the_title_row_keep_their_line_across_the_window(browser,
         page.goto(f"{BASE}/{path}")
         page.wait_for_selector(f"{slot} .top-tabs", timeout=20_000)
         page.wait_for_timeout(300)
-        _open_profile_edit(page)
+        _open_drawer_here(page)
+        assert _docked(page)
         row = _box(page, slot)
         assert abs(row["left"]) <= 0.5 and abs(row["right"] - width) <= 0.5, (path, row)
         assert page.evaluate("(s) => getComputedStyle(document.querySelector(s)).borderBottomWidth", slot) == "1px"
-        assert _box(page, PROFILE)["top"] >= row["bottom"], "the panel starts under the line"
+        assert _box(page, DRAWER)["top"] >= row["bottom"], "the panel starts under the line"
         assert abs(_box(page, f"{slot} .top-tabs")["left"] - _box(page, "main#app")["left"]) <= 1, "the tabs follow the screen"
-        page.keyboard.press("Escape")
-        page.locator(PROFILE).wait_for(state="hidden")
+        _close_drawer(page)
     ctx.close()
 
 
 def test_a_screen_too_wide_for_the_bundle_fills_the_room_beside_the_panel(browser):
-    """§4: 홈(58rem)은 1330px에서 화면, 40px, 패널의 묶음이 창에 들어가지 않아 패널 옆의 남은 폭을 채운다. 패널은 창의 가장자리에서 12px이다."""
+    """§4: 홈(58rem)은 1330px에서 화면, 16px, 패널의 묶음이 창에 들어가지 않아 패널 옆의 남은 폭을 채운다. 패널(북마크 목록)은 창의
+    가장자리에서 12px이다."""
     ctx = _ctx(browser, 1330, 820)
     page = ctx.new_page()
     page.goto(f"{BASE}/")
     page.wait_for_timeout(1500)
-    _open_profile_edit(page)
+    _open_drawer_here(page)
     assert page.evaluate("() => document.documentElement.dataset.twoCol") == "beside"
-    app, panel = _box(page, "main#app"), _box(page, PROFILE)
+    app, panel = _box(page, "main#app"), _box(page, DRAWER)
     assert abs((1330 - panel["right"]) - 12) <= 1 and abs(panel["left"] - 16 - app["right"]) <= 1, (app, panel)
     ctx.close()
 
@@ -995,25 +1004,25 @@ def test_keys_work_while_the_large_player_is_shown(browser, docked):
 
 
 def test_keys_do_nothing_while_a_covering_panel_is_open(browser):
-    """⑩ 두 열이 아닌 큰 화면의 프로필 편집은 뒤를 덮는다. 열린 동안 「/」는 검색 창으로 가지 않고, 스페이스 키는 재생을 바꾸지 않는다.
-    포커스가 글을 쓰는 칸이 아니라 패널에 있어도 같다."""
-    from .test_audio_continuous import _NATURAL_PLAYER
-    from .test_audio_large_player import _open
-    ctx, page = _open(browser, viewport={"width": 1024, "height": 768})
-    page.evaluate(COACHMARK_SEEN)
-    page.click("#settings-anchor .profile-btn")
-    page.click("#profile-menu .profile-menu-item:has-text('프로필 편집')")
-    page.wait_for_selector(f"{PROFILE}:not([hidden])")
-    page.wait_for_timeout(400)
-    assert _mode(page, PROFILE) == "cover"
-    page.evaluate(_NATURAL_PLAYER)
-    page.evaluate("(s) => { const p = document.querySelector(s); p.tabIndex = -1; p.focus(); }", PROFILE)
+    """⑩ 두 열이 아닌 큰 화면(1024px)의 책 선택은 뒤를 덮는다. 열린 동안 「/」는 검색 창으로 가지 않는다. 포커스가 글을 쓰는 칸이 아니라
+    패널에 있어도 같다. 스페이스 키의 재생도 같은 조건(`appOverlay.anyOverlayOpen`, app.js)으로 막히므로 그 값을 본다. 검색 화면에는 장의
+    오디오가 없어 재생을 직접 누를 수 없고, 장 화면에는 덮는 패널이 없다(프로필 편집은 #1147부터 팝오버다). 닫으면 「/」가 다시 동작한다."""
+    ctx = _ctx(browser, 1024, 768)
+    page = ctx.new_page()
+    _open_filter(page)
+    assert _mode(page, FILTER) == "cover"
+    assert page.evaluate("() => window.appOverlay.anyOverlayOpen()") is True
+    page.evaluate("(s) => { const p = document.querySelector(s); p.tabIndex = -1; p.focus(); }", FILTER)
     page.keyboard.press("/")
-    page.keyboard.press(" ")
     page.wait_for_timeout(300)
     assert page.evaluate("document.activeElement.id") != "search-input"
     assert page.locator("#search-panel").is_hidden()
-    assert page.evaluate("() => window.__audio.paused") is True
+    assert page.locator(FILTER).is_visible()
+    page.keyboard.press("Escape")
+    page.locator(FILTER).wait_for(state="hidden")
+    assert page.evaluate("() => window.appOverlay.anyOverlayOpen()") is False
+    _press_on_page(page, "/")
+    assert page.evaluate("document.activeElement.id") == "search-input", "the key works again once the panel is closed"
     ctx.close()
 
 

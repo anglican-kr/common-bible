@@ -806,8 +806,8 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   font-weight: 700;
 }
 
-/* The large layout's settings popover (#settings-panel, below) and profile editor (a floating right panel, `.side-panel`,
-   ADR-097 §3): a head (`.side-panel-head`) that stays while the body below it scrolls. */
+/* The large layout's settings popover (#settings-panel) and profile editor popover (#profile-edit-panel), below,
+   have a head (`.side-panel-head`) that stays while the body below it scrolls. */
 .settings-popover {
   font-family: var(--font-ui);
   background: var(--bg);
@@ -852,34 +852,36 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   outline: none;
 }
 
-/* The large layout's settings popover (ADR-092 §3, issue #1131): in the profile menu's place, under the profile button with
-   its right edge on the button's (settings-ui.js `positionPopover` sets `--settings-top` and `--settings-right`), the
+/* The large layout's settings popover (ADR-092 §3, issue #1131) and profile editor (ADR-105 §5, issue #1147): in the profile
+   menu's place, under the profile button with its right edge on the button's (profile-menu.js `hangUnderProfileButton` sets
+   `--profile-pop-top` and `--profile-pop-right`), the
    menu's surface (paper, border, 20px corners, the menu's shadow) and above the bars as the menu is. As wide as the right
    panel was (`--settings-popover-w`), so the rows keep their layout, and as tall as the rows down to 12px above the
-   window's bottom edge; the head (‹, 「설정」 beside it, 「닫기」 at the end) stays while the body scrolls. It grows in from the corner by the
+   window's bottom edge; the head (‹, the title beside it, 「닫기」 at the end) stays while the body scrolls. It grows in from the corner by the
    button and fades out as the other popovers do (ADR-097 §11, the list under 「큰 화면에서 나타나고 사라지는 것」 below). */
 :root { --settings-popover-w: 22.25rem; }   /* 400px at the default 18px root, the right panel's width */
-#settings-panel {
+#settings-panel,
+#profile-edit-panel {
   position: fixed;
-  top: var(--settings-top, 4rem);
-  /* `--settings-right` is measured from the button where it stands, past any safe area already */
-  right: var(--settings-right, calc(var(--space-3) + env(safe-area-inset-right)));
+  top: var(--profile-pop-top, 4rem);
+  /* `--profile-pop-right` is measured from the button where it stands, past any safe area already */
+  right: var(--profile-pop-right, calc(var(--space-3) + env(safe-area-inset-right)));
   z-index: 41;   /* the profile menu's: over the top bar (20) and the right panels */
   box-sizing: border-box;
   width: var(--settings-popover-w);
   max-width: calc(100vw - 2 * var(--space-3));
-  max-height: calc(100dvh - var(--settings-top, 4rem) - var(--space-3) - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - var(--profile-pop-top, 4rem) - var(--space-3) - env(safe-area-inset-bottom));
   border: 1px solid var(--border);
   border-radius: var(--radius-modal);
   box-shadow: var(--shadow-4);
   transform-origin: top right;
 }
-html.vv-shifted #settings-panel { translate: 0 var(--vv-shift); }
-#settings-panel > .side-panel-head { padding-inline-start: var(--space-1); gap: var(--space-1); }
+html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--vv-shift); }
+:is(#settings-panel, #profile-edit-panel) > .side-panel-head { padding-inline-start: var(--space-1); gap: var(--space-1); }
 /* The title holds the head's height, also when ‹ is hidden (opened from the lectionary's ⓘ link): then it starts where
    the body's section titles do. */
-#settings-panel .side-panel-title { min-height: var(--icon-btn-touch); display: flex; align-items: center; }
-#settings-panel .settings-popover-back[hidden] + .side-panel-title { padding-inline-start: calc(var(--space-4) + var(--space-1)); }
+:is(#settings-panel, #profile-edit-panel) .side-panel-title { min-height: var(--icon-btn-touch); display: flex; align-items: center; }
+:is(#settings-panel, #profile-edit-panel) .settings-popover-back[hidden] + .side-panel-title { padding-inline-start: calc(var(--space-4) + var(--space-1)); }
 .settings-popover-back {
   display: inline-flex;
   align-items: center;
@@ -10675,7 +10677,7 @@ body.bm-select-active .bm-reading-folder a {
 .title-bookmark-btn:active { opacity: 0.7; }
 
 
-/* ── 프로필 편집(ADR-094 §4) ── 휴대폰은 `/profile` 화면(.settings-view), 큰 화면은 떠 있는 오른쪽 패널(.settings-popover, ADR-097 §3)이고
+/* ── 프로필 편집(ADR-094 §4) ── 휴대폰은 `/profile` 화면(.settings-view), 큰 화면은 프로필 단추 아래의 팝오버(#profile-edit-panel, ADR-105 §5)이고
    편집기는 그 몸통(.side-panel-body)에 그린다. */
 .profile-edit-view,
 .profile-edit-popover > .side-panel-body {
@@ -10830,7 +10832,7 @@ body.bm-select-active .bm-reading-folder a {
   --bg: var(--paper);
   font-family: var(--font-ui);
   position: fixed;
-  z-index: 73;   /* over the covering profile editor panel (72, ADR-097 §5) */
+  z-index: 73;   /* over the profile editor popover (41) */
   display: flex;
   flex-direction: column;
   min-width: 11rem;
@@ -10983,7 +10985,7 @@ body.bm-select-active .bm-reading-folder a {
   --side-panel-out-duration: var(--duration-slow);   /* 0.4s: going out is slower than coming in (user decision 2026-12-23) */
   --side-panel-out-ease: var(--ease-standard);
 }
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode] {
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode] {
   position: fixed;
   /* Under the PC's docked player when it is there (ADR-100 §6, `--player-dock-stack`). A covering panel covers it. */
   top: calc(var(--top-bar-h, 0px) + var(--side-panel-gap) + var(--player-dock-stack, 0px));
@@ -11008,7 +11010,7 @@ body.bm-select-active .bm-reading-folder a {
 /* Dark: the season's background alone left only a thin border between the panel and the screen (over the month table it
    read as one surface). The panel takes the floating layers' colour instead, the season's background with 10% white
    (ADR-088 §4, ADR-097 §3). */
-[data-theme="dark"] :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode] {
+[data-theme="dark"] :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode] {
   background: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
   --bg: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
 }
@@ -11022,11 +11024,11 @@ body.bm-select-active .bm-reading-folder a {
 }
 /* Docked, the panel stands where overlay.js `placeTwoColumns` put it: at the window's edge, or with the screen in the middle.
    It slides in and out over that distance too, so it starts and ends out of the window. */
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode="dock"] {
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode="dock"] {
   right: calc(var(--two-col-panel-right, var(--side-panel-gap)) + env(safe-area-inset-right));
   --side-panel-off: var(--two-col-panel-right, var(--side-panel-gap));
 }
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode="dock"][data-side-at="left"] {
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode="dock"][data-side-at="left"] {
   /* A panel placed left (ADR-104 §3): beside the screen on its left, and in and out over the left edge. The PC's docked
      player stands in the right column only, so nothing stands above it. */
   left: calc(var(--two-col-panel-left, var(--side-panel-gap)) + env(safe-area-inset-left));
@@ -11035,16 +11037,16 @@ body.bm-select-active .bm-reading-folder a {
   --side-panel-off: var(--two-col-panel-left, var(--side-panel-gap));
   --side-panel-dir: -1;
 }
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode="cover"] {
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode="cover"] {
   top: calc(var(--side-panel-gap) + env(safe-area-inset-top));
   z-index: 72;   /* over its scrim (71) and the top bar */
 }
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:not([hidden]) {
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode]:not([hidden]) {
   animation: side-panel-in var(--side-panel-in-duration) var(--side-panel-in-ease) both;
 }
 /* Sliding out it takes no press (overlay.js makes it inert too). The settings and the profile editor slide out with
    overlay.js's `side-panel-closing`, the other five with their sheets' closing classes. */
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:is(.side-panel-closing, .drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .type-sheet-closing, .book-filter-closing) {
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode]:is(.side-panel-closing, .drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .type-sheet-closing, .book-filter-closing) {
   animation: side-panel-out var(--side-panel-out-duration) var(--side-panel-out-ease) both;
   pointer-events: none;
 }
@@ -11059,8 +11061,8 @@ body.bm-select-active .bm-reading-folder a {
 /* Reduced motion: no slide either way. The exit still ends at once: the sheets' closing waits for `animationend` (an
    `animation: none` would leave the panel standing still until their fallback timer), so it runs for a millisecond. */
 @media (prefers-reduced-motion: reduce) {
-  :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:not([hidden]) { animation: none; }
-  :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel[data-side-mode]:is(.side-panel-closing, .drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .type-sheet-closing, .book-filter-closing) {
+  :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode]:not([hidden]) { animation: none; }
+  :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode]:is(.side-panel-closing, .drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .type-sheet-closing, .book-filter-closing) {
     animation: side-panel-out 1ms linear both;
   }
 }
@@ -11124,7 +11126,7 @@ body.bm-select-active .bm-reading-folder a {
   pointer-events: none;
 }
 /* A resize switched the panel to or from the popover: neither one's entry plays (overlay.js `side-panel-instant`). */
-:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet, .settings-popover).side-panel.side-panel-instant[data-side-mode]:not([hidden]) {
+:is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel.side-panel-instant[data-side-mode]:not([hidden]) {
   animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -11132,7 +11134,7 @@ body.bm-select-active .bm-reading-folder a {
   #bookmark-drawer.side-panel[data-side-mode="popover"].drawer-closing { animation: bm-popover-out 1ms linear both; }
   #type-sheet.side-panel[data-side-mode="popover"].type-sheet-closing { animation: bm-popover-out 1ms linear both; }
 }
-/* The head of a panel built in script (helpers.js `buildSidePanel`: the settings, the profile editor), as the sheets' heads
+/* The head of a panel built in script (helpers.js `buildSidePanel`: the settings and profile-editor popovers), as the sheets' heads
    (#cite-sheet-header). */
 .side-panel-head {
   flex: 0 0 auto;
@@ -11257,7 +11259,7 @@ html.side-docked #chapter-ribbon {
 }
 @media (min-width: 700px) and (min-height: 600px) {
   @media (prefers-reduced-motion: no-preference) {
-    :is(#profile-menu, #settings-panel, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
+    :is(#profile-menu, #settings-panel, #profile-edit-panel, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
       #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
       #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop) {
       transition-property: opacity, scale, display;
@@ -11265,12 +11267,12 @@ html.side-docked #chapter-ribbon {
       transition-timing-function: var(--popover-out-ease);
       transition-behavior: allow-discrete;
     }
-    :is(#profile-menu, #settings-panel, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
+    :is(#profile-menu, #settings-panel, #profile-edit-panel, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
       #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
       #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop):not([hidden]) {
       animation: popover-in var(--popover-in-duration) var(--popover-in-ease) backwards;
     }
-    :is(#profile-menu, #settings-panel, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
+    :is(#profile-menu, #settings-panel, #profile-edit-panel, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
       #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
       #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop)[hidden] {
       opacity: 0;
