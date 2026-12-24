@@ -609,8 +609,8 @@ def test_알림_창은_가장_좁은_폭과_큰_글자에서도_화면_안에_�
         ctx.close()
 
 
-def test_큰_화면의_설정_패널에서도_알림_창이_뜬다(browser):
-    """큰 화면의 설정 패널(오른쪽 패널) 위에도 같은 알림 창이 뜨고, 닫으면 패널의 스위치로 돌아온다(ADR-097 §9, #1105)."""
+def test_큰_화면의_설정_팝오버에서도_알림_창이_뜬다(browser):
+    """큰 화면의 설정 팝오버(프로필 단추 아래, ADR-092 §3) 위에도 같은 알림 창이 뜨고, 닫으면 팝오버의 스위치로 돌아온다(#1105, #1131)."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 800}, timezone_id="Asia/Seoul")
     ctx.add_init_script(CLEAR_APP_STORAGE)
     try:
@@ -634,7 +634,7 @@ def test_큰_화면의_설정_패널에서도_알림_창이_뜬다(browser):
         page.locator(NOTICE).wait_for(state="hidden")
         assert switch.evaluate("(e) => e === document.activeElement")
         assert switch.is_checked() is False
-        # Esc 한 번은 알림 창만 닫는다. 설정 패널은 열린 채이고 포커스는 스위치로 돌아온다
+        # Esc 한 번은 알림 창만 닫는다. 설정 팝오버는 열린 채이고 포커스는 스위치로 돌아온다
         panel.locator(".sunset-row .switch").click()
         page.locator(NOTICE).wait_for(state="visible", timeout=20_000)
         page.keyboard.press("Escape")
@@ -773,7 +773,7 @@ def test_설정_화면을_떠난_뒤에_받지_못하면_창을_띄우지_않는
 
 
 def test_큰_화면에서_설정_패널을_닫은_뒤에_받지_못하면_창을_띄우지_않는다(browser):
-    """큰 화면의 설정 패널은 닫아도 문서에 남는다. 닫은 뒤에 받지 못하면 그 줄이 화면에 없으므로 창을 띄우지 않는다(#1105)."""
+    """큰 화면의 설정 팝오버는 닫아도 문서에 남는다. 닫은 뒤에 받지 못하면 그 줄이 화면에 없으므로 창을 띄우지 않는다(#1105)."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 800}, timezone_id="Asia/Seoul")
     ctx.add_init_script(CLEAR_APP_STORAGE)
     try:
@@ -960,6 +960,35 @@ def test_위치_다시_확인에서_받지_못하면_앞의_위치를_그대로_
         page.locator("#bm-confirm-ok").click()
         page.locator(NOTICE).wait_for(state="hidden")
         page.wait_for_function("() => document.activeElement === document.querySelector('.settings-view .sunset-refresh')")
+    finally:
+        ctx.close()
+
+
+def test_큰_화면의_설정_팝오버에서_위치_다시_확인이_실패하면_알림_창이_팝오버_위에_뜬다(browser):
+    """큰 화면의 설정 팝오버(ADR-092 §3, #1131) 안에서도 「위치 다시 확인」이 받지 못하면 알림 창이 팝오버 위에 뜬다. 「확인」을 눌러도 팝오버는
+    열린 채이고, 포커스는 팝오버 안의 「위치 다시 확인」으로 돌아온다(#1118)."""
+    ctx = _place_context(browser, viewport={"width": 1280, "height": 800}, user_agent=None)
+    try:
+        page = ctx.new_page()
+        _set_place(page)
+        page.add_init_script("localStorage.setItem('bible-office-body', 'rite');")
+        _at(page, 2026, 12, 10, 12, 0)
+        page.goto(f"{BASE}/")
+        page.wait_for_selector("#settings-anchor .profile-btn")
+        page.locator("#settings-anchor .profile-btn").click()
+        page.locator("#profile-menu .profile-menu-item[href='/settings']").click()
+        panel = page.locator("#settings-panel")
+        panel.wait_for(state="visible")
+        page.evaluate(f"() => {{ {_fail_with(3)} }}")
+        refresh = panel.locator(".sunset-row").get_by_role("button", name=REFRESH)
+        refresh.click()
+        page.locator(NOTICE).wait_for(state="visible", timeout=20_000)
+        assert page.locator("#bm-confirm-body").inner_text().endswith(KEPT)
+        assert panel.is_visible()
+        page.locator("#bm-confirm-ok").click()
+        page.locator(NOTICE).wait_for(state="hidden")
+        assert panel.is_visible()
+        page.wait_for_function("() => document.activeElement === document.querySelector('#settings-panel .sunset-refresh')")
     finally:
         ctx.close()
 

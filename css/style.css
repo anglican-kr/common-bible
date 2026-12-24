@@ -809,8 +809,8 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   font-weight: 700;
 }
 
-/* The large layout's settings and profile editor: floating right panels (`.side-panel`, ADR-097 §3), whose head
-   (`.side-panel-head`) stays while the body below it scrolls. */
+/* The large layout's settings popover (#settings-panel, below) and profile editor (a floating right panel, `.side-panel`,
+   ADR-097 §3): a head (`.side-panel-head`) that stays while the body below it scrolls. */
 .settings-popover {
   font-family: var(--font-ui);
   background: var(--bg);
@@ -853,6 +853,50 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
 .settings-popover:focus,
 .settings-popover:focus-visible {
   outline: none;
+}
+
+/* The large layout's settings popover (ADR-092 §3, issue #1131): in the profile menu's place, under the profile button with
+   its right edge on the button's (settings-ui.js `positionPopover` sets `--settings-top` and `--settings-right`), the
+   menu's surface (paper, border, 20px corners, the menu's shadow) and above the bars as the menu is. As wide as the right
+   panel was (`--settings-popover-w`), so the rows keep their layout, and as tall as the rows down to 12px above the
+   window's bottom edge; the head (‹, 「설정」, 「닫기」) stays while the body scrolls. It grows in from the corner by the
+   button and fades out as the other popovers do (ADR-097 §11, the list under 「큰 화면에서 나타나고 사라지는 것」 below). */
+:root { --settings-popover-w: 22.25rem; }   /* 400px at the default 18px root, the right panel's width */
+#settings-panel {
+  position: fixed;
+  top: var(--settings-top, 4rem);
+  /* `--settings-right` is measured from the button where it stands, past any safe area already */
+  right: var(--settings-right, calc(var(--space-3) + env(safe-area-inset-right)));
+  z-index: 41;   /* the profile menu's: over the top bar (20) and the right panels */
+  box-sizing: border-box;
+  width: var(--settings-popover-w);
+  max-width: calc(100vw - 2 * var(--space-3));
+  max-height: calc(100dvh - var(--settings-top, 4rem) - var(--space-3) - env(safe-area-inset-bottom));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-modal);
+  box-shadow: var(--shadow-4);
+  transform-origin: top right;
+}
+html.vv-shifted #settings-panel { translate: 0 var(--vv-shift); }
+#settings-panel > .side-panel-head { padding-inline-start: var(--space-1); gap: var(--space-1); }
+.settings-popover-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: var(--icon-btn-touch);
+  height: var(--icon-btn-touch);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+.settings-popover-back svg { width: 22px; height: 22px; }
+.settings-popover-back[hidden] { display: none; }
+@media (hover: hover) {
+  .settings-popover-back:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 }
 
 /* ── Mobile tab-bar full-screen views (ADR-029 P2) ── */
@@ -11084,7 +11128,7 @@ html.side-docked #chapter-ribbon {
 }
 @media (min-width: 700px) and (min-height: 600px) {
   @media (prefers-reduced-motion: no-preference) {
-    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
+    :is(#profile-menu, #settings-panel, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
       #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
       #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop) {
       transition-property: opacity, scale, display;
@@ -11092,12 +11136,12 @@ html.side-docked #chapter-ribbon {
       transition-timing-function: var(--popover-out-ease);
       transition-behavior: allow-discrete;
     }
-    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
+    :is(#profile-menu, #settings-panel, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
       #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
       #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop):not([hidden]) {
       animation: popover-in var(--popover-in-duration) var(--popover-in-ease) backwards;
     }
-    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
+    :is(#profile-menu, #settings-panel, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
       #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
       #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop)[hidden] {
       opacity: 0;
