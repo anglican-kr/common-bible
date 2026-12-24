@@ -236,3 +236,25 @@ def test_외경을_따로_보이면_외경_탭의_책도_같은_줄이다(open_l
     tob = page.evaluate(ROW, "tob")
     assert tob["left"] == 0 and tob["height"] >= 48 and tob["line"] == "1px solid", tob
     assert page.evaluate(COLUMNS, "deuterocanon") == 2
+
+
+# ── 절 단위 읽기 기록의 읽던 위치(ADR-078 §3, 사용자 결정 (나)) ──
+
+def test_읽던_장의_표시와_책의_링크는_사용자_결정_나의_읽던_위치를_따른다(open_list):
+    """마태오 4장까지 읽고 전례독서로 5:1-12(더 읽은 횟수)와 6장 전체(장 횟수로 올라감)를 읽으면 읽던 위치는 5장 처음이다. 줄 끝의
+    읽던 장, 스크린 리더의 「읽던 곳」, 누르면 가는 곳이 모두 5장이다. 5장을 마저 읽고 6장을 두 기기가 나눠 다 읽었으면 6장을
+    건너뛰어 7장이다."""
+    dev = "dev-e2e"
+    first = {"reading": {"counts": {dev: {"matt": [1, 1, 1, 1, 0, 1]}}, "verses": {dev: {"matt": {"5": [48, 0, 0, 11, 1]}}}}}
+    seed = lambda doc: f"try {{ localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))}); }} catch (_) {{}}"
+    page = open_list("/new_testament", PHONE, touch=True, init=seed(first))
+    assert page.get_attribute('.book-list a[data-book-id="matt"]', "href") == "/matt/5"
+    assert page.evaluate(ROW, "matt")["place"] == "5장"
+    assert _name(page, "matt") == "마태오의 복음서, 읽던 곳 5장"
+
+    # 6장은 두 기기가 나눠 읽었다(어느 기기의 장 횟수도 아니다). 장 횟수만 보던 앞 규칙이면 6장으로 간다
+    done = {"reading": {"counts": {dev: {"matt": [1, 1, 1, 1, 1]}},
+                        "verses": {dev: {"matt": {"6": [34, 0, 0, 16, 1]}}, "other": {"matt": {"6": [34, 0, 17, 33, 1]}}}}}
+    page = open_list("/new_testament", PHONE, touch=True, init=seed(done))
+    assert page.get_attribute('.book-list a[data-book-id="matt"]', "href") == "/matt/7"
+    assert page.evaluate(ROW, "matt")["place"] == "7장"

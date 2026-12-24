@@ -1276,7 +1276,7 @@ test("읽기 기록: 양쪽에 없으면 병합 결과에도 reading 칸이 없�
 // (4단계 계획 해석 6).
 test("unknownReadingFields lists the fields this build does not know, and none for the data ownFiles writes", () => {
   const { store } = load();
-  assert.deepEqual(plain(store.unknownReadingFields({ counts: {}, partial: {}, cheered: 1, log: [], verses: { a: 1 }, later: 0 })), ["verses", "later"]);
+  assert.deepEqual(plain(store.unknownReadingFields({ counts: {}, partial: {}, cheered: 1, log: [], future: { a: 1 }, later: 0 })), ["future", "later"]);
   assert.deepEqual(plain(store.unknownReadingFields({})), []);
   // __proto__ the merge never copies, so no build keeps it.
   assert.deepEqual(plain(store.unknownReadingFields(JSON.parse('{"__proto__": 1, "x": 2}'))), ["x"]);
@@ -1286,7 +1286,7 @@ test("unknownReadingFields lists the fields this build does not know, and none f
   const reading = { counts: { A: { gen: [1] } }, partial: { gen: { "3": { r: 0, n: 4, v: 5, d: 60 } } }, cheered: 1, log: [[1780000000, "gen", 1, 300]] };
   const progress = (r) => files.ownFiles(doc({ reading: r }), "A").find((f) => f.kind === "progress").data;
   assert.deepEqual(plain(store.unknownReadingFields(progress(reading))), []);
-  assert.deepEqual(plain(store.unknownReadingFields(progress({ ...reading, verses: {} }))), ["verses"]);
+  assert.deepEqual(plain(store.unknownReadingFields(progress({ ...reading, future: {} }))), ["future"]);
   assert.deepEqual(plain(store.unknownReadingFields(progress(undefined))), []);
 });
 
