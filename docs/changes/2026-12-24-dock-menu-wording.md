@@ -1,4 +1,5 @@
 ---
+pr: 1145
 date: 2026-12-24
 branch: fix/dock-menu-1112
 title: "fix: 패널 자리 메뉴의 글꼴과 문구"
