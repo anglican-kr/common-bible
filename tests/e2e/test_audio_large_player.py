@@ -13,6 +13,9 @@
   - 창이 작은 화면이 되면 플레이어를 닫고 바가 돌아온다. 다시 커지면 플레이어가 돌아온다
   - 재생한 장이면 제목 줄 아래 선이 재생 위치를 보인다
   - mp3를 불러오지 못하면 헤드폰 단추를 빼고 안내를 처음 자리에 띄운다
+  - 떠 있는 바는 왼쪽이나 오른쪽에 둔 패널(ADR-104) 밑으로 들어가지 않는다. 처음 자리는 읽기 칸의 가운데에 읽기 칸보다 넓지 않고, 옮긴 자리는
+    패널 옆으로 비켰다가 패널이 닫히면 돌아간다(#1144)
+  - 헤드폰 단추는 플레이어가 보이는 동안에도 둘레에 바탕을 그리지 않는다(#1144)
 
 오디오 파일 없이 시험하려고 `test_audio.py`의 가짜 오디오(`_STUB_AUDIO`)를 쓴다.
 """
@@ -36,12 +39,16 @@ _BOX = """(s) => { const r = document.querySelector(s).getBoundingClientRect();
   return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; }"""
 
 
-def _open(browser, *, viewport=PC, touch=False, path="gen/1", stub=True):
+def _open(browser, *, viewport=PC, touch=False, path="gen/1", stub=True, sides=None):
     kw = {"service_workers": "block", "viewport": viewport}
     if touch:
         kw.update(is_mobile=True, has_touch=True)
     ctx = browser.new_context(**kw)
     ctx.add_init_script(_CLEAR_ONCE)
+    if sides is not None:
+        # Where each panel stands (ADR-104 §6), set once with the clearing above.
+        ctx.add_init_script(f"if (!sessionStorage.getItem('e2e-sides')) {{ localStorage.setItem('bible-panel-sides', "
+                            f"{json.dumps(json.dumps(sides))}); sessionStorage.setItem('e2e-sides', '1'); }}")
     if stub:
         ctx.add_init_script(_STUB_AUDIO)
     page = ctx.new_page()
@@ -551,3 +558,115 @@ def test_PC에_붙인_플레이어가_있으면_장_고르기_패널은_그_왼�
       const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && b.contains(e); }"""
     assert page.evaluate(hit, MOVE)
     ctx.close()
+
+
+_LIST_BTN = "#page-title .title-bookmark-btn"
+_DRAWER = "#bookmark-drawer"
+
+
+def _open_list(page):
+    page.click(_LIST_BTN)
+    page.wait_for_selector(f"{_DRAWER}:not([hidden])")
+    page.wait_for_timeout(450)
+
+
+def _clear_of_panels(page):
+    """The floating bar stands between the docked panels, inside the window (#1144)."""
+    bar, drawer = _box(page, SHEET), _box(page, _DRAWER)
+    vw = page.evaluate("() => document.documentElement.clientWidth")
+    assert bar["left"] >= 12 - 0.5 and bar["right"] <= vw - 12 + 0.5, (bar, vw)
+    if page.locator(_DRAWER).is_visible():
+        if drawer["right"] < vw / 2:
+            assert bar["left"] >= drawer["right"] + 12 - 0.5, (bar, drawer)
+        else:
+            assert bar["right"] <= drawer["left"] - 12 + 0.5, (bar, drawer)
+    return bar
+
+
+def test_왼쪽에_둔_북마크가_열려도_떠_있는_바는_읽기_칸의_가운데에_읽기_칸보다_넓지_않다(browser):
+    """#1144. 1920px(그 자리), 1440px(묶음), 1180px(나란히) 모두 바가 읽기 칸 안이다. 붙였다 떼도 그렇다."""
+    for width in (1920, 1440, 1180):
+        ctx, page = _open(browser, viewport={"width": width, "height": 900}, path="matt/1", sides={"bookmarks": "left"})
+        _open_list(page)
+        bar, app = _clear_of_panels(page), _box(page, "#app")
+        assert abs((bar["left"] + bar["right"]) / 2 - (app["left"] + app["right"]) / 2) < 2, (width, bar, app)
+        assert bar["left"] >= app["left"] - 0.5 and bar["right"] <= app["right"] + 0.5, (width, bar, app)
+        page.locator(MOVE).click()
+        expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+        page.wait_for_timeout(450)
+        page.locator(MOVE).click()
+        expect(page.locator(SHEET)).to_have_attribute("data-place", "float")
+        page.wait_for_timeout(450)
+        _clear_of_panels(page)
+        ctx.close()
+
+
+def test_옮긴_바는_왼쪽_패널_옆으로_비켰다가_패널이_닫히면_돌아간다(browser):
+    """#1144의 보고: 옮긴 자리를 기억한 바를 떼면 그 자리로 돌아가 왼쪽 북마크 밑으로 들어갔다. 패널이 열려 있는 동안만 비키고, 기억한 자리는
+    그대로다."""
+    ctx, page = _open(browser, viewport={"width": 1440, "height": 900}, path="matt/1", sides={"bookmarks": "left"})
+    move = _box(page, MOVE)
+    _drag(page, MOVE, move["left"] - 100, move["top"] - 40)
+    moved = _box(page, SHEET)
+    assert moved["left"] < 400, moved   # where the left panel will stand
+    saved = _prefs(page)["at"]
+    page.locator(MOVE).click()
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    page.wait_for_timeout(450)
+    _open_list(page)
+    page.locator(MOVE).click()
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "float")
+    page.wait_for_timeout(450)
+    assert page.evaluate("() => document.documentElement.dataset.dockLeft || ''") == "bookmarks"
+    bar = _clear_of_panels(page)
+    assert abs(bar["top"] - moved["top"]) < 1, "only across"
+    assert _prefs(page)["at"] == saved, "the moved place is kept"
+    # Closing the panel gives the bar its moved place back.
+    page.click("#bookmark-drawer-close")
+    page.wait_for_selector(f"{_DRAWER}[hidden]", state="attached")
+    page.wait_for_timeout(600)
+    back = _box(page, SHEET)
+    assert abs(back["left"] - moved["left"]) < 1, (back, moved)
+    # Opening it again moves the bar aside.
+    _open_list(page)
+    _clear_of_panels(page)
+    # A drag does not take the bar under the panel either.
+    move = _box(page, MOVE)
+    _drag(page, MOVE, 20, move["top"] + move["height"] / 2)
+    _clear_of_panels(page)
+    ctx.close()
+
+
+def test_양쪽에_패널이_열려도_옮긴_바는_그_사이에_선다(browser):
+    """#1144. 1920px에서 왼쪽 북마크와 오른쪽 인용된 구절을 함께 열면, 바는 두 패널 사이에 들어갈 만큼 좁아진다."""
+    ctx, page = _open(browser, viewport={"width": 1920, "height": 900}, path="matt/16", sides={"bookmarks": "left"})
+    page.evaluate("() => localStorage.setItem('bible-cite-coachmark-seen', '1')")
+    move = _box(page, MOVE)
+    _drag(page, MOVE, 1700, move["top"] - 40)
+    _open_list(page)
+    page.click(".cite-chip")
+    page.wait_for_selector("#cite-sheet:not([hidden])")
+    page.wait_for_timeout(600)
+    bar, left, right = _box(page, SHEET), _box(page, _DRAWER), _box(page, "#cite-sheet")
+    assert bar["left"] >= left["right"] + 12 - 0.5 and bar["right"] <= right["left"] - 12 + 0.5, (bar, left, right)
+    ctx.close()
+
+
+def test_헤드폰_단추는_플레이어가_보여도_바탕을_그리지_않는다(browser):
+    """#1144, 사용자 결정 2026-12-24. 상태는 `aria-expanded`로만 알리고, 마우스를 올린 동안의 바탕과 포커스 링은 그대로다."""
+    for scheme in ("light", "dark"):
+        ctx, page = _open(browser)
+        page.emulate_media(color_scheme=scheme)
+        page.mouse.move(PC["width"] / 2, PC["height"] / 2)
+        headphone = page.locator(HEADPHONE)
+        expect(headphone).to_have_attribute("aria-expanded", "true")
+        bg = "(s) => getComputedStyle(document.querySelector(s)).backgroundColor"
+        assert page.evaluate(bg, HEADPHONE) == "rgba(0, 0, 0, 0)", scheme
+        headphone.hover()
+        assert page.evaluate(bg, HEADPHONE) != "rgba(0, 0, 0, 0)", "the pointer's fill stays"
+        page.mouse.move(PC["width"] / 2, PC["height"] / 2)
+        headphone.focus()
+        page.keyboard.press("Shift+Tab")
+        page.keyboard.press("Tab")
+        assert page.evaluate("(s) => getComputedStyle(document.querySelector(s)).outlineStyle", HEADPHONE) == "solid"
+        ctx.close()
