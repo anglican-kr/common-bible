@@ -35,7 +35,7 @@ function walkSource() {
 const ctx = { Object, Array, Number, String, Math, Infinity, JSON, Map, Date, console };
 vm.createContext(ctx);
 vm.runInContext(`${extractBlock("READING_CALC", PROGRESS)}\n${walkSource()}\n${extractBlock("HOME_MODEL", HOME)}
-  this.fns = { homeDateLabel, greetingOf, saintNameOf, prayerLabel, prayerPath, lastReadTimes, placeCards, recentBookmarks,
+  this.fns = { homeDateLabel, greetingOf, josaOf, saintNameOf, prayerLabel, prayerPath, lastReadTimes, placeCards, recentBookmarks,
     bookmarkSnippet, _walkBookmarks };`, ctx, { filename: "home.js" });
 const F = ctx.fns;
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -54,18 +54,68 @@ test("homeDateLabel: 「12월 23일 수요일」", () => {
 });
 
 test("greetingOf: 세례명, 없으면 앱 안의 이름, 둘 다 없으면 앱의 이름(ADR-094 §7)", () => {
-  assert.equal(F.greetingOf("요한", "Via Media", "홍길동"), "주님께서 요한님과 함께", "세례명이 앞선다");
-  assert.equal(F.greetingOf("", "Via Media", "홍길동"), "주님께서 홍길동님과 함께");
+  assert.equal(F.greetingOf("요한", "Via Media", "홍길동"), "주님께서 요한과 함께", "세례명이 앞선다");
+  assert.equal(F.greetingOf("", "Via Media", "홍길동"), "주님께서 홍길동과 함께");
   assert.equal(F.greetingOf("", "Via Media", ""), "Via Media");
   assert.equal(F.greetingOf("  ", "Via Media", " "), "Via Media", "공백만 있으면 이름이 없다");
 });
 
-test("greetingOf: 이름이 있으면 「주님께서 ○○님과 함께」이고 문장 부호가 없다. 없으면 앱의 이름(ADR-090 §5)", () => {
-  // 조사를 고르지 않는다: 받침이 없는 이름, 한글이 아닌 이름도 「님과」를 붙여 쓴다(사용자 결정 2026-12-24)
-  assert.equal(F.greetingOf("마리아", "Via Media"), "주님께서 마리아님과 함께");
-  assert.equal(F.greetingOf("Maria", "Via Media"), "주님께서 Maria님과 함께");
-  assert.equal(F.greetingOf(" 요한 ", "Via Media"), "주님께서 요한님과 함께", "앞뒤 공백은 지운다");
+test("greetingOf: 「주님께서 ○○과 함께」이고 「님」과 문장 부호가 없다. 조사는 끝소리로 고른다(ADR-090 §5)", () => {
+  assert.equal(F.greetingOf("마리아", "Via Media"), "주님께서 마리아와 함께");
+  assert.equal(F.greetingOf("Joshua Kim", "Via Media"), "주님께서 Joshua Kim과 함께");
+  assert.equal(F.greetingOf(" 요한 ", "Via Media"), "주님께서 요한과 함께", "앞뒤 공백은 지운다");
   assert.equal(F.greetingOf("", "Via Media"), "Via Media");
+});
+
+test("josaOf: 한글 음절은 받침으로 고른다(ADR-090 §5)", () => {
+  assert.equal(F.josaOf("요한"), "과", "받침 ㄴ");
+  assert.equal(F.josaOf("마리아"), "와", "받침 없음");
+  assert.equal(F.josaOf("바실"), "과", "ㄹ 받침도 「과」");
+  assert.equal(F.josaOf("가"), "와", "음절 범위의 처음");
+  assert.equal(F.josaOf("힣"), "과", "음절 범위의 끝");
+  assert.equal(F.josaOf("김 요셉"), "과", "띄어 쓴 이름은 끝 글자만 본다");
+  assert.equal(F.josaOf("\u1100\u1161\u11a8"), "과", "풀어 쓴 낱자(ㄱ+ㅏ+ㄱ)도 「각」으로 합쳐 본다");
+});
+
+test("josaOf: 로마자는 끝소리를 짐작한다(ADR-090 §5)", () => {
+  // 끝이 l, m, n, ng
+  for (const n of ["Paul", "William", "John", "Hong", "Joshua Kim"]) assert.equal(F.josaOf(n), "과", n);
+  // 소리 나지 않는 e 앞이 l, m, n
+  for (const n of ["Jane", "Anne", "Michelle", "Jerome"]) assert.equal(F.josaOf(n), "과", n);
+  // 모음(y 포함)
+  for (const n of ["Maria", "Joshua", "Lee", "Chloe", "Mary", "Lucy"]) assert.equal(F.josaOf(n), "와", n);
+  // 그 밖의 자음과 그 밖의 e
+  for (const n of ["David", "Peter", "James", "Grace", "Luke", "Clare"]) assert.equal(F.josaOf(n), "와", n);
+  // 알고 받아들인 오류: 철자로 알 수 없는 받침
+  assert.equal(F.josaOf("Jacob"), "와", "제이컵이지만 「와」");
+});
+
+test("josaOf: 로마자는 대소문자와 발음 구별 부호를 가리지 않는다", () => {
+  assert.equal(F.josaOf("JOHN"), "과");
+  assert.equal(F.josaOf("ＪＯＨＮ"), "과", "전각 글자");
+  assert.equal(F.josaOf("José"), "와", "é는 e(끝이 모음)");
+  assert.equal(F.josaOf("Jose\u0301"), "와", "풀어 쓴 é");
+  assert.equal(F.josaOf("Ana Belén"), "과", "é를 떼면 n");
+});
+
+test("josaOf: 숫자는 한국어로 읽은 소리로 고른다(ADR-090 §5)", () => {
+  const want = ["과", "과", "와", "과", "와", "와", "과", "과", "과", "와"];
+  for (let d = 0; d < 10; d++) assert.equal(F.josaOf(`요셉${d}`), want[d], String(d));
+  assert.equal(F.josaOf("Joseph 10"), "과", "여러 자리 수는 끝자리(십)");
+  assert.equal(F.josaOf("요셉２"), "와", "전각 숫자");
+});
+
+test("josaOf: 끝의 문장 부호, 기호, 그림 문자는 건너뛰고, 다른 문자 체계와 빈 이름은 「와」(PM이 정한 처음 값)", () => {
+  assert.equal(F.josaOf("요한 (홍길동)"), "과", "닫는 괄호를 건너뛰어 「동」");
+  assert.equal(F.josaOf("Joshua K."), "와", "마침표를 건너뛰어 K");
+  assert.equal(F.josaOf("요한🙏"), "과", "그림 문자를 건너뛴다");
+  assert.equal(F.josaOf("마리아 👨‍👩‍👧"), "와", "이어 붙인 그림 문자도 건너뛴다");
+  assert.equal(F.josaOf("李"), "와", "한자");
+  assert.equal(F.josaOf("さくら"), "와", "가나");
+  assert.equal(F.josaOf("Иван"), "와", "키릴 문자");
+  assert.equal(F.josaOf("요ㅎ"), "와", "한글 낱자");
+  assert.equal(F.josaOf("🙏"), "와", "읽을 글자가 없다");
+  assert.equal(F.josaOf(""), "와", "빈 이름");
 });
 
 test("saintNameOf: 세례명으로 고른 성인의 이름, 이름이 비면 호칭의 괄호 앞, 없거나 표가 깨졌으면 빈 문자열", () => {
