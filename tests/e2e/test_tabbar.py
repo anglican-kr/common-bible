@@ -1331,3 +1331,40 @@ def test_repress_skips_the_folded_bar_and_reduced_motion(browser):
                 assert "bible" not in page.evaluate("() => window.__moves")
         finally:
             ctx.close()
+
+
+@pytest.mark.parametrize("dpr", [1.25, 1.5, 1.75])
+def test_circle_and_search_button_are_one_colour_at_fractional_scales(browser, dpr):
+    """휴대폰 탭 바의 고른 탭 원과 검색 화면의 검색 원형도 화면 배율이 정수가 아닐 때 한 가지 색이다(원의 왼쪽과 오른쪽 안쪽, 이슈 #1224)."""
+    import io
+    from PIL import Image
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True,
+                              device_scale_factor=dpr)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+
+    def sides(selector):
+        box = page.locator(selector).bounding_box()
+        shot = Image.open(io.BytesIO(page.screenshot(clip=box))).convert("RGB")
+        y = int(shot.height * 0.5)
+
+        def avg(a, b):
+            px = [shot.getpixel((i, y)) for i in range(int(a * dpr), int(b * dpr))]
+            return sum(sum(p) for p in px) / len(px)
+        return avg(5, 10), avg(box["width"] - 10, box["width"] - 5)
+
+    try:
+        page.goto(f"{BASE_URL}/old_testament")
+        wait_app_ready(page)
+        page.wait_for_selector("#tab-bar .tab-item[data-tab='bible'][aria-current='page']", timeout=10_000)
+        page.wait_for_timeout(600)
+        left, right = sides("#tab-bar .tab-indicator")
+        assert abs(left - right) <= 6, (dpr, left, right)
+        page.click("#tab-search")
+        page.wait_for_selector("#tab-search.active", timeout=10_000)
+        page.wait_for_function("() => document.getAnimations().every((a) => a instanceof CSSTransition)", timeout=5_000)
+        page.wait_for_timeout(400)
+        left, right = sides("#tab-search")
+        assert abs(left - right) <= 6, (dpr, left, right)
+    finally:
+        ctx.close()

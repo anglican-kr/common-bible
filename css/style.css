@@ -880,6 +880,15 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
 }
 .header-nav-indicator.is-shown { opacity: 1; }
 .hni-tint { position: absolute; inset: 0; opacity: 0.12; }
+/* 쉬는 동안은 탭과 같은 폭의 둥근 직사각형 하나로 그린다(이슈 #1224). 세 조각은 움직이는 동안(.is-moving)만 보인다. Windows의 Edge에서 고른 탭의
+   바탕이 오른쪽 모서리 조각의 자리에서 두 가지 색으로 갈라져 보였다(Chromium에서는 재현하지 못했다). 쉬는 동안 이음매와 크게 늘인 가운데 조각이 없으면
+   어느 배율에서도 한 가지 색이다 */
+.hni-whole {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-lg);
+  background: var(--text);
+}
 .hni-l,
 .hni-m,
 .hni-r {
@@ -888,7 +897,10 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   bottom: 0;
   left: 0;
   background: var(--text);
+  visibility: hidden;
 }
+.header-nav-indicator.is-moving :is(.hni-l, .hni-m, .hni-r) { visibility: visible; }
+.header-nav-indicator.is-moving .hni-whole { visibility: hidden; }
 .hni-l,
 .hni-r { width: var(--radius-lg); }
 .hni-l { border-radius: var(--radius-lg) 0 0 var(--radius-lg); }

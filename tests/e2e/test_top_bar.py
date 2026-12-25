@@ -741,3 +741,76 @@ def test_header_rect_squashes_in_place_when_the_chosen_tab_is_pressed_again(desk
     page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
     st = page.evaluate(_RECT)
     assert all(abs(a - b) <= 0.6 for a, b in zip(st["rect"], st["tab"])), st
+
+
+# 고른 탭의 바탕을 화면 그림의 픽셀로 읽는다: 세로 가운데 줄의 왼쪽 모서리 자리와 오른쪽 모서리 자리, 아래쪽 줄의 가운데 띠(둥근 끝을 뺀 곳)
+_SCALE_FACTORS = [1, 1.25, 1.5, 1.75]
+
+
+def _tab_background_lum(page, selector, dpr):
+    import io
+    from PIL import Image
+    box = page.locator(selector).bounding_box()
+    shot = Image.open(io.BytesIO(page.screenshot(clip=box))).convert("RGB")
+    w = box["width"]
+
+    def avg(a, b, y):
+        px = [shot.getpixel((i, int(shot.height * y))) for i in range(int(a * dpr), int(b * dpr))]
+        return sum(sum(p) for p in px) / len(px)
+
+    band = [sum(shot.getpixel((i, int(shot.height * 0.85)))) for i in range(int(13 * dpr), int((w - 13) * dpr))]
+    return {"left": avg(3, 8, 0.5), "right": avg(w - 8, w - 3, 0.5), "band": (min(band), max(band))}
+
+
+@pytest.mark.parametrize("dpr", _SCALE_FACTORS)
+def test_header_rect_is_one_colour_at_every_scale(browser, dpr):
+    """큰 화면 상단 바의 고른 탭 바탕은 화면 배율이 정수가 아니어도(Windows의 125%, 150%, 175%) 한 가지 색의 둥근 직사각형 하나다. 쉬는 동안은
+    탭과 같은 크기의 요소 하나(.hni-whole)가 그리고 세 조각은 숨는다. 다른 탭으로 옮겼다 돌아온 뒤와 다시 누른 뒤에도 같다(이슈 #1224)."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=dpr)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/")
+        page.wait_for_selector("#header-home[aria-current='page']", timeout=20_000)
+        page.wait_for_timeout(800)
+        whole = """() => { const w = document.querySelector('.header-nav-indicator .hni-whole').getBoundingClientRect();
+            const t = document.querySelector('.header-nav-link[aria-current="page"]').getBoundingClientRect();
+            const vis = [...document.querySelectorAll('.header-nav-indicator .hni-l, .header-nav-indicator .hni-m, .header-nav-indicator .hni-r')]
+              .map((e) => getComputedStyle(e).visibility);
+            return { whole: [w.left, w.top, w.right, w.bottom], tab: [t.left, t.top, t.right, t.bottom], parts: vis,
+                     moving: document.querySelector('.header-nav-indicator').classList.contains('is-moving'),
+                     wholeVisible: getComputedStyle(document.querySelector('.hni-whole')).visibility }; }"""
+        for step in ("load", "moved", "pressed again"):
+            if step == "moved":
+                page.click("#header-calendar")
+                page.wait_for_timeout(1300)
+                page.click("#header-home")
+                page.wait_for_timeout(1300)
+            elif step == "pressed again":
+                page.click("#header-home")
+                page.wait_for_timeout(600)
+            page.wait_for_function("() => document.getAnimations().every((a) => a instanceof CSSTransition)", timeout=5_000)
+            st = page.evaluate(whole)
+            assert not st["moving"] and st["wholeVisible"] == "visible" and st["parts"] == ["hidden"] * 3, (step, st)
+            assert all(abs(a - b) <= 0.6 for a, b in zip(st["whole"], st["tab"])), (step, st)
+            lum = _tab_background_lum(page, "#header-home", dpr)
+            assert abs(lum["left"] - lum["right"]) <= 6 and lum["band"][1] - lum["band"][0] <= 6, (step, dpr, lum)
+    finally:
+        ctx.close()
+
+
+def test_mouse_press_leaves_no_focus_ring_on_the_header_tab(desktop_context):
+    """상단 바의 탭을 마우스로 누르면 포커스 표시(진한 테두리)가 남지 않고, 키보드로 옮길 때만 보인다(이슈 #1224)."""
+    page = desktop_context.new_page()
+    page.goto(f"{BASE}/gen/1")
+    page.wait_for_selector("#header-bible[aria-current='page']", timeout=20_000)
+    page.wait_for_timeout(500)
+    ring = """(sel) => { const e = document.querySelector(sel); return [document.activeElement === e, e.matches(':focus-visible'), getComputedStyle(e).outlineStyle]; }"""
+    for _ in range(2):   # 다른 탭에서 누름, 고른 탭을 다시 누름
+        page.click("#header-home")
+        page.wait_for_selector("#header-home[aria-current='page']", timeout=10_000)
+        page.wait_for_timeout(400)
+        assert page.evaluate(ring, "#header-home")[1:] == [False, "none"], page.evaluate(ring, "#header-home")
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(200)
+    assert page.evaluate(ring, "#header-bible")[1:] == [True, "solid"], "키보드로 옮기면 포커스 표시가 보인다"
