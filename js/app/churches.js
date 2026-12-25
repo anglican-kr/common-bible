@@ -9,7 +9,7 @@
 // 앱을 새로 연 뒤 처음 누를 때 한 번 묻는다. 거리는 기기에서 계산한다(하버사인). 교회의 자료는 `lectionary/churches.json`이고(설계 §8.2),
 // 화면을 처음 열 때 받는다. 홈을 그릴 때는 받지 않는다.
 // 앱 안의 지도(설계 §4, §9.4)는 다른 모듈의 몫이다. 이 모듈은 지도의 자리와 「지도 보기」 단추를 두고, 지도 모듈이 `setChurchMap`으로 자신을
-// 알리기 전까지 그 자리를 숨긴다(주고받는 값은 설계 §4.5 「앱과 지도 문서가 주고받는 것」).
+// 알리기 전까지 그 자리를 숨긴다(주고받는 값은 설계 §4.5 「앱과 지도 모듈」).
 // Cross-module dependencies: window.appHelpers (el, clearNode, _$, icon, ICON_PATHS, isLargeLayout, LARGE_LAYOUT_QUERY, isModifiedClick),
 // window.appOverlay (createOverlay), window.appStorage (loadParish), window.appSettings (detectOS), window.appBookmark (openNoticeModal),
 // window.setTitle, window.hideAudioBar, window.announce, window.route.
