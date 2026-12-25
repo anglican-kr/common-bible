@@ -553,11 +553,13 @@ function renderBookmarkTree(target = $bookmarkDrawerBody) {
 
 /**
  * Re-render the list after a change (a save, a delete, a sync merge), and the chapter's ribbon with it (ADR-096 §1):
- * the list is the sheet's (ADR-096 §5); drawn while hidden, it is ready when it opens.
+ * the list is the sheet's (ADR-096 §5); drawn while hidden, it is ready when it opens. The home under or beside the list
+ * redraws its 읽던 위치 and 최근 북마크 when what they show changed (home.js `refreshHomeLists`, #1223).
  */
 function _rerenderActiveBookmarkTree() {
   renderBookmarkTree();
   refreshBookmarkHeaderBtn();
+  window.homeScreen?.refresh();
 }
 
 // Returns all currently visible treeitems in DOM order (skips children of collapsed folders)

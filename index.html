@@ -140,8 +140,8 @@
       <div id="header-start">
         <nav id="header-nav" aria-label="주 내비게이션">
           <!-- ADR-090 §1, ADR-096 §6: 홈, 성서, 캘린더. 고른 탭 뒤의 둥근 직사각형 하나가 탭 사이를 옮겨 다닌다(tabbar.js, 이슈 #1206).
-               모서리가 일그러지지 않게 왼쪽 모서리, 가운데, 오른쪽 모서리의 세 조각으로 그린다 -->
-          <span class="header-nav-indicator" aria-hidden="true"><span class="hni-tint"><span class="hni-l"></span><span class="hni-m"></span><span class="hni-r"></span></span></span>
+               쉬는 동안은 둥근 직사각형 하나(.hni-whole)로, 움직이는 동안은 모서리가 일그러지지 않게 왼쪽 모서리, 가운데, 오른쪽 모서리의 세 조각으로 그린다 -->
+          <span class="header-nav-indicator" aria-hidden="true"><span class="hni-tint"><span class="hni-whole"></span><span class="hni-l"></span><span class="hni-m"></span><span class="hni-r"></span></span></span>
           <a id="header-home" class="header-nav-link" href="/" data-nav="home">
             <svg viewBox="0 -4 256 256" fill="currentColor" aria-hidden="true"><use class="icon-regular" href="#ph-house"/><use class="icon-fill" href="#ph-house-fill"/></svg>
             <span class="header-nav-label">홈</span>

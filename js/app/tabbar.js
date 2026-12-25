@@ -380,6 +380,7 @@ function stopIndicator(ind, st = TAB) {
   for (const a of st.icons) a.cancel();
   st.icons = [];
   ind.style.removeProperty("transition");
+  ind.classList.remove("is-moving");
 }
 
 /**
@@ -397,6 +398,8 @@ function trackIndicator(ind, main, rest, st = TAB) {
     if (st.move !== main) return;
     st.move = null;
     ind.style.removeProperty("transition");
+    // 상단 바의 직사각형은 움직임이 끝나면 세 조각 대신 둥근 직사각형 하나로 돌아온다(이슈 #1224)
+    ind.classList.remove("is-moving");
   }, () => {});
 }
 
@@ -751,17 +754,24 @@ function rectRadius() {
 /**
  * 키프레임 하나를 세 조각의 transform으로 바꾼다. 바깥(.header-nav-indicator)은 왼쪽 가운데를 기준으로 가로세로 같은 비율(`sy`)로 줄이고 늘인다.
  * 그 안의 폭(`iw`)은 보이는 폭을 그 비율로 나눈 값이라, 모서리 조각은 반경이 그대로인 채 옮겨지고 가운데 조각만 가로로 늘어난다.
- * 가운데 조각은 이음매가 비지 않게 모서리와 1px씩 겹친다(겹쳐도 묶음의 불투명도라 진해지지 않는다).
- * @param {Pick<LiquidFrame, "c" | "w" | "sx" | "sy">} f @param {number} R
+ * 가운데 조각은 이음매가 비지 않게 모서리와 1px씩 겹친다(겹쳐도 묶음의 불투명도라 진해지지 않는다). 가운데 조각은 자리를 정할 때(`placeRect`)
+ * 새 탭의 가운데 폭(`base`)으로 놓고 그 비율만큼만 늘인다. 1px를 수십 배로 늘이면 배율이 정수가 아닌 화면에서 가장자리의 반 픽셀까지 함께 늘어날 수
+ * 있다(이슈 #1224).
+ * @param {Pick<LiquidFrame, "c" | "w" | "sx" | "sy">} f @param {number} R @param {number} base
  */
-function rectParts({ c, w, sx, sy }, R) {
+function rectParts({ c, w, sx, sy }, R, base) {
   const shown = w * sx;
   const iw = shown / sy;
   return {
     box: `translate(${c - shown / 2}px, -50%) scale(${sy})`,
-    mid: `translateX(${R - 1}px) scaleX(${Math.max(0, iw - 2 * R + 2)})`,
+    mid: `translateX(${R - 1}px) scaleX(${Math.max(0, iw - 2 * R + 2) / base})`,
     right: `translateX(${iw - R}px)`,
   };
+}
+
+/** 가운데 조각의 놓인 폭(`placeRect`가 정한다. 0이면 1로) */
+function midBase() {
+  return Math.max(1, parseFloat($hniM?.style.width ?? "") || 1);
 }
 
 /**
@@ -770,8 +780,13 @@ function rectParts({ c, w, sx, sy }, R) {
  */
 function placeRect(x, w, h) {
   if (!$headInd || !$hniM || !$hniR) return;
-  const parts = rectParts({ c: x + w / 2, w, sx: 1, sy: 1 }, rectRadius());
+  const R = rectRadius();
+  const base = Math.max(1, w - 2 * R + 2);
+  const parts = rectParts({ c: x + w / 2, w, sx: 1, sy: 1 }, R, base);
+  // 바깥 요소와 묶음도 탭과 같은 크기다. 쉬는 동안의 둥근 직사각형(.hni-whole)이 이 크기로 그려지고, 묶음의 불투명도가 실제 크기의 상자에 걸린다
+  $headInd.style.width = `${w}px`;
   $headInd.style.height = `${h}px`;
+  $hniM.style.width = `${base}px`;
   $headInd.style.transform = parts.box;
   $hniM.style.transform = parts.mid;
   $hniR.style.transform = parts.right;
@@ -800,7 +815,10 @@ function rectNow() {
 function drawRect(frames, opts) {
   if (!$headInd || !$hniM || !$hniR) return [];
   const R = rectRadius();
-  const parts = frames.map((f) => ({ f, p: rectParts(f, R) }));
+  const base = midBase();
+  const parts = frames.map((f) => ({ f, p: rectParts(f, R, base) }));
+  // 움직이는 동안은 세 조각으로 그린다(쉬는 동안의 둥근 직사각형 하나는 숨는다). 끝나거나 멈추면 trackIndicator와 stopIndicator가 되돌린다
+  $headInd.classList.add("is-moving");
   /** @param {(x: { f: LiquidFrame, p: ReturnType<typeof rectParts> }) => Keyframe} pick */
   const kf = (pick) => parts.map((x) => ({ ...pick(x), offset: x.f.offset, ...(x.f.easing ? { easing: x.f.easing } : {}) }));
   return [

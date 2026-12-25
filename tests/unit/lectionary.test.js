@@ -1929,7 +1929,7 @@ test("officeQuery: 독서만, 예식문, 요일별 송가의 예식문(ADR-059 �
 });
 
 /** 그날의 기본 독서의 모델 가운데 성무일과 탭이 읽는 곳만. */
-const dayModel = (date, extra = {}) => ({ date, dayName: "연중 34주 목요일", colors: ["green"], colorAlt: [], ownColor: false, colorsOr: false, ...extra });
+const dayModel = (date, extra = {}) => ({ date, dayName: "연중 34주 목요일", selected: { observance: { id: "grid:ordinary-34-weekday-thu" } }, colors: ["green"], colorAlt: [], ownColor: false, colorsOr: false, ...extra });
 const officeReading = (slotName, label, refs, extra = {}) => ({ slot: slotName, bookId: slotName === "psalm" ? "lps" : "x", label, refs, ...extra });
 const officeDay = (morning, evening) => ({ date: "2026-11-26", cycle: 2, morning, evening });
 const officeRow = (id, extra = {}) => ({ id, title: id, name: null, cycle: 2, eve: false, ...extra });
@@ -2262,4 +2262,18 @@ test("excerptGapRuns: 반절로 버린 글도 건너뛴 자리다 — 「하」�
   same(ctx.excerptGapRuns(gapPicks(17, [11, 12, 13], [11, 12, 13])), [[0, 1, 2]]);   // 표에 경계가 없어 절 전체를 그린 반절은 `data-halves`에 없다
   // 반절은 그 번호의 본절만 자른다. 같은 번호의 ¶ 구절(인스턴스 키 「35_v」)은 반절이 아니다
   same(ctx.excerptGapRuns(gapPicks(104, [34, 35, { number: 35, key: "35_v" }], [34, 35, 35], "35b")), [[0], [1, 2]]);
+});
+
+test("feastEucharistsOf, dayTitleOf: 그 밖의 후보를 고른 화면은 한 줄에 온전한 이름을 적고, 한 줄이 없으면 제목이 고른 감사성찬례의 이름이다(ADR-083 §3)", () => {
+  const row = (id, name, active = false) => ({ candidate: { observance: { id } }, name, suffix: "", title: name, href: `/lectionary/2026-12-25?obs=${id}`, active });
+  const masses = [row("d1225-성탄-밤", "성탄 밤"), row("d1225-성탄-새벽", "성탄 새벽"), row("d1225-성탄-낮", "성탄 낮")];
+  // 소속교회의 축성일 같은 그 밖의 후보를 고르면 제목이 그 후보라, 줄의 짧은 이름(「밤」)으로는 무슨 줄인지 모른다
+  const other = { selected: { observance: { id: "dedication" } }, dayName: "어느 성당 축성일", choices: [row("dedication", "어느 성당 축성일", true), ...masses] };
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(ctx.feastEucharistsOf(other).map((p) => [p.short, p.active]))),
+    [["성탄 밤", false], ["성탄 새벽", false], ["성탄 낮", false]]);
+  assert.strictEqual(ctx.dayTitleOf(other), "어느 성당 축성일");
+  // 고른 감사성찬례 하나만 보이면 한 줄이 없고, 제목이 그 이름이라 무엇을 보는지 안다
+  const alone = { selected: { observance: { id: "d1225-성탄-낮" } }, dayName: "성탄 낮", choices: [row("d1225-성탄-낮", "성탄 낮", true)] };
+  assert.strictEqual(ctx.feastEucharistsOf(alone), null);
+  assert.strictEqual(ctx.dayTitleOf(alone), "성탄 낮");
 });

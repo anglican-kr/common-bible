@@ -520,6 +520,545 @@ def test_a_merge_while_the_picture_is_fetched_shows_the_merged_picture(browser):
         ctx.close()
 
 
+# ── 확대와 옮기기, 칸 누르기(6단계, ADR-102 §8, 설계 §13, §15) ──
+# 격자는 그린 상태를 `canvas`의 data 속성에 내놓는다(reading-grid.js `mountGridCanvas`): `data-cell` 칸 하나의 화면 크기(CSS px),
+# `data-origin` 격자의 왼쪽 위 모서리의 자리, `data-labels` 그 프레임에 그린 책 이름과 절 번호의 수. 손가락은 CDP의 터치 이벤트로
+# 흉내 낸다(브라우저가 실제 터치처럼 스크롤과 확대를 판단한다).
+
+GRID = ".stats-grid"
+ZOOM_IN = ".stats-zoom-btn[aria-label='확대']"
+ZOOM_OUT = ".stats-zoom-btn[aria-label='축소']"
+ZOOM_FIT = ".stats-zoom-btn[aria-label='전체 보기']"
+
+
+def _cell(page):
+    return float(page.eval_on_selector(GRID, "c => c.dataset.cell"))
+
+
+def _origin(page):
+    return tuple(float(v) for v in page.eval_on_selector(GRID, "c => c.dataset.origin").split(","))
+
+
+def _whole_view_corner(page):
+    """전체 보기의 자리: 왼쪽 끝, 세로는 `canvas`의 높이를 정수로 반올림해 생기는 0.5px 안이다."""
+    ox, oy = _origin(page)
+    return ox == 0 and abs(oy) <= 0.5
+
+
+def _labels(page):
+    return tuple(int(v) for v in page.eval_on_selector(GRID, "c => c.dataset.labels || '0,0'").split(","))
+
+
+def _wait_cell(page, pred, timeout=5_000):
+    """`data-cell`이 `pred`(JS 식, 값은 c)를 만족할 때까지."""
+    page.wait_for_function(f"() => {{ const c = parseFloat(document.querySelector('{GRID}')?.dataset.cell || '0'); return {pred}; }}", timeout=timeout)
+
+
+def _disabled(page, sel):
+    return page.get_attribute(sel, "aria-disabled") == "true"
+
+
+def _wait_disabled(page, sel, disabled=True):
+    """단추의 aria-disabled. 단추로 바꾸는 확대는 여러 프레임에 걸치므로, 끝 프레임이 그려질 때까지 기다린다."""
+    page.wait_for_function("([s, d]) => (document.querySelector(s)?.getAttribute('aria-disabled') === 'true') === d", arg=[sel, disabled])
+
+
+def _grid_box(page):
+    return page.locator(GRID).bounding_box()
+
+
+def _touch(cdp, kind, points):
+    cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(points)]})
+
+
+def _touch_drag(page, cdp, start, end, steps=12):
+    _touch(cdp, "touchStart", [start])
+    for k in range(1, steps + 1):
+        t = k / steps
+        _touch(cdp, "touchMove", [(start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t)])
+        page.wait_for_timeout(16)
+    _touch(cdp, "touchEnd", [])
+    page.wait_for_timeout(300)
+
+
+def _tap_cell_zoomed(page, i):
+    """확대한 격자에서 칸 `i`를 방향 키로 틀 안에 들여온 뒤 누른다(한 번에 틀의 5분의 1씩 옮긴다)."""
+    b = _grid_box(page)
+    s = _cell(page)
+    page.focus(GRID)
+    for _ in range(60):
+        ox, oy = _origin(page)
+        x, y = ox + (i % COLS + 0.5) * s, oy + (i // COLS + 0.5) * s
+        if s / 2 <= x <= b["width"] - s / 2 and s / 2 <= y <= b["height"] - s / 2:
+            break
+        page.keyboard.press("ArrowUp" if y < s else "ArrowDown" if y > b["height"] - s else "ArrowLeft" if x < s else "ArrowRight")
+        page.wait_for_timeout(30)
+    page.touchscreen.tap(b["x"] + x, b["y"] + y)
+
+
+def _stats_page(browser, *, reading=None, phone=True, theme=None, art=None, viewport=None, reduced=False):
+    ctx, state = _context(browser, reading=reading, phone=phone, theme=theme, art=art)
+    page = ctx.new_page()
+    if viewport:
+        page.set_viewport_size(viewport)
+    if reduced:
+        page.emulate_media(reduced_motion="reduce")
+    _open_home(page, phone)
+    _enter_stats(page, phone)
+    return ctx, page, state
+
+
+def test_zoom_buttons_double_the_cells_and_zoom_out_and_back_to_the_whole_view(browser):
+    """처음은 전체 보기(칸 = 그림의 폭 / 157)이고 축소와 전체 보기는 누를 수 없다. 확대는 한 번에 2배, 축소는 절반, 전체 보기는 처음으로.
+    칸 40px에서 확대를 누를 수 없다. 단추는 44px 이상이다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1] * 50}}})
+    try:
+        _wait_picture(page)
+        width = _grid_box(page)["width"]
+        fit = _cell(page)
+        assert abs(fit - width / COLS) < 0.01, (fit, width)
+        assert _disabled(page, ZOOM_OUT) and _disabled(page, ZOOM_FIT) and not _disabled(page, ZOOM_IN)
+        for sel in (ZOOM_IN, ZOOM_OUT, ZOOM_FIT):
+            b = page.locator(sel).bounding_box()
+            assert b["width"] >= 44 and b["height"] >= 44, (sel, b)
+        page.click(ZOOM_IN)
+        _wait_cell(page, f"Math.abs(c - {fit * 2}) < 0.02")
+        assert not _disabled(page, ZOOM_OUT) and not _disabled(page, ZOOM_FIT)
+        assert page.evaluate("() => document.querySelector('.stats-grid').classList.contains('is-zoomed')")
+        page.click(ZOOM_OUT)
+        _wait_cell(page, f"Math.abs(c - {fit}) < 0.02")
+        _wait_disabled(page, ZOOM_OUT)
+        page.click(ZOOM_OUT, force=True)   # aria-disabled: nothing happens, the focus stays on it
+        page.wait_for_timeout(300)
+        assert abs(_cell(page) - fit) < 0.02
+        assert page.evaluate("() => document.activeElement?.getAttribute('aria-label')") == "축소"
+        for _ in range(6):
+            if _disabled(page, ZOOM_IN):
+                break
+            page.click(ZOOM_IN)
+            page.wait_for_timeout(300)
+        _wait_cell(page, "Math.abs(c - 40) < 0.02")
+        _wait_disabled(page, ZOOM_IN)
+        page.click(ZOOM_FIT)
+        _wait_disabled(page, ZOOM_FIT)
+        assert abs(_cell(page) - fit) < 0.01
+        assert _whole_view_corner(page)
+    finally:
+        ctx.close()
+
+
+def test_reduced_motion_zooms_at_once(browser):
+    """움직임을 줄이는 설정에서는 단추로 확대할 때 중간 크기를 거치지 않고 바로 바뀐다. 설정이 없으면 여러 프레임에 걸쳐 바뀐다."""
+    record = """() => { const c = document.querySelector('.stats-grid'); window.__cells = [];
+        new MutationObserver(() => window.__cells.push(c.dataset.cell)).observe(c, { attributes: true, attributeFilter: ['data-cell'] }); }"""
+    for reduced in (True, False):
+        ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1] * 50}}}, reduced=reduced)
+        try:
+            _wait_picture(page)
+            fit = _cell(page)
+            page.evaluate(record)
+            page.click(ZOOM_IN)
+            _wait_cell(page, f"Math.abs(c - {fit * 2}) < 0.02")
+            page.wait_for_timeout(300)
+            seen = page.evaluate("() => window.__cells")
+            if reduced:
+                assert len(seen) == 1 and abs(float(seen[0]) - fit * 2) < 0.02, seen
+            else:
+                assert len(seen) >= 3, seen
+        finally:
+            ctx.close()
+
+
+def test_a_swipe_over_the_whole_view_scrolls_the_page(browser):
+    """확대하지 않은 동안 그림 위에서 위로 쓸면 화면이 스크롤되고 그림은 그대로다(touch-action: pan-x pan-y)."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1] * 50}}}, viewport={"width": 390, "height": 600})
+    try:
+        _wait_picture(page)
+        page.wait_for_timeout(2600)   # the launch screen
+        cdp = ctx.new_cdp_session(page)
+        b = _grid_box(page)
+        x, y = b["x"] + b["width"] / 2, min(b["y"] + b["height"] - 20, 560)
+        before = page.evaluate("() => window.scrollY")
+        corner = _origin(page)
+        _touch_drag(page, cdp, (x, y), (x, y - 200))
+        page.wait_for_timeout(500)
+        assert page.evaluate("() => window.scrollY") > before + 50
+        assert _origin(page) == corner
+        assert page.locator(".stats-cell-line").is_hidden(), "a swipe is not a press"
+    finally:
+        ctx.close()
+
+
+def test_a_drag_while_zoomed_moves_the_picture_and_not_the_page(browser):
+    """확대한 동안 한 손가락으로 끌면 그림이 손가락을 따라 옮겨지고 화면은 스크롤되지 않는다. 끈 손가락을 떼도 칸을 누른 것이 아니다.
+    틀 밖으로는 나가지 않는다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1] * 50}}})
+    try:
+        _wait_picture(page)
+        page.wait_for_timeout(2600)
+        page.click(ZOOM_IN)
+        fit = _grid_box(page)["width"] / COLS
+        _wait_cell(page, f"Math.abs(c - {fit * 2}) < 0.02")
+        page.wait_for_timeout(300)
+        ox, oy = _origin(page)
+        cdp = ctx.new_cdp_session(page)
+        b = _grid_box(page)
+        cx, cy = b["x"] + b["width"] / 2, b["y"] + 200
+        scroll = page.evaluate("() => window.scrollY")
+        _touch_drag(page, cdp, (cx, cy), (cx + 60, cy + 40))
+        nx, ny = _origin(page)
+        # The first TAP_SLOP (8px) of the move is not followed: the rest is.
+        assert 45 <= nx - ox <= 61 and 25 <= ny - oy <= 41, ((ox, oy), (nx, ny))
+        assert page.evaluate("() => window.scrollY") == scroll
+        assert page.locator(".stats-cell-line").is_hidden()
+        _touch_drag(page, cdp, (cx, cy), (cx + 600, cy + 600))
+        assert _origin(page) == (0.0, 0.0), "the corner stops at the frame's corner"
+    finally:
+        ctx.close()
+
+
+def test_two_fingers_spread_zoom_about_their_middle(browser):
+    """두 손가락을 벌리면 그 거리의 비율만큼 확대된다(Chromium의 터치 포인터 둘). 화면은 확대되지 않고 스크롤되지 않는다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1] * 50}}})
+    try:
+        _wait_picture(page)
+        page.wait_for_timeout(2600)
+        fit = _cell(page)
+        cdp = ctx.new_cdp_session(page)
+        b = _grid_box(page)
+        cx, cy = b["x"] + b["width"] / 2, b["y"] + 200
+        scroll = page.evaluate("() => window.scrollY")
+        _touch(cdp, "touchStart", [(cx - 20, cy), (cx + 20, cy)])
+        for k in range(1, 11):
+            d = 20 + 6 * k   # 40px apart → 160px apart
+            _touch(cdp, "touchMove", [(cx - d, cy), (cx + d, cy)])
+            page.wait_for_timeout(16)
+        _touch(cdp, "touchEnd", [])
+        page.wait_for_timeout(300)
+        got = _cell(page)
+        assert 3.5 * fit <= got <= 4.05 * fit, (fit, got)
+        assert page.evaluate("() => window.scrollY") == scroll
+        assert page.evaluate("() => window.visualViewport.scale") == 1
+        assert page.locator(".stats-cell-line").is_hidden(), "a pinch is not a press"
+    finally:
+        ctx.close()
+
+
+def test_pressing_a_cell_names_it_and_says_it(browser):
+    """칸을 누르면 그림 아래의 한 줄에 「창세기 1:1 · 읽음」이 보이고 스크린 리더에는 「창세기 1장 1절, 읽음」을 알린다. 읽지 않은 칸은
+    「· 아직 읽지 않음」이다. 상태의 한 줄과는 따로다. 오른쪽 아래 끝은 마지막 책의 마지막 절이다(격자 밖을 누르면 한 줄이 사라지는 것은
+    유닛 시험 `cellAtPoint`가 본다. 지금의 데이터는 마지막 줄이 다 찬다)."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1]}}})
+    try:
+        _wait_picture(page)
+        page.wait_for_timeout(2600)
+        b = _grid_box(page)
+        page.touchscreen.tap(b["x"] + 1, b["y"] + 1)
+        page.wait_for_function("() => document.querySelector('.stats-cell-line')?.textContent === '창세기 1:1 · 읽음'")
+        page.wait_for_function("() => document.getElementById('a11y-announce')?.textContent === '창세기 1장 1절, 읽음'")
+        assert page.locator(".stats-status").is_hidden()
+        # Genesis 2:1, unread.
+        i = _cell_of("gen", 2)
+        cw = b["width"] / COLS
+        page.touchscreen.tap(b["x"] + (i % COLS + 0.5) * cw, b["y"] + (i // COLS + 0.5) * cw)
+        page.wait_for_function("() => document.querySelector('.stats-cell-line')?.textContent === '창세기 2:1 · 아직 읽지 않음'")
+        last = BOOKS[-1]
+        page.touchscreen.tap(b["x"] + b["width"] - 1, b["y"] + b["height"] - 1)
+        page.wait_for_function("(p) => (document.querySelector('.stats-cell-line')?.textContent || '').startsWith(p)",
+                               arg=f"{last['name_ko']} {last['chapter_count']}:")
+    finally:
+        ctx.close()
+
+
+def test_a_press_after_zooming_and_moving_names_the_cell_under_the_finger(browser):
+    """확대하고 옮긴 뒤에도 누른 자리의 칸을 고른다: 시편 1:1(그 장의 첫 칸)을 4배로 확대해 방향 키로 화면에 들여온 뒤 누른다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"ps": [1]}}})
+    try:
+        _wait_picture(page)
+        page.wait_for_timeout(2600)
+        i = _cell_of("ps", 1)
+        b = _grid_box(page)
+        fit = b["width"] / COLS
+        # Zoom ×4 about the canvas centre, then find the cell's spot from the view the grid reports.
+        page.click(ZOOM_IN)
+        _wait_cell(page, f"Math.abs(c - {fit * 2}) < 0.02")
+        page.click(ZOOM_IN)
+        _wait_cell(page, f"Math.abs(c - {fit * 4}) < 0.02")
+        page.wait_for_timeout(300)
+        s = _cell(page)
+        ox, oy = _origin(page)
+        x, y = ox + (i % COLS + 0.5) * s, oy + (i // COLS + 0.5) * s
+        if not (0 <= x <= b["width"] and 0 <= y <= b["height"]):
+            # Move the cell into view with the keys: one arrow is a fifth of the frame.
+            page.focus(GRID)
+            for _ in range(40):
+                ox, oy = _origin(page)
+                x, y = ox + (i % COLS + 0.5) * s, oy + (i // COLS + 0.5) * s
+                if 0 <= y <= b["height"] and 0 <= x <= b["width"]:
+                    break
+                page.keyboard.press("ArrowUp" if y < 0 else "ArrowDown" if y > b["height"] else "ArrowLeft" if x < 0 else "ArrowRight")
+                page.wait_for_timeout(50)
+        page.touchscreen.tap(b["x"] + x, b["y"] + y)
+        page.wait_for_function("() => document.querySelector('.stats-cell-line')?.textContent === '시편 1:1 · 읽음'")
+    finally:
+        ctx.close()
+
+
+def test_book_names_from_4px_and_verse_numbers_from_16px(browser):
+    """칸이 4px 아래면 책 이름과 절 번호를 그리지 않고, 4px 이상이면 책 이름, 16px 이상이면 절 번호(보이는 장의 파일을 받은 뒤)를
+    그린다. 경계선은 `--grid-line`의 색으로 그려진다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1] * 50}}})
+    line_pixels = """(rgb) => { const c = document.querySelector('.stats-grid');
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0;
+        for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - rgb[0]) <= 2 && Math.abs(d[i + 1] - rgb[1]) <= 2 && Math.abs(d[i + 2] - rgb[2]) <= 2) n++;
+        return n; }"""
+    try:
+        _wait_picture(page)
+        fit = _cell(page)
+        assert fit < 4
+        assert _labels(page) == (0, 0)
+        assert page.evaluate(line_pixels, [0x3D, 0x39, 0x34]) == 0
+        page.click(ZOOM_IN)
+        _wait_cell(page, "c >= 4 && c < 14")
+        page.wait_for_timeout(200)
+        books, verses = _labels(page)
+        assert books > 0 and verses == 0, (books, verses)
+        assert page.evaluate(line_pixels, [0x3D, 0x39, 0x34]) > 100, "book boundaries in --grid-line"
+        page.click(ZOOM_IN)
+        page.click(ZOOM_IN)
+        _wait_cell(page, "c >= 16")
+        page.wait_for_function(f"() => parseInt((document.querySelector('{GRID}').dataset.labels || '0,0').split(',')[1], 10) > 50", timeout=10_000)
+    finally:
+        ctx.close()
+
+
+def test_keys_on_the_focused_picture_zoom_and_move_it(browser):
+    """그림은 Tab으로 포커스를 받고 포커스 표시가 있다. +, -로 확대와 축소, 방향 키로 옮기기, 0으로 전체 보기. 확대하지 않은 동안 방향 키는
+    그림을 옮기지 않는다(화면의 스크롤)."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1] * 50}}}, phone=False)
+    try:
+        _wait_picture(page)
+        assert page.get_attribute(GRID, "tabindex") == "0"
+        # The picture is the control before the zoom buttons in the tab order.
+        page.focus(ZOOM_IN)
+        page.keyboard.press("Shift+Tab")
+        assert page.evaluate("() => document.activeElement?.classList.contains('stats-grid')")
+        assert page.evaluate("() => document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle") == "solid"
+        fit = _cell(page)
+        page.keyboard.press("ArrowRight")
+        assert _whole_view_corner(page)
+        page.keyboard.press("+")
+        _wait_cell(page, f"Math.abs(c - {fit * 2}) < 0.02")
+        page.wait_for_timeout(300)   # the step's last frame
+        ox, oy = _origin(page)
+        page.keyboard.press("ArrowRight")
+        page.wait_for_timeout(100)
+        nx, ny = _origin(page)
+        assert nx < ox and ny == oy, ((ox, oy), (nx, ny))
+        page.keyboard.press("ArrowDown")
+        page.wait_for_timeout(100)
+        assert _origin(page)[1] < ny
+        page.keyboard.press("-")
+        _wait_cell(page, f"Math.abs(c - {fit}) < 0.02")
+        page.keyboard.press("+")
+        page.keyboard.press("+")
+        _wait_cell(page, f"Math.abs(c - {fit * 4}) < 0.02")
+        page.keyboard.press("0")
+        _wait_disabled(page, ZOOM_FIT)
+        assert _whole_view_corner(page)
+    finally:
+        ctx.close()
+
+
+def test_ctrl_wheel_zooms_and_the_wheel_alone_scrolls(browser):
+    """PC: Ctrl과 휠(트랙패드의 두 손가락 벌리기)로 포인터 자리를 중심으로 확대하고, 휠만 굴리면 확대한 동안에도 화면이 스크롤된다.
+    확대한 동안 마우스로 끌면 옮겨진다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1] * 50}}}, phone=False)
+    try:
+        _wait_picture(page)
+        page.wait_for_timeout(2600)
+        fit = _cell(page)
+        b = _grid_box(page)
+        page.mouse.move(b["x"] + 100, b["y"] + 100)
+        page.keyboard.down("Control")
+        page.mouse.wheel(0, -100)
+        page.keyboard.up("Control")
+        _wait_cell(page, f"Math.abs(c - {fit * 2}) < 0.02")
+        assert page.evaluate("() => window.visualViewport.scale") == 1
+        before = page.evaluate("() => window.scrollY")
+        page.mouse.wheel(0, 200)
+        page.wait_for_timeout(400)
+        assert page.evaluate("() => window.scrollY") > before
+        assert abs(_cell(page) - fit * 2) < 0.02
+        b = _grid_box(page)
+        ox, oy = _origin(page)
+        page.mouse.move(b["x"] + 300, b["y"] + 300)
+        page.mouse.down()
+        page.mouse.move(b["x"] + 250, b["y"] + 260, steps=5)
+        page.mouse.up()
+        nx, ny = _origin(page)
+        assert nx < ox and ny < oy
+        assert page.locator(".stats-cell-line").is_hidden(), "a drag is not a press"
+    finally:
+        ctx.close()
+
+
+def test_the_two_colour_grid_zooms_and_names_cells_the_same(browser):
+    """그림을 받지 못한 두 가지 색의 격자에서도 확대와 칸 누르기가 같게 동작한다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1]}}}, art={"fail": "pic"})
+    try:
+        _wait_status(page, "그림을 받지 못했습니다.")
+        page.wait_for_timeout(2600)
+        fit = _cell(page)
+        page.click(ZOOM_IN)
+        _wait_cell(page, f"Math.abs(c - {fit * 2}) < 0.02")
+        page.click(ZOOM_FIT)
+        _wait_disabled(page, ZOOM_FIT)
+        b = _grid_box(page)
+        page.touchscreen.tap(b["x"] + 1, b["y"] + 1)
+        page.wait_for_function("() => document.querySelector('.stats-cell-line')?.textContent === '창세기 1:1 · 읽음'")
+        assert page.locator(".stats-status-text").text_content() == "그림을 받지 못했습니다."
+    finally:
+        ctx.close()
+
+
+def test_dark_theme_draws_lines_in_the_dark_line_colour(browser):
+    """다크 테마의 경계선은 다크의 `--grid-line`(#d6cfc4)이고 가림 색은 검정 그대로다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1] * 50}}}, theme="dark")
+    try:
+        _wait_picture(page)
+        page.click(ZOOM_IN)
+        _wait_cell(page, "c >= 4")
+        page.wait_for_timeout(200)
+        n = page.evaluate("""() => { const c = document.querySelector('.stats-grid');
+            const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0;
+            for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 0xd6) <= 2 && Math.abs(d[i + 1] - 0xcf) <= 2 && Math.abs(d[i + 2] - 0xc4) <= 2) n++;
+            return n; }""")
+        assert n > 100
+        assert page.evaluate("() => getComputedStyle(document.querySelector('.stats-grid')).getPropertyValue('--grid-cover').trim()") == "#000000"
+    finally:
+        ctx.close()
+
+
+def test_a_displaced_verse_is_named_as_the_chapter_screen_prints_it(browser):
+    """옮겨 실린 절(이사야 40장 안의 41:6)은 장 화면의 번호 그대로 「이사야 41:6」이다. 같은 장의 다른 칸은 장 파일을 이미 받았으므로
+    누르자마자 알린다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"isa": [0] * 39 + [1]}}})
+    try:
+        _wait_picture(page)
+        page.wait_for_timeout(2600)
+        verses = json.loads((ROOT / "data" / "bible" / "isa-40.json").read_text())["verses"]
+        unit = next(k for k, v in enumerate(verses) if v.get("chapter_ref") == 41 and v["number"] == 6)
+        fit = _cell(page)
+        for n in (2, 4, 8):
+            page.click(ZOOM_IN)
+            _wait_cell(page, f"Math.abs(c - {min(40, fit * n)}) < 0.05")
+        page.wait_for_timeout(300)
+        _tap_cell_zoomed(page, _cell_of("isa", 40, unit))
+        page.wait_for_function("() => document.querySelector('.stats-cell-line')?.textContent === '이사야 41:6 · 읽음'")
+        page.wait_for_function("() => document.getElementById('a11y-announce')?.textContent === '이사야 41장 6절, 읽음'")
+        _tap_cell_zoomed(page, _cell_of("isa", 40, 0))
+        page.wait_for_function("() => document.getElementById('a11y-announce')?.textContent === '이사야 40장 1절, 읽음'", timeout=2_000)
+    finally:
+        ctx.close()
+
+
+def test_lifting_one_of_two_fingers_goes_on_moving_with_the_other(browser):
+    """두 손가락으로 확대하다 한 손가락을 떼면 남은 손가락으로 바로 옮겨진다. 그 손짓은 누르기가 아니다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1] * 50}}})
+    try:
+        _wait_picture(page)
+        page.wait_for_timeout(2600)
+        cdp = ctx.new_cdp_session(page)
+        b = _grid_box(page)
+        cx, cy = b["x"] + b["width"] / 2, b["y"] + 200
+        a, z = [cx - 20, cy], [cx + 20, cy]
+        _touch(cdp, "touchStart", [a, z])
+        for k in range(1, 11):
+            a[0] -= 6
+            z[0] += 6
+            _touch(cdp, "touchMove", [a, z])
+            page.wait_for_timeout(16)
+        # touchEnd names the point that lifts (id 1, the second finger); the first stays down.
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": [{"x": z[0], "y": z[1], "id": 1}]})
+        page.wait_for_timeout(100)
+        before = _origin(page)
+        for k in range(1, 11):
+            a[1] += 4
+            _touch(cdp, "touchMove", [a])
+            page.wait_for_timeout(16)
+        _touch(cdp, "touchEnd", [])
+        page.wait_for_timeout(300)
+        after = _origin(page)
+        assert after[1] > before[1] + 20, (before, after)
+        assert page.locator(".stats-cell-line").is_hidden()
+    finally:
+        ctx.close()
+
+
+def test_a_theme_change_keeps_the_zoom_and_place(browser):
+    """확대하고 옮긴 채 테마가 바뀌어도(가림 색을 다시 칠한다) 배율과 자리는 그대로다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1] * 50}}})
+    try:
+        _wait_picture(page)
+        page.click(ZOOM_IN)
+        page.click(ZOOM_IN)
+        page.wait_for_timeout(600)
+        page.focus(GRID)
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("ArrowDown")
+        page.wait_for_timeout(100)
+        cell, origin = _cell(page), _origin(page)
+        page.evaluate("() => { document.documentElement.dataset.theme = 'dark'; }")
+        page.wait_for_timeout(300)
+        assert _cell(page) == cell and _origin(page) == origin
+    finally:
+        ctx.close()
+
+
+def test_on_a_small_phone_the_cell_line_drops_whole_below_the_buttons_and_clears_the_tab_bar(browser):
+    """320×568의 가장 큰 글자: 누른 칸의 한 줄이 단추 옆에 한 줄로 들어가지 않으면 한 줄 전체가 단추 아래로 내려가고 낱말 가운데에서
+    끊기지 않는다. 끝까지 스크롤하면 단추, 그 한 줄, 숫자 카드가 떠 있는 탭 바 위로 다 올라온다."""
+    ctx = browser.new_context(viewport={"width": 320, "height": 568}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True)
+    doc = {"reading": {"counts": {"dev": {"ps": [1] * 150}}}}
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))});"
+                        "localStorage.setItem('bible-font-size', '24');")
+    _route_art(ctx, {})
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        _enter_stats(page)
+        _wait_picture(page)
+        page.wait_for_timeout(2600)
+        # 시편 119:176, the longest place: 「시편 119:176 · 읽음」.
+        i = _cell_of("ps", 119, sum(1 for _ in json.loads((ROOT / "data" / "bible" / "ps-119.json").read_text())["verses"]) - 1)
+        b = _grid_box(page)
+        cw = b["width"] / COLS
+        page.touchscreen.tap(b["x"] + (i % COLS + 0.5) * cw, b["y"] + (i // COLS + 0.5) * cw)
+        page.wait_for_function("() => (document.querySelector('.stats-cell-line')?.textContent || '').startsWith('시편 119:')")
+        got = page.evaluate("""() => {
+            const line = document.querySelector('.stats-cell-line'), zoom = document.querySelector('.stats-zoom');
+            const l = line.getBoundingClientRect(), z = zoom.getBoundingClientRect();
+            // Each word on one text line: a range over the word has one box.
+            const text = line.firstChild, words = []; let at = 0;
+            for (const w of line.textContent.split(' ')) {
+                const r = document.createRange(); r.setStart(text, at); r.setEnd(text, at + w.length);
+                words.push({ w, boxes: [...r.getClientRects()].filter((x) => x.width > 0).length }); at += w.length + 1;
+            }
+            const lineH = parseFloat(getComputedStyle(line).lineHeight) || 20;
+            return { below: l.top >= z.bottom - 0.5, beside: l.top < z.bottom && l.bottom > z.top, oneLine: l.height < lineH * 1.5, words }; }""")
+        assert all(w["boxes"] == 1 for w in got["words"]), got
+        assert got["below"] or (got["beside"] and got["oneLine"]), got
+        page.evaluate("() => window.scrollTo(0, document.scrollingElement.scrollHeight)")
+        page.wait_for_timeout(500)
+        clear = page.evaluate("""() => { const bar = document.querySelector('#tab-dock').getBoundingClientRect().top;
+            const bottom = (sel) => document.querySelector(sel).getBoundingClientRect().bottom;
+            return { bar, zoom: bottom('.stats-zoom'), line: bottom('.stats-cell-line'), numbers: bottom('.stats-numbers') }; }""")
+        assert max(clear["zoom"], clear["line"], clear["numbers"]) <= clear["bar"], clear
+    finally:
+        ctx.close()
+
+
 def test_the_screen_uses_the_ui_font_as_the_settings_screen_does(browser):
     """통계 화면의 글(묶음 이름, 그림 아래 한 줄, 「다시 시도」, 완독한 그림의 제목과 작가, 숫자 줄)은 본문 글꼴이 아니라 UI 글꼴이다.
     제목 표시줄과 같은 글꼴이다(설정 화면이 `.settings-view`에서 받는 방식과 같게 `.stats-view`에서 받는다)."""
@@ -540,5 +1079,80 @@ def test_the_screen_uses_the_ui_font_as_the_settings_screen_does(browser):
         assert fonts["title"] != fonts["body"], fonts
         for key in ("heading", "status", "retry", "caption", "by", "label", "value"):
             assert fonts[key] == fonts["title"], (key, fonts)
+    finally:
+        ctx.close()
+
+
+def test_a_safari_trackpad_pinch_zooms_about_the_pointer(browser):
+    """Safari는 트랙패드의 두 손가락 벌리기를 휠이 아니라 `gesturestart`, `gesturechange`(`scale`)로 보낸다. 그 비율만큼 포인터 자리를 중심으로
+    확대하고, 기본 동작(화면 확대)은 막는다. Chromium에는 이 이벤트가 없어 같은 모양의 이벤트를 만들어 보낸다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1] * 50}}}, phone=False)
+    try:
+        _wait_picture(page)
+        fit = _cell(page)
+        prevented = page.evaluate("""() => { const c = document.querySelector('.stats-grid'), r = c.getBoundingClientRect();
+            const send = (type, scale) => { const e = new Event(type, { bubbles: true, cancelable: true });
+                Object.assign(e, { scale, clientX: r.left + 100, clientY: r.top + 100 }); c.dispatchEvent(e); return e.defaultPrevented; };
+            const out = [send('gesturestart', 1)];
+            for (const k of [1.25, 1.5, 1.75, 2]) out.push(send('gesturechange', k));
+            out.push(send('gestureend', 2));
+            return out; }""")
+        assert all(prevented), prevented
+        _wait_cell(page, f"Math.abs(c - {fit * 2}) < 0.02")
+    finally:
+        ctx.close()
+
+
+def _place_of(i):
+    """칸 번호의 책 이름과 장(설계 §3의 차례)."""
+    for b in BOOKS:
+        n = sum(UNITS[b["id"]])
+        if i < n:
+            for c, units in enumerate(UNITS[b["id"]], start=1):
+                if i < units:
+                    return b["name_ko"], c
+                i -= units
+        i -= n
+    raise IndexError(i)
+
+
+def test_keys_alone_pick_the_middle_cell_with_a_cross(browser):
+    """키보드만으로 칸을 고른다(ADR-102 §8, PM의 기본값 2026-12-25): 그림에 키보드 포커스가 있고 확대한 동안 가운데 칸에 십자 표시가 있고,
+    Enter나 Space로 그 칸을 고르면 누른 때와 같은 한 줄과 알림이 나온다. 전체 보기에서는 고르지 않는다. 마우스로 누르면 십자 표시가 사라진다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1] * 50}}}, phone=False)
+    try:
+        _wait_picture(page)
+        page.focus(ZOOM_IN)
+        page.keyboard.press("Shift+Tab")
+        assert page.evaluate("() => document.activeElement?.classList.contains('stats-grid')")
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(200)
+        assert page.locator(".stats-cell-line").is_hidden(), "the whole view: Enter picks nothing"
+        assert page.get_attribute(GRID, "data-cross") is None
+        fit = _cell(page)
+        page.keyboard.press("+")
+        page.keyboard.press("+")
+        page.keyboard.press("+")
+        _wait_cell(page, f"Math.abs(c - {fit * 8}) < 0.05")
+        page.wait_for_timeout(300)
+        page.wait_for_function(f"() => document.querySelector('{GRID}').dataset.cross === '1'")
+        for key in ("ArrowDown", "ArrowRight"):
+            page.keyboard.press(key)
+        page.wait_for_timeout(100)
+        b = _grid_box(page)
+        s = _cell(page)
+        ox, oy = _origin(page)
+        i = int((b["height"] / 2 - oy) // s) * COLS + int((b["width"] / 2 - ox) // s)
+        name, chapter = _place_of(i)
+        page.keyboard.press("Enter")
+        page.wait_for_function("(p) => (document.querySelector('.stats-cell-line')?.textContent || '').startsWith(p)", arg=f"{name} {chapter}:")
+        page.wait_for_function("(p) => (document.getElementById('a11y-announce')?.textContent || '').startsWith(p)", arg=f"{name} {chapter}장 ")
+        first = page.locator(".stats-cell-line").text_content()
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press(" ")
+        page.wait_for_function("(t) => document.querySelector('.stats-cell-line')?.textContent !== t", arg=first)
+        page.mouse.click(b["x"] + 10, b["y"] + 10)
+        page.wait_for_timeout(200)
+        assert page.get_attribute(GRID, "data-cross") is None
     finally:
         ctx.close()

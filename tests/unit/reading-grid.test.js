@@ -27,7 +27,9 @@ const ctx = vm.createContext({ Object, Array, Number, String, Math, Int32Array, 
 vm.runInContext(
   `${extractBlock("GRID_CALC", SOURCE)}
    this.fns = { GRID_COLS, UNITS_FORMAT, UNIT_MAX, UNREAD_STYLE, UNREAD_FADE, gridLayout, cellXY, cellIndexAt, chapterOfCell, boundarySegments, bookBoundaries,
-     chapterBoundaries, readCells, readTally, parseHexColor, coverColor, paintCells, allCells, gridDrawSize, GRID_MAX_WIDTH };`,
+     chapterBoundaries, readCells, readTally, parseHexColor, coverColor, paintCells, allCells, gridDrawSize, GRID_MAX_WIDTH,
+     GRID_MAX_CELL, GRID_ZOOM_STEP, GRID_TIERS, fitScale, maxScale, fitView, clampView, isZoomed, canZoomIn, zoomAt, panBy, pinchStep, resizeView,
+     visibleCells, cellAtPoint, centerCell, gridTiers, segmentsIn, bookLabelBoxes };`,
   ctx,
   { filename: "reading-grid.js" },
 );
@@ -383,4 +385,158 @@ test("gridDrawSize: 담을 폭과 720px 가운데 작은 값을 정수로 내리
   assert.deepEqual(plain(fns.gridDrawSize(0, g, 2)), { cssWidth: 0, cssHeight: 0, pxWidth: 0, pxHeight: 0 });
   assert.deepEqual(plain(fns.gridDrawSize(-5, g, NaN)), { cssWidth: 0, cssHeight: 0, pxWidth: 0, pxHeight: 0 });
   assert.equal(fns.gridDrawSize(100, g, 0).pxWidth, 100, "dpr이 0이면 1로 본다");
+});
+
+// ── 확대와 옮기기(6단계, ADR-102 §8, 설계 §13) ──
+
+// A 5-wide, 3-row grid drawn 100 CSS px wide: 20 px a cell at the whole view, 60 px tall.
+const BOX = { cssWidth: 100, cssHeight: 60 };
+const near = (a, b, why) => assert.ok(Math.abs(a - b) < 1e-9, `${why ?? ""} ${a} ≉ ${b}`);
+
+test("fitView: 전체 보기는 담은 폭에 맞는 칸 크기, 자리는 0이다. 최대 확대는 칸 40px이고 전체 보기가 더 크면 그 크기다", () => {
+  const g = small();
+  assert.deepEqual(plain(fns.fitView(BOX, g)), { scale: 20, ox: 0, oy: 0 });
+  assert.equal(fns.GRID_MAX_CELL, 40);
+  assert.equal(fns.maxScale(BOX, g), 40);
+  assert.equal(fns.maxScale({ cssWidth: 400, cssHeight: 240 }, g), 80, "전체 보기의 칸이 80px이면 그 크기가 위");
+  assert.equal(fns.isZoomed(fns.fitView(BOX, g), BOX, g), false);
+  assert.equal(fns.canZoomIn(fns.fitView(BOX, g), BOX, g), true);
+  assert.equal(fns.canZoomIn(fns.fitView({ cssWidth: 400, cssHeight: 240 }, g), { cssWidth: 400, cssHeight: 240 }, g), false);
+});
+
+test("fitView: 세로가 반올림으로 담을 높이보다 짧으면 가운데에 둔다", () => {
+  const g = small();   // 3 rows × 20 = 60
+  assert.deepEqual(plain(fns.fitView({ cssWidth: 100, cssHeight: 61 }, g)), { scale: 20, ox: 0, oy: 0.5 });
+});
+
+test("clampView: 배율은 전체 보기와 최대 확대 사이, 자리는 격자가 canvas를 덮는 범위다(그림이 틀 밖으로 나가지 않는다)", () => {
+  const g = small();
+  assert.deepEqual(plain(fns.clampView({ scale: 5, ox: -30, oy: -30 }, BOX, g)), { scale: 20, ox: 0, oy: 0 }, "too small → whole view");
+  assert.deepEqual(plain(fns.clampView({ scale: 99, ox: 0, oy: 0 }, BOX, g)), { scale: 40, ox: 0, oy: 0 }, "too large → 40");
+  // At 40 px the grid is 200 × 120: ox in [-100, 0], oy in [-60, 0].
+  assert.deepEqual(plain(fns.clampView({ scale: 40, ox: 10, oy: 10 }, BOX, g)), { scale: 40, ox: 0, oy: 0 });
+  assert.deepEqual(plain(fns.clampView({ scale: 40, ox: -500, oy: -500 }, BOX, g)), { scale: 40, ox: -100, oy: -60 });
+  assert.deepEqual(plain(fns.clampView({ scale: NaN, ox: NaN, oy: NaN }, BOX, g)), { scale: 20, ox: 0, oy: 0 });
+});
+
+test("zoomAt: 그 점 아래의 격자 자리가 그대로 남는다. 범위를 넘으면 줄인다", () => {
+  const g = small();
+  const v = fns.zoomAt(fns.fitView(BOX, g), 2, 50, 30, BOX, g);
+  assert.deepEqual(plain(v), { scale: 40, ox: -50, oy: -30 }, "the centre stays at the centre");
+  // The grid point under (50, 30) before and after is the same: (50 - 0) / 20 = 2.5 cells, (50 + 50) / 40 = 2.5 cells.
+  near((50 - v.ox) / v.scale, 2.5);
+  const corner = fns.zoomAt(fns.fitView(BOX, g), 2, 0, 0, BOX, g);
+  assert.deepEqual(plain(corner), { scale: 40, ox: 0, oy: 0 }, "the top left corner stays");
+  assert.deepEqual(plain(fns.zoomAt(v, 4, 50, 30, BOX, g)), plain(v), "past 40 px: 40 px and the same place");
+  assert.deepEqual(plain(fns.zoomAt(v, 0.25, 10, 10, BOX, g)), { scale: 20, ox: 0, oy: 0 }, "below the whole view: the whole view");
+  assert.deepEqual(plain(fns.zoomAt(v, 0, 10, 10, BOX, g)), plain(v), "a factor of 0 changes nothing");
+  assert.deepEqual(plain(fns.zoomAt(v, NaN, 10, 10, BOX, g)), plain(v));
+  assert.equal(fns.GRID_ZOOM_STEP, 2);
+});
+
+test("zoomAt: 가장자리 가까이에서 축소하면 격자가 틀을 덮도록 자리를 고친다", () => {
+  const g = small();
+  const v = { scale: 40, ox: -100, oy: -60 };   // the bottom right corner
+  const out = fns.zoomAt(v, 0.75, 0, 0, BOX, g);   // 30 px about the top left corner → ox -75 would leave a gap on the right
+  assert.equal(out.scale, 30);
+  assert.equal(out.ox, -50, "100 - 5 × 30");
+  assert.equal(out.oy, -30, "60 - 3 × 30");
+});
+
+test("panBy: 옮기되 틀 밖으로 나가지 않는다. 전체 보기에서는 옮겨지지 않는다", () => {
+  const g = small();
+  const v = { scale: 40, ox: -50, oy: -30 };
+  assert.deepEqual(plain(fns.panBy(v, 20, -10, BOX, g)), { scale: 40, ox: -30, oy: -40 });
+  assert.deepEqual(plain(fns.panBy(v, 999, 999, BOX, g)), { scale: 40, ox: 0, oy: 0 });
+  assert.deepEqual(plain(fns.panBy(v, -999, -999, BOX, g)), { scale: 40, ox: -100, oy: -60 });
+  assert.deepEqual(plain(fns.panBy(fns.fitView(BOX, g), 30, 30, BOX, g)), { scale: 20, ox: 0, oy: 0 });
+});
+
+test("pinchStep: 두 손가락 사이가 두 배로 벌어지면 그 가운데를 중심으로 두 배, 가운데가 움직이면 그만큼 옮긴다", () => {
+  const g = small();
+  const fit = fns.fitView(BOX, g);
+  const spread = fns.pinchStep(fit, { x: 40, y: 30 }, { x: 60, y: 30 }, { x: 30, y: 30 }, { x: 70, y: 30 }, BOX, g);
+  assert.deepEqual(plain(spread), { scale: 40, ox: -50, oy: -30 }, "the same as zoomAt(×2) at the middle (50, 30)");
+  const moved = fns.pinchStep(spread, { x: 30, y: 30 }, { x: 70, y: 30 }, { x: 40, y: 35 }, { x: 80, y: 35 }, BOX, g);
+  assert.deepEqual(plain(moved), { scale: 40, ox: -40, oy: -25 }, "the middle moved (+10, +5) at the same distance");
+  const pinchedIn = fns.pinchStep(spread, { x: 30, y: 30 }, { x: 70, y: 30 }, { x: 45, y: 30 }, { x: 55, y: 30 }, BOX, g);
+  assert.deepEqual(plain(pinchedIn), plain(fit), "pinched to a quarter: back to the whole view, not smaller");
+  const same = fns.pinchStep(spread, { x: 50, y: 30 }, { x: 50, y: 30 }, { x: 50, y: 30 }, { x: 50, y: 30 }, BOX, g);
+  assert.deepEqual(plain(same), plain(spread), "two fingers on one point: no zoom");
+});
+
+test("resizeView: 담을 폭이 바뀌면 전체 보기에 대한 배율과 가운데 자리를 지킨다", () => {
+  const g = small();
+  const v = { scale: 40, ox: -50, oy: -30 };   // ×2, centred
+  const to = { cssWidth: 60, cssHeight: 36 };   // whole view 12 px
+  assert.deepEqual(plain(fns.resizeView(v, BOX, to, g)), { scale: 24, ox: -30, oy: -18 }, "×2 of the new whole view, the same cell (2.5, 1.5) in the middle");
+  assert.equal(fns.resizeView(v, BOX, { cssWidth: 150, cssHeight: 90 }, g).scale, 40, "×2 of 30 px is past 40 px: 40 px");
+  assert.deepEqual(plain(fns.resizeView(v, { cssWidth: 0, cssHeight: 0 }, BOX, g)), { scale: 20, ox: 0, oy: 0 }, "no old size: the whole view");
+});
+
+test("visibleCells: 조금이라도 보이는 칸의 범위, 격자 밖으로 나가지 않는다", () => {
+  const g = small();
+  assert.deepEqual(plain(fns.visibleCells(fns.fitView(BOX, g), BOX, g)), { x0: 0, y0: 0, x1: 5, y1: 3 });
+  // At 40 px, ox -50: x from 1.25 to 3.75 cells → 1..4; oy -30: y from 0.75 to 2.25 → 0..3.
+  assert.deepEqual(plain(fns.visibleCells({ scale: 40, ox: -50, oy: -30 }, BOX, g)), { x0: 1, y0: 0, x1: 4, y1: 3 });
+  // The right edge on a cell edge: ox -60 shows cells 1-3 (4 starts at 100 = the right edge); oy -60 shows rows 1-2.
+  assert.deepEqual(plain(fns.visibleCells({ scale: 40, ox: -60, oy: -60 }, BOX, g)), { x0: 1, y0: 1, x1: 4, y1: 3 });
+  assert.deepEqual(plain(fns.visibleCells({ scale: 0, ox: 0, oy: 0 }, BOX, g)), { x0: 0, y0: 0, x1: 0, y1: 0 });
+});
+
+test("cellAtPoint: 누른 점의 칸 번호, 격자 밖과 마지막 줄의 남는 칸은 -1이다", () => {
+  const g = small();   // 14 cells: the last row has 4, (4, 2) is empty
+  const fit = fns.fitView(BOX, g);
+  assert.equal(fns.cellAtPoint(fit, g, 1, 1), 0);
+  assert.equal(fns.cellAtPoint(fit, g, 99, 1), 4);
+  assert.equal(fns.cellAtPoint(fit, g, 21, 21), 6);
+  assert.equal(fns.cellAtPoint(fit, g, 79, 59), 13);
+  assert.equal(fns.cellAtPoint(fit, g, 99, 59), -1, "the empty end of the last row");
+  assert.equal(fns.cellAtPoint(fit, g, -1, 10), -1);
+  assert.equal(fns.cellAtPoint(fit, g, 10, 61), -1);
+  assert.equal(fns.cellAtPoint({ scale: 40, ox: -50, oy: -30 }, g, 50, 30), 7, "(50 + 50) / 40 = 2.5, (30 + 30) / 40 = 1.5 → (2, 1)");
+  assert.equal(fns.cellAtPoint(fit, g, NaN, 1), -1);
+});
+
+test("gridTiers: 책 경계와 이름 4px, 칸 사이의 틈 14px, 장 경계와 절 번호 16px 이상(ADR-102 §8)", () => {
+  assert.deepEqual(plain(fns.GRID_TIERS), { books: 4, gaps: 14, verses: 16 });
+  assert.deepEqual(plain(fns.gridTiers(3.99)), { books: false, gaps: false, verses: false });
+  assert.deepEqual(plain(fns.gridTiers(4)), { books: true, gaps: false, verses: false });
+  assert.deepEqual(plain(fns.gridTiers(13.9)), { books: true, gaps: false, verses: false });
+  assert.deepEqual(plain(fns.gridTiers(14)), { books: true, gaps: true, verses: false });
+  assert.deepEqual(plain(fns.gridTiers(16)), { books: true, gaps: true, verses: true });
+  assert.deepEqual(plain(fns.gridTiers(40)), { books: true, gaps: true, verses: true });
+});
+
+test("segmentsIn: 보이는 범위에 걸치는 선분만 남기고 가장자리의 선도 남긴다", () => {
+  const g = small();
+  const segs = fns.chapterBoundaries(g);
+  const all = fns.segmentsIn(segs, { x0: 0, y0: 0, x1: 5, y1: 3 });
+  assert.equal(all.length, segs.length);
+  // Only row 0, columns 0-1: the cut at 3 is a vertical line at x 3 on row 0 → outside x ≤ 2.
+  const left = fns.segmentsIn(segs, { x0: 0, y0: 0, x1: 2, y1: 1 });
+  assert.ok(left.every((s) => Math.min(s.x1, s.x2) <= 2 && Math.min(s.y1, s.y2) <= 1));
+  assert.ok(!left.some((s) => s.x1 === 3 && s.x2 === 3 && s.y1 === 0), "the line at x 3 on row 0 is outside");
+  assert.deepEqual(plain(fns.segmentsIn(segs, { x0: 3, y0: 0, x1: 4, y1: 1 }).filter((s) => s.x1 === 3 && s.x2 === 3 && s.y1 === 0)),
+    [{ x1: 3, y1: 0, x2: 3, y2: 1 }], "on the range's left edge: kept");
+});
+
+test("bookLabelBoxes: 책의 칸 가운데 넓이가 가장 큰 직사각형(가득 찬 줄의 묶음 또는 덜 찬 한 줄)", () => {
+  // aa: cells 0-6 → row 0 full (0-4), row 1 cells 0-1. bb: cells 7-13 → row 1 cells 2-4, row 2 cells 0-3.
+  const g = small();
+  assert.deepEqual(plain(fns.bookLabelBoxes(g)), [{ x: 0, y: 0, w: 5, h: 1 }, { x: 0, y: 2, w: 4, h: 1 }]);
+  // A book within one row.
+  const one = fns.gridLayout({ format: 1, units: { aa: [1, 1], bb: [3, 1] } }, BOOKS, 10);
+  assert.deepEqual(plain(fns.bookLabelBoxes(one)), [{ x: 0, y: 0, w: 2, h: 1 }, { x: 2, y: 0, w: 4, h: 1 }]);
+  // Several full rows win over the partial rows: cells 2-22 on a 5-wide grid → rows 1-3 full.
+  const tall = fns.gridLayout({ format: 1, units: { aa: [1, 1], bb: [20, 1] } }, BOOKS, 5);
+  assert.deepEqual(plain(fns.bookLabelBoxes(tall))[1], { x: 0, y: 1, w: 5, h: 3 });
+});
+
+test("centerCell: 그림 가운데의 칸(키보드로 고를 칸), 격자 밖이면 -1", () => {
+  const g = small();
+  assert.equal(fns.centerCell(fns.fitView(BOX, g), BOX, g), 7, "(50, 30) / 20 → (2, 1)");
+  assert.equal(fns.centerCell({ scale: 40, ox: -100, oy: -60 }, BOX, g), 13, "(150, 90) / 40 → (3, 2)");
+  // The empty end of the last row under the middle: (4, 2) has no cell.
+  assert.equal(fns.centerCell({ scale: 40, ox: -150, oy: -60 }, BOX, g), -1);
 });

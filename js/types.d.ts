@@ -1678,7 +1678,7 @@ export interface AppBuild {
 }
 
 /** `ICON_PATHS`의 이름(Phosphor 아이콘, ADR-108). */
-export type IconName = "house" | "houseFill" | "bookOpen" | "bookOpenFill" | "calendarBlank" | "calendarBlankFill" | "notepad" | "notepadFill" | "magnifyingGlass" | "magnifyingGlassFill" | "caretLeft" | "caretRight" | "caretUp" | "gridNine" | "listBullets" | "skipBack" | "skipForward" | "moon" | "headphones" | "funnel" | "book" | "clockCounterClockwise" | "bookmarks" | "bookmarkSimple" | "bookmarkSimpleFill" | "folder" | "folderOpen" | "folderPlus" | "bookOpenText" | "list" | "dotsThree" | "dotsSixVerticalBold" | "check" | "checkBold" | "checkCircle" | "listChecks" | "uploadSimple" | "downloadSimple" | "export" | "trash" | "x" | "copy" | "notePencil" | "user" | "chartBar" | "gear" | "pencilSimple" | "camera" | "image" | "info" | "arrowClockwise";
+export type IconName = "house" | "houseFill" | "bookOpen" | "bookOpenFill" | "calendarBlank" | "calendarBlankFill" | "notepad" | "notepadFill" | "magnifyingGlass" | "magnifyingGlassFill" | "magnifyingGlassPlus" | "magnifyingGlassMinus" | "cornersIn" | "caretLeft" | "caretRight" | "caretUp" | "gridNine" | "listBullets" | "skipBack" | "skipForward" | "moon" | "headphones" | "funnel" | "book" | "clockCounterClockwise" | "bookmarks" | "bookmarkSimple" | "bookmarkSimpleFill" | "folder" | "folderOpen" | "folderPlus" | "bookOpenText" | "list" | "dotsThree" | "dotsSixVerticalBold" | "check" | "checkBold" | "checkCircle" | "listChecks" | "uploadSimple" | "downloadSimple" | "export" | "trash" | "x" | "copy" | "notePencil" | "user" | "chartBar" | "gear" | "pencilSimple" | "camera" | "image" | "info" | "arrowClockwise";
 
 export interface AppHelpers {
   /** 「북.」으로 시작하는 성당(북한에 있던 성당)인가 — 축성일 줄과 소속교회 목록에서 뺀다(ADR-038 §3, ADR-041 §6). */
@@ -2527,6 +2527,8 @@ declare global {
     readingProgress?: ReadingProgressFacade;
     // The statistics screen (js/app/stats.js): refresh draws the reading record again while the screen is shown.
     readingStats?: { refresh: () => void };
+    /** The home's 읽던 위치 and 최근 북마크, redrawn when what they show changed (home.js, #1223). */
+    homeScreen?: { refresh: () => void; seeAllFallback: () => HTMLElement | null };
 
     // search.js가 commitTopSearch를 노출한다.
     commitTopSearch?: (rawQuery: string) => string;

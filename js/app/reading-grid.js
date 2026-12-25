@@ -326,67 +326,706 @@ function gridDrawSize(boxWidth, layout, dpr, maxWidth = GRID_MAX_WIDTH) {
   const cssHeight = Math.round((cssWidth * layout.rows) / layout.cols);
   return { cssWidth, cssHeight, pxWidth: Math.round(cssWidth * ratio), pxHeight: Math.round(cssHeight * ratio) };
 }
+
+// ── 확대와 옮기기(ADR-102 §8, 설계 §13 「확대와 옮기기」) ──
+// 보기(`GridView`)는 칸 하나의 화면 크기(`scale`, CSS px)와 격자의 왼쪽 위 모서리가 `canvas`의 어디에 오는지(`ox`, `oy`, CSS px, 0 이하)다.
+// `canvas`의 크기는 전체 보기의 크기 그대로이고, 확대하면 그 안에 격자의 일부가 보인다(그림 전체를 담는 큰 `canvas`는 만들지 않는다).
+
+// 최대 확대: 칸 40px(설계 §13). 전체 보기의 칸이 이보다 크면 그 크기가 위다.
+const GRID_MAX_CELL = 40;
+// 확대와 축소 단추 한 번의 배율(설계 §13: 한 번에 2배씩, 화면의 가운데를 중심으로).
+const GRID_ZOOM_STEP = 2;
+// 칸의 화면 크기(CSS px)에 따라 더 그리는 것(ADR-102 §8). 이 값 이상이면 그린다.
+const GRID_TIERS = Object.freeze({ books: 4, gaps: 14, verses: 16 });
+// 배율을 비교할 때의 여유(부동소수점의 오차로 전체 보기가 「확대한 것」이 되지 않게).
+const SCALE_EPS = 1e-6;
+
+/** @typedef {{ scale: number, ox: number, oy: number }} GridView */
+/** @typedef {{ cssWidth: number, cssHeight: number }} GridBox */
+/** @typedef {{ x0: number, y0: number, x1: number, y1: number }} CellRange */
+
+/** 전체 보기의 칸 크기. @param {GridBox} box @param {GridLayout} layout @returns {number} */
+function fitScale(box, layout) {
+  return box.cssWidth > 0 ? box.cssWidth / layout.cols : 0;
+}
+
+/** 최대 확대의 칸 크기. @param {GridBox} box @param {GridLayout} layout @returns {number} */
+function maxScale(box, layout) {
+  return Math.max(fitScale(box, layout), GRID_MAX_CELL);
+}
+
+/** 전체 보기. @param {GridBox} box @param {GridLayout} layout @returns {GridView} */
+function fitView(box, layout) {
+  return clampView({ scale: fitScale(box, layout), ox: 0, oy: 0 }, box, layout);
+}
+
+/**
+ * 보기를 받을 수 있는 범위로 줄인다. 배율은 전체 보기와 최대 확대 사이, 자리는 격자가 `canvas`를 덮는 범위(그림이 틀 밖으로 나가지 않는다)다.
+ * 격자가 `canvas`보다 작은 쪽(전체 보기에서 세로가 반올림으로 조금 짧을 때)은 가운데에 둔다. 숫자가 아닌 값은 전체 보기의 값으로 본다.
+ * @param {GridView} view @param {GridBox} box @param {GridLayout} layout @returns {GridView}
+ */
+function clampView(view, box, layout) {
+  const lo = fitScale(box, layout), hi = maxScale(box, layout);
+  const scale = Number.isFinite(view.scale) ? Math.min(hi, Math.max(lo, view.scale)) : lo;
+  /** @param {number} at @param {number} span @param {number} room */
+  const place = (at, span, room) => (span <= room ? (room - span) / 2 : Math.min(0, Math.max(room - span, Number.isFinite(at) ? at : 0)));
+  return { scale, ox: place(view.ox, layout.cols * scale, box.cssWidth), oy: place(view.oy, layout.rows * scale, box.cssHeight) };
+}
+
+/** 전체 보기보다 크게 보고 있는지. @param {GridView} view @param {GridBox} box @param {GridLayout} layout @returns {boolean} */
+function isZoomed(view, box, layout) {
+  return view.scale > fitScale(box, layout) * (1 + SCALE_EPS);
+}
+
+/** 더 확대할 수 있는지. @param {GridView} view @param {GridBox} box @param {GridLayout} layout @returns {boolean} */
+function canZoomIn(view, box, layout) {
+  return view.scale < maxScale(box, layout) * (1 - SCALE_EPS);
+}
+
+/**
+ * `canvas`의 점 (`px`, `py`)(CSS px)를 중심으로 `factor`배 확대한다(1보다 작으면 축소). 그 점 아래의 격자 자리는 그대로 남고, 범위를
+ * 넘으면 `clampView`가 줄인다.
+ * @param {GridView} view @param {number} factor @param {number} px @param {number} py @param {GridBox} box @param {GridLayout} layout
+ * @returns {GridView}
+ */
+function zoomAt(view, factor, px, py, box, layout) {
+  if (!(factor > 0) || !Number.isFinite(factor)) return clampView(view, box, layout);
+  const lo = fitScale(box, layout), hi = maxScale(box, layout);
+  const scale = Math.min(hi, Math.max(lo, view.scale * factor));
+  const k = view.scale > 0 ? scale / view.scale : 1;
+  return clampView({ scale, ox: px - (px - view.ox) * k, oy: py - (py - view.oy) * k }, box, layout);
+}
+
+/** 격자를 (`dx`, `dy`)(CSS px)만큼 옮긴다. @param {GridView} view @param {number} dx @param {number} dy @param {GridBox} box @param {GridLayout} layout @returns {GridView} */
+function panBy(view, dx, dy, box, layout) {
+  return clampView({ scale: view.scale, ox: view.ox + dx, oy: view.oy + dy }, box, layout);
+}
+
+/**
+ * 두 손가락의 한 걸음: 손가락이 (`a0`, `b0`)에서 (`a1`, `b1`)로 움직였다. 두 손가락 사이의 거리의 비율만큼 그 가운데 점을 중심으로 확대하고,
+ * 가운데 점이 움직인 만큼 옮긴다. 손가락 아래의 격자 자리가 손가락을 따라간다.
+ * @param {GridView} view
+ * @param {{ x: number, y: number }} a0 @param {{ x: number, y: number }} b0 @param {{ x: number, y: number }} a1 @param {{ x: number, y: number }} b1
+ * @param {GridBox} box @param {GridLayout} layout
+ * @returns {GridView}
+ */
+function pinchStep(view, a0, b0, a1, b1, box, layout) {
+  const d0 = Math.hypot(b0.x - a0.x, b0.y - a0.y), d1 = Math.hypot(b1.x - a1.x, b1.y - a1.y);
+  const m0 = { x: (a0.x + b0.x) / 2, y: (a0.y + b0.y) / 2 }, m1 = { x: (a1.x + b1.x) / 2, y: (a1.y + b1.y) / 2 };
+  const lo = fitScale(box, layout), hi = maxScale(box, layout);
+  const factor = d0 > 0 && d1 > 0 ? d1 / d0 : 1;
+  const scale = Math.min(hi, Math.max(lo, view.scale * factor));
+  const k = view.scale > 0 ? scale / view.scale : 1;
+  return clampView({ scale, ox: m1.x - (m0.x - view.ox) * k, oy: m1.y - (m0.y - view.oy) * k }, box, layout);
+}
+
+/**
+ * 담을 폭이 바뀌었을 때(화면을 돌림, 창의 크기) 같은 배율(전체 보기에 대한 비율)과 같은 가운데 자리를 지킨 보기.
+ * @param {GridView} view @param {GridBox} from @param {GridBox} to @param {GridLayout} layout @returns {GridView}
+ */
+function resizeView(view, from, to, layout) {
+  const f0 = fitScale(from, layout), f1 = fitScale(to, layout);
+  if (!(f0 > 0) || !(f1 > 0) || !(view.scale > 0)) return fitView(to, layout);
+  const scale = (view.scale / f0) * f1;
+  const cx = (from.cssWidth / 2 - view.ox) / view.scale, cy = (from.cssHeight / 2 - view.oy) / view.scale;
+  return clampView({ scale, ox: to.cssWidth / 2 - cx * scale, oy: to.cssHeight / 2 - cy * scale }, to, layout);
+}
+
+/**
+ * 보이는 칸의 범위: 가로 `x0` 이상 `x1` 미만, 세로 `y0` 이상 `y1` 미만(조금이라도 보이는 칸). 격자 밖으로 나가지 않는다.
+ * @param {GridView} view @param {GridBox} box @param {GridLayout} layout @returns {CellRange}
+ */
+function visibleCells(view, box, layout) {
+  const s = view.scale;
+  if (!(s > 0)) return { x0: 0, y0: 0, x1: 0, y1: 0 };
+  const x0 = Math.max(0, Math.floor(-view.ox / s)), y0 = Math.max(0, Math.floor(-view.oy / s));
+  const x1 = Math.min(layout.cols, Math.ceil((box.cssWidth - view.ox) / s - SCALE_EPS));
+  const y1 = Math.min(layout.rows, Math.ceil((box.cssHeight - view.oy) / s - SCALE_EPS));
+  return { x0, y0, x1: Math.max(x0, x1), y1: Math.max(y0, y1) };
+}
+
+/**
+ * `canvas`의 점 (`px`, `py`)(CSS px)에 있는 칸의 번호. 격자 밖이거나 마지막 줄의 남는 칸이면 -1이다.
+ * @param {GridView} view @param {GridLayout} layout @param {number} px @param {number} py @returns {number}
+ */
+function cellAtPoint(view, layout, px, py) {
+  if (!(view.scale > 0) || !Number.isFinite(px) || !Number.isFinite(py)) return -1;
+  return cellIndexAt(layout, Math.floor((px - view.ox) / view.scale), Math.floor((py - view.oy) / view.scale));
+}
+
+/**
+ * 그림 가운데의 칸(키보드로 칸을 고를 때, ADR-102 §8). 격자 밖이면 -1이다.
+ * @param {GridView} view @param {GridBox} box @param {GridLayout} layout @returns {number}
+ */
+function centerCell(view, box, layout) {
+  return cellAtPoint(view, layout, box.cssWidth / 2, box.cssHeight / 2);
+}
+
+/**
+ * 칸의 화면 크기에서 더 그리는 것(ADR-102 §8): 책 경계선과 책 이름(4px 이상), 칸 사이의 틈(14px 이상), 장 경계선과 절 번호(16px 이상).
+ * @param {number} scale @returns {{ books: boolean, gaps: boolean, verses: boolean }}
+ */
+function gridTiers(scale) {
+  return { books: scale >= GRID_TIERS.books, gaps: scale >= GRID_TIERS.gaps, verses: scale >= GRID_TIERS.verses };
+}
+
+/**
+ * 경계선 가운데 보이는 범위에 걸치는 것. 범위의 가장자리에 놓인 선(범위 밖 칸과의 경계)도 남긴다.
+ * @param {ReadonlyArray<GridSegment>} segments @param {CellRange} r @returns {GridSegment[]}
+ */
+function segmentsIn(segments, r) {
+  return segments.filter((g) => Math.max(g.x1, g.x2) >= r.x0 && Math.min(g.x1, g.x2) <= r.x1 && Math.max(g.y1, g.y2) >= r.y0 && Math.min(g.y1, g.y2) <= r.y1);
+}
+
+/**
+ * 책 이름을 둘 자리(칸 단위의 직사각형, 설계 §13 「그 책의 칸이 차지한 영역의 가운데」). 책의 칸은 덜 찬 첫 줄, 가득 찬 줄들, 덜 찬 마지막
+ * 줄의 계단 모양이다. 그 가운데 넓이가 가장 큰 직사각형(가득 찬 줄들의 묶음, 또는 덜 찬 한 줄)이다. 넓이가 같으면 앞의 것이다.
+ * @param {GridLayout} layout @returns {Array<{ x: number, y: number, w: number, h: number }>} 책의 차례
+ */
+function bookLabelBoxes(layout) {
+  const { cols } = layout;
+  return layout.books.map((_, b) => {
+    const start = layout.bookStarts[b], end = layout.bookStarts[b + 1];
+    const r0 = Math.floor(start / cols), rEnd = Math.floor((end - 1) / cols);
+    if (r0 === rEnd) return { x: start % cols, y: r0, w: end - start, h: 1 };
+    /** @type {Array<{ x: number, y: number, w: number, h: number }>} */
+    const boxes = [];
+    const full0 = Math.ceil(start / cols), full1 = Math.floor(end / cols);
+    if (start % cols) boxes.push({ x: start % cols, y: r0, w: cols - (start % cols), h: 1 });
+    if (full1 > full0) boxes.push({ x: 0, y: full0, w: cols, h: full1 - full0 });
+    if (end % cols) boxes.push({ x: 0, y: rEnd, w: end % cols, h: 1 });
+    return boxes.reduce((best, box) => (box.w * box.h > best.w * best.h ? box : best));
+  });
+}
 // ── END GRID_CALC ──
 
-// ── 그리기(설계 §13 「그리기」) ──
-// 칸마다의 색을 157 × 세로 줄 수의 비트맵 하나(`paintCells`)에 쓰고 화면 밖 `canvas`에 둔다. 보이는 `canvas`에는 보간 없이 그 비트맵을
-// 확대해 그린다. 기록이 바뀔 때만 비트맵을 다시 쓰고(`setBitmap`), 크기가 바뀌면 다시 그리기만 한다(`draw`). 확대와 옮기기(6단계)는
-// `draw`가 쓰는 변환(`view`)만 바꾸고, 책 경계와 이름, 칸 사이의 틈, 장 경계와 절 번호는 그 위에 더한다.
+// ── 그리기, 확대와 옮기기(설계 §13 「그리기」, 「확대와 옮기기」, 「접근성」, 「성능」) ──
+// 칸마다의 색을 157 × 세로 줄 수의 비트맵 하나(`paintCells`)에 쓰고 화면 밖 `canvas`에 둔다. 보이는 `canvas`는 전체 보기의 크기 그대로이고,
+// 보기(`GridView`)가 정한 보이는 범위의 칸만 보간 없이 확대해 그린다. 기록이 바뀔 때만 비트맵을 다시 쓰고(`setBitmap`), 크기가 바뀌면 다시
+// 그리기만 한다(`draw`). 확대와 옮기기는 보기만 바꾸고 `requestAnimationFrame` 한 번에 한 번 그린다. 칸의 화면 크기에 따라 그 위에 칸 사이의
+// 틈, 장 경계선, 책 경계선, 절 번호, 책 이름, 누른 칸의 테두리를 더한다(ADR-102 §8). 선과 글자는 기기 화소에 맞춰 그려 흐리지 않다.
+
+// 누르기로 세는 움직임의 위(CSS px). 이보다 멀리 움직이면 끌기다.
+const TAP_SLOP = 8;
+// 단추로 확대할 때 바뀌는 시간(ms). 움직임을 줄이는 설정에서는 바로 바꾼다(ADR-102 §8).
+const ZOOM_ANIM_MS = 200;
+// 책 이름의 글자 크기(CSS px)와 절 번호의 글자 크기의 범위.
+const BOOK_LABEL_PX = 13;
+const VERSE_LABEL_MIN_PX = 6;
+const VERSE_LABEL_MAX_PX = 14;
+// 휠 확대가 멈췄다고 보는 시간(ms). 그동안은 절 번호를 그리지 않는다.
+const WHEEL_SETTLE_MS = 150;
+
+/**
+ * What the statistics screen gives the grid (stats.js). `onPress` gets the pressed cell (-1 off the cells); `verseLabel`
+ * the verse number of unit `unit` of chapter `chapterIndex` (canon order) as the chapter screen prints it, or null before
+ * that chapter's file is in; `wantChapters` the chapters whose numbers the view shows (called at each frame that draws
+ * numbers); `bookName` a book's name; `onView` the zoom state whenever it changes (the zoom buttons).
+ * @typedef {{
+ *   onPress?: (cell: number) => void,
+ *   verseLabel?: (chapterIndex: number, unit: number) => string | null,
+ *   wantChapters?: (chapters: ReadonlyArray<number>) => void,
+ *   bookName?: (bookIndex: number) => string,
+ *   onView?: (state: { zoomed: boolean, canIn: boolean }) => void,
+ * }} GridHooks
+ */
 
 /**
  * @typedef {{
  *   setBitmap: (rgba: Uint8ClampedArray, layout: GridLayout) => void,
  *   draw: (boxWidth: number) => void,
+ *   zoomStep: (dir: 1 | -1) => void,
+ *   fit: () => void,
+ *   select: (cell: number) => void,
+ *   redraw: () => void,
+ *   destroy: () => void,
  *   readonly size: { cssWidth: number, cssHeight: number, pxWidth: number, pxHeight: number },
+ *   readonly view: GridView | null,
  * }} GridCanvas
  */
 
+/** @returns {boolean} */
+function reducedMotion() {
+  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 /**
- * The statistics screen's grid on `canvas`: the whole picture fitted to the width it is given (설계 §13).
+ * The statistics screen's grid on `canvas` (설계 §13): the whole picture fitted to the width it is given at first; two
+ * fingers, Ctrl or Cmd with the wheel (a trackpad's pinch), the zoom buttons and the keys zoom it; one finger or the
+ * mouse moves it while it is zoomed; a press without a move names the cell (`hooks.onPress`).
  * @param {HTMLCanvasElement} canvas
+ * @param {GridHooks} [hooks]
  * @returns {GridCanvas}
  */
-function mountGridCanvas(canvas) {
+function mountGridCanvas(canvas, hooks = {}) {
   const off = document.createElement("canvas");
   /** @type {GridLayout | null} */
   let layout = null;
   let size = { cssWidth: 0, cssHeight: 0, pxWidth: 0, pxHeight: 0 };
   let lastBox = 0;
+  /** @type {GridView | null} */
+  let view = null;
+  let selected = -1;
+  /** @type {{ books: GridSegment[], chapters: GridSegment[] | null, labels: Array<{ x: number, y: number, w: number, h: number }> } | null} */
+  let lines = null;
+  let colors = { line: "#000", label: "#000", halo: "#fff", font: "sans-serif" };
+  let frame = 0;
+  let anim = 0;
+  // Verse-number widths at the current font (text → device px), so a pan measures each number once.
+  /** @type {Map<string, number>} */
+  const widths = new Map();
+  let widthFont = "";
+  // When the last wheel zoom came (performance.now), and its redraw once the wheel stops.
+  let wheelAt = -Infinity;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let wheelTimer = null;
+  // The scale the running button zoom ends at: a press meanwhile steps on from there, so two quick presses zoom ×4.
+  let animEnd = 0;
+  let reported = "";
+  // The picture has the keyboard's focus (:focus-visible): a cross marks the middle cell, which Enter or Space picks while
+  // zoomed. A pointer on the picture takes the cross away.
+  let keyFocus = false;
+
+  const box = () => ({ cssWidth: size.cssWidth, cssHeight: size.cssHeight });
+  const readColors = () => {
+    const css = getComputedStyle(canvas);
+    const v = (/** @type {string} */ name, /** @type {string} */ dflt) => css.getPropertyValue(name).trim() || dflt;
+    // The UI face (DESIGN.md), not the body text's that the canvas inherits.
+    colors = { line: v("--grid-line", colors.line), label: v("--grid-label", colors.label), halo: v("--bg-card", colors.halo), font: v("--font-ui", css.fontFamily || "sans-serif") };
+  };
+
+  const report = () => {
+    if (!layout || !view) return;
+    const b = box();
+    const zoomed = isZoomed(view, b, layout), canIn = canZoomIn(view, b, layout);
+    canvas.classList.toggle("is-zoomed", zoomed);
+    // What is drawn, for the e2e (the cell's size and the grid's corner in CSS px)
+    canvas.dataset.cell = view.scale.toFixed(2);
+    canvas.dataset.origin = `${view.ox.toFixed(1)},${view.oy.toFixed(1)}`;
+    const key = `${zoomed}${canIn}`;
+    if (key === reported) return;
+    reported = key;
+    hooks.onView?.({ zoomed, canIn });
+  };
+
   const paint = () => {
+    if (frame) { cancelAnimationFrame(frame); frame = 0; }
     const ctx = canvas.getContext("2d");
     if (!ctx || !layout) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (!size.pxWidth || !size.pxHeight) return;
-    // Nearest neighbour: each cell a block of one colour, whatever its size in device pixels (ADR-102 §8).
+    if (!size.pxWidth || !size.pxHeight || !view || !lines) return;
+    const L = layout, v = view, s = v.scale, b = box();
+    const dpr = size.pxWidth / size.cssWidth;
+    const r = visibleCells(v, b, L);
+    report();
+    // The labels drawn this frame (book names, verse numbers), for the e2e.
+    let bookLabels = 0, verseLabels = 0;
+    const counted = () => { canvas.dataset.labels = `${bookLabels},${verseLabels}`; };
+    if (r.x1 <= r.x0 || r.y1 <= r.y0) { counted(); return; }
+    // Device pixels throughout, each cell edge rounded to one: the lines and the cells meet without a blur.
+    const X = (/** @type {number} */ cx) => Math.round((v.ox + cx * s) * dpr);
+    const Y = (/** @type {number} */ cy) => Math.round((v.oy + cy * s) * dpr);
+    // Nearest neighbour: each cell a block of one colour, whatever its size in device pixels (ADR-102 §8). Only the cells
+    // in view are copied, so a large zoom draws no more than the whole view does.
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(off, 0, 0, size.pxWidth, size.pxHeight);
+    ctx.drawImage(off, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0, X(r.x0), Y(r.y0), X(r.x1) - X(r.x0), Y(r.y1) - Y(r.y0));
+    const tiers = gridTiers(s);
+    const px = Math.max(1, Math.round(dpr));
+    // 칸 사이의 틈(14px 이상): 칸의 경계마다 카드의 바탕색으로 1px
+    if (tiers.gaps) {
+      ctx.fillStyle = colors.halo;
+      const top = Y(r.y0), bottom = Y(r.y1), left = X(r.x0), right = X(r.x1), h = px >> 1;
+      for (let x = r.x0; x <= r.x1; x++) ctx.fillRect(X(x) - h, top, px, bottom - top);
+      for (let y = r.y0; y <= r.y1; y++) ctx.fillRect(left, Y(y) - h, right - left, px);
+    }
+    /** @param {GridSegment} g @param {number} w */
+    const segment = (g, w) => {
+      const h = w >> 1;
+      // Each line runs `h` past its ends, so the steps of a staircase boundary meet at the corners.
+      if (g.y1 === g.y2) ctx.fillRect(X(Math.min(g.x1, g.x2)) - h, Y(g.y1) - h, Math.abs(X(g.x2) - X(g.x1)) + w, w);
+      else ctx.fillRect(X(g.x1) - h, Y(Math.min(g.y1, g.y2)) - h, w, Math.abs(Y(g.y2) - Y(g.y1)) + w);
+    };
+    // 장 경계선(16px 이상), 그 위에 책 경계선(4px 이상, 16px 이상이면 2px). 칸 8px 이상에서는 선의 양쪽에 카드의 바탕색 1px를 먼저 깔아,
+    // 선과 비슷한 색의 그림 위(라이트의 짙은 선과 그림의 어두운 칸, 다크의 밝은 선과 밝은 칸)에서도 선이 보인다
+    if (tiers.verses && !lines.chapters) lines.chapters = chapterBoundaries(L);
+    const chapterSegs = tiers.verses ? segmentsIn(/** @type {GridSegment[]} */ (lines.chapters), r) : [];
+    const bookSegs = tiers.books ? segmentsIn(lines.books, r) : [];
+    const bookW = tiers.verses ? 2 * px : px;
+    if (s >= 8) {
+      ctx.fillStyle = colors.halo;
+      for (const g of chapterSegs) segment(g, px + 2 * px);
+      for (const g of bookSegs) segment(g, bookW + 2 * px);
+    }
+    ctx.fillStyle = colors.line;
+    for (const g of chapterSegs) segment(g, px);
+    for (const g of bookSegs) segment(g, bookW);
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    /** @param {string} text @param {number} x @param {number} y @param {number} halo */
+    const label = (text, x, y, halo) => {
+      ctx.lineWidth = halo;
+      ctx.strokeStyle = colors.halo;
+      ctx.strokeText(text, x, y);
+      ctx.fillStyle = colors.label;
+      ctx.fillText(text, x, y);
+    };
+    // 절 번호(16px 이상): 보이는 칸마다 장 화면이 찍는 번호. 받지 않은 장은 번호 없이 두고 받아 달라고 한다
+    // 두 손가락이나 휠로 배율이 바뀌는 동안은 그리지 않고, 끝나면 한 번 그린다(프레임마다 칸 수천 개의 글자를 재고 그리지 않게)
+    if (tiers.verses && hooks.verseLabel && !zooming()) {
+      /** @type {Set<number>} */
+      const want = new Set();
+      const base = Math.min(VERSE_LABEL_MAX_PX, Math.max(8, Math.round(s * 0.5)));
+      const room = (s - 3) * dpr;
+      const baseFont = `${base * dpr}px ${colors.font}`;
+      if (widthFont !== baseFont) { widths.clear(); widthFont = baseFont; }
+      ctx.font = baseFont;
+      let shrunk = false;
+      for (let y = r.y0; y < r.y1; y++) {
+        for (let x = r.x0; x < r.x1; x++) {
+          const i = y * L.cols + x;
+          if (i >= L.total) break;
+          const at = chapterOfCell(L, i);
+          if (!at) continue;
+          want.add(at.chapterIndex);
+          const text = hooks.verseLabel(at.chapterIndex, at.unit);
+          if (!text) continue;
+          let fs = base;
+          let w = widths.get(text);
+          if (w === undefined) {
+            if (shrunk) { ctx.font = baseFont; shrunk = false; }
+            w = ctx.measureText(text).width;
+            widths.set(text, w);
+          }
+          if (w > room) {
+            fs = (fs * room) / w;
+            if (fs < VERSE_LABEL_MIN_PX) continue;
+            ctx.font = `${fs * dpr}px ${colors.font}`;
+            shrunk = true;
+          } else if (shrunk) { ctx.font = baseFont; shrunk = false; }
+          label(text, (X(x) + X(x + 1)) / 2, (Y(y) + Y(y + 1)) / 2, Math.max(2, fs * 0.3) * dpr);
+          verseLabels++;
+        }
+      }
+      hooks.wantChapters?.([...want]);
+    } else if (!tiers.verses) hooks.wantChapters?.([]);
+    // 책 이름(4px 이상): 책의 칸이 차지한 직사각형 가운데 보이는 부분의 가운데. 들어가지 않으면 그리지 않는다. 절 번호가 보이는 배율에서는
+    // 번호와 섞이지 않게 카드의 바탕색 위에 쓴다
+    if (tiers.books && hooks.bookName) {
+      ctx.font = `600 ${BOOK_LABEL_PX * dpr}px ${colors.font}`;
+      lines.labels.forEach((bx, bi) => {
+        const left = Math.max(0, v.ox + bx.x * s), right = Math.min(b.cssWidth, v.ox + (bx.x + bx.w) * s);
+        const top = Math.max(0, v.oy + bx.y * s), bottom = Math.min(b.cssHeight, v.oy + (bx.y + bx.h) * s);
+        if (bottom - top < BOOK_LABEL_PX * 1.4 || right - left < BOOK_LABEL_PX) return;
+        const name = /** @type {(i: number) => string} */ (hooks.bookName)(bi);
+        const w = name ? ctx.measureText(name).width : 0;
+        if (!name || w + 8 * dpr > (right - left) * dpr) return;
+        const x = Math.round(((left + right) / 2) * dpr), y = Math.round(((top + bottom) / 2) * dpr);
+        if (tiers.verses) {
+          const pw = w + 12 * dpr, ph = BOOK_LABEL_PX * 1.6 * dpr;
+          ctx.fillStyle = colors.halo;
+          ctx.beginPath();
+          // roundRect: Safari 16, Chrome 99. Older ones get a plain box.
+          if (typeof ctx.roundRect === "function") ctx.roundRect(x - pw / 2, y - ph / 2, pw, ph, ph / 2);
+          else ctx.rect(x - pw / 2, y - ph / 2, pw, ph);
+          ctx.fill();
+          ctx.fillStyle = colors.label;
+          ctx.fillText(name, x, y);
+        } else label(name, x, y, 3 * dpr);
+        bookLabels++;
+      });
+    }
+    counted();
+    // 누른 칸의 테두리(설계 §13). 칸이 작으면 8px의 테두리를 칸의 가운데에 그린다
+    if (selected >= 0 && selected < L.total) {
+      const cx = selected % L.cols, cy = Math.floor(selected / L.cols);
+      if (cx >= r.x0 && cx < r.x1 && cy >= r.y0 && cy < r.y1) {
+        const min = 8 * dpr;
+        let x0 = X(cx), x1 = X(cx + 1), y0 = Y(cy), y1 = Y(cy + 1);
+        if (x1 - x0 < min) { const m = (x0 + x1) / 2; x0 = m - min / 2; x1 = m + min / 2; }
+        if (y1 - y0 < min) { const m = (y0 + y1) / 2; y0 = m - min / 2; y1 = m + min / 2; }
+        ctx.lineWidth = 4 * px;
+        ctx.strokeStyle = colors.halo;
+        ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+        ctx.lineWidth = 2 * px;
+        ctx.strokeStyle = colors.label;
+        ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      }
+    }
+    drawCross(ctx);
   };
-  return {
+
+  /**
+   * The keyboard's cross (ADR-102 §8, PM의 기본값 2026-12-25): a ring round the middle cell and four short arms out of it,
+   * drawn while the picture has the keyboard's focus and is zoomed.
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  const drawCross = (ctx) => {
+    const L = layout, v = view;
+    const on = !!L && !!v && keyFocus && isZoomed(v, box(), L) && centerCell(v, box(), L) >= 0;
+    if (on) canvas.dataset.cross = "1";
+    else delete canvas.dataset.cross;
+    if (!on || !L || !v) return;
+    const dpr = size.pxWidth / size.cssWidth, s = v.scale, i = centerCell(v, box(), L);
+    const px = Math.max(1, Math.round(dpr));
+    const x0 = Math.round((v.ox + (i % L.cols) * s) * dpr), y0 = Math.round((v.oy + Math.floor(i / L.cols) * s) * dpr);
+    const x1 = Math.round((v.ox + (i % L.cols + 1) * s) * dpr), y1 = Math.round((v.oy + (Math.floor(i / L.cols) + 1) * s) * dpr);
+    const arm = Math.max(6 * dpr, (x1 - x0) / 2), mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+    const path = () => {
+      ctx.beginPath();
+      ctx.rect(x0, y0, x1 - x0, y1 - y0);
+      ctx.moveTo(mx, y0); ctx.lineTo(mx, y0 - arm);
+      ctx.moveTo(mx, y1); ctx.lineTo(mx, y1 + arm);
+      ctx.moveTo(x0, my); ctx.lineTo(x0 - arm, my);
+      ctx.moveTo(x1, my); ctx.lineTo(x1 + arm, my);
+    };
+    path();
+    ctx.lineWidth = 4 * px;
+    ctx.strokeStyle = colors.halo;
+    ctx.stroke();
+    path();
+    ctx.lineWidth = 2 * px;
+    ctx.strokeStyle = colors.label;
+    ctx.stroke();
+  };
+
+  const schedule = () => { if (!frame) frame = requestAnimationFrame(paint); };
+  // Two fingers down, or a wheel zoom in the last WHEEL_SETTLE_MS: the scale is changing.
+  const zooming = () => pointers.size >= 2 || performance.now() - wheelAt < WHEEL_SETTLE_MS;
+  /** @param {GridView} next */
+  const setView = (next) => { view = next; schedule(); };
+  const stopAnim = () => { if (anim) { cancelAnimationFrame(anim); anim = 0; } animEnd = 0; };
+
+  /**
+   * A button's or key's zoom about the middle of the picture (설계 §13): eased over ZOOM_ANIM_MS, or at once with reduced
+   * motion. Each frame is `zoomAt` from where it began, so the last one lands where `zoomAt` puts the whole step.
+   * @param {(from: GridView, b: GridBox, L: GridLayout) => number} scaleOf the scale to end at
+   */
+  const zoomTo = (scaleOf) => {
+    if (!layout || !view) return;
+    const L = layout, b = box(), from = view;
+    const end = scaleOf(anim && animEnd ? { ...from, scale: animEnd } : from, b, L);
+    stopAnim();
+    const cx = b.cssWidth / 2, cy = b.cssHeight / 2;
+    if (reducedMotion() || !(from.scale > 0)) { setView(zoomAt(from, end / from.scale, cx, cy, b, L)); return; }
+    const t0 = performance.now();
+    const step = (/** @type {number} */ now) => {
+      const t = Math.min(1, (now - t0) / ZOOM_ANIM_MS);
+      const e = 1 - (1 - t) ** 3;
+      view = zoomAt(from, (from.scale * (end / from.scale) ** e) / from.scale, cx, cy, b, L);
+      anim = t < 1 ? requestAnimationFrame(step) : 0;
+      if (!anim) animEnd = 0;
+      paint();
+    };
+    animEnd = end;
+    anim = requestAnimationFrame(step);
+  };
+
+  /** @param {MouseEvent} e @returns {{ x: number, y: number }} the event's point in the canvas, CSS px */
+  const point = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
+
+  // ── 손가락과 마우스(설계 §13 「확대와 옮기기」) ──
+  // 확대하지 않은 동안 CSS가 `touch-action: pan-x pan-y`라 한 손가락으로 쓸면 브라우저가 화면을 스크롤하고(`pointercancel`), 두 손가락은
+  // 이 코드가 받는다. 확대한 동안은 `touch-action: none`(`.is-zoomed`)이라 한 손가락도 이 코드가 받아 격자를 옮긴다.
+  /** @type {Map<number, { x: number, y: number }>} */
+  const pointers = new Map();
+  /** The single pointer that may end as a press, until it moves past TAP_SLOP or another pointer comes down. @type {{ id: number, x: number, y: number, moved: boolean } | null} */
+  let press = null;
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    stopAnim();
+    if (keyFocus) { keyFocus = false; schedule(); }
+    const p = point(e);
+    pointers.set(e.pointerId, p);
+    press = pointers.size === 1 ? { id: e.pointerId, x: p.x, y: p.y, moved: false } : null;
+    // Touch pointers are captured to the canvas already; the mouse's drag goes on outside it too.
+    if (e.pointerType === "mouse") { try { canvas.setPointerCapture(e.pointerId); } catch { /* not active */ } }
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    const prev = pointers.get(e.pointerId);
+    if (!prev || !layout || !view) return;
+    const p = point(e);
+    pointers.set(e.pointerId, p);
+    // The move that crosses TAP_SLOP pans from where the finger came down, so the picture catches up with it at once.
+    let from = prev;
+    if (press && press.id === e.pointerId && !press.moved && Math.hypot(p.x - press.x, p.y - press.y) > TAP_SLOP) {
+      press.moved = true;
+      from = { x: press.x, y: press.y };
+    }
+    const b = box();
+    if (pointers.size >= 2) {
+      // The first two pointers pinch; a third changes nothing.
+      const [ida, idb] = pointers.keys();
+      const a1 = /** @type {{ x: number, y: number }} */ (pointers.get(ida)), b1 = /** @type {{ x: number, y: number }} */ (pointers.get(idb));
+      setView(pinchStep(view, ida === e.pointerId ? prev : a1, idb === e.pointerId ? prev : b1, a1, b1, b, layout));
+      return;
+    }
+    if (!isZoomed(view, b, layout) || (press && !press.moved)) return;
+    if (e.pointerType === "mouse" && !(e.buttons & 1)) return;
+    canvas.classList.add("is-grabbing");
+    setView(panBy(view, p.x - from.x, p.y - from.y, b, layout));
+  });
+  /** @param {PointerEvent} e @param {boolean} cancelled */
+  const pointerEnd = (e, cancelled) => {
+    if (!pointers.delete(e.pointerId)) return;
+    if (press && press.id === e.pointerId) {
+      const p = point(e);
+      // The release's own point too: events may come merged, with no move between the press and the release.
+      if (!cancelled && !press.moved && Math.hypot(p.x - press.x, p.y - press.y) <= TAP_SLOP && layout && view) {
+        hooks.onPress?.(cellAtPoint(view, layout, p.x, p.y));
+      }
+      press = null;
+    }
+    // The pinch is over: draw the verse numbers it left out.
+    if (pointers.size < 2) schedule();
+    if (!pointers.size) canvas.classList.remove("is-grabbing");
+  };
+  canvas.addEventListener("pointerup", (e) => pointerEnd(e, false));
+  canvas.addEventListener("pointercancel", (e) => pointerEnd(e, true));
+  // Two fingers that began on the picture are the picture's, whatever the browser would make of them (a two-finger
+  // scroll, the page's zoom; iOS Safari's own `gesturestart`). A move the browser already scrolls with cannot be taken
+  // back (`cancelable` false): the fingers lift and try again.
+  canvas.addEventListener("touchstart", (e) => { if (e.targetTouches.length >= 2 && e.cancelable) e.preventDefault(); }, { passive: false });
+  canvas.addEventListener("touchmove", (e) => {
+    const zoomed = !!layout && !!view && isZoomed(view, box(), layout);
+    if ((e.targetTouches.length >= 2 || zoomed) && e.cancelable) e.preventDefault();
+  }, { passive: false });
+  // Safari sends a trackpad's pinch (macOS, an iPad's trackpad) as gesture events, not as a wheel with `ctrlKey`: zoom by
+  // the ratio of `scale` about the pointer. A touch pinch comes as two pointers too (and is zoomed there), so a gesture
+  // while a pointer is down only keeps the page from zooming.
+  let gestureScale = 1;
+  /** @param {Event} e */
+  const onGesture = (e) => {
+    e.preventDefault();
+    const g = /** @type {Event & { scale?: number, clientX?: number, clientY?: number }} */ (e);
+    if (e.type === "gesturestart") { gestureScale = 1; return; }
+    if (e.type !== "gesturechange" || pointers.size || !layout || !view) return;
+    const scale = typeof g.scale === "number" && g.scale > 0 ? g.scale : gestureScale;
+    const factor = scale / gestureScale;
+    gestureScale = scale;
+    if (!(factor > 0) || factor === 1) return;
+    stopAnim();
+    const rect = canvas.getBoundingClientRect();
+    const px = typeof g.clientX === "number" ? g.clientX - rect.left : size.cssWidth / 2;
+    const py = typeof g.clientY === "number" ? g.clientY - rect.top : size.cssHeight / 2;
+    wheelAt = performance.now();
+    if (wheelTimer !== null) clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => { wheelTimer = null; schedule(); }, WHEEL_SETTLE_MS + 10);
+    setView(zoomAt(view, factor, px, py, box(), layout));
+  };
+  for (const type of ["gesturestart", "gesturechange", "gestureend"]) canvas.addEventListener(type, onGesture);
+
+  // Ctrl or Cmd with the wheel, and a trackpad's pinch (Chrome and Safari send it as a wheel with `ctrlKey`): zoom about
+  // the pointer. The wheel alone scrolls the page, zoomed or not (설계 §13 「PC」).
+  canvas.addEventListener("wheel", (e) => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    if (!layout || !view) return;
+    stopAnim();
+    const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * size.cssHeight : e.deltaY;
+    const p = point(e);
+    wheelAt = performance.now();
+    if (wheelTimer !== null) clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => { wheelTimer = null; schedule(); }, WHEEL_SETTLE_MS + 10);
+    setView(zoomAt(view, Math.min(2, Math.max(0.5, 2 ** (-dy / 100))), p.x, p.y, box(), layout));
+  }, { passive: false });
+
+  // ── 키보드(설계 §13 「접근성」): 그림에 포커스가 있을 때 방향 키로 옮기고 +, -로 확대와 축소, 0으로 전체 보기 ──
+  canvas.addEventListener("focus", () => {
+    keyFocus = canvas.matches(":focus-visible");
+    if (keyFocus) schedule();
+  });
+  canvas.addEventListener("blur", () => { if (keyFocus) { keyFocus = false; schedule(); } });
+  canvas.addEventListener("keydown", (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || !layout || !view) return;
+    // A key on the focused picture: the keyboard is in use, show the cross.
+    if (!keyFocus) { keyFocus = true; schedule(); }
+    const b = box();
+    // Enter or Space picks the middle cell while zoomed (at the whole view a cell is about 2px, too small to aim with).
+    if ((e.key === "Enter" || e.key === " ") && isZoomed(view, b, layout)) {
+      e.preventDefault();
+      hooks.onPress?.(centerCell(view, b, layout));
+      return;
+    }
+    const dx = b.cssWidth * 0.2, dy = b.cssHeight * 0.2;
+    /** @type {Record<string, [number, number]>} */
+    const moves = { ArrowLeft: [dx, 0], ArrowRight: [-dx, 0], ArrowUp: [0, dy], ArrowDown: [0, -dy] };
+    if (e.key === "+" || e.key === "=") api.zoomStep(1);
+    else if (e.key === "-" || e.key === "_") api.zoomStep(-1);
+    else if (e.key === "0") api.fit();
+    else if (Object.hasOwn(moves, e.key)) {
+      // Not zoomed, the arrows scroll the page as anywhere else.
+      if (!isZoomed(view, b, layout)) return;
+      stopAnim();
+      setView(panBy(view, moves[e.key][0], moves[e.key][1], b, layout));
+    } else return;
+    e.preventDefault();
+  });
+
+  /** @type {GridCanvas} */
+  const api = {
     setBitmap(rgba, next) {
-      layout = next;
+      if (next !== layout) {
+        layout = next;
+        lines = { books: bookBoundaries(next), chapters: null, labels: bookLabelBoxes(next) };
+        view = null;
+        reported = "";
+      }
+      readColors();
       off.width = next.cols;
       off.height = next.rows;
       const octx = off.getContext("2d");
       if (!octx) return;
       octx.putImageData(new ImageData(/** @type {Uint8ClampedArray<ArrayBuffer>} */ (rgba), next.cols, next.rows), 0, 0);
-      if (lastBox) this.draw(lastBox);
+      // The caller draws next (stats.js `paint` calls `draw` with the box's width); a frame already asked for draws it too.
+      if (lastBox && frame) schedule();
     },
     draw(boxWidth) {
       lastBox = boxWidth;
       if (!layout) return;
+      const before = box();
       size = gridDrawSize(boxWidth, layout, window.devicePixelRatio || 1);
       if (canvas.width !== size.pxWidth) canvas.width = size.pxWidth;
       if (canvas.height !== size.pxHeight) canvas.height = size.pxHeight;
       canvas.style.width = `${size.cssWidth}px`;
       canvas.style.height = `${size.cssHeight}px`;
+      const now = box();
+      if (!view || !before.cssWidth) view = fitView(now, layout);
+      else if (before.cssWidth !== now.cssWidth || before.cssHeight !== now.cssHeight) { stopAnim(); view = resizeView(view, before, now, layout); }
+      else view = clampView(view, now, layout);
       paint();
     },
+    zoomStep(dir) {
+      zoomTo((from, b, L) => (dir > 0 ? Math.min(maxScale(b, L), from.scale * GRID_ZOOM_STEP) : Math.max(fitScale(b, L), from.scale / GRID_ZOOM_STEP)));
+    },
+    fit() {
+      zoomTo((_, b, L) => fitScale(b, L));
+    },
+    select(cell) {
+      selected = Number.isInteger(cell) ? cell : -1;
+      schedule();
+    },
+    redraw() { schedule(); },
+    destroy() {
+      if (frame) { cancelAnimationFrame(frame); frame = 0; }
+      stopAnim();
+      if (wheelTimer !== null) { clearTimeout(wheelTimer); wheelTimer = null; }
+      layout = null;
+    },
     get size() { return size; },
+    get view() { return view; },
   };
+  return api;
 }
 
 export {
-  GRID_COLS, GRID_MAX_WIDTH, UNITS_FORMAT, UNIT_MAX, UNREAD_STYLE, UNREAD_FADE, gridLayout, cellXY, cellIndexAt, chapterOfCell, boundarySegments,
-  bookBoundaries, chapterBoundaries, readCells, readTally, parseHexColor, coverColor, paintCells, allCells, gridDrawSize, mountGridCanvas,
+  GRID_COLS, GRID_MAX_WIDTH, GRID_MAX_CELL, GRID_ZOOM_STEP, GRID_TIERS, UNITS_FORMAT, UNIT_MAX, UNREAD_STYLE, UNREAD_FADE, gridLayout, cellXY, cellIndexAt,
+  chapterOfCell, boundarySegments, bookBoundaries, chapterBoundaries, readCells, readTally, parseHexColor, coverColor, paintCells, allCells, gridDrawSize,
+  fitScale, maxScale, fitView, clampView, isZoomed, canZoomIn, zoomAt, panBy, pinchStep, resizeView, visibleCells, cellAtPoint, centerCell, gridTiers, segmentsIn,
+  bookLabelBoxes, mountGridCanvas,
 };
