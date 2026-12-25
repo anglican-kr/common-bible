@@ -281,7 +281,7 @@ def test_position_arriving_after_leaving_is_dropped(browser):
 
 
 def test_inaccurate_position_and_device_without_location(browser):
-    """오차가 1km를 넘으면 목록 위에 안내가 있다. 위치 기능이 없는 기기는 동의한 뒤 알림 창으로 알린다(설계 §5.2, §5.7)."""
+    """오차가 1km를 넘으면 목록 위에 안내가 있다. 위치 기능이 없는 기기는 동의를 묻지 않고 알림 창으로 알린다(설계 §5.2, §5.7)."""
     ctx = _context(browser)
     ctx.set_geolocation({**HERE, "accuracy": 3000})
     page = ctx.new_page()
@@ -295,8 +295,9 @@ def test_inaccurate_position_and_device_without_location(browser):
     page = ctx.new_page()
     _open(page)
     page.click(".church-locate-btn")
-    page.click(f"{CONSENT} .confirm-btn--fill")
+    # 위치 기능이 없으면 동의를 묻지 않고 바로 알린다
     page.wait_for_selector(f"{NOTICE}:not([hidden])")
+    assert page.locator(CONSENT).count() == 0 or page.locator(CONSENT).is_hidden()
     assert page.locator("#bm-confirm-title").inner_text() == "위치를 받을 수 없습니다"
     ctx.close()
 
@@ -321,9 +322,14 @@ def test_map_slot_appears_only_after_the_map_module_registers(browser):
     page.click(".church-map-btn")
     # 좌표가 있는 교회만 넘긴다(지어낸 자료 열셋 가운데 좌표 없는 둘을 뺀 열하나)
     assert page.locator(".fake-map").inner_text() == "11"
-    page.click(".church-locate-btn")
+    # 동의하기 전에 지도로 목록을 다시 늘어놓으면 줄의 단추는 「내 위치 찾기」이고, 누르면 동의 모달부터 뜬다
+    page.evaluate("window.__mapApi.orderFrom({ lat: 37.5, lng: 127.0 })")
+    assert page.locator(".church-relocate").inner_text() == "내 위치 찾기"
+    page.click(".church-relocate")
+    page.wait_for_selector(f"{CONSENT}:not([hidden])")
+    assert _geo_calls(page) == 0
     page.click(f"{CONSENT} .confirm-btn--fill")
-    page.wait_for_selector(".church-relocate")
+    page.wait_for_function("document.querySelector('.church-relocate')?.textContent === '위치 다시 찾기'")
     # 위치를 받은 뒤에도 지도의 자리는 그대로이고, 지도에 알린다
     assert page.locator(".fake-map").count() == 1
     assert page.evaluate("window.__mapUpdates") >= 1
@@ -364,8 +370,9 @@ def test_small_screen_largest_font_fits(browser):
     page.wait_for_function("document.querySelector('.home-hero-head').classList.contains('home-hero-head--icon-only')")
     assert page.locator(".home-church-label").is_hidden()
     box = page.evaluate("""() => { const a = document.querySelector('.home-church-btn'); const r = a.getBoundingClientRect();
-      const b = getComputedStyle(a, '::before'); return { w: r.width, h: Math.max(r.height, parseFloat(b.height) || 0) }; }""")
-    assert box["w"] >= 36 and box["h"] >= 44, box
+      const b = getComputedStyle(a, '::before');
+      return { w: Math.max(r.width, parseFloat(b.width) || 0), h: Math.max(r.height, parseFloat(b.height) || 0) }; }""")
+    assert box["w"] >= 44 and box["h"] >= 44, box
     overflow = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
     assert page.evaluate(overflow) <= 0
     page.click(".home-church-btn")

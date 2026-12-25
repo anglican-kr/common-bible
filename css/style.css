@@ -1263,7 +1263,14 @@ button.church-action { width: 100%; background: none; font: inherit; font-size: 
     gap: var(--space-6);
     align-items: start;
   }
-  .church-detail-col { position: sticky; top: calc(var(--top-bar-h, 0px) + var(--space-4)); }
+  /* 창보다 길어지면(큰 글자, 지도의 자리) 칸 안에서 스크롤한다. 그러지 않으면 붙어 있는 동안 아래쪽 단추에 닿을 수 없다 */
+  .church-detail-col {
+    position: sticky;
+    top: calc(var(--top-bar-h, 0px) + var(--space-4));
+    max-height: calc(100dvh - var(--top-bar-h, 0px) - var(--space-8));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
   .church-actions { flex-direction: row; flex-wrap: wrap; }
   .church-action, button.church-action { flex: 1 1 auto; width: auto; }
 }
@@ -6658,6 +6665,8 @@ html.home-view #app-header { background: var(--home-top); }
 .home-church-icon { width: 1.15rem; height: 1.15rem; flex: 0 0 auto; }
 .home-hero-head--icon-only .home-church-label { display: none; }
 .home-hero-head--icon-only .home-church-btn { width: 2.25rem; min-height: 2.25rem; padding: 0; justify-content: center; }
+/* 아이콘만 남은 원(2.25rem)은 기본 글자에서 44px보다 작다: 누르는 영역을 사방으로 44px까지 넓힌다 */
+.home-hero-head--icon-only .home-church-btn::before { inset: min(0px, calc((2.25rem - var(--touch-target)) / 2)); }
 .home-church-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (hover: hover) {
   .home-church-btn:hover { background: rgba(255, 255, 255, 0.8); }
@@ -12973,7 +12982,7 @@ a.title-step:focus-visible { background: var(--bg-card); }
     column-gap: var(--space-6);
     align-items: end;
   }
-  /* 격자 칸은 기본으로 늘어나 날짜 링크가 두 열에 걸친 줄 전체를 덮는다. 플렉스 열에서처럼 글자 폭으로 둔다 */
+  /* 날짜와 「가까운 성당 찾기」의 줄은 두 열에 걸쳐 늘어난다. 줄 안의 플렉스가 날짜를 글자 폭으로 두고 단추를 오른쪽 끝에 둔다 */
   .home-hero-head { grid-area: date; }
   .home-day { grid-area: day; }
   .home-prayers { grid-area: prayers; }

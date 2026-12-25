@@ -392,9 +392,9 @@ function renderChurches(churchId) {
 /** Draw the screen's content once the data is in (or failed). @param {FinderScreen} s */
 function draw(s) {
   clearNode(s.listBox);
+  if (s.detailBox) clearNode(s.detailBox);
   if (!_data) {
     s.listBox.append(statusBlock(_loadError === "offline" ? TEXT.offline : TEXT.failed, true));
-    if (s.detailBox) clearNode(s.detailBox);
     return;
   }
   const church = churchById(s.churchId);
@@ -462,9 +462,10 @@ function buildLocateCard(s) {
   if (_here || _mapCenter) {
     const head = el("div", { className: "church-locate-head" },
       el("p", { className: "church-locate-title" }, _mapCenter ? TEXT.nearMap : TEXT.nearHere));
-    const again = el("button", { type: "button", className: "church-relocate" }, _locating ? TEXT.locating : TEXT.relocate);
+    // Ordered from the map's centre without a position yet, the button is 「내 위치 찾기」 and goes through the consent dialog
+    const again = el("button", { type: "button", className: "church-relocate" }, _locating ? TEXT.locating : relocateLabel());
     if (_locating) again.setAttribute("aria-disabled", "true");
-    again.addEventListener("click", () => { if (again.getAttribute("aria-disabled") !== "true" && !_locating) locate(s, true, again); });
+    again.addEventListener("click", () => { if (again.getAttribute("aria-disabled") !== "true") requestLocate(s, again); });
     head.append(again);
     card.append(head);
     if (!_mapCenter && _here && _here.accuracy > ACCURACY_WARN_M) card.append(el("p", { className: "church-locate-note" }, TEXT.inaccurate));
@@ -487,7 +488,8 @@ function buildLocateCard(s) {
  */
 function requestLocate(s, trigger) {
   if (_locating || !isLive(s)) return;
-  if (_consented) { locate(s, !!referencePoint(), trigger); return; }
+  // A device without the location feature: say so at once, without asking to agree to something it cannot do
+  if (!navigator.geolocation || _consented) { locate(s, !!_here, trigger); return; }
   openConsent(trigger, () => {
     _consented = true;
     if (isLive(s)) locate(s, false, trigger);
@@ -513,12 +515,13 @@ function locate(s, fresh, btn) {
     if (!live || !live.root.isConnected) return;
     const pressed = live.root.querySelector(".church-locate-btn, .church-relocate");
     if (pressed instanceof HTMLElement) setBusy(pressed, false);
-    const notice = locationFailNotice(err, LOCATION_DENIED_HOW[window.appSettings.detectOS()], fresh && !!_here);
+    const notice = locationFailNotice(err, LOCATION_DENIED_HOW[window.appSettings.detectOS()], fresh && !!_here && !_mapCenter);
     const otherDialog = [...document.querySelectorAll("[aria-modal='true']")].some((d) => d instanceof HTMLElement && !d.hidden && d.getClientRects().length > 0);
     if (!otherDialog && window.appBookmark?.openNoticeModal) {
       window.appBookmark.openNoticeModal({
         ...notice,
-        returnTo: () => /** @type {HTMLElement | null} */ (_screen?.root.querySelector(".church-locate-btn, .church-relocate") ?? null),
+        // The button pressed (the map's own, or this card's while it is still on the page), else the card's button now
+        returnTo: () => (btn.isConnected ? btn : /** @type {HTMLElement | null} */ (_screen?.root.querySelector(".church-locate-btn, .church-relocate") ?? null)),
       });
     } else {
       window.announce(notice.title);
@@ -536,16 +539,22 @@ function locate(s, fresh, btn) {
     if (live.listBox.querySelector(".church-list")) redrawList(live);
     else draw(live);
     notifyMap();
-    // The button is gone; focus the 「가까운 차례」 line's button so the keyboard stays near where it was.
-    /** @type {HTMLElement | null} */ (live.root.querySelector(".church-relocate"))?.focus({ preventScroll: true });
+    // The card's button was replaced: focus the 「가까운 차례」 line's button so the keyboard stays near where it was. A button
+    // still on the page (the map's own) keeps the focus.
+    if (!btn.isConnected) /** @type {HTMLElement | null} */ (live.root.querySelector(".church-relocate"))?.focus({ preventScroll: true });
     const first = _data ? nearestFirst(_data.churches, { lat: _here.lat, lng: _here.lng }).near[0] : undefined;
     window.announce(first ? `${TEXT.nearHere}. 가장 가까운 곳은 ${first.church.name}, ${formatDistance(first.km)}` : TEXT.nearHere);
   }, (err) => fail(err), { enableHighAccuracy: false, timeout: POSITION_TIMEOUT_MS, maximumAge: fresh ? 0 : POSITION_MAX_AGE_MS });
 }
 
+/** @returns {string} the 「가까운 차례」 line's button: 「위치 다시 찾기」 once a position was found, else 「내 위치 찾기」 */
+function relocateLabel() {
+  return _here ? TEXT.relocate : TEXT.locate;
+}
+
 /** @param {HTMLElement} btn @param {boolean} busy */
 function setBusy(btn, busy) {
-  const label = btn.classList.contains("church-relocate") ? TEXT.relocate : TEXT.locate;
+  const label = btn.classList.contains("church-relocate") ? relocateLabel() : TEXT.locate;
   const span = btn.querySelector("span") ?? btn;
   span.textContent = busy ? TEXT.locating : label;
   if (busy) btn.setAttribute("aria-disabled", "true");
