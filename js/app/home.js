@@ -752,4 +752,15 @@ window.addEventListener("pageshow", (e) => { if (e.persisted) refreshHomeLists()
 
 window.homeScreen = { refresh: refreshHomeLists, seeAllFallback };
 
-export { renderHome, greetingOf, josaOf, prayerPath, placeCards, recentBookmarks, bookmarkSnippet, placesKey, bookmarksKey };
+/**
+ * 세례명으로 고른 성인의 이름(인사말과 같은 규칙). 고르지 않았거나 목록을 받지 못하면 빈 문자열이다. 통계 화면이 그림에 넣을 이름의 처음 값에
+ * 쓴다(stats.js, 이슈 #1228).
+ * @returns {Promise<string>}
+ */
+async function baptismalName() {
+  const saint = loadBaptismalSaint();
+  if (!saint) return "";
+  try { return saintNameOf(await loadSaints(), saint); } catch { return ""; }
+}
+
+export { renderHome, greetingOf, josaOf, prayerPath, placeCards, recentBookmarks, bookmarkSnippet, placesKey, bookmarksKey, baptismalName };

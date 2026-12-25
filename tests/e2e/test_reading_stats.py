@@ -1161,7 +1161,8 @@ def test_keys_alone_pick_the_middle_cell_with_a_cross(browser):
 
 # ── 완독한 그림의 저장(이슈 #1228, ADR-102 §11, 설계 §21) ──
 
-# 공유 창을 가짜로 바꾼다: 넘긴 파일의 이름, 종류, 크기, 그림의 크기와 왼쪽 위 칸의 색을 적는다. 첫 번째 부름은 공유 창을 닫은 것(AbortError)이다.
+# 공유 창을 가짜로 바꾼다: 넘긴 파일의 이름, 종류, 크기, 그림의 크기와 세 점(`window.__points`: 그림의 첫 칸, 십자가의 세로 기둥, 그 왼쪽)의
+# 색을 적는다. 첫 번째 부름은 공유 창을 닫은 것(AbortError)이다.
 SHARE_STUB = """
 window.__shared = [];
 Object.defineProperty(navigator, 'canShare', { configurable: true, value: (d) => !!(d && d.files && d.files.length) });
@@ -1169,8 +1170,10 @@ Object.defineProperty(navigator, 'share', { configurable: true, value: async (d)
   const f = d.files[0];
   const bmp = await createImageBitmap(f);
   const c = new OffscreenCanvas(bmp.width, bmp.height); const x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
-  const px = [...x.getImageData(100, 100, 1, 1).data].slice(0, 3);
-  window.__shared.push({ name: f.name, type: f.type, size: f.size, w: bmp.width, h: bmp.height, px });
+  const at = ([px, py]) => [...x.getImageData(px, py, 1, 1).data].slice(0, 3);
+  const P = window.__points || { first: [0, 0], cross: [0, 0], beside: [0, 0] };
+  const px = at(P.first), cross = at(P.cross), beside = at(P.beside);
+  window.__shared.push({ name: f.name, type: f.type, size: f.size, w: bmp.width, h: bmp.height, px, cross, beside });
   if (window.__shared.length === 1) throw new DOMException('closed', 'AbortError');
 } });
 """
@@ -1181,6 +1184,20 @@ const fill = CanvasRenderingContext2D.prototype.fillText;
 CanvasRenderingContext2D.prototype.fillText = function (t, ...rest) { window.__texts.push(String(t)); return fill.call(this, t, ...rest); };
 """
 SAVE_BTN = ".stats-save-btn"
+NAME_INPUT = "#stats-name-input"
+
+
+def _points(*, name=False, by=True, time_line=True):
+    """저장하는 그림(art-export.js exportLayout, 2160×2700, 칸 8배)에서 그림의 첫 칸, 그림 안의 십자가의 세로 기둥 위쪽, 그 왼쪽의 그림."""
+    band = 150 + (92 if by else 0) + (150 + 100 if name else 150) + 96 + (88 if time_line else 0) + 100
+    top = 2700 - band - 1808
+    left = 452 + 1256 - 31 - 103   # 잉크의 왼쪽 끝: 오른쪽 끝에서 그림 폭의 2.5%(31), 폭 103(높이 145 = 그림 높이의 8%)
+    cy = top + 1808 - 31 - 145 + 22
+    return {"first": [452 + 4, top + 4], "cross": [left + 51, cy], "beside": [left - 24, cy]}
+
+
+def _lum(rgb):
+    return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
 FINISHED_LINE = "첫 번째 완독 그림입니다. 다음 회차를 읽기 시작하면 새 그림이 나옵니다."
 
 
@@ -1200,10 +1217,12 @@ def _png_size(data):
 
 
 def test_just_finished_save_opens_the_share_sheet_with_the_png(browser):
-    """완독 직후의 「그림 저장」은 공유 창에 PNG 파일 하나를 넘긴다. 그림은 칸 하나를 8배로 키운 1448px 폭이고, 독서 기간과 읽은 시간의 줄이
-    있어 2524px 높이다. 왼쪽 위 칸은 그림의 첫 칸 색이다. 공유 창을 닫은 것은 알리지 않고 내려받지도 않는다."""
+    """완독 직후의 「그림 저장」은 공유 창에 PNG 파일 하나를 넘긴다. 한 장은 인스타그램 피드의 4:5(2160×2700)이고 그림은 칸을 8배로 키웠다.
+    그림의 첫 칸은 그림의 색이고, 그림 안의 오른쪽 아래 구석에 십자가가 무채색으로 그려져 둘레의 그림과 밝기가 다르다. 공유 창을 닫은 것은
+    알리지 않고 내려받지도 않는다. 이름은 처음에 비어 있다(세례명도 앱 안의 이름도 없다)."""
     done = int(time.time()) - 3600
-    ctx, _ = _context(browser, reading=_finished_reading(done), extra=SHARE_STUB)
+    points = f"window.__points = {json.dumps(_points())};"
+    ctx, _ = _context(browser, reading=_finished_reading(done), extra=SHARE_STUB + points)
     try:
         page = ctx.new_page()
         downloads = []
@@ -1223,8 +1242,10 @@ def test_just_finished_save_opens_the_share_sheet_with_the_png(browser):
         first = _picture_color(FIRST, 0)
         for f in shared:
             assert f["name"] == "via-media-round-1.png" and f["type"] == "image/png" and f["size"] > 10_000
-            assert (f["w"], f["h"]) == (1448, 2524)
+            assert (f["w"], f["h"]) == (2160, 2700)
             assert _close(tuple(f["px"]), first)
+            assert abs(_lum(f["cross"]) - _lum(f["beside"])) > 30, f"십자가 자리가 둘레와 밝기가 다르다 {f['cross']} {f['beside']}"
+        assert page.input_value(NAME_INPUT) == ""
         page.wait_for_timeout(300)
         assert downloads == []
     finally:
@@ -1233,8 +1254,8 @@ def test_just_finished_save_opens_the_share_sheet_with_the_png(browser):
 
 def test_a_large_screen_downloads_the_png_without_the_share_sheet(browser):
     """큰 화면(터치 기기가 아님)은 공유 창이 있어도 열지 않고 내려받는다. 큰 화면의 공유 창에는 파일로 저장하는 항목이 없다. 읽은 기록이
-    없으면(읽은 기록이 생기기 전에 읽은 회차) 기간은 마친 날만이고 읽은 시간의 줄이 없어 그림이 그만큼 낮다. 스크린 리더에 내려받았다고
-    알린다."""
+    없으면(읽은 기록이 생기기 전에 읽은 회차) 기간은 마친 날만이고 읽은 시간의 줄이 없다. 한 장의 크기는 그대로 2160×2700이다. 스크린
+    리더에 내려받았다고 알린다."""
     done = int(time.time()) - 3600
     ctx, _ = _context(browser, reading=_finished_reading(done, logs=False), extra=SHARE_STUB, phone=False)
     try:
@@ -1247,7 +1268,7 @@ def test_a_large_screen_downloads_the_png_without_the_share_sheet(browser):
         d = info.value
         assert d.suggested_filename == "via-media-round-1.png"
         data = pathlib.Path(d.path()).read_bytes()
-        assert _png_size(data) == (1448, 2452)
+        assert _png_size(data) == (2160, 2700)
         page.wait_for_function("() => (document.getElementById('a11y-announce')?.textContent || '').includes('그림을 내려받았습니다.')")
         assert page.evaluate("() => window.__shared.length") == 0
     finally:
@@ -1295,7 +1316,7 @@ def test_the_second_round_counts_the_db_and_old_field_entries_between_the_two_fi
         days = (time.mktime(time.localtime(d2)[:3] + (12, 0, 0, 0, 0, -1)) - time.mktime(time.localtime(start)[:3] + (12, 0, 0, 0, 0, -1)))
         days = round(days / 86400) + 1
         texts = page.evaluate("() => window.__texts")
-        assert "2번째 완독" in texts and "시험 그림 격자" in texts and "시험 작가, 2026년" in texts
+        assert "2번째 성서 완독" in texts and "시험 그림 격자" in texts and "시험 작가, 2026년" in texts
         assert f"{_local_date(start)} – {_local_date(d2)} · {days}일" in texts
         assert "읽은 시간 약 2시간" in texts, texts   # 1800 + 3600(5시간을 한 시간까지) + 1800. 같은 건을 두 번 세면 약 3시간
     finally:
@@ -1398,3 +1419,47 @@ def test_a_pressed_cell_shows_the_day_it_was_first_read_this_round(browser):
         assert all(p == before for p in places), (before, places)
     finally:
         ctx.close()
+
+
+def test_the_name_field_starts_with_the_baptismal_name_and_the_picture_follows_what_is_typed(browser):
+    """「그림에 넣을 이름」의 처음 값은 세례명이다(인사말과 같은 규칙). 고치면 이 기기에 기억하고, 잠시 뒤 다시 만든 그림에 그 이름이 「첫 번째
+    성서 완독」 위의 한 줄로 그려진다. 비우면 이름 없이 그린다. 화면을 다시 열면 적은 이름이 그대로다."""
+    done = int(time.time()) - 3600
+    ctx, _ = _context(browser, reading=_finished_reading(done), extra=SHARE_STUB + TEXT_SPY + "localStorage.setItem('bible-baptismal-saint', 'gcxh24');")
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        _enter_stats(page)
+        _wait_status(page, FINISHED_LINE)
+        label = page.locator("label[for='stats-name-input']")
+        assert label.inner_text() == "그림에 넣을 이름"
+        page.wait_for_function("(s) => document.querySelector(s)?.value === '그레고리'", arg=NAME_INPUT, timeout=10_000)
+        assert page.get_attribute(NAME_INPUT, "maxlength") == "30"
+        # 그림은 이름을 고치고 잠시 뒤 미리 만든다: 글의 기록은 고치기 전에 비운다
+        page.evaluate("() => { window.__texts = []; }")
+        page.fill(NAME_INPUT, "홍길동")
+        page.wait_for_timeout(900)
+        assert page.evaluate("() => localStorage.getItem('bible-art-name')") == "홍길동"
+        page.locator(SAVE_BTN).click()
+        page.wait_for_function("() => window.__shared.length === 1", timeout=15_000)
+        texts = page.evaluate("() => window.__texts")
+        assert "홍길동" in texts and "첫 번째 성서 완독" in texts, texts
+        assert texts.index("홍길동") < texts.index("첫 번째 성서 완독")
+        # 비우면 이름 없이 그린다
+        page.evaluate("() => { window.__texts = []; }")
+        page.fill(NAME_INPUT, "")
+        page.wait_for_timeout(900)
+        page.locator(SAVE_BTN).click()
+        page.wait_for_function("() => window.__shared.length === 2", timeout=15_000)
+        texts = page.evaluate("() => window.__texts")
+        assert "첫 번째 성서 완독" in texts and "홍길동" not in texts and "그레고리" not in texts
+        # 다시 열면 적은 이름(빈 글)이 그대로다
+        page.fill(NAME_INPUT, "요한")
+        page.wait_for_timeout(900)
+        page.goto(f"{BASE_URL}/stats")
+        page.wait_for_selector(NAME_INPUT)
+        page.wait_for_timeout(500)
+        assert page.input_value(NAME_INPUT) == "요한"
+    finally:
+        ctx.close()
+

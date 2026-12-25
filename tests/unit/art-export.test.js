@@ -29,7 +29,8 @@ const ctx = vm.createContext({ Object, Array, Number, String, Math, Map, Set, Da
 vm.runInContext(
   `${extractBlock("ROUNDS_CALC", ROUNDS_SOURCE)}
    ${extractBlock("EXPORT_CALC", SOURCE)}
-   this.fns = { LOG_ENTRY_MAX_SEC, EXPORT_SCALE, roundSpan, periodLabel, durationLabel, exportTexts, exportLayout, exportFileName, deliverPng };`,
+   this.fns = { LOG_ENTRY_MAX_SEC, EXPORT_SCALE, EXPORT_WIDTH, EXPORT_HEIGHT, EXPORT_NAME_MAX, roundSpan, periodLabel, durationLabel, exportTexts,
+     exportName, exportLayout, exportFileName, deliverPng, CROSS_INK, CROSS_TONE, crossTone };`,
   ctx,
   { filename: "art-export.js" },
 );
@@ -137,33 +138,99 @@ test("durationLabel: 한 시간 이상은 시간, 그 아래는 분, 모르면 �
   assert.equal(fns.durationLabel(0), "");
 });
 
-test("exportTexts: 제목, 작가와 연도, N번째 완독, 기간, 시간", () => {
+test("exportTexts: 제목, 작가와 연도, 이름, N번째 성서 완독, 기간, 시간", () => {
   const span = { round: 1, done: at(2026, 12, 24), start: at(2026, 3, 1), seconds: 86 * 3600 };
-  assert.deepEqual(plain(fns.exportTexts({ span, title: " 돌아온 탕자 ", artist: "렘브란트", year: "1668년경" })), {
-    title: "돌아온 탕자", by: "렘브란트, 1668년경", round: "첫 번째 완독", period: "2026.3.1 – 2026.12.24 · 299일", time: "읽은 시간 약 86시간",
+  assert.deepEqual(plain(fns.exportTexts({ span, title: " 돌아온 탕자 ", artist: "렘브란트", year: "1668년경", name: "  요한 " })), {
+    title: "돌아온 탕자", by: "렘브란트, 1668년경", name: "요한", round: "첫 번째 성서 완독", period: "2026.3.1 – 2026.12.24 · 299일",
+    time: "읽은 시간 약 86시간",
   });
   const later = fns.exportTexts({ span: { round: 3, done: at(2026, 12, 24), start: null, seconds: null }, title: "", artist: "", year: "1600년" });
-  assert.deepEqual(plain(later), { title: "", by: "1600년", round: "3번째 완독", period: "2026.12.24", time: "" });
+  assert.deepEqual(plain(later), { title: "", by: "1600년", name: "", round: "3번째 성서 완독", period: "2026.12.24", time: "" });
 });
 
-test("exportLayout: 칸 하나를 8배로, 빈 글의 줄은 두지 않는다", () => {
-  const full = { title: "a", by: "b", round: "c", period: "d", time: "e" };
+test("exportName: 앞뒤 빈칸을 빼고 30자까지(프로필의 이름과 같다), 글이 아니면 빈 글", () => {
+  assert.equal(fns.EXPORT_NAME_MAX, 30);
+  assert.equal(fns.exportName("  홍길동 "), "홍길동");
+  assert.equal(fns.exportName("가".repeat(40)), "가".repeat(30));
+  assert.equal(fns.exportName("👨‍👩‍👧".repeat(2) + "a".repeat(40)).length > 0, true);
+  assert.equal([...fns.exportName("😀".repeat(35))].length, 30, "글자(코드 포인트)로 센다");
+  assert.equal(fns.exportName(null), "");
+  assert.equal(fns.exportName("   "), "");
+});
+
+test("exportLayout: 한 장은 피드 4:5(2160×2700)이고 칸 8배의 그림이 가로 가운데, 글은 그 아래에 그림의 왼쪽 끝부터", () => {
+  const full = { title: "a", by: "b", name: "c", round: "d", period: "e", time: "f" };
   const L = fns.exportLayout(157, 226, full);
   assert.equal(fns.EXPORT_SCALE, 8);
-  assert.deepEqual([L.picWidth, L.picHeight, L.margin, L.width, L.bandTop], [1256, 1808, 96, 1448, 1904]);
-  assert.deepEqual(plain(L.lines.map((l) => l.key)), ["title", "by", "round", "period", "time"]);
+  assert.deepEqual([L.width, L.height], [fns.EXPORT_WIDTH, fns.EXPORT_HEIGHT]);
+  assert.deepEqual([fns.EXPORT_WIDTH, fns.EXPORT_HEIGHT], [2160, 2700]);
+  assert.equal(L.width * 5, L.height * 4, "4:5");
+  assert.deepEqual([L.picWidth, L.picHeight, L.picX, L.picY], [1256, 1808, 452, 116]);
+  assert.deepEqual(plain(L.lines.map((l) => l.key)), ["title", "by", "name", "round", "period", "time"]);
   for (let i = 1; i < L.lines.length; i++) assert.ok(L.lines[i].y > L.lines[i - 1].y);
-  assert.ok(L.height > L.lines.at(-1).y && L.height < 2900);
-  // 한 장 전체를 휴대폰 화면의 폭(390px)으로 줄여 보아도 가장 작은 줄이 11px 이상이다(PM 지적 2026-12-25)
+  assert.ok(L.lines[0].y - 128 > L.picY + L.picHeight, "제목이 그림과 겹치지 않는다");
+  assert.ok(L.lines.at(-1).y + 60 < L.height, "마지막 줄이 한 장 안에 있다");
+  // 가장 작은 줄은 사진 앱(한 장을 390px로)에서도 피드(가로 1080px)에서도 11px 이상이다
   const smallest = Math.min(...L.lines.map((l) => l.size));
-  assert.ok((smallest * 390) / L.width >= 11, `가장 작은 줄 ${smallest}px → ${((smallest * 390) / L.width).toFixed(1)}px`);
-  // iOS의 canvas 넓이 한도(16,777,216px)보다 훨씬 작다
-  assert.ok(L.width * L.height < 4_000_000);
-  const short = fns.exportLayout(157, 226, { ...full, by: "", time: "" });
-  assert.deepEqual(plain(short.lines.map((l) => l.key)), ["title", "round", "period"]);
-  assert.ok(short.height < L.height);
-  const integers = [L.margin, L.width, L.height, ...L.lines.flatMap((l) => [l.y, l.size])];
+  assert.ok((smallest * 390) / L.width >= 11, `390px에서 ${((smallest * 390) / L.width).toFixed(1)}px`);
+  assert.ok((smallest * 1080) / L.width >= 30.5, `1080px에서 ${((smallest * 1080) / L.width).toFixed(1)}px`);
+  // iOS의 canvas 넓이 한도(16,777,216px)보다 작다
+  assert.ok(L.width * L.height < 16_777_216);
+  const integers = [L.picX, L.picY, L.width, L.height, ...L.lines.flatMap((l) => [l.y, l.size]), L.cross.x, L.cross.y, L.cross.w, L.cross.h];
   assert.ok(integers.every(Number.isInteger));
+});
+
+test("exportLayout: 이름이 없으면 그 줄을 두지 않고 완독 줄이 그 간격을 쓰며, 줄이 적으면 그림이 내려온다. 한 장의 크기는 그대로다", () => {
+  const full = { title: "a", by: "b", name: "c", round: "d", period: "e", time: "f" };
+  const L = fns.exportLayout(157, 226, full);
+  const noName = fns.exportLayout(157, 226, { ...full, name: "" });
+  assert.deepEqual(plain(noName.lines.map((l) => l.key)), ["title", "by", "round", "period", "time"]);
+  const gapOf = (layout, key) => { const i = layout.lines.findIndex((l) => l.key === key); return layout.lines[i].y - layout.lines[i - 1].y; };
+  assert.equal(gapOf(noName, "round"), gapOf(L, "name"));
+  const short = fns.exportLayout(157, 226, { ...full, name: "", by: "", time: "" });
+  assert.ok(short.picY > L.picY);
+  assert.deepEqual([short.width, short.height], [2160, 2700]);
+  // 칸이 아주 많으면 위 여백을 지키고 한 장을 늘린다(4:5보다 길어진다)
+  const tall = fns.exportLayout(157, 300, full);
+  assert.equal(tall.picY, 96);
+  assert.ok(tall.height > 2700 && tall.lines.at(-1).y < tall.height);
+});
+
+test("exportLayout: 십자가는 그림 안의 오른쪽 아래 구석이고 높이는 그림의 8%, 잉크의 오른쪽 끝과 아래 끝에서 그림 폭의 2.5%", () => {
+  const L = fns.exportLayout(157, 226, { title: "a", by: "", name: "", round: "d", period: "e", time: "" });
+  const C = L.cross;
+  assert.equal(C.h, Math.round(1808 * 0.08));
+  assert.ok(Math.abs(C.w / C.h - fns.CROSS_INK.w / fns.CROSS_INK.h) < 0.01);
+  const m = Math.round(1256 * 0.025);
+  assert.equal(C.x + C.w, L.picX + L.picWidth - m, "잉크의 오른쪽 끝");
+  assert.equal(C.y + C.h, L.picY + L.picHeight - m, "잉크의 아래 끝");
+  assert.ok(C.x > L.picX && C.y > L.picY, "그림 안");
+  // 밝기를 잴 칸: 잉크의 상자에 여백을 더한 구석
+  assert.deepEqual(plain(C.cells), { x: Math.floor((C.x - m - L.picX) / 8), y: Math.floor((C.y - m - L.picY) / 8) });
+  assert.ok(C.cells.x > 100 && C.cells.y > 180 && C.cells.x < 157 && C.cells.y < 226);
+});
+
+test("crossTone: 구석의 밝기 평균이 0.5 미만이면 밝게, 0.5 이상이면 어둡게(가운데는 어둡게), 투명한 칸은 세지 않는다", () => {
+  const W = 10, H = 10;
+  const fill = (rgb, alpha = 255) => { const a = new Uint8ClampedArray(W * H * 4); for (let i = 0; i < W * H; i++) a.set([...rgb, alpha], i * 4); return a; };
+  const dark = fns.crossTone(fill([25, 20, 15]), W, H, { x: 6, y: 6 });
+  assert.equal(dark.light, true);
+  assert.ok(dark.lum < 0.1);
+  assert.equal(fns.crossTone(fill([240, 235, 220]), W, H, { x: 6, y: 6 }).light, false);
+  // 경계: 회색 128은 0.502라 어둡게, 127은 0.498이라 밝게
+  assert.equal(fns.crossTone(fill([128, 128, 128]), W, H, { x: 0, y: 0 }).light, false);
+  assert.equal(fns.crossTone(fill([127, 127, 127]), W, H, { x: 0, y: 0 }).light, true);
+  // 구석만 본다: 왼쪽 위가 밝아도 오른쪽 아래가 어두우면 밝게
+  const split = fill([250, 250, 250]);
+  for (let y = 6; y < H; y++) for (let x = 6; x < W; x++) split.set([10, 10, 10, 255], (y * W + x) * 4);
+  assert.equal(fns.crossTone(split, W, H, { x: 6, y: 6 }).light, true);
+  // 얼룩덜룩한 구석은 평균으로: 검은 칸과 흰 칸이 반반이면 0.5라 어둡게
+  const mottled = fill([0, 0, 0]);
+  for (let i = 0; i < W * H; i += 2) mottled.set([255, 255, 255, 255], i * 4);
+  assert.equal(fns.crossTone(mottled, W, H, { x: 0, y: 0 }).light, false);
+  // 투명한 칸만이면 종이 위라 어둡게, 밝기는 없다
+  assert.deepEqual(plain(fns.crossTone(fill([0, 0, 0], 0), W, H, { x: 0, y: 0 })), { lum: null, light: false });
+  assert.deepEqual(plain(fns.CROSS_TONE), { light: "#f5f5f5", dark: "#141414", alpha: 0.7, threshold: 0.5 });
 });
 
 test("exportFileName: 개인정보 없이 회차 번호만", () => {
@@ -217,4 +284,16 @@ test("deliverPng: 큰 화면(터치 기기가 아님)이나 공유 창이 없으
   const { log, env: e } = env();
   assert.equal(await fns.deliverPng("png", "a.png", { ...e, File: undefined }), "downloaded", "File이 없는 브라우저");
   assert.deepEqual(plain(log.shared), []);
+});
+
+// ── 시작 화면의 십자가 ──
+
+test("십자가의 경로는 시작 화면(index.html #launch-screen)의 SVG와 같다", () => {
+  const html = fs.readFileSync(path.resolve(__dirname, "../../index.html"), "utf8");
+  const svg = html.match(/<div id="launch-screen"[^>]*>\s*(<svg\b[\s\S]*?<\/svg>)/)?.[1] ?? "";
+  const launch = [...svg.matchAll(/\sd="([^"]+)"/g)].map((m) => m[1]);
+  const code = JSON.parse(SOURCE.match(/const CROSS_PATHS = Object\.freeze\((\[[\s\S]*?\])\);/)?.[1] ?? "[]");
+  assert.equal(launch.length, 2);
+  // 시작 화면의 십자가가 바뀌면 경로를 옮기고 잉크 상자 CROSS_INK도 다시 잰다(「대한성공회」의 폭이 그 폭이다)
+  assert.deepEqual(code, launch, "index.html의 십자가가 바뀌었다: CROSS_PATHS를 옮기고 CROSS_INK를 다시 잰다");
 });

@@ -30,9 +30,10 @@ import {
   gridLayout, readCells, readTally, paintCells, coverColor, parseHexColor, allCells, chapterOfCell, cellFirstReads, mountGridCanvas,
 } from "./reading-grid.js";
 import { formatVerseNumber, spokenVerseNumber } from "./views.js";
-import { makeRoundPng, deliverPng, downloadBlob } from "./art-export.js";
+import { makeRoundPng, deliverPng, downloadBlob, exportName, EXPORT_NAME_MAX } from "./art-export.js";
 import { makeBackButton } from "./profile-menu.js";
-import { isConnected } from "./profile.js";
+import { isConnected, appEntries, validName } from "./profile.js";
+import { baptismalName } from "./home.js";
 
 const { el, clearNode, _$, icon, ICON_PATHS } = window.appHelpers;
 
@@ -51,7 +52,12 @@ const STATUS_TEXT = /** @type {const} */ ({
 });
 const RETRY_TEXT = "다시 시도";
 // 완독 직후의 그림 저장(이슈 #1228, 설계 §21 「단추와 넘기기」). 단추의 글은 PM의 기본값(사용자 확인 대기)
+// 그림에 넣을 이름(사용자 결정 2026-12-25: 사용자가 적는 이름, 「그림에 넣을 이름」 입력 칸). 처음 값과 기억은 PM의 기본값이다.
+const ART_NAME_KEY = "bible-art-name";
+// 이름을 고친 뒤 그림을 다시 만들기까지 기다리는 시간(ms). 글자마다 다시 만들지 않는다.
+const ART_NAME_WAIT_MS = 400;
 const SAVE_TEXT = /** @type {const} */ ({
+  name: "그림에 넣을 이름",
   button: "그림 저장", failed: "그림을 만들지 못했습니다.", downloaded: "그림을 내려받았습니다.", again: "그림을 준비했습니다. 한 번 더 눌러 주세요.",
 });
 
@@ -218,7 +224,8 @@ const FALLBACK = /** @type {const} */ ({ light: { cover: "#e6e2da", read: "#5a55
  *   root: HTMLElement, card: HTMLElement, box: HTMLElement, canvas: HTMLCanvasElement, grid: GridCanvas,
  *   tools: HTMLElement, cellLine: HTMLElement, zoomIn: HTMLButtonElement, zoomOut: HTMLButtonElement, zoomFit: HTMLButtonElement,
  *   status: HTMLElement, statusText: HTMLElement, retry: HTMLButtonElement, caption: HTMLElement, save: HTMLElement,
- *   saveBtn: HTMLButtonElement, saveNote: HTMLElement, exportKey: string, exportJob: Promise<ExportMade | null> | null, exportReady: boolean,
+ *   saveBtn: HTMLButtonElement, saveNote: HTMLElement, nameInput: HTMLInputElement, nameTouched: boolean,
+ *   nameTimer: ReturnType<typeof setTimeout> | null, exportKey: string, exportJob: Promise<ExportMade | null> | null, exportReady: boolean,
  *   saving: boolean,
  *   numbers: HTMLElement,
  *   srList: HTMLElement, alive: boolean, attempt: { synced: boolean }, state: CardState,
@@ -298,7 +305,14 @@ function renderStats() {
     icon(ICON_PATHS.downloadSimple), el("span", {}, SAVE_TEXT.button)));
   const saveNote = el("p", { className: "stats-save-note", role: "status" });
   saveNote.hidden = true;
-  const save = el("div", { className: "stats-save" }, saveBtn, saveNote);
+  // 그림에 넣을 이름. 비우면 이름 없이 저장한다(설계 §21 「이름」)
+  const nameInput = /** @type {HTMLInputElement} */ (el("input", {
+    type: "text", id: "stats-name-input", className: "profile-name-input stats-name-input", maxlength: String(EXPORT_NAME_MAX),
+    autocomplete: "off", enterkeyhint: "done",
+  }));
+  const nameRow = el("div", { className: "stats-name" },
+    el("label", { className: "stats-name-label", for: "stats-name-input" }, SAVE_TEXT.name), nameInput);
+  const save = el("div", { className: "stats-save" }, nameRow, saveBtn, saveNote);
   save.hidden = true;
   const card = el("div", { className: "stats-card stats-grid-card" }, box, tools, status, caption, save);
   const numbers = el("ul", { className: "stats-card stats-numbers" });
@@ -315,7 +329,8 @@ function renderStats() {
   /** @type {StatsScreen} */
   const s = {
     root, card, box, canvas, grid: /** @type {GridCanvas} */ (/** @type {unknown} */ (null)), tools, cellLine: cellLineEl, zoomIn, zoomOut, zoomFit,
-    status, statusText, retry, caption, save, saveBtn, saveNote, exportKey: "", exportJob: null, exportReady: false, saving: false, numbers, srList,
+    status, statusText, retry, caption, save, saveBtn, saveNote, nameInput, nameTouched: false, nameTimer: null, exportKey: "", exportJob: null,
+    exportReady: false, saving: false, numbers, srList,
     alive: true, attempt: { synced: false }, state: "init", layout: null, books: [], picture: null, finishedRound: 0,
     marker: null, markerTimer: null, readingKey: "", needDecide: false, cleaned: false, teardown: [],
     read: null, selected: -1, announceCell: -1, readDates: null, datesKey: "", datesReady: false, chapters: new Map(), chapterQueue: [], chapterLoading: new Set(), chapterWanted: new Set(),
@@ -335,6 +350,7 @@ function renderStats() {
   _screen = s;
   retry.addEventListener("click", () => onRetry(s));
   saveBtn.addEventListener("click", () => { void onSave(s); });
+  setupArtName(s);
   // aria-disabled, not disabled: a button that goes out of use as it is pressed (축소 down to the whole view) keeps the focus.
   const onZoom = (/** @type {HTMLButtonElement} */ btn, /** @type {() => void} */ act) =>
     btn.addEventListener("click", () => { if (isLive(s) && btn.getAttribute("aria-disabled") !== "true") act(); });
@@ -623,7 +639,8 @@ function paint(s) {
 function prepareExport(s, reading, round) {
   const pic = s.picture, layout = s.layout;
   if (!pic || !layout) return;
-  const key = `${round}:${s.readingKey}:${pic.title}:${pic.height}`;
+  const name = exportName(s.nameInput.value);
+  const key = `${round}:${s.readingKey}:${pic.title}:${pic.height}:${name}`;
   if (s.exportJob && s.exportKey === key) return;
   s.exportKey = key;
   const done = roundDone(reading, round);
@@ -638,12 +655,45 @@ function prepareExport(s, reading, round) {
     .then(() => storedLogs())
     .then((logs) => makeRoundPng({
       round, done, prevDone, logs: [...logs, ...legacy], books, rgba, cols: layout.cols, rows: layout.rows,
-      title: pic.title, artist: pic.artist, year: pic.year,
+      title: pic.title, artist: pic.artist, year: pic.year, name,
     }))
     .catch(() => null);
   s.exportJob = job;
   s.exportReady = false;
   void job.then(() => { if (s.exportJob === job) s.exportReady = true; });
+}
+
+/**
+ * 그림에 넣을 이름의 처음 값과 기억(PM의 기본값 2026-12-25). 이 기기에 적어 둔 이름이 있으면(빈 글도) 그것이다. 없으면 세례명, 없으면 앱
+ * 안의 이름(프로필에서 정한 것)이다. Google 계정의 이름만 있으면 비워 둔다: 공개된 곳에 올리는 그림에 실명이 모르는 사이에 들어가지 않게.
+ * 고치면 이 기기에 적고, 잠시 뒤 그림을 다시 만든다. 프로필의 이름은 바꾸지 않는다.
+ * @param {StatsScreen} s
+ */
+function setupArtName(s) {
+  /** @type {string | null} */
+  let kept = null;
+  try { kept = localStorage.getItem(ART_NAME_KEY); } catch { /* none */ }
+  if (kept !== null) s.nameInput.value = exportName(kept);
+  else {
+    void baptismalName().then((saint) => {
+      if (!isLive(s) || s.nameTouched) return;
+      const first = exportName(saint) || exportName(validName(appEntries().name));
+      if (first && first !== s.nameInput.value) { s.nameInput.value = first; renewExport(s); }
+    });
+  }
+  s.nameInput.addEventListener("input", () => {
+    s.nameTouched = true;
+    try { localStorage.setItem(ART_NAME_KEY, s.nameInput.value); } catch { /* kept for this screen only */ }
+    if (s.nameTimer !== null) clearTimeout(s.nameTimer);
+    s.nameTimer = setTimeout(() => { s.nameTimer = null; renewExport(s); }, ART_NAME_WAIT_MS);
+  });
+  s.teardown.push(() => { if (s.nameTimer !== null) clearTimeout(s.nameTimer); });
+}
+
+/** Make the PNG again for the name now in the field (the finished state only). @param {StatsScreen} s */
+function renewExport(s) {
+  if (!isLive(s) || s.state !== "finished") return;
+  prepareExport(s, store()?.loadReading() ?? {}, s.finishedRound);
 }
 
 /** A phone or tablet (a coarse pointer): the share sheet there can save the picture (art-export.js `deliverPng`). */
@@ -661,6 +711,8 @@ function touchDevice() {
  */
 async function onSave(s) {
   if (s.saving || !isLive(s) || s.state !== "finished") return;
+  // 이름을 막 고쳤으면 기다리지 않고 지금의 이름으로 만든다(아직 다 만들지 않았으니 「한 번 더 눌러 주세요」가 될 수 있다)
+  if (s.nameTimer !== null) { clearTimeout(s.nameTimer); s.nameTimer = null; renewExport(s); }
   if (!s.exportJob) prepareExport(s, store()?.loadReading() ?? {}, s.finishedRound);
   if (!s.exportJob) return;
   const ready = s.exportReady;
