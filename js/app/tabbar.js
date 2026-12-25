@@ -256,6 +256,9 @@ function syncTabBarActive() {
 /** @type {string | null} */
 let _prevTabIndic = null;   // 인디케이터가 현재 떠 있는 탭(없으면 null) — 슬라이드 판정
 let _curTabActive = "home"; // 리사이즈 재배치용 현재 활성 탭
+/** @type {Animation | null} */
+let _indicMove = null;   // 고른 탭의 원이 옮겨 가는 움직임(빠르게 이어 누르면 그 자리에서 이어받는다)
+let _indicTarget = NaN;  // 그 움직임이 가는 자리
 const _tabIndicMQL = typeof window !== "undefined" && window.matchMedia
   ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 
@@ -301,15 +304,15 @@ function positionTabIndicator(active) {
     const left = activeEl.offsetLeft + (activeEl.offsetWidth - ind.offsetWidth) / 2;
     const slide = _prevTabIndic !== null && _prevTabIndic !== active && !(_tabIndicMQL && _tabIndicMQL.matches);
     if (slide) {
-      ind.style.transform = `translate(${left}px, -50%)`;
+      moveIndicator(ind, left);
       popTabIcon(activeEl);
     } else {
-      // 스냅: transition 잠시 끄고 위치 → reflow 커밋 → 복원(미끄러짐 없이 fade-in).
-      const prev = ind.style.transition;
-      ind.style.transition = "none";
-      ind.style.transform = `translate(${left}px, -50%)`;
-      void ind.offsetWidth;
-      ind.style.transition = prev;
+      // 스냅: 움직임 없이 자리만 잡는다(처음 그릴 때, 검색에서 돌아올 때, 리사이즈, 움직임 줄이기). 나타나는 것은 opacity의 전환이다.
+      // 한 번의 이동에 위치를 두 번 정하는 일이 있어(같은 프레임의 syncTabBarActive 둘), 같은 곳으로 가는 움직임은 끊지 않는다
+      if (!(_indicMove && Math.abs(_indicTarget - left) < 1)) {
+        _indicMove?.cancel();
+        ind.style.transform = `translate(${left}px, -50%)`;
+      }
     }
     ind.classList.add("is-shown");
     _prevTabIndic = active;
@@ -319,17 +322,72 @@ function positionTabIndicator(active) {
 }
 
 /**
- * 고른 탭이 다른 탭에서 옮겨 왔을 때 그 아이콘이 살짝 커졌다 돌아온다(CSS `.tab-pop`, ADR-108 §2). 원이 미끄러질 때만 부르므로 처음 그릴 때,
- * 검색에서 돌아올 때, 리사이즈와 움직임 줄이기에서는 움직이지 않는다. 빠르게 탭을 옮겨도 처음부터 다시 움직이게 클래스를 뗐다 붙인다.
+ * 출렁임의 세기와 길이(CSS `--tab-liquid-strength`, `--tab-liquid-duration`, ADR-030 §4). 값을 읽지 못하면 세기 1, 620ms다.
+ * @returns {{ strength: number, ms: number }}
+ */
+function liquidParams() {
+  const cs = getComputedStyle(document.documentElement);
+  const strength = parseFloat(cs.getPropertyValue("--tab-liquid-strength"));
+  const raw = cs.getPropertyValue("--tab-liquid-duration").trim();
+  const n = parseFloat(raw);
+  const ms = /ms$/.test(raw) ? n : /s$/.test(raw) ? n * 1000 : n;
+  return { strength: Number.isFinite(strength) && strength >= 0 ? strength : 1, ms: Number.isFinite(ms) && ms > 0 ? ms : 620 };
+}
+
+/**
+ * 고른 탭의 원을 `x1`로 옮긴다(이슈 #1206). 가는 쪽으로 늘어났다가(가로로 길고 세로로 눌림) 목적지를 조금 지나쳐 돌아오며 두 번 더 작게
+ * 출렁이고 멈춘다. 가로와 세로의 비가 흔들림에 맞춰 함께 바뀐다. 키프레임이 출발점과 도착점에 따라 달라 CSS 키프레임이 아니라 Web Animations로
+ * 그린다. 앞의 움직임이 아직 돌고 있으면 그 순간의 자리와 크기에서 이어받아 튀지 않는다. 끝 탭에서는 지나침이 탭 바의 안쪽을 넘지 않게
+ * 줄이고, 세로로 늘어날 때도 탭 바의 안쪽 높이를 넘지 않는다. `transform`만 움직인다.
+ * @param {HTMLElement} ind @param {number} x1
+ */
+function moveIndicator(ind, x1) {
+  const { strength: k, ms } = liquidParams();
+  // 지금 그려진 자리와 크기(돌고 있는 움직임이 있으면 그 순간의 값). translate 뒤의 scale이라 m41이 가로 자리다
+  const now = new DOMMatrixReadOnly(getComputedStyle(ind).transform);
+  const x0 = now.m41;
+  const [sx0, sy0] = [Math.hypot(now.a, now.b) || 1, Math.hypot(now.c, now.d) || 1];
+  _indicMove?.cancel();
+  ind.style.transform = `translate(${x1}px, -50%)`;
+  _indicTarget = x1;
+  if (Math.abs(x1 - x0) < 0.5 || typeof ind.animate !== "function") return;
+  const dir = Math.sign(x1 - x0);
+  const s = 0.28 * k;
+  const w = ind.offsetWidth;
+  const box = ind.offsetParent instanceof HTMLElement ? ind.offsetParent : null;
+  const room = dir > 0 ? (box ? box.clientWidth : Infinity) - (x1 + w) : x1;
+  // 끝 탭에서는 탭 바의 반원 안에 남게, 원이 좁아진 폭의 절반만큼만 더 간다
+  const o = Math.max(0, Math.min(7 * k, room - 2 + w * 0.45 * s / 4));
+  // 세로로 늘어날 때도 탭 바의 안쪽 높이를 넘지 않는다(원은 탭 바보다 4px 작다)
+  const tall = box && w > 0 ? box.clientHeight / w : Infinity;
+  /** @param {number} x @param {number} sx @param {number} sy @param {number} offset */
+  const at = (x, sx, sy, offset) => ({ transform: `translate(${x}px, -50%) scale(${sx}, ${Math.min(sy, tall)})`, offset, easing: "cubic-bezier(0.33, 0, 0.3, 1)" });
+  _indicMove = ind.animate([
+    at(x0, sx0, sy0, 0),
+    at(x0 + (x1 - x0) * 0.62, 1 + s, 1 - 0.3 * s, 0.3),
+    at(x1 + dir * o, 1 - 0.45 * s, 1 + 0.22 * s, 0.52),
+    at(x1 - dir * 0.5 * o, 1 + 0.22 * s, 1 - 0.1 * s, 0.7),
+    at(x1 + dir * 0.22 * o, 1 - 0.1 * s, 1 + 0.04 * s, 0.85),
+    at(x1, 1, 1, 1),
+  ], { duration: ms });
+  const done = _indicMove;
+  done.finished.then(() => { if (_indicMove === done) _indicMove = null; }, () => {});
+}
+
+/**
+ * 고른 탭이 다른 탭에서 옮겨 왔을 때 그 아이콘이 줄었다가 크게 튀어 오르고 조금 작아졌다 돌아온다(1 → 0.84 → 1.16 → 0.95 → 1, 세기를 따른다.
+ * ADR-108 §2, 이슈 #1206). 원이 옮겨 갈 때만 부르므로 처음 그릴 때, 검색에서 돌아올 때, 리사이즈와 움직임 줄이기에서는 움직이지 않는다.
+ * 빠르게 탭을 옮기면 처음부터 다시 움직인다.
  * @param {HTMLElement} tab
  */
 function popTabIcon(tab) {
   const glyph = tab.querySelector(".tab-icon");
-  if (!glyph) return;
-  glyph.classList.remove("tab-pop");
-  void tab.offsetWidth;
-  glyph.classList.add("tab-pop");
-  glyph.addEventListener("animationend", () => glyph.classList.remove("tab-pop"), { once: true });
+  if (!glyph || typeof glyph.animate !== "function") return;
+  const { strength: k, ms } = liquidParams();
+  /** @param {number} v @param {number} offset */
+  const at = (v, offset) => ({ transform: `scale(${1 + (v - 1) * k})`, offset });
+  for (const a of glyph.getAnimations()) a.cancel();
+  glyph.animate([at(1, 0), at(0.84, 0.12), at(1.16, 0.4), at(0.95, 0.7), at(1, 1)], { duration: ms, easing: "ease-out" });
 }
 
 // space-between 슬롯 위치는 폭 의존 → 리사이즈/회전 시 재배치(스냅, 디바운스).

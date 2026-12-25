@@ -7631,13 +7631,14 @@ body.cites-shown .note-anchor--variant:focus-visible {
 :is(.tab-item.active, .tab-item[aria-current="page"], #tab-search.active, .header-nav-link[aria-current="page"]) .icon-fill {
   opacity: 1;
 }
-/* 고른 탭이 다른 탭에서 옮겨 오면 아이콘이 1.06까지 커졌다 돌아온다(tabbar.js popTabIcon, 사용자 결정 2026-12-25의 「과하지 않게」) */
-.tab-icon.tab-pop { animation: tab-icon-pop var(--duration-base) var(--ease-standard); }
-@keyframes tab-icon-pop {
-  40% { transform: scale(1.06); }
+/* 고른 탭의 원이 옮겨 갈 때의 출렁임(tabbar.js moveIndicator)과 새로 고른 아이콘의 튀어 오름(popTabIcon)의 세기와 길이(ADR-030 §4,
+   이슈 #1206). 세기 1은 지나침 7px, 늘어남 28%, 아이콘 0.84-1.16이고 0이면 출렁임 없이 미끄러지기만 한다. 누를 때 줄어드는 정도도 세기를 따른다 */
+:root {
+  --tab-liquid-strength: 1;
+  --tab-liquid-duration: 620ms;
 }
 .tab-item:active .tab-icon-wrap {
-  transform: scale(0.92);
+  transform: scale(calc(1 - 0.12 * var(--tab-liquid-strength)));
   transition: background var(--duration-fast) ease, color var(--duration-fast) ease, transform var(--duration-fast) var(--ease-out);
 }
 
@@ -7658,8 +7659,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   box-shadow: var(--glass-inset);
   opacity: 0;
   transform: translate(0, -50%);
-  transition: transform var(--duration-base) var(--ease-standard),
-              opacity var(--duration-fast) ease;
+  /* 옮겨 가는 움직임은 tabbar.js가 Web Animations로 그린다(출렁임의 키프레임이 출발점과 도착점에 따라 달라서). 여기에는 나타나고 사라지는 것만 */
+  transition: opacity var(--duration-fast) ease;
   pointer-events: none;
 }
 .tab-indicator.is-shown { opacity: 1; }
@@ -7703,7 +7704,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 .tab-search-icon { width: var(--dock-icon); height: var(--dock-icon); }
 #tab-search:active {
-  transform: scale(0.92);
+  transform: scale(calc(1 - 0.12 * var(--tab-liquid-strength)));
   transition: transform var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-standard);
 }
 /* 현재 화면이 /search일 때: 원형 버튼이 인디케이터 역할이라 유리 위에 고른 탭과 같은 틴트를 덧입힌다. */
@@ -7747,7 +7748,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
   .tab-item:active .tab-icon-wrap,
   .icon-regular,
   .icon-fill { transition: none; }
-  .tab-icon.tab-pop { animation: none; }
   .tab-item:active .tab-icon-wrap { transform: none; }
   .tab-item,
   .tab-indicator,
