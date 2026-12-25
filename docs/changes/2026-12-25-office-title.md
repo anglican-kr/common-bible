@@ -1,6 +1,7 @@
 ---
 date: 2026-12-25
 branch: feat/office-title-1216
+pr: 1218
 title: "feat: 기도 탭의 제목을 기도의 이름으로 하고 그날의 이름을 아랫줄에 적음"
 ---
 
