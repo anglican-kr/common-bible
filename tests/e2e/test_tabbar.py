@@ -1137,6 +1137,20 @@ def test_choosing_search_shrinks_the_circle_and_wobbles_the_search_button(mobile
     end = page.evaluate(_SEARCH_STATE, travel + wobble - 1)
     assert abs(end["bx"] - 1) < 0.005 and abs(end["glyph"] - 1) < 0.01 and abs(end["tilt"]) < 1, end
 
+    # 오른쪽 끝 탭(캘린더)에서 검색으로 가도 원은 탭 바의 안쪽에 남는다
+    page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
+    page.click("#tab-bar .tab-item[data-tab='calendar']")
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='calendar'][aria-current='page']", timeout=10_000)
+    page.wait_for_function("() => document.querySelector('#tab-bar .tab-indicator').getAnimations().some((a) => !(a instanceof CSSTransition))")
+    page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
+    page.wait_for_timeout(300)
+    page.click("#tab-search")
+    page.wait_for_function("() => document.querySelector('#tab-bar .tab-indicator').getAnimations().some((a) => !(a instanceof CSSTransition))")
+    for t in range(0, int(travel), 10):
+        page.evaluate(_SEARCH_STATE, t)
+        box = page.evaluate(ind_box)
+        assert box[0] >= inner[0] - 0.5 and box[1] <= inner[2] + 0.5, ("calendar", t, box, inner)
+
 
 def test_returning_from_search_grows_the_circle_on_that_tab(mobile_context):
     """검색에서 탭으로 돌아오면 원이 그 탭 자리에 작게 나타나 부풀며 같은 세 주기로 출렁이고, 그 탭의 아이콘도 같은 시간선에서 움직인다.
@@ -1212,6 +1226,15 @@ def test_search_motion_skips_the_folded_bar_and_reduced_motion(browser):
             assert (moves == []) if reduce else ("?" in moves), moves
             page.wait_for_function("() => document.getAnimations().every((a) => a instanceof CSSTransition)", timeout=5_000)
             assert page.evaluate("() => +getComputedStyle(document.querySelector('#tab-bar .tab-indicator')).opacity") < 0.01
+            if not reduce:
+                # 성서 탭으로 돌아오면 장이 읽던 위치에서 열려 탭 바가 다시 접힌다. 원은 접힌 캡슐 안에 나타나지 않는다
+                page.click("#tab-bar .tab-item[data-tab='bible']")
+                page.wait_for_selector("#tab-dock.collapsed", timeout=5_000)
+                ops = []
+                for _ in range(12):
+                    ops.append(page.evaluate("() => +getComputedStyle(document.querySelector('#tab-bar .tab-indicator')).opacity"))
+                    page.wait_for_timeout(80)
+                assert max(ops) < 0.05, ops
             if reduce:
                 page.click("#tab-bar .tab-item[data-tab='home']")
                 page.wait_for_selector("#tab-bar .tab-item[data-tab='home'][aria-current='page']", timeout=10_000)

@@ -324,11 +324,14 @@ function positionTabIndicator(active) {
     if (!tabIndicatorStyled(ind)) return;   // CSS 전의 배치로 위치를 정하지 않는다. `load` 이벤트에서 다시 정한다.
     const left = activeEl.offsetLeft + (activeEl.offsetWidth - ind.offsetWidth) / 2;
     const slide = _prevTabIndic !== null && _prevTabIndic !== active && motion;
-    // 검색에서 탭으로 돌아오면 원이 그 탭 자리에 작게 나타나 부풀며 출렁인다(이슈 #1206)
-    const appear = !slide && motion && from === "search";
+    // 검색에서 탭으로 돌아오면 원이 그 탭 자리에 작게 나타나 부풀며 출렁인다(이슈 #1206). 탭 바가 이미 접혀 있으면 원은 숨어 있어야
+    // 하므로 자리만 잡는다. 원의 불투명도를 Web Animations로 그리면 CSS의 숨김(`#tab-dock.collapsed .tab-indicator`)보다 앞서 그려져
+    // 접힌 캡슐 안에 원이 하나 더 보인다. 나타나기 시작한 뒤에 접히면 `reposition`(`window.syncTabIndicator`)이 멈춘다
+    const folded = !!$dock?.classList.contains("collapsed");
+    const appear = !slide && motion && from === "search" && !folded;
     if (from === "search") settleSearch();
     if (slide) {
-      moveIndicator(ind, left, activeEl);
+      moveIndicator(ind, left, activeEl, folded);
     } else if (appear) {
       appearIndicator(ind, left, activeEl);
     } else {
@@ -449,7 +452,8 @@ function leaveIndicator(ind) {
   const end = 0.5;
   // 쏠린 자리에서 원의 오른쪽 끝이 탭 바의 안쪽(반원의 끝에서 2px 안)을 넘지 않게. 가로로 늘어나는 것도 그 안에서다
   const shift = Math.max(0, Math.min(10 * k, right - x0 - w * (1 + end) / 2));
-  const mid = x0 + shift * 0.4;
+  // 가운데 키프레임에서는 원이 아직 다 크다(가로 1 이상). 끝 탭에서는 그 크기로 쏠리면 오른쪽 끝을 넘으므로, 남은 자리만큼만 쏠린다
+  const mid = x0 + Math.min(shift * 0.4, Math.max(0, right - x0 - w));
   const stretch = Math.max(1, Math.min(1 + 0.1 * k, (2 * (right - mid)) / w - 1));
   /** @param {number} x @param {number} sx @param {number} sy @param {number} op @param {number} offset */
   const at = (x, sx, sy, op, offset) => ({ transform: `translate(${x}px, -50%) scale(${sx}, ${sy})`, opacity: op, offset });
@@ -590,9 +594,9 @@ function liquidParams() {
  * 키프레임이 출발점과 도착점에 따라 달라 Web Animations로 그린다. 앞의 움직임이 아직 돌고 있으면 원은 그 순간의 자리와 크기에서 이어받고,
  * 앞 탭의 아이콘 움직임은 그만둔다(마지막으로 고른 탭만 출렁인다). 끝 탭에서는 지나침이 탭 바의 반원 안에 남게 줄이고, 세로로 늘어날
  * 때도 탭 바의 안쪽 높이를 넘지 않는다. `transform`과 `opacity`만 움직인다.
- * @param {HTMLElement} ind @param {number} x1 @param {HTMLElement} tab
+ * @param {HTMLElement} ind @param {number} x1 @param {HTMLElement} tab @param {boolean} [folded] 탭 바가 접혀 있다(불투명도는 그리지 않는다)
  */
-function moveIndicator(ind, x1, tab) {
+function moveIndicator(ind, x1, tab, folded = false) {
   const { strength: k, travel, wobble } = liquidParams();
   // 지금 그려진 자리, 크기, 불투명도(돌고 있는 움직임이 있으면 그 순간의 값. 나타나는 중이었으면 옅을 수 있다)
   const { x: x0, sx: sx0, sy: sy0, op: op0 } = indicatorNow(ind);
@@ -615,7 +619,8 @@ function moveIndicator(ind, x1, tab) {
   /** 출렁임 단계 안의 비율 `f`(0-1)를 전체 시간선의 오프셋으로 @param {number} f */
   const W = (f) => p + (1 - p) * f;
   const ease = "cubic-bezier(0.33, 0, 0.3, 1)";
-  const fade = op0 < 0.99;   // 나타나는 중에 다른 탭을 누르면 옅은 원이 진해지며 간다
+  // 나타나는 중에 다른 탭을 누르면 옅은 원이 진해지며 간다. 접힌 탭 바에서는 원이 CSS로 숨어 있어야 하므로 불투명도는 그리지 않는다
+  const fade = op0 < 0.99 && !folded;
   /** @param {number} x @param {number} sx @param {number} sy @param {number} offset @param {number} [op] */
   const at = (x, sx, sy, offset, op = 1) => ({ transform: `translate(${x}px, -50%) scale(${sx}, ${Math.min(sy, tall)})`,
     ...(fade ? { opacity: op } : {}), offset, easing: ease });
@@ -641,6 +646,10 @@ if (typeof window !== "undefined" && window.addEventListener) {
   /** @type {ReturnType<typeof setTimeout> | null} */
   let _tabIndicTimer = null;
   const reposition = () => {
+    // 접힌 탭 바에서는 원이 CSS로 숨는다. 원의 불투명도를 그리는 움직임(검색에서 돌아올 때 나타나는 원)이 돌고 있으면 그 숨김보다 앞서
+    // 그려지므로 여기서 멈춘다. 검색에서 돌아온 장이 읽던 위치에서 열리면 원이 나타나기 시작한 뒤에 접힌다
+    const ind = $tabBar?.querySelector(".tab-indicator");
+    if ($dock?.classList.contains("collapsed") && ind instanceof HTMLElement) stopIndicator(ind);
     _prevTabIndic = _curTabActive; // 같은 탭 → 슬라이드 없이 스냅
     sizeTabIndicator();
     positionTabIndicator(_curTabActive);
