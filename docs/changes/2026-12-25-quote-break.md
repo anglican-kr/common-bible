@@ -1,4 +1,5 @@
 ---
+pr: 1230
 date: 2026-12-25
 branch: fix/1221-quote-break
 title: "fix: 따옴표가 안의 글과 다른 줄로 떨어지지 않게"
@@ -58,3 +59,5 @@ superpowers `requesting-code-review` 한 번(Opus). 지적을 모두 고쳤다.
 - `docs/decisions/053-poetry-line-wrap.md`: §2, §3에 따옴표 묶음의 범위(따옴표가 든 모든 글)와 검색 강조, 어절 주석을 더하고, 「검토한 대안」에 보이지 않는 글자, 인용 전체 묶기, 운문에만 두기를 더함
 - `docs/topics/design-system.md`: 「지금 동작」의 따옴표 묶음 범위, known-issues §81 해소
 - `docs/known-issues.md`: §81 해소
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
