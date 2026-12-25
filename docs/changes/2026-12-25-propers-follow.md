@@ -1,4 +1,5 @@
 ---
+pr: 1237
 date: 2026-12-25
 branch: feat/propers-follow
 title: "feat: 큰 화면의 특정문 패널이 본문의 안내를 따라 바뀌게 (anglican-kr/common-bible#1234)"
