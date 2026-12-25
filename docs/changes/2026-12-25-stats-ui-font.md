@@ -1,4 +1,5 @@
 ---
+pr: 1209
 date: 2026-12-25
 branch: fix/938-stats-ui-font
 title: "fix: 독서 통계 화면의 글을 UI 글꼴로 (anglican-kr/common-bible#938)"
