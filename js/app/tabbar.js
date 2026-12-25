@@ -302,6 +302,7 @@ function positionTabIndicator(active) {
     const slide = _prevTabIndic !== null && _prevTabIndic !== active && !(_tabIndicMQL && _tabIndicMQL.matches);
     if (slide) {
       ind.style.transform = `translate(${left}px, -50%)`;
+      popTabIcon(activeEl);
     } else {
       // 스냅: transition 잠시 끄고 위치 → reflow 커밋 → 복원(미끄러짐 없이 fade-in).
       const prev = ind.style.transition;
@@ -315,6 +316,20 @@ function positionTabIndicator(active) {
   };
   if (typeof requestAnimationFrame === "function") requestAnimationFrame(apply);
   else apply();
+}
+
+/**
+ * 고른 탭이 다른 탭에서 옮겨 왔을 때 그 아이콘이 살짝 커졌다 돌아온다(CSS `.tab-pop`, ADR-108 §2). 원이 미끄러질 때만 부르므로 처음 그릴 때,
+ * 검색에서 돌아올 때, 리사이즈와 움직임 줄이기에서는 움직이지 않는다. 빠르게 탭을 옮겨도 처음부터 다시 움직이게 클래스를 뗐다 붙인다.
+ * @param {HTMLElement} tab
+ */
+function popTabIcon(tab) {
+  const glyph = tab.querySelector(".tab-icon");
+  if (!glyph) return;
+  glyph.classList.remove("tab-pop");
+  void tab.offsetWidth;
+  glyph.classList.add("tab-pop");
+  glyph.addEventListener("animationend", () => glyph.classList.remove("tab-pop"), { once: true });
 }
 
 // space-between 슬롯 위치는 폭 의존 → 리사이즈/회전 시 재배치(스냅, 디바운스).

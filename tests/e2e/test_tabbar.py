@@ -842,3 +842,80 @@ def test_tab_bar_moves_up_while_the_fixed_rectangle_is_taller_than_the_window(mo
     during = page.evaluate(state)
     assert during["inner"] == before["inner"] - surplus
     assert {**during, "inner": before["inner"]} == before, during
+
+
+# 탭 아이콘마다 Regular와 Fill 두 그림의 불투명도(ADR-108 §2). 바뀌는 동안이 아니라 다 바뀐 뒤를 읽는다
+ICON_FILLS = """(sel) => [...document.querySelectorAll(sel)].map((svg) => ({
+  regular: getComputedStyle(svg.querySelector('.icon-regular')).opacity,
+  fill: getComputedStyle(svg.querySelector('.icon-fill')).opacity }))"""
+
+
+def test_chosen_tab_draws_the_fill_icon_and_the_others_regular(mobile_context):
+    """고른 탭은 Phosphor의 Fill, 나머지 탭은 Regular다. 검색 화면에서는 검색 원형이 Fill이다(ADR-088 §6, ADR-108 §2)."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE_URL}/gen/1")
+    wait_app_ready(page)
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='bible'][aria-current='page']", timeout=10_000)
+    page.wait_for_timeout(400)
+    tabs = page.evaluate(ICON_FILLS, "#tab-bar .tab-item:not([hidden]) .tab-icon")
+    assert tabs == [{"regular": "1", "fill": "0"}, {"regular": "0", "fill": "1"}, {"regular": "1", "fill": "0"}], tabs
+    assert page.evaluate(ICON_FILLS, "#tab-search .tab-search-icon") == [{"regular": "1", "fill": "0"}]
+    page.goto(f"{BASE_URL}/search?q=%EC%82%AC%EB%9E%91")
+    page.wait_for_selector("#tab-search.active", timeout=10_000)
+    page.wait_for_timeout(400)
+    assert page.evaluate(ICON_FILLS, "#tab-search .tab-search-icon") == [{"regular": "0", "fill": "1"}]
+    assert all(t == {"regular": "1", "fill": "0"} for t in page.evaluate(ICON_FILLS, "#tab-bar .tab-item:not([hidden]) .tab-icon"))
+
+
+def test_large_top_bar_tab_draws_the_fill_icon(desktop_context):
+    """큰 화면 상단 바의 고른 탭도 Fill이다(ADR-088 §6, ADR-108 §2)."""
+    page = desktop_context.new_page()
+    page.set_viewport_size({"width": 1280, "height": 860})
+    page.goto(f"{BASE_URL}/calendar")
+    wait_app_ready(page)
+    page.wait_for_selector("#header-calendar[aria-current='page']", timeout=10_000)
+    page.wait_for_timeout(400)
+    links = page.evaluate(ICON_FILLS, "#header-nav .header-nav-link svg")
+    assert links == [{"regular": "1", "fill": "0"}, {"regular": "1", "fill": "0"}, {"regular": "0", "fill": "1"}], links
+
+
+def test_tab_press_and_fill_change_move_unless_motion_is_reduced(browser):
+    """탭과 검색 원형의 눌림, Regular와 Fill의 바뀜은 전환으로 움직이고, 움직임 줄이기에서는 전환이 없다(ADR-108 §2)."""
+    for reduce in (False, True):
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True,
+                                  reduced_motion="reduce" if reduce else "no-preference")
+        ctx.add_init_script(CLEAR_APP_STORAGE)
+        page = ctx.new_page()
+        page.goto(f"{BASE_URL}/gen/1")
+        wait_app_ready(page)
+        page.wait_for_selector("#tab-bar .tab-item[aria-current='page']", timeout=10_000)
+        props = page.evaluate("""() => {
+            const t = (sel) => { const s = getComputedStyle(document.querySelector(sel));
+              return s.transitionProperty.split(', ').filter((p, i) => parseFloat(s.transitionDuration.split(', ')[i] || s.transitionDuration) > 0); };
+            return { wrap: t('#tab-bar .tab-icon-wrap'), fill: t('#tab-bar .icon-fill'), search: t('#tab-search') }; }""")
+        if reduce:
+            assert props == {"wrap": [], "fill": [], "search": []}, props
+        else:
+            assert "transform" in props["wrap"] and "opacity" in props["fill"] and "transform" in props["search"], props
+        ctx.close()
+
+
+def test_chosen_icon_pops_only_when_the_circle_slides_from_another_tab(mobile_context):
+    """다른 탭으로 옮기면 새로 고른 아이콘만 잠깐 커진다(`.tab-pop`). 처음 그릴 때는 커지지 않는다(ADR-108 §2)."""
+    page = mobile_context.new_page()
+    page.add_init_script("""window.__pops = [];
+      new MutationObserver((ms) => { for (const m of ms) if (m.target.classList?.contains('tab-pop'))
+        window.__pops.push(m.target.closest('.tab-item')?.dataset.tab); })
+        .observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] });""")
+    page.goto(f"{BASE_URL}/gen/1")
+    wait_app_ready(page)
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='bible'][aria-current='page']", timeout=10_000)
+    page.wait_for_timeout(500)
+    assert page.evaluate("() => window.__pops") == []
+    page.click("#tab-bar .tab-item[data-tab='calendar']")
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='calendar'][aria-current='page']", timeout=10_000)
+    page.wait_for_timeout(600)
+    # 한 번의 이동에 위치를 두 번 정해 두 번 붙을 수 있다(같은 프레임이라 한 번의 움직임으로 보인다). 다른 탭은 커지지 않는다
+    assert set(page.evaluate("() => window.__pops")) == {"calendar"}
+    # 움직임이 끝나면 클래스를 뗀다
+    assert page.locator("#tab-bar .tab-pop").count() == 0

@@ -977,20 +977,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     return btn;
   }
 
-  /** The handles' six dots (the large player's handle, index.html #audio-sheet-move). @returns {SVGSVGElement} */
+  /** The handles' six dots (Phosphor dots-six-vertical, Bold, ADR-108 §2), as the large player's handle (index.html #audio-sheet-move). @returns {SVGSVGElement} */
   function dotsIcon() {
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = /** @type {SVGSVGElement} */ (document.createElementNS(ns, "svg"));
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS(ns, "path");
-    path.setAttribute("d", "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01");
-    path.setAttribute("stroke", "currentColor");
-    path.setAttribute("stroke-width", "2.6");
-    path.setAttribute("stroke-linecap", "round");
-    path.setAttribute("fill", "none");
-    svg.appendChild(path);
-    return svg;
+    return window.appHelpers.icon(window.appHelpers.ICON_PATHS.dotsSixVerticalBold);
   }
 
   /** The one side menu, made the first time; its rows are made at each open (`fillSideMenu`). */
