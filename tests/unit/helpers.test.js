@@ -15,6 +15,7 @@
 //   - clearNode (firstChild loop)
 //   - hangingQuoteClass (leading quote → gutter class, straight + curly)
 //   - quoteRuns (a quote and the character beside it on each side that is not a space stay on one poetry line, ADR-053 §2)
+//   - quoteRunPlan (where those runs fall on a line's pieces of text: text nodes, highlights, whole note anchors, #1221)
 //   - missingQuotes · verseRuns (the quotes an excerpt lost to the verses left out, and the runs of verses that follow
 //     each other in the text, ADR-038 §3 「독서 렌더」)
 //   - holdStart (where the box that holds a responsory ◯ on the line of the letter before it starts, ADR-053 §2)
@@ -373,6 +374,47 @@ test("quoteRuns: a no-break space is a space — the quote before ◯ goes only 
   const h = loadHelpers();
   assert.deepEqual(runTexts(h, "‘하느님’\u00a0"), ["‘하", "님’"]);
   assert.deepEqual(runTexts(h, "‘주님’\u00a0"), ["‘주님’"]);   // 「‘주」 and 「님’」 touch
+});
+
+// ── quoteRunPlan ───────────────────────────────────────────────────────────
+// A line's text comes in pieces: text nodes, a search highlight's text, a note anchor taken whole (null), and breaks
+// ("") where another element stands (helpers.js wrapQuoteRunsInLine, ADR-053 §2, #1221).
+
+/** @returns {number[][]} the plan as arrays of this realm */
+function planOf(h, pieces) {
+  return JSON.parse(JSON.stringify(h.helpers.quoteRunPlan(pieces)));
+}
+
+test("quoteRunPlan: an opening quote after a space goes with the next letter in the same piece (기원송가 안내, #1221)", () => {
+  const h = loadHelpers();
+  const text = "‘우리에게 오시어’는 대림절에, ‘영광송’은 성탄과";
+  // 「‘영광송’은」 has three letters between its quotes, so its two runs do not touch.
+  assert.deepEqual(planOf(h, [text]).map(([, a, , b]) => text.slice(a, b)), ["‘우", "어’는", "‘영", "송’은"]);
+});
+
+test("quoteRunPlan: a run crosses into a search highlight on either side of the quote", () => {
+  const h = loadHelpers();
+  // 「… ‘」 + mark 「영광송」 + 「’은 …」: the opener takes the highlight's first letter, the closer its last.
+  assert.deepEqual(planOf(h, ["대림절에, ‘", "영광송", "’은 성탄"]), [[0, 6, 1, 1], [1, 2, 2, 2]]);
+  // A one-letter highlight between the quotes joins the two runs into one.
+  assert.deepEqual(planOf(h, ["말 ‘", "가", "’라"]), [[0, 2, 2, 2]]);
+});
+
+test("quoteRunPlan: a break stops a run and a note anchor goes in whole", () => {
+  const h = loadHelpers();
+  // The U+2060 after a verse number is a break: the opener at the head of the text goes only with the letter after it.
+  assert.deepEqual(planOf(h, ["", "“주님이 왕이시다.”"]), [[1, 0, 1, 2], [1, 9, 1, 11]]);
+  // An element in between (a button, a chip) is a break too: the quote before it makes no run with it.
+  assert.deepEqual(planOf(h, ["가 ‘", "", "다"]), []);
+  // A word note anchor with no space is one letter, taken whole: offsets 0 and 1.
+  assert.deepEqual(planOf(h, ["그는 ‘", null, "’라 하였다"]), [[0, 3, 2, 2]]);
+  assert.deepEqual(planOf(h, [null, "’라"]), [[0, 0, 1, 2]]);
+});
+
+test("quoteRunPlan: text with no quote makes no run", () => {
+  const h = loadHelpers();
+  assert.deepEqual(planOf(h, ["일반 글", "", "강조"]), []);
+  assert.deepEqual(planOf(h, []), []);
 });
 
 // ── missingQuotes ──────────────────────────────────────────────────────────
