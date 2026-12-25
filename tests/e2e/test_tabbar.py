@@ -900,22 +900,93 @@ def test_tab_press_and_fill_change_move_unless_motion_is_reduced(browser):
         ctx.close()
 
 
+# 탭 바의 원과 아이콘에 돌고 있는 Web Animations(CSS의 전환과 키프레임은 빼고)를 그 요소의 탭 이름과 함께 기록한다
+_RECORD_MOVES = """window.__moves = [];
+  const orig = Element.prototype.animate;
+  Element.prototype.animate = function (...args) {
+    window.__moves.push(this.classList.contains('tab-indicator') ? 'indicator' : this.closest('.tab-item')?.dataset.tab ?? '?');
+    return orig.apply(this, args);
+  };"""
+
+# 원의 지금 자리와 크기, 탭 바의 안쪽, 고른 탭의 원의 쉬는 자리
+_INDICATOR = """() => { const bar = document.querySelector('#tab-bar'); const ind = bar.querySelector('.tab-indicator');
+  const tab = bar.querySelector('.tab-item[aria-current="page"] .tab-icon-wrap');
+  const r = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map((v) => Math.round(v * 10) / 10); };
+  const cs = getComputedStyle(bar);
+  const inner = bar.getBoundingClientRect();
+  return { ind: r(ind), tab: r(tab), inner: [inner.left + parseFloat(cs.borderLeftWidth), inner.top + parseFloat(cs.borderTopWidth),
+    inner.right - parseFloat(cs.borderRightWidth), inner.bottom - parseFloat(cs.borderBottomWidth)],
+    moving: ind.getAnimations().filter((a) => !(a instanceof CSSTransition)).length }; }"""
+
+
 def test_chosen_icon_pops_only_when_the_circle_slides_from_another_tab(mobile_context):
-    """다른 탭으로 옮기면 새로 고른 아이콘만 잠깐 커진다(`.tab-pop`). 처음 그릴 때는 커지지 않는다(ADR-108 §2)."""
+    """다른 탭으로 옮기면 원이 출렁이며 옮겨 가고 새로 고른 아이콘만 튀어 오른다. 처음 그릴 때는 움직이지 않는다(ADR-108 §2, 이슈 #1206)."""
     page = mobile_context.new_page()
-    page.add_init_script("""window.__pops = [];
-      new MutationObserver((ms) => { for (const m of ms) if (m.target.classList?.contains('tab-pop'))
-        window.__pops.push(m.target.closest('.tab-item')?.dataset.tab); })
-        .observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] });""")
+    page.add_init_script(_RECORD_MOVES)
     page.goto(f"{BASE_URL}/gen/1")
     wait_app_ready(page)
     page.wait_for_selector("#tab-bar .tab-item[data-tab='bible'][aria-current='page']", timeout=10_000)
     page.wait_for_timeout(500)
-    assert page.evaluate("() => window.__pops") == []
+    assert page.evaluate("() => window.__moves") == []
     page.click("#tab-bar .tab-item[data-tab='calendar']")
     page.wait_for_selector("#tab-bar .tab-item[data-tab='calendar'][aria-current='page']", timeout=10_000)
-    page.wait_for_timeout(600)
-    # 한 번의 이동에 위치를 두 번 정해 두 번 붙을 수 있다(같은 프레임이라 한 번의 움직임으로 보인다). 다른 탭은 커지지 않는다
-    assert set(page.evaluate("() => window.__pops")) == {"calendar"}
-    # 움직임이 끝나면 클래스를 뗀다
-    assert page.locator("#tab-bar .tab-pop").count() == 0
+    page.wait_for_timeout(900)
+    # 한 번의 이동에 위치를 두 번 정할 수 있다(같은 프레임이라 한 번의 움직임으로 보인다). 다른 탭은 움직이지 않는다
+    assert set(page.evaluate("() => window.__moves")) == {"indicator", "calendar"}
+    # 움직임이 끝나면 원은 고른 탭의 원 자리에 있다
+    st = page.evaluate(_INDICATOR)
+    assert st["moving"] == 0 and all(abs(a - b) <= 0.6 for a, b in zip(st["ind"], st["tab"])), st
+
+
+def test_liquid_move_stays_inside_the_bar_and_ends_on_the_tab(mobile_context):
+    """원은 가는 쪽으로 늘어났다 목적지를 지나쳐 출렁이고 멈추지만, 끝 탭에서도 탭 바의 안쪽을 넘지 않는다. 빠르게 이어 누르면 마지막 탭에서
+    멈춘다(이슈 #1206)."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE_URL}/")
+    wait_app_ready(page)
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='home'][aria-current='page']", timeout=10_000)
+    page.wait_for_timeout(500)
+    for target in ("calendar", "home"):   # 양 끝 탭
+        page.click(f"#tab-bar .tab-item[data-tab='{target}']")
+        page.wait_for_function("() => document.querySelector('#tab-bar .tab-indicator').getAnimations().some((a) => !(a instanceof CSSTransition))")
+        widths = []
+        for t in range(0, 640, 20):
+            page.evaluate(f"""() => {{ for (const a of document.querySelector('#tab-bar .tab-indicator').getAnimations())
+                if (!(a instanceof CSSTransition)) {{ a.pause(); a.currentTime = {t}; }} }}""")
+            st = page.evaluate(_INDICATOR)
+            ind, inner = st["ind"], st["inner"]
+            assert ind[0] >= inner[0] - 0.5 and ind[2] <= inner[2] + 0.5 and ind[1] >= inner[1] - 0.5 and ind[3] <= inner[3] + 0.5, (target, t, st)
+            widths.append(ind[2] - ind[0])
+        # 가는 동안 가로로 늘어나고 지나칠 때 좁아진다
+        base = st["tab"][2] - st["tab"][0]
+        assert max(widths) > base * 1.15 and min(widths) < base * 0.97, (target, widths)
+        page.evaluate("() => { for (const a of document.querySelector('#tab-bar .tab-indicator').getAnimations()) a.finish(); }")
+        page.wait_for_timeout(300)
+    for target in ("bible", "calendar", "home", "bible"):   # 빠르게 이어 누름
+        page.click(f"#tab-bar .tab-item[data-tab='{target}']")
+        page.wait_for_timeout(120)
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='bible'][aria-current='page']", timeout=10_000)
+    page.wait_for_function("() => document.querySelector('#tab-bar .tab-indicator').getAnimations().every((a) => a instanceof CSSTransition)", timeout=5_000)
+    st = page.evaluate(_INDICATOR)
+    assert all(abs(a - b) <= 0.6 for a, b in zip(st["ind"], st["tab"])), st
+
+
+def test_no_liquid_move_when_motion_is_reduced(browser):
+    """움직임 줄이기에서는 원과 아이콘이 움직이지 않고 원은 바로 고른 탭에 선다(이슈 #1206)."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True,
+                              reduced_motion="reduce")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_RECORD_MOVES)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE_URL}/")
+        wait_app_ready(page)
+        page.wait_for_selector("#tab-bar .tab-item[data-tab='home'][aria-current='page']", timeout=10_000)
+        page.click("#tab-bar .tab-item[data-tab='calendar']")
+        page.wait_for_selector("#tab-bar .tab-item[data-tab='calendar'][aria-current='page']", timeout=10_000)
+        page.wait_for_timeout(100)
+        assert page.evaluate("() => window.__moves") == []
+        st = page.evaluate(_INDICATOR)
+        assert all(abs(a - b) <= 0.6 for a, b in zip(st["ind"], st["tab"])), st
+    finally:
+        ctx.close()
