@@ -23,10 +23,10 @@ function extractBlock(name, source) {
   return source.slice(startIdx, endIdx + end.length);
 }
 
-const ctx = vm.createContext({ Object, Array, Number, String, Math, Map, Set, Date, JSON, Infinity });
+const ctx = vm.createContext({ Object, Array, Number, String, Math, Map, Set, Date, JSON, Infinity, Promise });
 vm.runInContext(
   `${extractBlock("EXPORT_CALC", SOURCE)}
-   this.fns = { LOG_ENTRY_MAX_SEC, EXPORT_SCALE, roundSpan, periodLabel, durationLabel, exportTexts, exportLayout, exportFileName };`,
+   this.fns = { LOG_ENTRY_MAX_SEC, EXPORT_SCALE, roundSpan, periodLabel, durationLabel, exportTexts, exportLayout, exportFileName, deliverPng };`,
   ctx,
   { filename: "art-export.js" },
 );
@@ -166,4 +166,52 @@ test("exportLayout: 칸 하나를 8배로, 빈 글의 줄은 두지 않는다", 
 test("exportFileName: 개인정보 없이 회차 번호만", () => {
   assert.equal(fns.exportFileName(1), "via-media-round-1.png");
   assert.equal(fns.exportFileName(12), "via-media-round-12.png");
+});
+
+// ── deliverPng(설계 §21 「단추와 넘기기」) ──
+
+class FakeFile { constructor(parts, name, opts) { this.parts = parts; this.name = name; this.type = opts.type; } }
+const domError = (name) => Object.assign(new Error(name), { name });
+/** A share sheet that answers with `answer` (undefined: sent) and records what it was given. */
+function env({ touch = true, share = true, canShare = true, answer, retry } = {}) {
+  const log = { shared: [], downloaded: [] };
+  const nav = {
+    canShare: canShare ? (d) => !!(d && d.files && d.files.length) : undefined,
+    share: share ? async (d) => { log.shared.push(d.files.map((f) => [f.name, f.type])); if (answer) throw answer; } : undefined,
+  };
+  return { log, env: { navigator: nav, File: FakeFile, touch, retry, download: (blob, name) => log.downloaded.push(name) } };
+}
+
+test("deliverPng: 터치 기기에서 공유할 수 있으면 공유 창에 PNG 파일 하나를 넘긴다", async () => {
+  const { log, env: e } = env();
+  assert.equal(await fns.deliverPng("png", "via-media-round-1.png", e), "shared");
+  assert.deepEqual(plain(log), { shared: [[["via-media-round-1.png", "image/png"]]], downloaded: [] });
+});
+
+test("deliverPng: 공유 창을 닫으면 cancelled, 내려받지 않는다", async () => {
+  const { log, env: e } = env({ answer: domError("AbortError") });
+  assert.equal(await fns.deliverPng("png", "a.png", e), "cancelled");
+  assert.deepEqual(plain(log.downloaded), []);
+});
+
+test("deliverPng: 누른 뒤 시간이 지나 거절되면 retry일 때 refused, 아니면 내려받는다", async () => {
+  const a = env({ answer: domError("NotAllowedError"), retry: true });
+  assert.equal(await fns.deliverPng("png", "a.png", a.env), "refused");
+  assert.deepEqual(plain(a.log.downloaded), []);
+  const b = env({ answer: domError("NotAllowedError"), retry: false });
+  assert.equal(await fns.deliverPng("png", "a.png", b.env), "downloaded");
+  assert.deepEqual(plain(b.log.downloaded), ["a.png"]);
+  const c = env({ answer: domError("DataError"), retry: true });
+  assert.equal(await fns.deliverPng("png", "a.png", c.env), "downloaded", "그 밖의 거절은 내려받는다");
+});
+
+test("deliverPng: 큰 화면(터치 기기가 아님)이나 공유 창이 없으면 내려받는다", async () => {
+  for (const opts of [{ touch: false }, { share: false }, { canShare: false }]) {
+    const { log, env: e } = env(opts);
+    assert.equal(await fns.deliverPng("png", "a.png", e), "downloaded", JSON.stringify(opts));
+    assert.deepEqual(plain(log), { shared: [], downloaded: ["a.png"] });
+  }
+  const { log, env: e } = env();
+  assert.equal(await fns.deliverPng("png", "a.png", { ...e, File: undefined }), "downloaded", "File이 없는 브라우저");
+  assert.deepEqual(plain(log.shared), []);
 });

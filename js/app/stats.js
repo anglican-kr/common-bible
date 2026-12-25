@@ -49,7 +49,9 @@ const STATUS_TEXT = /** @type {const} */ ({
 });
 const RETRY_TEXT = "다시 시도";
 // 완독 직후의 그림 저장(이슈 #1228, 설계 §21 「단추와 넘기기」). 단추의 글은 PM의 기본값(사용자 확인 대기)
-const SAVE_TEXT = /** @type {const} */ ({ button: "그림 저장", failed: "그림을 만들지 못했습니다.", downloaded: "그림을 내려받았습니다." });
+const SAVE_TEXT = /** @type {const} */ ({
+  button: "그림 저장", failed: "그림을 만들지 못했습니다.", downloaded: "그림을 내려받았습니다.", again: "그림을 준비했습니다. 한 번 더 눌러 주세요.",
+});
 
 /** 세 자리마다 쉼표(「35,482」). 기기의 언어 설정과 상관없이 같다. @param {number} n @returns {string} */
 function groupDigits(n) {
@@ -192,7 +194,8 @@ const FALLBACK = /** @type {const} */ ({ light: { cover: "#e6e2da", read: "#5a55
  *   root: HTMLElement, card: HTMLElement, box: HTMLElement, canvas: HTMLCanvasElement, grid: GridCanvas,
  *   tools: HTMLElement, cellLine: HTMLElement, zoomIn: HTMLButtonElement, zoomOut: HTMLButtonElement, zoomFit: HTMLButtonElement,
  *   status: HTMLElement, statusText: HTMLElement, retry: HTMLButtonElement, caption: HTMLElement, save: HTMLElement,
- *   saveBtn: HTMLButtonElement, saveNote: HTMLElement, exportKey: string, exportJob: Promise<ExportMade | null> | null, saving: boolean,
+ *   saveBtn: HTMLButtonElement, saveNote: HTMLElement, exportKey: string, exportJob: Promise<ExportMade | null> | null, exportReady: boolean,
+ *   saving: boolean,
  *   numbers: HTMLElement,
  *   srList: HTMLElement, alive: boolean, attempt: { synced: boolean }, state: CardState,
  *   layout: GridLayout | null, books: ReadonlyArray<BookEntry>, picture: ArtPicture | null, finishedRound: number,
@@ -287,7 +290,7 @@ function renderStats() {
   /** @type {StatsScreen} */
   const s = {
     root, card, box, canvas, grid: /** @type {GridCanvas} */ (/** @type {unknown} */ (null)), tools, cellLine: cellLineEl, zoomIn, zoomOut, zoomFit,
-    status, statusText, retry, caption, save, saveBtn, saveNote, exportKey: "", exportJob: null, saving: false, numbers, srList,
+    status, statusText, retry, caption, save, saveBtn, saveNote, exportKey: "", exportJob: null, exportReady: false, saving: false, numbers, srList,
     alive: true, attempt: { synced: false }, state: "init", layout: null, books: [], picture: null, finishedRound: 0,
     marker: null, markerTimer: null, readingKey: "", needDecide: false, cleaned: false, teardown: [],
     read: null, selected: -1, announceCell: -1, chapters: new Map(), chapterQueue: [], chapterLoading: new Set(), chapterWanted: new Set(),
@@ -569,6 +572,7 @@ function paint(s) {
     s.saveNote.hidden = true;
     s.exportKey = "";
     s.exportJob = null;
+    s.exportReady = false;
   }
 
   const rows = numberRows({ throughs, done: throughs > 0 ? roundDone(reading, throughs) : null, read: tally.read, total: tally.total });
@@ -586,7 +590,8 @@ function paint(s) {
 /**
  * Start making the finished round's PNG, once per round, record and picture: the share sheet opens only right after the
  * tap, so the PNG is ready before it (설계 §21 「단추와 넘기기」). The picture is the screen's, every cell read; the cells
- * past the picture (a picture shorter than the grid) take the light cover, as the export's paper is light.
+ * past the picture (a picture shorter than the grid) take the light cover, as the export's paper is light. A job still
+ * running is let finish before the next starts, so a run of merges never holds two large canvases at once.
  * @param {StatsScreen} s @param {ReadingRecord} reading @param {number} round the round just finished
  */
 function prepareExport(s, reading, round) {
@@ -600,40 +605,67 @@ function prepareExport(s, reading, round) {
   const legacy = Array.isArray(reading.log) ? reading.log : [];
   const light = /** @type {[number, number, number]} */ (parseHexColor(FALLBACK.light.cover));
   const rgba = paintCells(layout, allCells(layout), { picture: pic, cover: coverColor(pic, "light", light), readColor: light });
-  s.exportJob = storedLogs()
+  const books = s.books;
+  const before = s.exportJob ?? Promise.resolve(null);
+  /** @type {Promise<ExportMade | null>} */
+  const job = before
+    .then(() => storedLogs())
     .then((logs) => makeRoundPng({
-      round, done, prevDone, logs: [...logs, ...legacy], books: s.books, rgba, cols: layout.cols, rows: layout.rows,
+      round, done, prevDone, logs: [...logs, ...legacy], books, rgba, cols: layout.cols, rows: layout.rows,
       title: pic.title, artist: pic.artist, year: pic.year,
     }))
     .catch(() => null);
+  s.exportJob = job;
+  s.exportReady = false;
+  void job.then(() => { if (s.exportJob === job) s.exportReady = true; });
+}
+
+/** A phone or tablet (a coarse pointer): the share sheet there can save the picture (art-export.js `deliverPng`). */
+function touchDevice() {
+  return typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 }
 
 /**
- * 「그림 저장」: the PNG made ahead goes to the share sheet, or is downloaded where there is none (art-export.js
+ * 「그림 저장」: the PNG made ahead goes to the share sheet on a phone or tablet, or is downloaded (art-export.js
  * `deliverPng`). A share sheet closed says nothing; a download is told to a screen reader; a PNG that could not be made
- * says so under the button and is made again at the next tap.
+ * says so under the button and is made again at the next tap. Tapped before the PNG was ready, the wait may outlast the
+ * tap's activation and the share sheet be refused: then nothing is downloaded (on iOS the picture would go to Files
+ * rather than Photos) and the line under the button asks for one more tap, which opens it at once.
  * @param {StatsScreen} s
  */
 async function onSave(s) {
   if (s.saving || !isLive(s) || s.state !== "finished") return;
   if (!s.exportJob) prepareExport(s, store()?.loadReading() ?? {}, s.finishedRound);
-  const job = s.exportJob;
-  if (!job) return;
+  if (!s.exportJob) return;
+  const ready = s.exportReady;
   s.saving = true;
   s.saveBtn.setAttribute("aria-busy", "true");
   s.saveNote.hidden = true;
   try {
-    const made = await job;
+    // A merge meanwhile starts a newer job: wait for the latest one.
+    /** @type {Promise<ExportMade | null> | null} */
+    let job = null;
+    /** @type {ExportMade | null} */
+    let made = null;
+    while (s.exportJob && job !== s.exportJob) {
+      job = s.exportJob;
+      made = await job;
+    }
     if (!isLive(s)) return;
     if (!made) {
-      if (s.exportJob === job) { s.exportJob = null; s.exportKey = ""; }
+      if (s.exportJob === job) { s.exportJob = null; s.exportKey = ""; s.exportReady = false; }
       s.saveNote.textContent = SAVE_TEXT.failed;
       s.saveNote.hidden = false;
       return;
     }
     const outcome = await deliverPng(made.blob, made.name,
-      { navigator, File: typeof File === "function" ? File : undefined, download: downloadBlob });
-    if (outcome === "downloaded" && isLive(s)) window.announce(SAVE_TEXT.downloaded);
+      { navigator, File: typeof File === "function" ? File : undefined, touch: touchDevice(), retry: !ready, download: downloadBlob });
+    if (!isLive(s)) return;
+    if (outcome === "downloaded") window.announce(SAVE_TEXT.downloaded);
+    else if (outcome === "refused") {
+      s.saveNote.textContent = SAVE_TEXT.again;
+      s.saveNote.hidden = false;
+    }
   } finally {
     s.saving = false;
     s.saveBtn.removeAttribute("aria-busy");

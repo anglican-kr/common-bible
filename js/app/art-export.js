@@ -7,7 +7,8 @@
 // (`navigator.share`), 아니면 내려받기다.
 // 이 모듈은 회차 번호를 받아 그 회차의 그림을 만든다. 지금은 통계 화면의 완독 직후 단추(stats.js)만 부르지만, 지난 회차의 그림 모음(#1229,
 // 3.1)도 같은 함수로 만든다.
-// 순수 블록(`EXPORT_CALC`)은 독서 기간과 읽은 시간을 세는 규칙, 글, 크기, 파일 이름을 계산한다. 저장소, DOM, 시계를 읽지 않는다.
+// 순수 블록(`EXPORT_CALC`)은 독서 기간과 읽은 시간을 세는 규칙, 글, 크기, 파일 이름을 계산하고, 만든 PNG를 넘길 곳을 정한다(`deliverPng`,
+// 공유 창과 내려받기는 인자로 받는다). 저장소, DOM, 시계를 읽지 않는다.
 // Leaf module: no imports. The caller (stats.js) hands in the reading record's round times, the read log, the books, the
 // grid's RGBA bitmap (reading-grid.js `paintCells` with every cell read) and the picture's title, artist and year.
 
@@ -45,6 +46,8 @@ function isSpanTime(x) { return typeof x === "number" && Number.isSafeInteger(x)
  * - 2회차부터 앞 회차를 마친 시각이 없으면(이 기능 전에 마친 회차, 옛 버전 기기가 마치고 아직 적지 않은 회차) 시작을 알 수 없다.
  * - 1회차는 시작의 경계가 없다. 그 회차를 마칠 때까지 통독에 드는 모든 장(전례 구분을 뺀 책)에 건이 하나라도 있어야 읽은 기록이 그 회차를
  *   다 담았다고 본다. 한 장이라도 건이 없으면 그 장은 읽은 기록이 생기기 전(2026-12-05 무렵)에 읽은 것이라 시작도 시간도 알 수 없다.
+ *   모든 장에 건이 있어도 그 회차가 읽은 기록이 생긴 뒤에 시작했다는 보장은 아니다(기록 전에 읽은 장을 기록 뒤에 다시 읽었으면 그 앞의
+ *   읽기는 빠진다). 어림으로 받아들인다.
  * - 같은 건이 둘(DB와 옛 필드)이면 한 번만 센다. 형식이 틀린 건은 건너뛴다.
  * - 시간은 건마다 `LOG_ENTRY_MAX_SEC`까지 더한다. 합이 0이면 알 수 없다.
  * @param {{ round: number, done: number | null, prevDone: number | null, logs: Iterable<unknown>, books: ReadonlyArray<BookEntry> }} a
@@ -184,6 +187,43 @@ function exportFileName(round) {
   return `via-media-round-${round}.png`;
 }
 
+/**
+ * 만든 PNG를 넘긴다(설계 §21 「단추와 넘기기」). 터치 기기(`env.touch`, 휴대폰과 태블릿)이고 파일을 공유할 수 있으면 공유 창을 열고, 아니면
+ * 내려받는다. 큰 화면의 공유 창(Windows 등)에는 파일로 저장하는 항목이 없어 「그림 저장」을 눌러도 파일을 얻지 못하기 때문이다(Claude 판단,
+ * PR 전 리뷰 2026-12-25). 공유 창은 누른 직후에만 열 수 있으므로 PNG는 미리 만들어 두고 누른 자리에서 부른다(diagnostics.js `sendReport`와
+ * 같다).
+ * - "shared": 공유 창에서 보낼 곳을 골랐다
+ * - "cancelled": 공유 창을 닫았다. 오류로 알리지 않는다
+ * - "refused": 공유 창이 거절되었고(`NotAllowedError`, 누른 뒤 시간이 지났다) `env.retry`가 참이라 내려받지 않았다. 다시 누르면 열린다
+ * - "downloaded": 내려받기를 시작했다. 공유 창이 없거나, 그 밖의 이유로 거절되었을 때도
+ * @param {Blob} blob @param {string} name 파일 이름
+ * @param {{ navigator: Pick<Navigator, "share" | "canShare">, File?: typeof File, touch: boolean, retry?: boolean,
+ *   download: (blob: Blob, name: string) => void }} env
+ * @returns {Promise<"shared" | "cancelled" | "refused" | "downloaded">}
+ */
+async function deliverPng(blob, name, env) {
+  const nav = env.navigator;
+  /** @type {ShareData | null} */
+  let data = null;
+  try {
+    if (env.touch && env.File) data = { files: [new env.File([blob], name, { type: "image/png" })] };
+  } catch { /* no File constructor: download */ }
+  if (data && typeof nav.share === "function" && typeof nav.canShare === "function" && nav.canShare(data)) {
+    try {
+      await nav.share(data);
+      return "shared";
+    } catch (e) {
+      // A DOMException; not every engine makes it an Error, so read the name only.
+      const why = /** @type {{ name?: unknown } | null} */ (e)?.name;
+      if (why === "AbortError") return "cancelled";
+      if (why === "NotAllowedError" && env.retry) return "refused";
+      // Refused for another reason, or failed: download instead.
+    }
+  }
+  env.download(blob, name);
+  return "downloaded";
+}
+
 // ── END EXPORT_CALC ──
 
 // ── 그리기(설계 §21 「그림」) ──
@@ -260,6 +300,9 @@ async function drawExport({ rgba, cols, rows, texts, fonts = appFonts(), scale =
   }
   for (const line of L.lines) {
     ctx.font = fontOf(line.key, line.size);
+    // 그림의 폭보다 긴 글은 가로로 눌리지 않게 글자를 줄여 맞춘다(제목 92px는 한글 13자 남짓)
+    const wide = ctx.measureText(texts[line.key]).width;
+    if (wide > L.picWidth) ctx.font = fontOf(line.key, Math.max(1, Math.floor((line.size * L.picWidth) / wide)));
     ctx.fillStyle = line.key === "title" || line.key === "round" ? colors.text : colors.muted;
     ctx.fillText(texts[line.key], x, line.y, L.picWidth);
   }
@@ -271,36 +314,6 @@ function canvasPng(canvas) {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("toBlob"))), "image/png");
   });
-}
-
-/**
- * 만든 PNG를 넘긴다. 파일을 공유할 수 있으면 공유 창을 열고, 아니면 내려받는다. 공유 창은 누른 직후에만 열 수 있으므로 PNG는 미리 만들어
- * 두고 누른 자리에서 부른다(diagnostics.js `sendReport`와 같다). 공유 창이 거절되면(누른 뒤 시간이 지났다) 내려받는다.
- * - "shared": 공유 창에서 보낼 곳을 골랐다
- * - "cancelled": 공유 창을 닫았다. 오류로 알리지 않는다
- * - "downloaded": 내려받기를 시작했다
- * @param {Blob} blob @param {string} name 파일 이름
- * @param {{ navigator: Pick<Navigator, "share" | "canShare">, File?: typeof File, download: (blob: Blob, name: string) => void }} env
- * @returns {Promise<"shared" | "cancelled" | "downloaded">}
- */
-async function deliverPng(blob, name, env) {
-  const nav = env.navigator;
-  /** @type {ShareData | null} */
-  let data = null;
-  try {
-    if (env.File) data = { files: [new env.File([blob], name, { type: "image/png" })] };
-  } catch { /* no File constructor: download */ }
-  if (data && typeof nav.share === "function" && typeof nav.canShare === "function" && nav.canShare(data)) {
-    try {
-      await nav.share(data);
-      return "shared";
-    } catch (e) {
-      if (/** @type {{ name?: unknown } | null} */ (e)?.name === "AbortError") return "cancelled";
-      // Refused (the gesture ran out) or failed: download instead.
-    }
-  }
-  env.download(blob, name);
-  return "downloaded";
 }
 
 /** 내려받기 링크를 눌러 파일을 내려받는다(bookmark-menu.js `exportBookmarks`와 같다). @param {Blob} blob @param {string} name */
@@ -328,10 +341,13 @@ async function makeRoundPng(a) {
   if (!span) return null;
   const texts = exportTexts({ span, title: a.title, artist: a.artist, year: a.year });
   const canvas = await drawExport({ rgba: a.rgba, cols: a.cols, rows: a.rows, texts });
-  const blob = await canvasPng(canvas);
-  // Free the large bitmap at once: iOS counts every live canvas against one memory budget.
-  canvas.width = canvas.height = 0;
-  return { blob, name: exportFileName(a.round), texts };
+  try {
+    const blob = await canvasPng(canvas);
+    return { blob, name: exportFileName(a.round), texts };
+  } finally {
+    // Free the large bitmap at once, made or not: iOS counts every live canvas against one memory budget.
+    canvas.width = canvas.height = 0;
+  }
 }
 
 export {

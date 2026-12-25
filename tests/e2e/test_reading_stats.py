@@ -1174,10 +1174,11 @@ Object.defineProperty(navigator, 'share', { configurable: true, value: async (d)
   if (window.__shared.length === 1) throw new DOMException('closed', 'AbortError');
 } });
 """
-# 공유 창이 없는 브라우저(데스크톱 Chromium 등)
-NO_SHARE = """
-Object.defineProperty(navigator, 'canShare', { configurable: true, value: undefined });
-Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+# 그림에 그린 글을 적는다(독서 기간과 읽은 시간의 글을 본다)
+TEXT_SPY = """
+window.__texts = [];
+const fill = CanvasRenderingContext2D.prototype.fillText;
+CanvasRenderingContext2D.prototype.fillText = function (t, ...rest) { window.__texts.push(String(t)); return fill.call(this, t, ...rest); };
 """
 SAVE_BTN = ".stats-save-btn"
 FINISHED_LINE = "첫 번째 완독 그림입니다. 다음 회차를 읽기 시작하면 새 그림이 나옵니다."
@@ -1230,11 +1231,12 @@ def test_just_finished_save_opens_the_share_sheet_with_the_png(browser):
         ctx.close()
 
 
-def test_without_a_share_sheet_the_png_is_downloaded(browser):
-    """공유 창이 없으면 내려받는다. 읽은 기록이 없으면(읽은 기록이 생기기 전에 읽은 회차) 기간은 마친 날만이고 읽은 시간의 줄이 없어 그림이
-    그만큼 낮다. 스크린 리더에 내려받았다고 알린다."""
+def test_a_large_screen_downloads_the_png_without_the_share_sheet(browser):
+    """큰 화면(터치 기기가 아님)은 공유 창이 있어도 열지 않고 내려받는다. 큰 화면의 공유 창에는 파일로 저장하는 항목이 없다. 읽은 기록이
+    없으면(읽은 기록이 생기기 전에 읽은 회차) 기간은 마친 날만이고 읽은 시간의 줄이 없어 그림이 그만큼 낮다. 스크린 리더에 내려받았다고
+    알린다."""
     done = int(time.time()) - 3600
-    ctx, _ = _context(browser, reading=_finished_reading(done, logs=False), extra=NO_SHARE, phone=False)
+    ctx, _ = _context(browser, reading=_finished_reading(done, logs=False), extra=SHARE_STUB, phone=False)
     try:
         page = ctx.new_page()
         _open_home(page, phone=False)
@@ -1247,6 +1249,50 @@ def test_without_a_share_sheet_the_png_is_downloaded(browser):
         data = pathlib.Path(d.path()).read_bytes()
         assert _png_size(data) == (1448, 2452)
         page.wait_for_function("() => (document.getElementById('a11y-announce')?.textContent || '').includes('그림을 내려받았습니다.')")
+        assert page.evaluate("() => window.__shared.length") == 0
+    finally:
+        ctx.close()
+
+
+def _local_date(sec):
+    t = time.localtime(sec)
+    return f"{t.tm_year}.{t.tm_mon}.{t.tm_mday}"
+
+
+def test_the_second_round_counts_the_db_and_old_field_entries_between_the_two_finishes(browser):
+    """2회차의 독서 기간과 읽은 시간은 1회차를 마친 때보다 늦고 2회차를 마친 때 이하에 센 건으로 센다. 사용자 자료 DB의 건(다른 기기의 건이
+    동기화로 들어오는 곳)과 옛 필드의 건을 함께 읽고, 두 곳의 같은 건은 한 번, 한 건의 시간은 한 시간까지다. 그림에 그린 글로 본다."""
+    d2 = int(time.time()) - 3600
+    d1 = d2 - 100 * 86400
+    start = d1 + 86400
+    counts = _all_read()
+    for b in counts["dev"]:
+        counts["dev"][b] = [2] * len(counts["dev"][b])
+    same = [start, "gen", 1, 1800]
+    reading = {"counts": counts, "cheered": 2, "log": [[d1 - 10, "gen", 1, 900], same],
+               "rounds": {"1": {"p": FIRST, "t": 100, "done": d1}, "2": {"p": SECOND, "t": d1 + 5, "done": d2}}}
+    db = [same, [d1 + 50 * 86400, "exod", 1, 5 * 3600], [d2, "rev", 22, 1800]]
+    ctx, _ = _context(browser, reading=reading, extra=SHARE_STUB + TEXT_SPY)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        page.evaluate("""(entries) => new Promise((resolve, reject) => {
+            const r = indexedDB.open('bible-user-data', 1);
+            r.onupgradeneeded = () => { for (const n of ['reading-log', 'meta', 'uploaded']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); };
+            r.onsuccess = () => { const tx = r.result.transaction('reading-log', 'readwrite');
+              for (const e of entries) tx.objectStore('reading-log').put(e, JSON.stringify(e));
+              tx.oncomplete = () => { r.result.close(); resolve(); }; tx.onerror = () => reject(tx.error); };
+            r.onerror = () => reject(r.error); })""", db)
+        _enter_stats(page)
+        _wait_status(page, "2번째 완독 그림입니다. 다음 회차를 읽기 시작하면 새 그림이 나옵니다.")
+        page.locator(SAVE_BTN).click()
+        page.wait_for_function("() => window.__shared.length === 1", timeout=15_000)
+        days = (time.mktime(time.localtime(d2)[:3] + (12, 0, 0, 0, 0, -1)) - time.mktime(time.localtime(start)[:3] + (12, 0, 0, 0, 0, -1)))
+        days = round(days / 86400) + 1
+        texts = page.evaluate("() => window.__texts")
+        assert "2번째 완독" in texts and "시험 그림 격자" in texts and "시험 작가, 2026년" in texts
+        assert f"{_local_date(start)} – {_local_date(d2)} · {days}일" in texts
+        assert "읽은 시간 약 2시간" in texts, texts   # 1800 + 3600(5시간을 한 시간까지) + 1800. 같은 건을 두 번 세면 약 3시간
     finally:
         ctx.close()
 
