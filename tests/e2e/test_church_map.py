@@ -241,7 +241,6 @@ def test_location_is_not_passed_to_the_map_by_default(phone):
     _wait_state(page, "ready")
     frame, f = _map_frame(page)
     page.evaluate("window.__map.showNearby({ position: { lat: 37.51, lng: 127.01 }, nearestIds: ['aaaaaa', 'cccccc'] })")
-    page.wait_for_function("() => true")
     f.wait_for_function("() => window.__fake.moves.some((m) => m[0] === 'fit')")
     moves = f.evaluate("window.__fake.moves")
     # 가까운 교회 둘이 보이게 옮길 뿐, 내 위치의 좌표는 지도 문서에 오지 않는다.

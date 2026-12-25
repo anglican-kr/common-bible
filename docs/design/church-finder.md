@@ -231,10 +231,12 @@ Maps 서비스 이용약관(2025-03-20부터 적용)을 직접 읽었다(확인 
 2. 네이버 클라우드 플랫폼에 가입한다. 개인 회원으로 할지 사업자 회원(교구)으로 할지 정한다.
 3. 결제 수단을 등록한다.
 4. 콘솔의 Services > Application Services > **Maps**에서 이용을 신청하고 약관에 동의한다. 「무료이용량 미제공」 표시가 뜨면 멈추고 1을 다시 본다.
-5. Application을 둘 등록한다(운영, 개발). API는 **Dynamic Map만** 고른다.
-6. 「Web 서비스 URL」을 넣는다. 운영에는 `https://bible.anglican.kr`, 개발에는 `https://dev.anglican.kr`과 `http://localhost`다. 호스트마다 넣을 수 없으면 알려 주신다(§4.11).
+5. Application을 하나 등록한다. API는 **Dynamic Map만** 고른다.
+6. 「Web 서비스 URL」을 넣는다. `https://bible.anglican.kr`, `https://dev.anglican.kr`, `https://viamedia.anglican.kr` 셋이다(사용자 2026-12-26). `http://localhost`는 넣지 않는다. 로컬에서는 가짜 지도로 시험한다.
 7. 「한도 및 알림 설정」에서 하루와 한 달의 한도를 무료 이용량 아래로 정하고, 한도를 넘겨 쓰는 것은 허용하지 않는다. 알림을 받을 사람을 정한다.
-8. 두 Application의 Client ID를 알려 주신다. Client Secret은 어디에도 적지 않는다.
+8. Client ID는 데이터 저장소의 파일에 둔다(§4.9). Client Secret은 어디에도 적지 않는다. 새어 나갔다고 생각되면 콘솔에서 다시 발급한다.
+
+1-4와 5의 Application, 6의 세 주소는 2026-12-26까지 마쳤다. 처음 안(운영과 개발의 Application을 나누고 `localhost`를 넣는다)은 쓰지 않았다.
 
 ### 4.11 실제 키로 확인할 것
 

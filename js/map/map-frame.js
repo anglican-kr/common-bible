@@ -182,7 +182,7 @@
   function start(init) {
     if (started) return;
     started = true;
-      // NAVER calls this when the Client ID is refused for this site, or the quota is used up (설계 §4.11의 8). It comes
+    // NAVER calls this when the Client ID is refused for this site, or the quota is used up (설계 §4.11의 8). It comes
     // after the map was created, since the map's creation sends the auth request.
     /** @type {any} */ (window).navermap_authFailure = () => fail("auth");
     const script = document.createElement("script");

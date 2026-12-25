@@ -97,7 +97,7 @@ export function isFrameReady(event, app) {
 /** The map document. Under js/ so the app build carries it with the folder (the server's deploy list is shared with dev's 2.4.x builds, which have no such file). No query or fragment: NAVER's auth request sends this address. */
 export const MAP_DOCUMENT = "/js/map/map.html";
 
-/** How long the map may take to draw before the slot says it could not load it (design §4.6). A map that draws later still replaces the notice. */
+/** How long the map may take to draw before the slot stops the frame and offers 「다시 시도」 (design §4.6). */
 export const LOAD_TIMEOUT_MS = 8000;
 
 // 네이버 Maps의 Client ID를 두는 데이터 파일(ADR-111 §4, 사용자 지시 2026-12-26: 공개 저장소의 코드와 기록에 넣지 않는다). 비공개인 데이터
@@ -212,7 +212,7 @@ export function mapPoints(churches) {
  * @returns {ChurchMapController}
  */
 export function mountChurchMap(slot, options) {
-  const points = mapPoints(options.churches);
+  const points = mapPoints(options.churches ?? []);
   const pointIds = new Set(points.map((p) => p.id));
   const share = options.shareUserLocation ?? SHARE_USER_LOCATION_WITH_MAP;
   const timeoutMs = options.timeoutMs ?? LOAD_TIMEOUT_MS;

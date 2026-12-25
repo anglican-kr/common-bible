@@ -125,13 +125,14 @@ test("일반 스크립트로 부르는 js/ 파일에는 import도 export도 없�
 });
 
 // 아직 어느 화면도 부르지 않는 모듈. 가까운 성당 찾기의 지도를 넣는 모듈은 지도 PR이 먼저 머지될 수 있게 따로 만들고, 찾기 화면을
-// 만드는 목록 PR이 머지된 뒤 그 화면이 import한다(#960). 불리게 되면 아래 검사가 이 목록에서 빼라고 알린다.
+// 만드는 목록 PR이 머지된 뒤 그 화면이 import한다(#960). 불리게 되면 아래 검사가 이 목록에서 빼라고 알린다. 그때 sw.js의 SHELL_FILES에도
+// 더한다(오프라인에서 찾기 화면이 그 모듈을 부른다).
 const NOT_YET_LOADED = new Set(["/js/app/church-map.js"]);
 
 test("아직 부르지 않는 모듈의 목록에는 정말 부르지 않는 파일만 있다", () => {
   for (const p of NOT_YET_LOADED) {
     assert.ok(JS_FILES.includes(p), `${p}가 없다. NOT_YET_LOADED에서 뺀다`);
-    assert.ok(!MODULES.has(p) && !CLASSIC.has(p), `${p}를 이제 부른다. NOT_YET_LOADED에서 뺀다`);
+    assert.ok(!MODULES.has(p) && !CLASSIC.has(p), `${p}를 이제 부른다. NOT_YET_LOADED에서 빼고 sw.js의 SHELL_FILES에 더한다`);
     assert.ok(hasModuleSyntax(readSite(p)), `${p}는 모듈로 부를 파일인데 import도 export도 없다`);
   }
 });
