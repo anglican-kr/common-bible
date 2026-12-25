@@ -1,4 +1,5 @@
 ---
+pr: 1208
 date: 2026-12-25
 branch: feat/1206-tab-motion-phases
 title: "feat: 고른 탭의 원이 먼저 옮겨 간 뒤 아이콘과 함께 출렁인다"
