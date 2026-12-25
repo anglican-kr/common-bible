@@ -1024,3 +1024,27 @@ def test_on_a_small_phone_the_cell_line_drops_whole_below_the_buttons_and_clears
         assert max(clear["zoom"], clear["line"], clear["numbers"]) <= clear["bar"], clear
     finally:
         ctx.close()
+
+
+def test_the_screen_uses_the_ui_font_as_the_settings_screen_does(browser):
+    """통계 화면의 글(묶음 이름, 그림 아래 한 줄, 「다시 시도」, 완독한 그림의 제목과 작가, 숫자 줄)은 본문 글꼴이 아니라 UI 글꼴이다.
+    제목 표시줄과 같은 글꼴이다(설정 화면이 `.settings-view`에서 받는 방식과 같게 `.stats-view`에서 받는다)."""
+    done = int(time.time()) - 3600
+    reading = {"counts": _all_read(), "cheered": 1, "rounds": {"1": {"p": FIRST, "t": 100, "done": done}}}
+    ctx, _ = _context(browser, reading=reading)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        _enter_stats(page)
+        _wait_status(page, "첫 번째 완독 그림입니다. 다음 회차를 읽기 시작하면 새 그림이 나옵니다.")
+        fonts = page.evaluate("""() => {
+            const f = (sel) => { const e = document.querySelector(sel); return e ? getComputedStyle(e).fontFamily : null; };
+            return { title: f('#page-title'), body: getComputedStyle(document.body).fontFamily,
+                     heading: f('.stats-heading'), status: f('.stats-status-text'), retry: f('.stats-retry'),
+                     caption: f('.stats-caption-title'), by: f('.stats-caption-by'),
+                     label: f('.stats-number-label'), value: f('.stats-number-value') }; }""")
+        assert fonts["title"] != fonts["body"], fonts
+        for key in ("heading", "status", "retry", "caption", "by", "label", "value"):
+            assert fonts[key] == fonts["title"], (key, fonts)
+    finally:
+        ctx.close()

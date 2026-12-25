@@ -969,6 +969,9 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 }
 
 .stats-view {
+  /* 본문 글꼴(body의 --font-body)을 물려받지 않고 UI 글꼴을 쓴다. 설정 화면(.settings-view)과 같은 자리에서 정해 묶음 이름, 그림 아래 한 줄,
+     「다시 시도」(font: inherit), 그림의 제목, 숫자 줄이 모두 물려받는다(DESIGN.md §6) */
+  font-family: var(--font-ui);
   padding-bottom: var(--space-6);
 }
 .stats-view:focus { outline: none; }
