@@ -1,4 +1,5 @@
 ---
+pr: 1200
 date: 2026-12-25
 branch: feat/999-phosphor-icons
 title: "feat: 앱의 아이콘을 Phosphor로 바꾼다"
