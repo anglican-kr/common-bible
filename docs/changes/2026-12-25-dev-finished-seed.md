@@ -1,4 +1,5 @@
 ---
+pr: 1239
 date: 2026-12-25
 branch: feat/1236-dev-finished-seed
 title: "feat: dev 주소에서 완독 직후 시험 기록을 심고 되돌리기 (anglican-kr/common-bible#1236)"
