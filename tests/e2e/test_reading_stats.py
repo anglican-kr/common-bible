@@ -1296,3 +1296,37 @@ def test_the_second_round_counts_the_db_and_old_field_entries_between_the_two_fi
     finally:
         ctx.close()
 
+
+def test_a_tap_before_the_png_is_ready_asks_for_one_more_tap_instead_of_downloading(browser):
+    """그림을 다 만들기 전에 눌러 기다리는 사이 공유 창이 거절되면(누른 직후가 지났다, NotAllowedError) 내려받지 않고 한 번 더 누르게 한다.
+    iOS에서 내려받으면 그림이 사진 앱이 아니라 파일 앱으로 간다. 다시 누르면 만든 그림이라 공유 창이 열린다."""
+    done = int(time.time()) - 3600
+    slow = """
+const toBlob = HTMLCanvasElement.prototype.toBlob;
+HTMLCanvasElement.prototype.toBlob = function (cb, ...rest) { setTimeout(() => toBlob.call(this, cb, ...rest), 1500); };
+window.__calls = 0;
+Object.defineProperty(navigator, 'canShare', { configurable: true, value: (d) => !!(d && d.files) });
+Object.defineProperty(navigator, 'share', { configurable: true, value: async () => {
+  window.__calls++; if (window.__calls === 1) throw new DOMException('gesture expired', 'NotAllowedError'); } });
+"""
+    ctx, _ = _context(browser, reading=_finished_reading(done), extra=slow)
+    try:
+        page = ctx.new_page()
+        downloads = []
+        page.on("download", lambda d: downloads.append(d))
+        _open_home(page)
+        _enter_stats(page)
+        _wait_status(page, FINISHED_LINE)
+        page.locator(SAVE_BTN).click()
+        page.wait_for_function("() => document.querySelector('.stats-save-note')?.textContent === '그림을 준비했습니다. 한 번 더 눌러 주세요.'",
+                               timeout=15_000)
+        assert page.locator(".stats-save-note").is_visible()
+        page.locator(SAVE_BTN).click()
+        page.wait_for_function("() => window.__calls === 2", timeout=15_000)
+        page.wait_for_function("() => !document.querySelector('.stats-save-btn').hasAttribute('aria-busy')")
+        assert page.locator(".stats-save-note").is_hidden()
+        page.wait_for_timeout(300)
+        assert downloads == []
+    finally:
+        ctx.close()
+

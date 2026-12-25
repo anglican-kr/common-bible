@@ -651,7 +651,8 @@ async function onSave(s) {
       job = s.exportJob;
       made = await job;
     }
-    if (!isLive(s)) return;
+    // The finished state may have ended meanwhile (a merge brought a read of the next round): nothing to hand over.
+    if (!isLive(s) || s.state !== "finished" || !s.exportJob) return;
     if (!made) {
       if (s.exportJob === job) { s.exportJob = null; s.exportKey = ""; s.exportReady = false; }
       s.saveNote.textContent = SAVE_TEXT.failed;
