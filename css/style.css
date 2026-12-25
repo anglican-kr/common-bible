@@ -6318,12 +6318,12 @@ html.home-view #app-header { background: var(--home-top); }
   color: var(--text-secondary);
 }
 /* A started book's reading line (ADR-099 §5, 사용자 결정 2026-12-24: 이어진 선, 수묵의 농담). The row keeps its 1px line;
-   the ink (views.js bookGaugeImage: dark over the chapters read, fading at both ends) sits on it, its bottom on the line's
+   the ink (views.js bookGaugeImage: dark over the chapters read, fading across both ends) sits on it, its bottom on the line's
    bottom and its top --book-gauge-rise above. The vertical mask keeps the bottom 1px solid (a clean bottom edge, like
    the line's) and fades the rise to nothing, so the top edge is soft. One element and one background per book.
-   A run that reaches the row's end has no room to fade (chapter 1, or the last chapter), so its end was cut square: the
-   top corners are rounded with an ellipse --book-gauge-end-round wide and the rise high (사용자 결정 2026-12-24, 이슈 #1177),
-   so only the rise eases down to the end and the bottom 1px stays square with the line. Inner run ends already fade. */
+   A run that reaches the row's end does not fade there (chapter 1, or the last chapter), so its end would be cut square:
+   the top corners are rounded with an ellipse --book-gauge-end-round wide and the rise high (사용자 결정 2026-12-24, 이슈
+   #1177), so only the rise eases down to the end and the bottom 1px stays square with the line. Inner run ends fade. */
 .book-row.has-progress {
   position: relative;
   isolation: isolate;
@@ -6331,7 +6331,7 @@ html.home-view #app-header { background: var(--home-top); }
 .book-row-gauge {
   --book-gauge-read: var(--text);
   --book-gauge-rise: 2px;
-  --book-gauge-end-round: 4%;   /* of the row, half the inner fade (BOOK_GAUGE_FADE) */
+  --book-gauge-end-round: 1.5%;   /* of the row, half the fade at an inner run end (BOOK_GAUGE_FADE, 이슈 #1195) */
   position: absolute;
   inset-inline: 0;
   bottom: -1px;
