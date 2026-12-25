@@ -1303,7 +1303,7 @@ def test_a_tap_before_the_png_is_ready_asks_for_one_more_tap_instead_of_download
     done = int(time.time()) - 3600
     slow = """
 const toBlob = HTMLCanvasElement.prototype.toBlob;
-HTMLCanvasElement.prototype.toBlob = function (cb, ...rest) { setTimeout(() => toBlob.call(this, cb, ...rest), 1500); };
+HTMLCanvasElement.prototype.toBlob = function (cb, ...rest) { setTimeout(() => toBlob.call(this, cb, ...rest), 5000); };
 window.__calls = 0;
 Object.defineProperty(navigator, 'canShare', { configurable: true, value: (d) => !!(d && d.files) });
 Object.defineProperty(navigator, 'share', { configurable: true, value: async () => {
