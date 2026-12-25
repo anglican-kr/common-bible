@@ -129,9 +129,10 @@
     /** @type {Record<string, unknown>} */
     const options = {
       // 네이버의 로고와 지도 자료의 저작권 표시는 켜 둔다(약관 제7조 10항, 설계 §4.3). 확대 단추는 손가락과 휠로 갈음한다.
+      // 축척은 끈다. 오른쪽 아래는 앱의 둥근 「위치 찾기」 단추 자리다(와이어프레임 2026-12-18).
       logoControl: true,
       mapDataControl: true,
-      scaleControl: true,
+      scaleControl: false,
       zoomControl: false,
       mapTypeControl: false,
     };

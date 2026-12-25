@@ -8793,6 +8793,55 @@ body.cites-shown .note-anchor--variant:focus-visible {
   border: 0;
 }
 .church-map:not([data-state="ready"]) .church-map-frame { visibility: hidden; }
+/* 지도 위의 둥근 「위치 찾기」(오른쪽 아래. 네이버의 로고와 저작권 표시는 왼쪽 아래라 가리지 않는다)와 「이 지도에서 다시 찾기」(위 가운데). 지도가
+   보일 때만 나온다. */
+.church-map-locate,
+.church-map-search-here {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  font-family: inherit;
+  cursor: pointer;
+}
+.church-map-locate {
+  right: var(--space-3);
+  bottom: var(--space-3);
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.church-map-locate svg {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+}
+.church-map-search-here {
+  top: var(--space-3);
+  left: 50%;
+  transform: translateX(-50%);
+  min-height: 40px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: 999px;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.church-map:not([data-state="ready"]) :is(.church-map-locate, .church-map-search-here),
+.church-map-locate[hidden],
+.church-map-search-here[hidden] { display: none; }
+.church-map-locate:active,
+.church-map-search-here:active { background: color-mix(in srgb, var(--text) 8%, var(--bg-card)); }
+@media (hover: hover) {
+  .church-map-locate:hover,
+  .church-map-search-here:hover { background: color-mix(in srgb, var(--text) 8%, var(--bg-card)); }
+}
 
 /* ── Loading ── */
 .loading {

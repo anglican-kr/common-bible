@@ -85,8 +85,8 @@ test("지도 문서의 주소에는 쿼리와 조각이 없고, 프레임은 같
   assert.ok(!FRAME_SANDBOX.includes("allow-top-navigation"));
 });
 
-test("내 위치의 좌표는 기본으로 지도 문서에 넘기지 않는다(PM의 기본값, 사용자 확인 대기)", () => {
-  assert.equal(SHARE_USER_LOCATION_WITH_MAP, false);
+test("동의한 뒤에는 내 위치를 지도 문서에 넘겨 표시한다(와이어프레임의 동의 글, 사용자 지시 2026-12-26)", () => {
+  assert.equal(SHARE_USER_LOCATION_WITH_MAP, true);
 });
 
 test("화면의 글은 표준 따옴표를 쓰고 키보드 낱말이 없으며, 장소는 「성당」이다(사용자 결정 2026-12-26)", () => {

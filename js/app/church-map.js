@@ -129,10 +129,11 @@ function readClientId(url) {
   return pending;
 }
 
-// 내 위치의 좌표를 지도 문서에 넘길지(설계 §5.4, ADR-111 §5). PM의 기본값은 넘기지 않는 것이다(사용자 확인 대기). 넘기지 않으면 지도는
-// 가까운 성당들이 보이게 옮겨 갈 뿐 내 위치의 표시를 그리지 않는다. 어느 쪽이든 지도가 그 둘레의 지도 조각을 받으므로 네이버는 대략의
-// 지역을 안다. 넘기면 좌표는 지도 문서 안에서만 쓰이고, 네이버의 스크립트는 위치 기능을 부르지 않는다(정적 분석).
-export const SHARE_USER_LOCATION_WITH_MAP = false;
+// 내 위치의 좌표를 지도 문서에 넘길지(설계 §5.4, ADR-111 §5). 와이어프레임(2026-12-17, 12-18)의 동의 글이 「지금 위치를 네이버 지도에 표시하고」이므로
+// 동의한 뒤에는 넘겨 지도를 내 위치로 옮기고 표시를 그린다(사용자 지시 2026-12-26: 와이어프레임대로). 동의하기 전에는 찾기 화면이
+// showNearby를 부르지 않는다. 좌표는 지도 문서 안에서만 쓰이고 네이버의 스크립트는 위치 기능을 부르지 않으며, 좌표 자체를 싣는 요청도
+// 없다(3.10.6 정적 분석). 네이버는 지도의 가운데 둘레의 지도 조각 요청으로 대략의 지역을 안다. false로 두면 가까운 성당들이 보이게만 옮긴다.
+export const SHARE_USER_LOCATION_WITH_MAP = true;
 
 /** The sandbox the frame gets: scripts only, plus the new windows NAVER's logo and data notice open when pressed. No allow-same-origin, so the frame's origin is opaque. */
 export const FRAME_SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
@@ -146,7 +147,12 @@ export const TEXT = Object.freeze({
   unavailable: "지금은 지도를 쓸 수 없습니다. 목록에서 성당을 찾을 수 있습니다.",
   retry: "다시 시도",
   frameTitle: "성당 위치 지도",
+  locate: "위치 찾기",
+  searchHere: "이 지도에서 다시 찾기",
 });
+
+// Phosphor 2.1.1 Regular `crosshair` (MIT, ADR-108; the notice is in THIRD-PARTY-NOTICES.md and helpers.js's ICON_PATHS).
+const CROSSHAIR_PATH = "M232,120h-8.34A96.14,96.14,0,0,0,136,32.34V24a8,8,0,0,0-16,0v8.34A96.14,96.14,0,0,0,32.34,120H24a8,8,0,0,0,0,16h8.34A96.14,96.14,0,0,0,120,223.66V232a8,8,0,0,0,16,0v-8.34A96.14,96.14,0,0,0,223.66,136H232a8,8,0,0,0,0-16Zm-96,87.6V200a8,8,0,0,0-16,0v7.6A80.15,80.15,0,0,1,48.4,136H56a8,8,0,0,0,0-16H48.4A80.15,80.15,0,0,1,120,48.4V56a8,8,0,0,0,16,0V48.4A80.15,80.15,0,0,1,207.6,120H200a8,8,0,0,0,0,16h7.6A80.15,80.15,0,0,1,136,207.6ZM128,88a40,40,0,1,0,40,40A40,40,0,0,0,128,88Zm0,64a24,24,0,1,1,24-24A24,24,0,0,1,128,152Z";
 
 // 「지도 보기」를 누른 것은 이 실행 안에서만 기억한다(저장하지 않는다). 설계 §9.4: 같은 실행 안에서는 다시 묻지 않는다.
 let openedThisRun = false;
@@ -192,6 +198,11 @@ export function mapPoints(churches) {
  * @property {number} [timeoutMs] defaults to LOAD_TIMEOUT_MS
  * @property {string} [frameSrc] defaults to MAP_DOCUMENT
  * @property {string} [configSrc] defaults to MAP_CONFIG
+ * @property {boolean} [opened] the device remembers that "지도 보기" was pressed: load at once, without the notice
+ * @property {() => void} [onOpenMap] "지도 보기" was pressed (the finder screen remembers it on the device)
+ * @property {() => void} [onLocate] the round "위치 찾기" button on the map was pressed (the finder asks for consent)
+ * @property {(view: { center: import("../types.js").ChurchMapLatLng, zoom: number }) => void} [onSearchHere]
+ *   "이 지도에서 다시 찾기" was pressed: rank the churches from the map's centre
  */
 
 /**
@@ -253,7 +264,36 @@ export function mountChurchMap(slot, options) {
   retryBtn.textContent = TEXT.retry;
   status.append(statusText, retryBtn);
 
-  root.append(gate, status);
+  // Over the map, in the app's document: the round 「위치 찾기」 (bottom right, clear of NAVER's logo and data notice on the
+  // left) and 「이 지도에서 다시 찾기」 (top centre, after the user moved the map). Wireframe 2026-12-17, 12-18.
+  const locateBtn = document.createElement("button");
+  locateBtn.type = "button";
+  locateBtn.className = "church-map-locate";
+  locateBtn.setAttribute("aria-label", TEXT.locate);
+  locateBtn.hidden = !options.onLocate;
+  const svgNs = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgNs, "svg");
+  svg.setAttribute("viewBox", "0 0 256 256");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(svgNs, "path");
+  path.setAttribute("d", CROSSHAIR_PATH);
+  svg.append(path);
+  locateBtn.append(svg);
+  locateBtn.addEventListener("click", () => options.onLocate?.());
+
+  const searchHereBtn = document.createElement("button");
+  searchHereBtn.type = "button";
+  searchHereBtn.className = "church-map-search-here";
+  searchHereBtn.textContent = TEXT.searchHere;
+  searchHereBtn.hidden = true;
+  /** @type {{ center: import("../types.js").ChurchMapLatLng, zoom: number } | null} */
+  let movedView = null;
+  searchHereBtn.addEventListener("click", () => {
+    searchHereBtn.hidden = true;
+    if (movedView) options.onSearchHere?.(movedView);
+  });
+
+  root.append(gate, status, locateBtn, searchHereBtn);
   slot.replaceChildren(root);
 
   let state = "gate";
@@ -314,7 +354,9 @@ export function mountChurchMap(slot, options) {
     } else if (message.type === TYPES.PICK) {
       if (pointIds.has(message.id)) options.onPick?.(message.id);
     } else if (message.type === TYPES.MOVED) {
-      options.onMove?.({ center: message.center, zoom: message.zoom });
+      movedView = { center: message.center, zoom: message.zoom };
+      if (options.onSearchHere) searchHereBtn.hidden = false;
+      options.onMove?.(movedView);
     }
   }
 
@@ -382,13 +424,16 @@ export function mountChurchMap(slot, options) {
     if (state === "offline") load();
   }
 
-  openBtn.addEventListener("click", load);
+  openBtn.addEventListener("click", () => {
+    options.onOpenMap?.();
+    load();
+  });
   retryBtn.addEventListener("click", load);
   window.addEventListener("message", onWindowMessage);
   window.addEventListener("online", onOnline);
 
   if (refusedThisRun) show("unavailable", TEXT.unavailable);
-  else if (openedThisRun) load();
+  else if (openedThisRun || options.opened) load();
   else show("gate");
 
   return {
@@ -400,6 +445,7 @@ export function mountChurchMap(slot, options) {
       post({ type: TYPES.SELECT, id: selected });
     },
     showNearby({ position, nearestIds }) {
+      searchHereBtn.hidden = true;
       if (share) {
         const at = readLatLng(position);
         if (at) lastView = { type: TYPES.USER_LOCATION, position: at };

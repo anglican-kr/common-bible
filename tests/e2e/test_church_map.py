@@ -113,9 +113,9 @@ FAKE_AUTH_FAILURE = "window.__fakeAuthFails = true;\n" + FAKE_MAPS
 # 스크립트는 왔지만 naver.maps를 내놓지 않았다(네이버 쪽 오류).
 FAKE_BROKEN = "/* no naver.maps */"
 
-MOUNT = """async ({ churches, share, timeoutMs }) => {
+MOUNT = """async ({ churches, share, timeoutMs, opened = false }) => {
   const m = await import('/js/app/church-map.js');
-  window.__picked = []; window.__moved = [];
+  window.__picked = []; window.__moved = []; window.__located = 0; window.__searchHere = []; window.__openedMap = 0;
   let slot = document.getElementById('e2e-map-slot');
   if (!slot) {
     slot = document.createElement('div');
@@ -125,9 +125,12 @@ MOUNT = """async ({ churches, share, timeoutMs }) => {
   }
   window.__map?.destroy();
   window.__map = m.mountChurchMap(slot, {
-    churches, shareUserLocation: share, timeoutMs,
+    churches, shareUserLocation: share ?? undefined, timeoutMs, opened,
     onPick: (id) => window.__picked.push(id),
     onMove: (v) => window.__moved.push(v),
+    onLocate: () => { window.__located++; },
+    onSearchHere: (v) => window.__searchHere.push(v),
+    onOpenMap: () => { window.__openedMap++; },
   });
   return window.__map.state();
 }"""
@@ -156,11 +159,11 @@ def _serve_fake(ctx, body=FAKE_MAPS):
     ctx.route(MAPS_JS, lambda route: route.fulfill(status=200, content_type="text/javascript", body=body))
 
 
-def _open(ctx, *, share=False, timeout_ms=8000):
+def _open(ctx, *, share=None, timeout_ms=8000, opened=False):
     page = ctx.new_page()
     page.goto(f"{BASE_URL}/settings")
     wait_app_ready(page)
-    state = page.evaluate(MOUNT, {"churches": CHURCHES, "share": share, "timeoutMs": timeout_ms})
+    state = page.evaluate(MOUNT, {"churches": CHURCHES, "share": share, "timeoutMs": timeout_ms, "opened": opened})
     return page, state
 
 
@@ -234,9 +237,9 @@ def test_list_selection_marks_the_dot_and_moving_the_map_is_reported(phone):
     assert isinstance(moved["zoom"], int)
 
 
-def test_location_is_not_passed_to_the_map_by_default(phone):
+def test_location_is_not_passed_when_sharing_is_off(phone):
     _serve_fake(phone)
-    page, _ = _open(phone)
+    page, _ = _open(phone, share=False)
     page.click(".church-map-open")
     _wait_state(page, "ready")
     frame, f = _map_frame(page)
@@ -249,15 +252,51 @@ def test_location_is_not_passed_to_the_map_by_default(phone):
     assert frame.locator(".me-dot").count() == 0
 
 
-def test_location_is_drawn_inside_the_map_document_when_shared(phone):
+def test_after_consent_the_location_is_drawn_inside_the_map_document(phone):
+    """기본값: 동의한 뒤 찾기 화면이 showNearby를 부르면 지도가 내 위치로 옮겨 가고 표시를 그린다(와이어프레임)."""
     _serve_fake(phone)
-    page, _ = _open(phone, share=True)
+    page, _ = _open(phone)
     page.click(".church-map-open")
     _wait_state(page, "ready")
     frame, f = _map_frame(page)
     page.evaluate("window.__map.showNearby({ position: { lat: 37.51, lng: 127.01 }, nearestIds: ['aaaaaa'] })")
     frame.locator(".me-dot").wait_for()
     assert ["center", 37.51, 127.01] in f.evaluate("window.__fake.moves")
+
+
+def test_round_locate_button_and_search_here(phone):
+    """지도 위의 둥근 「위치 찾기」는 찾기 화면에 알리고, 지도를 옮기면 「이 지도에서 다시 찾기」가 나타난다(와이어프레임 2026-12-18)."""
+    _serve_fake(phone)
+    page, _ = _open(phone)
+    assert not page.locator(".church-map-locate").is_visible(), "지도가 보이기 전에는 없다"
+    page.click(".church-map-open")
+    _wait_state(page, "ready")
+    locate = page.locator(".church-map-locate")
+    assert locate.get_attribute("aria-label") == "위치 찾기"
+    locate.click()
+    assert page.evaluate("window.__located") == 1
+    here = page.locator(".church-map-search-here")
+    assert not here.is_visible()
+    _, f = _map_frame(page)
+    f.evaluate("window.__fake.drag(35.5, 128.5)")
+    here.wait_for(state="visible")
+    assert here.inner_text() == "이 지도에서 다시 찾기"
+    here.click()
+    assert page.evaluate("window.__searchHere.map((v) => v.center)") == [{"lat": 35.5, "lng": 128.5}]
+    assert not here.is_visible()
+
+
+def test_a_device_that_opened_the_map_before_loads_it_at_once(phone):
+    """「지도 보기」를 누르면 찾기 화면에 알리고(기기에 기억한다), 기억한 기기는 안내 없이 바로 불러온다."""
+    _serve_fake(phone)
+    page, _ = _open(phone)
+    page.click(".church-map-open")
+    assert page.evaluate("window.__openedMap") == 1
+    page.reload()
+    wait_app_ready(page)
+    assert page.evaluate(MOUNT, {"churches": CHURCHES, "share": None, "timeoutMs": 8000, "opened": True}) == "loading"
+    _wait_state(page, "ready")
+    assert page.evaluate("window.__openedMap") == 0
 
 
 def test_auth_failure_shows_a_notice_in_place_of_the_map(phone):
@@ -272,7 +311,7 @@ def test_auth_failure_shows_a_notice_in_place_of_the_map(phone):
     # 거절된 지도는 멈추고, 이 실행 안에서는 다시 묻지 않는다.
     assert page.locator(FRAME).count() == 0
     asked = len([u for u in seen if MAPS_JS.match(u)])
-    assert page.evaluate(MOUNT, {"churches": CHURCHES, "share": False, "timeoutMs": 8000}) == "unavailable"
+    assert page.evaluate(MOUNT, {"churches": CHURCHES, "share": None, "timeoutMs": 8000}) == "unavailable"
     page.wait_for_timeout(300)
     assert len([u for u in seen if MAPS_JS.match(u)]) == asked
 
@@ -369,13 +408,13 @@ def test_opening_once_skips_the_gate_for_the_rest_of_the_run(phone):
     page, _ = _open(phone)
     page.click(".church-map-open")
     _wait_state(page, "ready")
-    state = page.evaluate(MOUNT, {"churches": CHURCHES, "share": False, "timeoutMs": 8000})
+    state = page.evaluate(MOUNT, {"churches": CHURCHES, "share": None, "timeoutMs": 8000})
     assert state == "loading"
     _wait_state(page, "ready")
     # 새로 고치면(앱을 새로 열면) 다시 묻는다. 저장하지 않는다.
     page.reload()
     wait_app_ready(page)
-    assert page.evaluate(MOUNT, {"churches": CHURCHES, "share": False, "timeoutMs": 8000}) == "gate"
+    assert page.evaluate(MOUNT, {"churches": CHURCHES, "share": None, "timeoutMs": 8000}) == "gate"
 
 
 def test_map_document_cannot_read_the_app_storage(phone):
@@ -438,7 +477,7 @@ def test_map_document_loads_under_x_frame_options_sameorigin(phone, xfo_server):
     response = page.goto(f"{xfo_server}/settings")
     assert response.headers.get("x-frame-options") == "SAMEORIGIN"
     wait_app_ready(page)
-    page.evaluate(MOUNT, {"churches": CHURCHES, "share": False, "timeoutMs": 8000})
+    page.evaluate(MOUNT, {"churches": CHURCHES, "share": None, "timeoutMs": 8000})
     page.click(".church-map-open")
     _wait_state(page, "ready")
 
