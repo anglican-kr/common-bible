@@ -411,6 +411,7 @@ def test_next_round_gets_a_picture_other_than_first(browser):
         gen1 = _cell_of("gen", 1)
         assert _close(_pixel(page, gen1), _picture_color(SECOND, gen1))
         assert page.locator(".stats-caption").is_hidden()
+        assert page.locator(".stats-save").is_hidden(), "그림 저장은 완독 직후에만"
     finally:
         ctx.close()
 
@@ -1156,3 +1157,176 @@ def test_keys_alone_pick_the_middle_cell_with_a_cross(browser):
         assert page.get_attribute(GRID, "data-cross") is None
     finally:
         ctx.close()
+
+
+# ── 완독한 그림의 저장(이슈 #1228, ADR-102 §11, 설계 §21) ──
+
+# 공유 창을 가짜로 바꾼다: 넘긴 파일의 이름, 종류, 크기, 그림의 크기와 왼쪽 위 칸의 색을 적는다. 첫 번째 부름은 공유 창을 닫은 것(AbortError)이다.
+SHARE_STUB = """
+window.__shared = [];
+Object.defineProperty(navigator, 'canShare', { configurable: true, value: (d) => !!(d && d.files && d.files.length) });
+Object.defineProperty(navigator, 'share', { configurable: true, value: async (d) => {
+  const f = d.files[0];
+  const bmp = await createImageBitmap(f);
+  const c = new OffscreenCanvas(bmp.width, bmp.height); const x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
+  const px = [...x.getImageData(100, 100, 1, 1).data].slice(0, 3);
+  window.__shared.push({ name: f.name, type: f.type, size: f.size, w: bmp.width, h: bmp.height, px });
+  if (window.__shared.length === 1) throw new DOMException('closed', 'AbortError');
+} });
+"""
+# 그림에 그린 글을 적는다(독서 기간과 읽은 시간의 글을 본다)
+TEXT_SPY = """
+window.__texts = [];
+const fill = CanvasRenderingContext2D.prototype.fillText;
+CanvasRenderingContext2D.prototype.fillText = function (t, ...rest) { window.__texts.push(String(t)); return fill.call(this, t, ...rest); };
+"""
+SAVE_BTN = ".stats-save-btn"
+FINISHED_LINE = "첫 번째 완독 그림입니다. 다음 회차를 읽기 시작하면 새 그림이 나옵니다."
+
+
+def _finished_reading(done, *, logs=True):
+    """1회차를 마친 직후의 기록. `logs`면 그 회차의 읽은 기록이 통독에 드는 모든 장에 하나씩 있다(독서 기간과 읽은 시간을 셀 수 있다)."""
+    reading = {"counts": _all_read(), "cheered": 1, "rounds": {"1": {"p": FIRST, "t": 100, "done": done}}}
+    if logs:
+        start = done - 200 * 86400
+        reading["log"] = [[start + i * 60, b["id"], c, 600] for i, (b, c) in
+                          enumerate((b, c) for b in BOOKS for c in range(1, b["chapter_count"] + 1))]
+    return reading
+
+
+def _png_size(data):
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+def test_just_finished_save_opens_the_share_sheet_with_the_png(browser):
+    """완독 직후의 「그림 저장」은 공유 창에 PNG 파일 하나를 넘긴다. 그림은 칸 하나를 8배로 키운 1448px 폭이고, 독서 기간과 읽은 시간의 줄이
+    있어 2524px 높이다. 왼쪽 위 칸은 그림의 첫 칸 색이다. 공유 창을 닫은 것은 알리지 않고 내려받지도 않는다."""
+    done = int(time.time()) - 3600
+    ctx, _ = _context(browser, reading=_finished_reading(done), extra=SHARE_STUB)
+    try:
+        page = ctx.new_page()
+        downloads = []
+        page.on("download", lambda d: downloads.append(d))
+        _open_home(page)
+        _enter_stats(page)
+        _wait_status(page, FINISHED_LINE)
+        btn = page.locator(SAVE_BTN)
+        assert btn.is_visible() and btn.inner_text() == "그림 저장"
+        btn.click()
+        page.wait_for_function("() => window.__shared.length === 1", timeout=15_000)
+        page.wait_for_function("() => !document.querySelector('.stats-save-btn').hasAttribute('aria-busy')")
+        assert page.locator(".stats-save-note").is_hidden(), "공유 창을 닫은 것은 알리지 않는다"
+        btn.click()
+        page.wait_for_function("() => window.__shared.length === 2", timeout=15_000)
+        shared = page.evaluate("() => window.__shared")
+        first = _picture_color(FIRST, 0)
+        for f in shared:
+            assert f["name"] == "via-media-round-1.png" and f["type"] == "image/png" and f["size"] > 10_000
+            assert (f["w"], f["h"]) == (1448, 2524)
+            assert _close(tuple(f["px"]), first)
+        page.wait_for_timeout(300)
+        assert downloads == []
+    finally:
+        ctx.close()
+
+
+def test_a_large_screen_downloads_the_png_without_the_share_sheet(browser):
+    """큰 화면(터치 기기가 아님)은 공유 창이 있어도 열지 않고 내려받는다. 큰 화면의 공유 창에는 파일로 저장하는 항목이 없다. 읽은 기록이
+    없으면(읽은 기록이 생기기 전에 읽은 회차) 기간은 마친 날만이고 읽은 시간의 줄이 없어 그림이 그만큼 낮다. 스크린 리더에 내려받았다고
+    알린다."""
+    done = int(time.time()) - 3600
+    ctx, _ = _context(browser, reading=_finished_reading(done, logs=False), extra=SHARE_STUB, phone=False)
+    try:
+        page = ctx.new_page()
+        _open_home(page, phone=False)
+        _enter_stats(page, phone=False)
+        _wait_status(page, FINISHED_LINE)
+        with page.expect_download(timeout=15_000) as info:
+            page.locator(SAVE_BTN).click()
+        d = info.value
+        assert d.suggested_filename == "via-media-round-1.png"
+        data = pathlib.Path(d.path()).read_bytes()
+        assert _png_size(data) == (1448, 2452)
+        page.wait_for_function("() => (document.getElementById('a11y-announce')?.textContent || '').includes('그림을 내려받았습니다.')")
+        assert page.evaluate("() => window.__shared.length") == 0
+    finally:
+        ctx.close()
+
+
+def _local_date(sec):
+    t = time.localtime(sec)
+    return f"{t.tm_year}.{t.tm_mon}.{t.tm_mday}"
+
+
+def test_the_second_round_counts_the_db_and_old_field_entries_between_the_two_finishes(browser):
+    """2회차의 독서 기간과 읽은 시간은 1회차를 마친 때보다 늦고 2회차를 마친 때 이하에 센 건으로 센다. 사용자 자료 DB의 건(다른 기기의 건이
+    동기화로 들어오는 곳)과 옛 필드의 건을 함께 읽고, 두 곳의 같은 건은 한 번, 한 건의 시간은 한 시간까지다. 그림에 그린 글로 본다."""
+    d2 = int(time.time()) - 3600
+    d1 = d2 - 100 * 86400
+    start = d1 + 86400
+    counts = _all_read()
+    for b in counts["dev"]:
+        counts["dev"][b] = [2] * len(counts["dev"][b])
+    same = [start, "gen", 1, 1800]
+    reading = {"counts": counts, "cheered": 2, "log": [[d1 - 10, "gen", 1, 900], same],
+               "rounds": {"1": {"p": FIRST, "t": 100, "done": d1}, "2": {"p": SECOND, "t": d1 + 5, "done": d2}}}
+    db = [same, [d1 + 50 * 86400, "exod", 1, 5 * 3600], [d2, "rev", 22, 1800]]
+    ctx, _ = _context(browser, reading=reading, extra=SHARE_STUB + TEXT_SPY)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        page.evaluate("""(entries) => new Promise((resolve, reject) => {
+            const r = indexedDB.open('bible-user-data', 1);
+            r.onupgradeneeded = () => { for (const n of ['reading-log', 'meta', 'uploaded']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); };
+            r.onsuccess = () => { const tx = r.result.transaction('reading-log', 'readwrite');
+              for (const e of entries) tx.objectStore('reading-log').put(e, JSON.stringify(e));
+              tx.oncomplete = () => { r.result.close(); resolve(); }; tx.onerror = () => reject(tx.error); };
+            r.onerror = () => reject(r.error); })""", db)
+        _enter_stats(page)
+        _wait_status(page, "2번째 완독 그림입니다. 다음 회차를 읽기 시작하면 새 그림이 나옵니다.")
+        page.locator(SAVE_BTN).click()
+        page.wait_for_function("() => window.__shared.length === 1", timeout=15_000)
+        days = (time.mktime(time.localtime(d2)[:3] + (12, 0, 0, 0, 0, -1)) - time.mktime(time.localtime(start)[:3] + (12, 0, 0, 0, 0, -1)))
+        days = round(days / 86400) + 1
+        texts = page.evaluate("() => window.__texts")
+        assert "2번째 완독" in texts and "시험 그림 격자" in texts and "시험 작가, 2026년" in texts
+        assert f"{_local_date(start)} – {_local_date(d2)} · {days}일" in texts
+        assert "읽은 시간 약 2시간" in texts, texts   # 1800 + 3600(5시간을 한 시간까지) + 1800. 같은 건을 두 번 세면 약 3시간
+    finally:
+        ctx.close()
+
+
+def test_a_tap_before_the_png_is_ready_asks_for_one_more_tap_instead_of_downloading(browser):
+    """그림을 다 만들기 전에 눌러 기다리는 사이 공유 창이 거절되면(누른 직후가 지났다, NotAllowedError) 내려받지 않고 한 번 더 누르게 한다.
+    iOS에서 내려받으면 그림이 사진 앱이 아니라 파일 앱으로 간다. 다시 누르면 만든 그림이라 공유 창이 열린다."""
+    done = int(time.time()) - 3600
+    slow = """
+const toBlob = HTMLCanvasElement.prototype.toBlob;
+HTMLCanvasElement.prototype.toBlob = function (cb, ...rest) { setTimeout(() => toBlob.call(this, cb, ...rest), 5000); };
+window.__calls = 0;
+Object.defineProperty(navigator, 'canShare', { configurable: true, value: (d) => !!(d && d.files) });
+Object.defineProperty(navigator, 'share', { configurable: true, value: async () => {
+  window.__calls++; if (window.__calls === 1) throw new DOMException('gesture expired', 'NotAllowedError'); } });
+"""
+    ctx, _ = _context(browser, reading=_finished_reading(done), extra=slow)
+    try:
+        page = ctx.new_page()
+        downloads = []
+        page.on("download", lambda d: downloads.append(d))
+        _open_home(page)
+        _enter_stats(page)
+        _wait_status(page, FINISHED_LINE)
+        page.locator(SAVE_BTN).click()
+        page.wait_for_function("() => document.querySelector('.stats-save-note')?.textContent === '그림을 준비했습니다. 한 번 더 눌러 주세요.'",
+                               timeout=15_000)
+        assert page.locator(".stats-save-note").is_visible()
+        page.locator(SAVE_BTN).click()
+        page.wait_for_function("() => window.__calls === 2", timeout=15_000)
+        page.wait_for_function("() => !document.querySelector('.stats-save-btn').hasAttribute('aria-busy')")
+        assert page.locator(".stats-save-note").is_hidden()
+        page.wait_for_timeout(300)
+        assert downloads == []
+    finally:
+        ctx.close()
+

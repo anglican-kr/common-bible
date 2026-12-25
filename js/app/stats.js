@@ -5,7 +5,7 @@
 // 휴대폰은 설정 화면과 같이 ‹ 단추가 메뉴가 열린 홈으로 돌아가고, 큰 화면도 패널이 아니라 화면이며 ‹ 단추가 들어온 화면으로 돌아간다
 // (ADR-092 §3, profile-menu.js `makeBackButton`). 지금은 「성서 읽기」 한 묶음이다. 「기도와 독서」는 뒤 단계에서 그 위에 같은 카드로 더한다.
 // 「성서 읽기」는 절 격자의 그림, 그 아래의 도구 줄(칸을 누른 결과의 한 줄과 확대 단추 셋), 상태의 한 줄(상태와 「다시 시도」), 완독 직후의
-// 그림 제목, 숫자, 스크린 리더에만 읽히는 책마다의 목록이다. 그림을 정하는 차례는 reading-rounds.js `choosePicture`, 격자의 계산과 그리기,
+// 그림 제목과 「그림 저장」 단추(이슈 #1228, art-export.js), 숫자, 스크린 리더에만 읽히는 책마다의 목록이다. 그림을 정하는 차례는 reading-rounds.js `choosePicture`, 격자의 계산과 그리기,
 // 확대와 옮기기는 reading-grid.js가 맡는다(ADR-102 §8). 이 파일은 칸의 절 번호를 그리는 데 필요한 장 파일을 받고 칸을 누른 결과를 쓴다.
 // Cross-module dependencies: window.appHelpers (el, clearNode, _$, icon, ICON_PATHS), window.setTitle, window.hideAudioBar,
 // window.syncStoreV2, window.readingLog, window.driveSync (syncOnce), window.announce.
@@ -18,6 +18,7 @@
 /** @typedef {import("./reading-rounds.js").PickOutcome} PickOutcome */
 /** @typedef {import("./reading-rounds.js").PickDeps} PickDeps */
 /** @typedef {import("./reading-rounds.js").ArtPicture} ArtPicture */
+/** @typedef {NonNullable<Awaited<ReturnType<typeof makeRoundPng>>>} ExportMade */
 
 import { loadBooks, loadChapter, loadDataJson } from "./data-fetch.js";
 import { readThroughs, unitReadCounts } from "./reading-progress.js";
@@ -27,6 +28,7 @@ import {
 } from "./reading-rounds.js";
 import { gridLayout, readCells, readTally, paintCells, coverColor, parseHexColor, allCells, chapterOfCell, mountGridCanvas } from "./reading-grid.js";
 import { formatVerseNumber, spokenVerseNumber } from "./views.js";
+import { makeRoundPng, deliverPng, downloadBlob } from "./art-export.js";
 import { makeBackButton } from "./profile-menu.js";
 import { isConnected } from "./profile.js";
 
@@ -46,6 +48,10 @@ const STATUS_TEXT = /** @type {const} */ ({
   "units-failed": "통계를 불러오지 못했습니다.",
 });
 const RETRY_TEXT = "다시 시도";
+// 완독 직후의 그림 저장(이슈 #1228, 설계 §21 「단추와 넘기기」). 단추의 글은 PM의 기본값(사용자 확인 대기)
+const SAVE_TEXT = /** @type {const} */ ({
+  button: "그림 저장", failed: "그림을 만들지 못했습니다.", downloaded: "그림을 내려받았습니다.", again: "그림을 준비했습니다. 한 번 더 눌러 주세요.",
+});
 
 /** 세 자리마다 쉼표(「35,482」). 기기의 언어 설정과 상관없이 같다. @param {number} n @returns {string} */
 function groupDigits(n) {
@@ -187,7 +193,10 @@ const FALLBACK = /** @type {const} */ ({ light: { cover: "#e6e2da", read: "#5a55
  * @typedef {{
  *   root: HTMLElement, card: HTMLElement, box: HTMLElement, canvas: HTMLCanvasElement, grid: GridCanvas,
  *   tools: HTMLElement, cellLine: HTMLElement, zoomIn: HTMLButtonElement, zoomOut: HTMLButtonElement, zoomFit: HTMLButtonElement,
- *   status: HTMLElement, statusText: HTMLElement, retry: HTMLButtonElement, caption: HTMLElement, numbers: HTMLElement,
+ *   status: HTMLElement, statusText: HTMLElement, retry: HTMLButtonElement, caption: HTMLElement, save: HTMLElement,
+ *   saveBtn: HTMLButtonElement, saveNote: HTMLElement, exportKey: string, exportJob: Promise<ExportMade | null> | null, exportReady: boolean,
+ *   saving: boolean,
+ *   numbers: HTMLElement,
  *   srList: HTMLElement, alive: boolean, attempt: { synced: boolean }, state: CardState,
  *   layout: GridLayout | null, books: ReadonlyArray<BookEntry>, picture: ArtPicture | null, finishedRound: number,
  *   marker: unknown, markerTimer: ReturnType<typeof setTimeout> | null, readingKey: string, needDecide: boolean,
@@ -259,7 +268,14 @@ function renderStats() {
   const status = el("div", { className: "stats-status", role: "status", tabindex: "-1" }, statusText, retry);
   const caption = el("div", { className: "stats-caption" });
   caption.hidden = true;
-  const card = el("div", { className: "stats-card stats-grid-card" }, box, tools, status, caption);
+  // 완독 직후의 「그림 저장」(이슈 #1228). 그림을 미리 만들어 두고 누른 자리에서 공유 창을 연다(설계 §21 「단추와 넘기기」)
+  const saveBtn = /** @type {HTMLButtonElement} */ (el("button", { type: "button", className: "stats-save-btn" },
+    icon(ICON_PATHS.downloadSimple), el("span", {}, SAVE_TEXT.button)));
+  const saveNote = el("p", { className: "stats-save-note", role: "status" });
+  saveNote.hidden = true;
+  const save = el("div", { className: "stats-save" }, saveBtn, saveNote);
+  save.hidden = true;
+  const card = el("div", { className: "stats-card stats-grid-card" }, box, tools, status, caption, save);
   const numbers = el("ul", { className: "stats-card stats-numbers" });
   const srList = el("ul", {});
   const heading = el("h2", { className: "stats-heading", id: "stats-bible-heading" }, "성서 읽기");
@@ -274,7 +290,7 @@ function renderStats() {
   /** @type {StatsScreen} */
   const s = {
     root, card, box, canvas, grid: /** @type {GridCanvas} */ (/** @type {unknown} */ (null)), tools, cellLine: cellLineEl, zoomIn, zoomOut, zoomFit,
-    status, statusText, retry, caption, numbers, srList,
+    status, statusText, retry, caption, save, saveBtn, saveNote, exportKey: "", exportJob: null, exportReady: false, saving: false, numbers, srList,
     alive: true, attempt: { synced: false }, state: "init", layout: null, books: [], picture: null, finishedRound: 0,
     marker: null, markerTimer: null, readingKey: "", needDecide: false, cleaned: false, teardown: [],
     read: null, selected: -1, announceCell: -1, chapters: new Map(), chapterQueue: [], chapterLoading: new Set(), chapterWanted: new Set(),
@@ -293,6 +309,7 @@ function renderStats() {
   });
   _screen = s;
   retry.addEventListener("click", () => onRetry(s));
+  saveBtn.addEventListener("click", () => { void onSave(s); });
   // aria-disabled, not disabled: a button that goes out of use as it is pressed (축소 down to the whole view) keeps the focus.
   const onZoom = (/** @type {HTMLButtonElement} */ btn, /** @type {() => void} */ act) =>
     btn.addEventListener("click", () => { if (isLive(s) && btn.getAttribute("aria-disabled") !== "true") act(); });
@@ -337,7 +354,7 @@ async function start(s) {
  * @param {StatsScreen} s
  */
 async function restart(s) {
-  s.card.replaceChildren(s.box, s.tools, s.status, s.caption);
+  s.card.replaceChildren(s.box, s.tools, s.status, s.caption, s.save);
   s.state = "init";
   s.statusText.textContent = "";
   s.status.hidden = true;
@@ -371,17 +388,20 @@ async function decide(s) {
   }
 }
 
+/** The read log entries of the user-data DB (none without IndexedDB, or when it fails). @returns {Promise<unknown[]>} */
+async function storedLogs() {
+  const log = window.readingLog;
+  if (!log || !log.hasIndexedDB()) return [];
+  try { return await log.all(); } catch { return []; }
+}
+
 /** @param {StatsScreen} s @returns {PickDeps} */
 function pickDeps(s) {
   return {
     loadReading: () => store()?.loadReading() ?? {},
     saveReading: (reading) => store()?.saveReading(reading) ?? "failed",
     throughs: (reading) => readThroughs(reading, s.books),
-    logs: async () => {
-      const log = window.readingLog;
-      if (!log || !log.hasIndexedDB()) return [];
-      try { return await log.all(); } catch { return []; }
-    },
+    logs: storedLogs,
     online: () => navigator.onLine !== false,
     connected: () => !!window.driveSync && isConnected(),
     syncOnce: () => window.driveSync?.syncOnce(SYNC_WAIT_MS) ?? Promise.resolve(false),
@@ -543,6 +563,17 @@ function paint(s) {
     s.caption.replaceChildren();
     s.caption.hidden = true;
   }
+  // 「그림 저장」은 완독 직후에만(이슈 #1228)
+  if (finished && s.picture) {
+    s.save.hidden = false;
+    prepareExport(s, reading, finished);
+  } else {
+    s.save.hidden = true;
+    s.saveNote.hidden = true;
+    s.exportKey = "";
+    s.exportJob = null;
+    s.exportReady = false;
+  }
 
   const rows = numberRows({ throughs, done: throughs > 0 ? roundDone(reading, throughs) : null, read: tally.read, total: tally.total });
   s.numbers.replaceChildren(...rows.map((r) => el("li", { className: "stats-number" },
@@ -552,6 +583,94 @@ function paint(s) {
   s.srList.replaceChildren(...bookLines(tally.books, (id) => names.get(id) ?? id).map((t) => el("li", {}, t)));
   // 기록이 바뀌면 누른 칸의 「읽음」도 바뀐다(알리지 않는다)
   if (s.selected >= 0) showCell(s);
+}
+
+// ── 완독한 그림의 저장(이슈 #1228, ADR-102 §11, 설계 §21) ──
+
+/**
+ * Start making the finished round's PNG, once per round, record and picture: the share sheet opens only right after the
+ * tap, so the PNG is ready before it (설계 §21 「단추와 넘기기」). The picture is the screen's, every cell read; the cells
+ * past the picture (a picture shorter than the grid) take the light cover, as the export's paper is light. A job still
+ * running is let finish before the next starts, so a run of merges never holds two large canvases at once.
+ * @param {StatsScreen} s @param {ReadingRecord} reading @param {number} round the round just finished
+ */
+function prepareExport(s, reading, round) {
+  const pic = s.picture, layout = s.layout;
+  if (!pic || !layout) return;
+  const key = `${round}:${s.readingKey}:${pic.title}:${pic.height}`;
+  if (s.exportJob && s.exportKey === key) return;
+  s.exportKey = key;
+  const done = roundDone(reading, round);
+  const prevDone = round > 1 ? roundDone(reading, round - 1) : null;
+  const legacy = Array.isArray(reading.log) ? reading.log : [];
+  const light = /** @type {[number, number, number]} */ (parseHexColor(FALLBACK.light.cover));
+  const rgba = paintCells(layout, allCells(layout), { picture: pic, cover: coverColor(pic, "light", light), readColor: light });
+  const books = s.books;
+  const before = s.exportJob ?? Promise.resolve(null);
+  /** @type {Promise<ExportMade | null>} */
+  const job = before
+    .then(() => storedLogs())
+    .then((logs) => makeRoundPng({
+      round, done, prevDone, logs: [...logs, ...legacy], books, rgba, cols: layout.cols, rows: layout.rows,
+      title: pic.title, artist: pic.artist, year: pic.year,
+    }))
+    .catch(() => null);
+  s.exportJob = job;
+  s.exportReady = false;
+  void job.then(() => { if (s.exportJob === job) s.exportReady = true; });
+}
+
+/** A phone or tablet (a coarse pointer): the share sheet there can save the picture (art-export.js `deliverPng`). */
+function touchDevice() {
+  return typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+}
+
+/**
+ * 「그림 저장」: the PNG made ahead goes to the share sheet on a phone or tablet, or is downloaded (art-export.js
+ * `deliverPng`). A share sheet closed says nothing; a download is told to a screen reader; a PNG that could not be made
+ * says so under the button and is made again at the next tap. Tapped before the PNG was ready, the wait may outlast the
+ * tap's activation and the share sheet be refused: then nothing is downloaded (on iOS the picture would go to Files
+ * rather than Photos) and the line under the button asks for one more tap, which opens it at once.
+ * @param {StatsScreen} s
+ */
+async function onSave(s) {
+  if (s.saving || !isLive(s) || s.state !== "finished") return;
+  if (!s.exportJob) prepareExport(s, store()?.loadReading() ?? {}, s.finishedRound);
+  if (!s.exportJob) return;
+  const ready = s.exportReady;
+  s.saving = true;
+  s.saveBtn.setAttribute("aria-busy", "true");
+  s.saveNote.hidden = true;
+  try {
+    // A merge meanwhile starts a newer job: wait for the latest one.
+    /** @type {Promise<ExportMade | null> | null} */
+    let job = null;
+    /** @type {ExportMade | null} */
+    let made = null;
+    while (s.exportJob && job !== s.exportJob) {
+      job = s.exportJob;
+      made = await job;
+    }
+    // The finished state may have ended meanwhile (a merge brought a read of the next round): nothing to hand over.
+    if (!isLive(s) || s.state !== "finished" || !s.exportJob) return;
+    if (!made) {
+      if (s.exportJob === job) { s.exportJob = null; s.exportKey = ""; s.exportReady = false; }
+      s.saveNote.textContent = SAVE_TEXT.failed;
+      s.saveNote.hidden = false;
+      return;
+    }
+    const outcome = await deliverPng(made.blob, made.name,
+      { navigator, File: typeof File === "function" ? File : undefined, touch: touchDevice(), retry: !ready, download: downloadBlob });
+    if (!isLive(s)) return;
+    if (outcome === "downloaded") window.announce(SAVE_TEXT.downloaded);
+    else if (outcome === "refused") {
+      s.saveNote.textContent = SAVE_TEXT.again;
+      s.saveNote.hidden = false;
+    }
+  } finally {
+    s.saving = false;
+    s.saveBtn.removeAttribute("aria-busy");
+  }
 }
 
 // ── 칸 누르기와 절 번호(ADR-102 §8, 설계 §13) ──
