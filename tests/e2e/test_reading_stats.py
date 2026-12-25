@@ -1048,3 +1048,23 @@ def test_the_screen_uses_the_ui_font_as_the_settings_screen_does(browser):
             assert fonts[key] == fonts["title"], (key, fonts)
     finally:
         ctx.close()
+
+
+def test_a_safari_trackpad_pinch_zooms_about_the_pointer(browser):
+    """Safari는 트랙패드의 두 손가락 벌리기를 휠이 아니라 `gesturestart`, `gesturechange`(`scale`)로 보낸다. 그 비율만큼 포인터 자리를 중심으로
+    확대하고, 기본 동작(화면 확대)은 막는다. Chromium에는 이 이벤트가 없어 같은 모양의 이벤트를 만들어 보낸다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1] * 50}}}, phone=False)
+    try:
+        _wait_picture(page)
+        fit = _cell(page)
+        prevented = page.evaluate("""() => { const c = document.querySelector('.stats-grid'), r = c.getBoundingClientRect();
+            const send = (type, scale) => { const e = new Event(type, { bubbles: true, cancelable: true });
+                Object.assign(e, { scale, clientX: r.left + 100, clientY: r.top + 100 }); c.dispatchEvent(e); return e.defaultPrevented; };
+            const out = [send('gesturestart', 1)];
+            for (const k of [1.25, 1.5, 1.75, 2]) out.push(send('gesturechange', k));
+            out.push(send('gestureend', 2));
+            return out; }""")
+        assert all(prevented), prevented
+        _wait_cell(page, f"Math.abs(c - {fit * 2}) < 0.02")
+    finally:
+        ctx.close()

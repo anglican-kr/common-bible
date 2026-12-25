@@ -848,7 +848,30 @@ function mountGridCanvas(canvas, hooks = {}) {
     const zoomed = !!layout && !!view && isZoomed(view, box(), layout);
     if ((e.targetTouches.length >= 2 || zoomed) && e.cancelable) e.preventDefault();
   }, { passive: false });
-  canvas.addEventListener("gesturestart", (e) => e.preventDefault());
+  // Safari sends a trackpad's pinch (macOS, an iPad's trackpad) as gesture events, not as a wheel with `ctrlKey`: zoom by
+  // the ratio of `scale` about the pointer. A touch pinch comes as two pointers too (and is zoomed there), so a gesture
+  // while a pointer is down only keeps the page from zooming.
+  let gestureScale = 1;
+  /** @param {Event} e */
+  const onGesture = (e) => {
+    e.preventDefault();
+    const g = /** @type {Event & { scale?: number, clientX?: number, clientY?: number }} */ (e);
+    if (e.type === "gesturestart") { gestureScale = 1; return; }
+    if (e.type !== "gesturechange" || pointers.size || !layout || !view) return;
+    const scale = typeof g.scale === "number" && g.scale > 0 ? g.scale : gestureScale;
+    const factor = scale / gestureScale;
+    gestureScale = scale;
+    if (!(factor > 0) || factor === 1) return;
+    stopAnim();
+    const rect = canvas.getBoundingClientRect();
+    const px = typeof g.clientX === "number" ? g.clientX - rect.left : size.cssWidth / 2;
+    const py = typeof g.clientY === "number" ? g.clientY - rect.top : size.cssHeight / 2;
+    wheelAt = performance.now();
+    if (wheelTimer !== null) clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => { wheelTimer = null; schedule(); }, WHEEL_SETTLE_MS + 10);
+    setView(zoomAt(view, factor, px, py, box(), layout));
+  };
+  for (const type of ["gesturestart", "gesturechange", "gestureend"]) canvas.addEventListener(type, onGesture);
 
   // Ctrl or Cmd with the wheel, and a trackpad's pinch (Chrome and Safari send it as a wheel with `ctrlKey`): zoom about
   // the pointer. The wheel alone scrolls the page, zoomed or not (설계 §13 「PC」).
