@@ -58,6 +58,7 @@ FAKE_MAPS = r"""
       this.el.insertAdjacentHTML("beforeend",
         '<div class="fake-logo" style="position:absolute;left:8px;bottom:8px;font:700 12px sans-serif;color:#03c75a">NAVER</div>');
       window.__fake.map = this;
+      window.__fake.controls = { logo: opts.logoControlOptions?.position, data: opts.mapDataControlOptions?.position, scale: opts.scaleControl };
       // 진짜 스크립트는 지도를 만들 때 인증을 요청하고, 거절되면 그 뒤에 navermap_authFailure를 부른다.
       if (window.__fakeAuthFails) setTimeout(() => window.navermap_authFailure && window.navermap_authFailure(), 50);
     }
@@ -105,7 +106,8 @@ FAKE_MAPS = r"""
     drag(lat, lng) { const m = window.__fake.map; const h = (view.n - view.s) / 2, w = (view.e - view.w) / 2;
       view = { s: lat - h, n: lat + h, w: lng - w, e: lng + w }; m.redraw(); fire(m, "dragend"); fire(m, "idle"); },
   };
-  window.naver = { maps: { LatLng, LatLngBounds, Size, Point, Map: NMap, Marker, Event: { addListener: on } } };
+  window.naver = { maps: { LatLng, LatLngBounds, Size, Point, Map: NMap, Marker, Event: { addListener: on },
+    Position: { BOTTOM_LEFT: "bottom-left", BOTTOM_RIGHT: "bottom-right" } } };
 })();
 """
 
@@ -262,6 +264,8 @@ def test_after_consent_the_location_is_drawn_inside_the_map_document(phone):
     page.evaluate("window.__map.showNearby({ position: { lat: 37.51, lng: 127.01 }, nearestIds: ['aaaaaa'] })")
     frame.locator(".me-dot").wait_for()
     assert ["center", 37.51, 127.01] in f.evaluate("window.__fake.moves")
+    # 전국의 축척이 아니라 내 둘레가 보이게 확대한다.
+    assert f.evaluate("window.__fake.map.getZoom()") >= 14
 
 
 def test_round_locate_button_and_search_here(phone):
@@ -273,6 +277,9 @@ def test_round_locate_button_and_search_here(phone):
     _wait_state(page, "ready")
     locate = page.locator(".church-map-locate")
     assert locate.get_attribute("aria-label") == "위치 찾기"
+    # 오른쪽 아래의 단추가 가리지 않게 네이버의 로고와 저작권 표시는 왼쪽 아래, 축척은 끈다.
+    _, f0 = _map_frame(page)
+    assert f0.evaluate("window.__fake.controls") == {"logo": "bottom-left", "data": "bottom-left", "scale": False}
     locate.click()
     assert page.evaluate("window.__located") == 1
     here = page.locator(".church-map-search-here")
@@ -281,9 +288,12 @@ def test_round_locate_button_and_search_here(phone):
     f.evaluate("window.__fake.drag(35.5, 128.5)")
     here.wait_for(state="visible")
     assert here.inner_text() == "이 지도에서 다시 찾기"
-    here.click()
+    here.focus()
+    page.keyboard.press("Enter")
     assert page.evaluate("window.__searchHere.map((v) => v.center)") == [{"lat": 35.5, "lng": 128.5}]
     assert not here.is_visible()
+    # 사라진 단추 대신 지도에 포커스가 남는다.
+    assert page.evaluate("document.activeElement.classList.contains('church-map-frame')")
 
 
 def test_a_device_that_opened_the_map_before_loads_it_at_once(phone):

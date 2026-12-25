@@ -240,6 +240,7 @@ export function mountChurchMap(slot, options) {
 
   const root = document.createElement("div");
   root.className = "church-map";
+  root.tabIndex = -1;
 
   const gate = document.createElement("div");
   gate.className = "church-map-gate";
@@ -289,7 +290,9 @@ export function mountChurchMap(slot, options) {
   /** @type {{ center: import("../types.js").ChurchMapLatLng, zoom: number } | null} */
   let movedView = null;
   searchHereBtn.addEventListener("click", () => {
+    const hadFocus = document.activeElement === searchHereBtn;
     searchHereBtn.hidden = true;
+    if (hadFocus) (frame ?? root).focus();
     if (movedView) options.onSearchHere?.(movedView);
   });
 

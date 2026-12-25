@@ -19,6 +19,8 @@
   // The closest a fit may zoom: one church alone would otherwise fill the screen with a few streets.
   const FIT_MAX_ZOOM = 15;
   const SELECT_MIN_ZOOM = 13;
+  // Where the map goes when it shows the user's location: a few streets around it, so the nearby churches stand apart.
+  const USER_LOCATION_ZOOM = 14;
 
   const selfOrigin = new URL(location.href).origin;
   /** @type {MessagePort | null} */
@@ -118,7 +120,10 @@
     if (meMarker) { meMarker.setMap(null); meMarker = null; }
     if (!position) return;
     meMarker = new (naverMaps().Marker)({ position: latLng(position), map, icon: dotIcon("me-dot"), clickable: false, zIndex: 900 });
-    moveMap(() => map.setCenter(latLng(position)));
+    moveMap(() => {
+      if (map.getZoom() < USER_LOCATION_ZOOM) map.setZoom(USER_LOCATION_ZOOM, false);
+      map.setCenter(latLng(position));
+    });
   }
 
   /** @param {Extract<import("../types.js").ChurchMapToFrame, { type: "church-map:init" }>} init */
@@ -137,6 +142,11 @@
       mapTypeControl: false,
     };
     options.bounds = korea;
+    // 로고와 저작권 표시를 왼쪽 아래에 둔다. 오른쪽 아래의 앱 단추(「위치 찾기」)가 가리지 않게 자리를 못 박는다.
+    if (maps.Position) {
+      options.logoControlOptions = { position: maps.Position.BOTTOM_LEFT };
+      options.mapDataControlOptions = { position: maps.Position.BOTTOM_LEFT };
+    }
     programmaticMove = true;
     map = new maps.Map("map", options);
     for (const church of init.churches) {
