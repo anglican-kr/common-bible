@@ -828,8 +828,10 @@ def test_propers_sheet_is_a_side_panel_on_desktop(desktop_context):
     assert page.inner_text("#propers-sheet-title") == "축복문"
 
 
-# 본문을 따라가는 패널(이슈 #1234). 기준선은 위에 붙은 막대 아래, 보이는 본문의 위에서 3분의 1이다(lectionary.js `propersFollowLine`)
-LINE_JS = "(() => { const b = Math.max(0, Math.min(document.getElementById('sticky-group').getBoundingClientRect().bottom, innerHeight)); return b + (innerHeight - b) / 3; })()"
+# 본문을 따라가는 패널(이슈 #1234). 기준선은 위에 붙은 막대 아래, 보이는 본문의 위에서 3분의 1이고 문서 끝에서는 창의 아래다(eucharist-rite.js `eucharistPropersLine`)
+LINE_JS = ("(() => { const b = Math.max(0, Math.min(document.getElementById('sticky-group').getBoundingClientRect().bottom, innerHeight));"
+           " const rest = document.documentElement.scrollHeight - innerHeight - scrollY;"
+           " return Math.max(b + (innerHeight - b) / 3, innerHeight - Math.max(0, rest)); })()")
 def _scroll_past(page, phrase, by=12):
     """안내의 말 `phrase`(그려진 첫 것)가 기준선을 `by`px 지나게 창을 옮긴다. 음수면 기준선 아래에 둔다."""
     page.evaluate("""([phrase, by]) => { const e = [...document.querySelectorAll('.rite-propers-link')]
@@ -965,6 +967,75 @@ def test_propers_panel_close_keeps_the_scrolled_place(desktop_context):
     page.wait_for_selector(SHEET, state="hidden")
     assert page.evaluate("() => document.activeElement.textContent") == "다른 절기에 맞는 권고문"
     assert page.evaluate("() => scrollY") == 0
+
+
+def _visible(page, phrase):
+    """안내의 말 `phrase`가 창 안(위에 붙은 막대 아래)에 보이는가."""
+    return page.evaluate("""p => { const e = [...document.querySelectorAll('.rite-propers-link')].find(x => x.textContent === p);
+        const r = e.getBoundingClientRect(); const bar = document.getElementById('sticky-group').getBoundingClientRect().bottom;
+        return r.top >= bar && r.bottom <= innerHeight; }""", phrase)
+
+
+def test_propers_panel_with_two_rubrics_on_screen(desktop_context):
+    """평화의 인사와 봉헌 준비의 안내가 함께 보일 때, 패널은 기준선을 마지막에 지난 안내(평화의 인사)의 부분이고 표시는 그 안내 하나에만 있다.
+    경계 근처에서 몇 px씩 오르내려도 같은 부분이면 목록을 다시 그리지 않는다(같은 요소가 남는다). 함께 보이는 봉헌 준비의 안내를 직접 누르면
+    그 부분이 되고, 조금 옮겨도 기준선의 평화의 인사로 되돌아가지 않는다. 기준선이 다른 안내로 넘어갈 때에만 바뀐다(이슈 #1234)."""
+    page = desktop_context.new_page()
+    _open_rite(page, f"{DAY}?rite=1")
+    _open_sheet(page, "다른 절기에 맞는 권고문")
+    _scroll_past(page, "절기에 맞는 다른 서문", by=60)
+    _title_is(page, "평화의 인사 서문")
+    assert _visible(page, "절기에 맞는 다른 서문") and _visible(page, "절기에 맞는 다른 예물준비기도")
+    assert _shown_parts(page) == ["절기에 맞는 다른 서문"]
+    page.evaluate("() => { document.querySelector('.propers-sheet-list').dataset.mark = '1'; }")
+    for dy in (-20, 15, -10, 25, -30):
+        page.evaluate(f"() => window.scrollBy({{ top: {dy}, behavior: 'instant' }})")
+        page.wait_for_timeout(60)
+    assert page.evaluate("() => document.querySelector('.propers-sheet-list').dataset.mark") == "1"
+    assert _shown_parts(page) == ["절기에 맞는 다른 서문"]
+    # 함께 보이는 봉헌 준비의 안내(기준선 아래)를 누른다
+    page.locator(".rite-propers-link:text-is('절기에 맞는 다른 예물준비기도')").click()
+    _title_is(page, "예물기도")
+    assert _shown_parts(page) == ["절기에 맞는 다른 예물준비기도"]
+    for dy in (20, -25, 10):
+        page.evaluate(f"() => window.scrollBy({{ top: {dy}, behavior: 'instant' }})")
+        page.wait_for_timeout(60)
+    assert page.inner_text("#propers-sheet-title") == "예물기도"
+    # 기준선 위로 지나간 평화의 인사 안내를 누르고 조금 옮겨도 그대로다
+    page.locator(".rite-propers-link:text-is('절기에 맞는 다른 서문')").click()
+    _title_is(page, "평화의 인사 서문")
+    page.evaluate("() => window.scrollBy({ top: 30, behavior: 'instant' })")
+    page.wait_for_timeout(100)
+    assert page.inner_text("#propers-sheet-title") == "평화의 인사 서문"
+    # 기준선이 봉헌 준비의 안내를 지나면 그때 바뀐다
+    _scroll_past(page, "절기에 맞는 다른 예물준비기도")
+    _title_is(page, "예물기도")
+
+
+@pytest.mark.parametrize("size", [{"width": 1280, "height": 720}, {"width": 1830, "height": 2000}])
+def test_propers_panel_at_the_ends_of_the_rite(browser, size):
+    """끝까지 내리면 마지막 안내(축복문), 맨 위로 올리면 첫 안내(권고문)다. 높은 창(1830×2000)은 끝까지 내려도 영성체후기도와 축복문의 안내가
+    3분의 1 선에 닿지 못해 감사서문 특송에 멈췄다. 기준선이 문서의 끝에 다가가며 창의 아래로 내려가, 영성체후기도를 거쳐 축복문이 된다(이슈 #1234)."""
+    ctx = browser.new_context(viewport=size)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open_rite(page, f"{DAY}?rite=1")
+        _open_sheet(page, "절기에 따른 특송")
+        seen = []
+        page.evaluate("""() => { window.__titles = []; new MutationObserver(() => window.__titles.push(document.getElementById('propers-sheet-title').textContent))
+            .observe(document.getElementById('propers-sheet-title'), { childList: true, characterData: true, subtree: true }); }""")
+        for _ in range(80):
+            page.evaluate("() => window.scrollBy({ top: 60, behavior: 'instant' })")
+            page.wait_for_timeout(30)
+        page.evaluate("() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })")
+        _title_is(page, "축복문")
+        seen = page.evaluate("() => window.__titles")
+        assert seen[-2:] == ["영성체후기도", "축복문"], seen
+        page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
+        _title_is(page, "죄의 고백 권고문")
+    finally:
+        ctx.close()
 
 
 @pytest.mark.parametrize("size", [{"width": 390, "height": 844}, {"width": 1000, "height": 800}])

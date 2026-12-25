@@ -1335,6 +1335,18 @@ function eucharistPropersSheet(doc, id, days) {
 }
 
 /**
+ * 특정문 패널이 따라가는 기준선(창 위에서의 거리, px. ADR-086 §9, 이슈 #1234). 본문이 보이는 영역(위에 붙은 막대 아래, `top`부터 창의 아래
+ * `height`까지)의 위에서 3분의 1이다. 다만 문서의 끝에 다가가면 남은 스크롤 거리(`rest`)만큼 창의 아래에서 올라온 자리까지 내려가, 끝에서는 창의
+ * 아래다. 높은 창에서는 끝까지 내려도 영성체후기도와 축복문의 안내가 3분의 1 선에 닿지 못했다(1830×2000에서 955px과 1460px, 선은 769px).
+ * @param {number} top @param {number} height @param {number} rest
+ * @returns {number}
+ */
+function eucharistPropersLine(top, height, rest) {
+  const t = Math.max(0, Math.min(top, height));
+  return Math.max(t + (height - t) / 3, height - Math.max(0, rest));
+}
+
+/**
  * 큰 화면에서 본문 곁에 붙은 특정문 패널이 따라갈 부분(ADR-086 §9, 이슈 #1234). 화면에 그려진 「절기에 맞는 다른 …」 안내들 가운데 기준선(`line`,
  * 창 위에서의 거리)을 가장 마지막에 지난 것의 부분이다. 아래로 옮기면 지난 것 가운데 마지막이, 위로 옮기면 그 앞의 것이 된다. 첫 안내가 아직
  * 기준선 아래면 첫 안내, 마지막 안내를 지났으면 마지막 안내다. 안내가 없으면(2형식, 모두 접은 부 안) null이다.
@@ -1381,5 +1393,5 @@ function preloadEucharistRite() {
 
 export {
   EUCHARIST_PRINCIPAL, EUCHARIST_RUBRIC_TEXT, riteAvailable, properSetOf, eucharistSeasonSetOf, eucharistDayPropers, eucharistDefaults,
-  buildEucharistRite, eucharistPropersLink, eucharistPropersSheet, eucharistPropersPartAt, preloadEucharistRite,
+  buildEucharistRite, eucharistPropersLink, eucharistPropersSheet, eucharistPropersPartAt, eucharistPropersLine, preloadEucharistRite,
 };

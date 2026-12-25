@@ -936,3 +936,19 @@ test("eucharistPropersPartAt: 기준선을 마지막으로 지난 안내의 부�
   // 안내가 없으면(2형식, 모두 접은 부 안) null이다
   assert.strictEqual(at(240, []), null);
 });
+
+test("eucharistPropersLine: 보이는 본문의 위에서 3분의 1, 문서 끝에 다가가면 창의 아래로(이슈 #1234)", () => {
+  // 1280×720, 막대 154px: 154 + 566/3
+  assert.strictEqual(Math.round(ctx.eucharistPropersLine(154, 720, 5000)), 343);
+  // 남은 거리가 창 아래에서 3분의 1 선까지의 거리보다 작으면 창 아래에서 그만큼 올라온 자리
+  assert.strictEqual(ctx.eucharistPropersLine(154, 720, 100), 620);
+  // 끝에서는 창의 아래다
+  assert.strictEqual(ctx.eucharistPropersLine(154, 720, 0), 720);
+  assert.strictEqual(ctx.eucharistPropersLine(154, 720, -3), 720);
+  // 높은 창(1830×2000): 끝에서 영성체후기도(955)와 축복문(1460)이 모두 선을 지난다
+  const end = ctx.eucharistPropersLine(154, 2000, 0);
+  assert.ok(end >= 1460, String(end));
+  // 막대가 없거나 창보다 크면 잘라 쓴다
+  assert.strictEqual(ctx.eucharistPropersLine(0, 900, 5000), 300);
+  assert.strictEqual(ctx.eucharistPropersLine(2000, 900, 5000), 900);
+});
