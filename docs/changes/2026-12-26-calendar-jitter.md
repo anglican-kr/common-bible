@@ -38,3 +38,8 @@ title: "fix: 월간 표가 그대로 둔 채 떨리는 문제 수정"
 
 - `docs/decisions/093-continuous-month-table-and-sunday-rite.md` §1 「주를 더하고 내리기」와 「검토한 대안」
 - `docs/topics/liturgical.md` 「월간 표」와 「목록 보기」의 먼 줄 내리기
+
+## 리뷰 반영
+
+- PR 전의 superpowers 리뷰는 건너뛰었다. 바꾼 코드가 함수 둘(`listTrimOf`, `trimList`)과 새 함수 하나라 작업 지시의 「작은 변경이면 생략」에 해당한다.
+- 1회차(`/code-review high --fix --include-pre-existing`, 2026-12-26): 중요한 지적 없음. 반복을 마쳤다.
