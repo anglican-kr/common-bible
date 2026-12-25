@@ -2527,6 +2527,8 @@ declare global {
     readingProgress?: ReadingProgressFacade;
     // The statistics screen (js/app/stats.js): refresh draws the reading record again while the screen is shown.
     readingStats?: { refresh: () => void };
+    /** The home's 읽던 위치 and 최근 북마크, redrawn when what they show changed (home.js, #1223). */
+    homeScreen?: { refresh: () => void; seeAllFallback: () => HTMLElement | null };
 
     // search.js가 commitTopSearch를 노출한다.
     commitTopSearch?: (rawQuery: string) => string;
