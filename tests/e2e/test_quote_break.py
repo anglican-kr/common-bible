@@ -190,3 +190,43 @@ def test_runs_do_not_overflow_at_320_largest_font(browser, path, ready):
         assert page.evaluate("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth")
     finally:
         ctx.close()
+
+
+def test_highlight_on_a_note_anchor_leaves_no_empty_highlight(browser):
+    """강조가 어절 주석 하나를 감싸고 그 앞에 여는 따옴표가 있으면 묶음이 강조를 통째로 담는다. 빈 강조(폭 2px의 띠)가 남지 않는다
+    (유다 1:14 "“주님께서", PR 전 리뷰)."""
+    ctx = _ctx(browser, 390)
+    try:
+        page = ctx.new_page()
+        page.goto(f"{BASE_URL}/jude/1?hl=%EC%A3%BC%EB%8B%98%EA%BB%98%EC%84%9C")   # 주님께서
+        page.wait_for_selector("#v14 mark.search-highlight", timeout=20_000)
+        info = page.evaluate("""() => {
+          const v = document.querySelector('#v14');
+          const marks = [...v.querySelectorAll('mark.search-highlight')];
+          return { empty: marks.filter(m => !m.textContent).length, texts: marks.map(m => m.textContent),
+                   cut: marks.filter(m => /cut-/.test(m.className)).length };
+        }""")
+        assert info["empty"] == 0
+        assert info["texts"] == ["주님께서"] and info["cut"] == 0
+        pairs = [p for p in _pairs(page, "#v14") if p["pair"] == "“주"]
+        assert pairs and all(p["bound"] for p in pairs), pairs
+    finally:
+        ctx.close()
+
+
+def test_quote_beside_a_note_anchor_with_spaces_is_held(browser):
+    """공백이 든 어절 주석 바로 앞의 여는 따옴표도 주석과 한 묶음이다(요한 2:4). 주석은 묶음 안에서도 줄을 바꿀 수 있다."""
+    ctx = _ctx(browser, 390)
+    try:
+        page = ctx.new_page()
+        page.goto(f"{BASE_URL}/john/2")
+        page.wait_for_selector("#v4 .note-anchor", timeout=20_000)
+        info = page.evaluate("""() => {
+          const a = [...document.querySelectorAll('#v4 .note-anchor:not(.note-anchor--variant)')].find(n => /\\s/.test(n.textContent));
+          const run = a && a.closest('.quote-run');
+          return { run: run ? run.textContent.slice(0, 3) : null, ws: a ? getComputedStyle(a).whiteSpace : null };
+        }""")
+        assert info["run"] and info["run"].startswith("“"), info
+        assert info["ws"] == "normal"
+    finally:
+        ctx.close()

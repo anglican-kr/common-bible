@@ -206,8 +206,9 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   // Text pieces a quote run may join across (quoteRunPlan): a search highlight is cut like text; a word note anchor
-  // with no space in it goes in whole (cut, it would become two note buttons). Every other element ends a piece of
-  // text, and its own text is looked at as a line of its own.
+  // goes in whole (cut, it would become two note buttons), and inside the run it still wraps (css/style.css
+  // `.quote-run .note-anchor`), so only the quote and the anchor's first or last letter are held together. Every
+  // other element ends a piece of text, and its own text is looked at as a line of its own.
   const QUOTE_RUN_SKIP = ".verse-num, .versicle-mark, .responsory-mark, .quote-run, .hanging-quote, .quote-added, .pilcrow, .rite-mark, svg";
   const QUOTE_RUN_ATOM = ".note-anchor:not(.note-anchor--variant)";
   // Stands for a box taken whole: a letter that is no space and no quote.
@@ -259,7 +260,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
         } else if (n instanceof Element) {
           if (n.matches(QUOTE_RUN_SKIP)) cut();
           else if (n.matches("mark.search-highlight")) walk(n);
-          else if (n.matches(QUOTE_RUN_ATOM) && !/\s/.test(n.textContent || "")) { pieces.push(null); nodes.push(n); inner.push(n); }
+          else if (n.matches(QUOTE_RUN_ATOM)) { pieces.push(null); nodes.push(n); inner.push(n); }
           else { cut(); inner.push(n); cut(); }
         }
       }
@@ -279,7 +280,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   function wrapQuoteRunsInLine(line) {
     const { nodes, pieces, inner } = quoteRunPieces(line);
     const plan = quoteRunPlan(pieces);
-    const markOf = (/** @type {Node | null} */ n) => (n instanceof Text ? n.parentElement?.closest("mark.search-highlight") ?? null : null);
+    const markOf = (/** @type {Node | null} */ n) => n?.parentElement?.closest("mark.search-highlight") ?? null;
     // From the last run back: splitting a text node keeps its head in the node, so the places of earlier runs hold.
     for (let r = plan.length - 1; r >= 0; r--) {
       const [p0, o0, p1, o1] = plan[r];
@@ -290,8 +291,14 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
       if (b instanceof Text) range.setEnd(b, o1); else range.setEndAfter(b);
       const startMark = markOf(a), endMark = markOf(b);
       const sameMark = !!startMark && startMark === endMark;
-      const cutStart = !sameMark && !!startMark && !(o0 === 0 && startMark.firstChild === a);
-      const cutEnd = !sameMark && !!endMark && !(b instanceof Text && o1 === b.length && endMark.lastChild === b);
+      // A run that starts at a highlight's first letter (or ends at its last) and leaves it takes the whole highlight:
+      // started inside it, the range would clone it and leave the highlight empty behind (a 2px band, jude 1:14).
+      const atHead = !!startMark && startMark.firstChild === a && (!(a instanceof Text) || o0 === 0);
+      const atTail = !!endMark && endMark.lastChild === b && (!(b instanceof Text) || o1 === b.length);
+      if (!sameMark && startMark && atHead) range.setStartBefore(startMark);
+      if (!sameMark && endMark && atTail) range.setEndAfter(endMark);
+      const cutStart = !sameMark && !!startMark && !atHead;
+      const cutEnd = !sameMark && !!endMark && !atTail;
       const run = el("span", { className: "quote-run" });
       run.appendChild(range.extractContents());
       range.insertNode(run);
@@ -397,9 +404,10 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
    * Put back, muted, the quotes an excerpt lost to the verses left out (`.quote-added`, ADR-038 §3 「독서 렌더」). Each
    * group is the lines of one run of verses that follow each other in the text (verseRuns), in order; the quotes are
    * counted on the lines' text. An opener goes before the first letter of the run's first line, after the line lead and
-   * a ¶; on a poetry line with no ¶ the first of them hangs into the gutter like a printed leading quote (hangingQuoteClass).
-   * A closer goes after the last letter of the run's last line, before the line-end space; on a poetry line it joins the
-   * letter before it in a `.quote-run` so the line cannot break between them (ADR-053 §2). One element per quote. Copies
+   * a ¶; on a poetry line with no ¶ the first of them hangs into the gutter like a printed leading quote (hangingQuoteClass),
+   * and otherwise they join the first letter in a `.quote-run`. A closer goes after the last letter of the run's last
+   * line, before the line-end space, and joins the letter before it in a `.quote-run` so the line cannot break between
+   * them (ADR-053 §2; prose lines too since #1221). One element per quote. Copies
    * keep them: verse-spec.js serializeVerseRange removes no such class.
    * Call it once the lines are final — half verses cut, quote runs wrapped (wrapQuoteRuns).
    * @param {ReadonlyArray<ReadonlyArray<Element>>} groups
@@ -430,9 +438,20 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
       at.replaceWith(...at.childNodes);
       at = glyph;
     }
-    [...chars].forEach((ch, i) => {
-      line.insertBefore(el("span", { className: hang && i === 0 ? `quote-added ${hangingQuoteClass(ch)}` : "quote-added" }, ch), at);
-    });
+    const added = [...chars].map((ch, i) => el("span", { className: hang && i === 0 ? `quote-added ${hangingQuoteClass(ch)}` : "quote-added" }, ch));
+    // Where the opener does not hang (a prose line, or after ¶) it joins the first letter in a `.quote-run`, as a printed
+    // opener does (wrapQuoteRuns): the line could otherwise end with it (#1221). A hanging one starts the line.
+    if (!hang && at instanceof Text && /\S/u.test(at.data[0] || "")) {
+      if (at.data.length > 1) at.splitText(1);
+      const run = el("span", { className: "quote-run" });
+      line.insertBefore(run, at);
+      run.append(...added, at);
+    } else if (!hang && at instanceof Element && at.classList.contains("quote-run")) at.prepend(...added);
+    else if (!hang && at instanceof Element && at.matches(QUOTE_RUN_ATOM)) {
+      const run = el("span", { className: "quote-run" });
+      line.insertBefore(run, at);
+      run.append(...added, at);
+    } else for (const n of added) line.insertBefore(n, at);
   }
 
   /** @param {Element} line @param {string} chars  innermost first */
@@ -451,14 +470,16 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
       const text = /** @type {Text} */ (last);
       const end = text.data.replace(/\s+$/u, "").length;   // \s takes the no-break space before ◯ too
       if (end < text.data.length) text.splitText(end);
-      if (line.classList.contains("verse-poetry")) {
-        const letter = end > 1 ? text.splitText(end - 1) : text;
-        const run = el("span", { className: "quote-run" });
-        line.insertBefore(run, letter);
-        run.append(letter, ...added);
-      } else text.after(...added);
+      const letter = end > 1 ? text.splitText(end - 1) : text;
+      const run = el("span", { className: "quote-run" });
+      line.insertBefore(run, letter);
+      run.append(letter, ...added);
     } else if (last instanceof Element && last.classList.contains("quote-run")) last.append(...added);
-    else last.after(...added);
+    else if (last instanceof Element && last.matches(QUOTE_RUN_ATOM)) {
+      const run = el("span", { className: "quote-run" });
+      line.insertBefore(run, last);
+      run.append(last, ...added);
+    } else last.after(...added);
   }
 
   const HOLD_LETTER = /[\p{L}\p{N}]/u;

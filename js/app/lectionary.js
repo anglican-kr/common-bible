@@ -3293,7 +3293,9 @@ function cutLineText(span, text, keepTail) {
   let top = node;
   while (top.parentNode && top.parentNode !== span) {
     const parent = top.parentNode;
-    if (parent instanceof Element && parent.classList.contains("responsory-hold") && parent.firstChild !== top) break;
+    // Nor out of a quote run (helpers.js wrapQuoteRuns) the node does not begin: a run can be several nodes, and cutting
+    // before the whole run would take its head to the wrong side (「‘구원」 of 「‘구원’이라」 cut at 「’이라」).
+    if (parent instanceof Element && parent.matches(".responsory-hold, .quote-run") && parent.firstChild !== top) break;
     top = parent;
   }
   const range = document.createRange();

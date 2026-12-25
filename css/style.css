@@ -6707,6 +6707,11 @@ html.home-view #app-header { background: var(--home-top); }
 .quote-run {
   white-space: nowrap;
 }
+/* A note anchor in a run goes in whole (it is one button) but still wraps inside: only the quote and the anchor's
+   first or last letter are held together, as the two letters' nearest common ancestor is the run (CSS Text 3). */
+.quote-run .note-anchor {
+  white-space: normal;
+}
 
 .verse.verse-poetry .verse-num {
   display: inline-block;
