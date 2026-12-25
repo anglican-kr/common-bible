@@ -255,7 +255,7 @@ def test_no_read_cells_says_reading_reveals_the_picture(browser):
 
 def test_the_epigraph_sits_between_the_heading_and_the_picture_and_fits_320px(browser):
     """「성서 읽기」 묶음의 문장은 묶음 이름과 그림 카드 사이의 문단이다(사용자 결정 2026-12-25). 320px의 가장 큰 글자에서 여러 줄로
-    접혀도 옆으로 넘치지 않는다. 그림을 받지 못한 화면에서도 보인다."""
+    접혀도 옆으로 넘치지 않고, 끝 낱말 하나만 남지 않게 나눈다(`text-wrap: pretty`). 그림을 받지 못한 화면에서도 보인다."""
     ctx = browser.new_context(viewport={"width": 320, "height": 568}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True)
     doc = {"reading": {"counts": {"dev": {"gen": [1] * 50}}}}
     ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))});"
@@ -273,11 +273,13 @@ def test_the_epigraph_sits_between_the_heading_and_the_picture_and_fits_320px(br
                      prev: p.previousElementSibling?.className, next: p.nextElementSibling?.className,
                      lines: Math.round(r.height / parseFloat(getComputedStyle(p).lineHeight)),
                      left: r.left, right: r.right, width: document.documentElement.clientWidth,
+                     wrap: getComputedStyle(p).textWrapStyle,
                      overflow: p.scrollWidth > p.clientWidth,
                      pageOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth }; }""")
         assert got["tag"] == "P" and got["text"] == "성서 읽기는 하느님 앞에 선 우리를 드러내는 여정입니다.", got
         assert got["prev"] == "stats-heading" and "stats-grid-card" in got["next"], got
         assert got["lines"] >= 2, got   # 가장 큰 글자의 320px에서는 접힌다: 접힌 채 넘치지 않음을 본다
+        assert got["wrap"] == "pretty", got   # 끝 낱말 하나만 다음 줄에 남지 않게 나눈다
         assert got["left"] >= 0 and got["right"] <= got["width"], got
         assert not got["overflow"] and not got["pageOverflow"], got
     finally:

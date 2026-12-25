@@ -1056,6 +1056,8 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
   color: var(--text-secondary);
   word-break: keep-all;
   overflow-wrap: anywhere;
+  /* 끝 낱말 하나만 둘째 줄에 남지 않게 나눈다. 지원하지 않는 브라우저는 보통의 줄바꿈이다 */
+  text-wrap: pretty;
 }
 
 .stats-card {
