@@ -67,7 +67,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    *   moves inside the Bible tab (ADR-097 §7). Also asked when a blocking overlay opens: true keeps a non-blocking one
    *   open under it (the large layout's player, ADR-100 §7).
    * @property {(() => (HTMLElement | null)) | null} [returnFocusTo]  Asked at close: an element it returns takes the place of
-   *   the one focus would go back to (the propers panel that followed the screen to another rubric, ADR-086 §9). Null keeps it.
+   *   the one focus would go back to, and is focused without scrolling the page (the propers panel that followed the screen
+   *   to another rubric, ADR-086 §9). Null keeps it.
    * @property {(() => (HTMLElement | null)) | null} [returnFocusFallback]  Where focus goes on close when the element it
    *   would go back to has left the page or is hidden (a screen redrawn under a panel that stayed open).
    * @property {SidePanelOptions | null} [sidePanel]  On the large layout the panel is the floating right panel (ADR-097 §3-§6).
@@ -1947,14 +1948,16 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
       // A panel kept open over a redrawn screen (staysOnNavigate) finds the button it was opened from gone or hidden: the
       // caller names where focus goes then (the new screen's button), so it does not fall to <body> (ADR-097 §9).
-      let target = (_returnTarget && returnFocusTo?.()) || _returnTarget;
+      const chosen = _returnTarget ? returnFocusTo?.() ?? null : null;
+      let target = chosen || _returnTarget;
       if (target && (!target.isConnected || !target.getClientRects?.().length) && returnFocusFallback) target = returnFocusFallback();
       const active = document.activeElement;
       if (keepFocus || (fromOutside && active && active !== document.body && !panel.contains(active))) target = null;
       if (target && typeof target.focus === "function") {
         // Guard: a re-render in onClose may have detached the element. A popover's button may be scrolled away (the
         // home's 「모두 보기」): focus goes back without moving the page the reader scrolled.
-        try { target.focus(isPopover() ? { preventScroll: true } : undefined); } catch { /* element gone — ignore */ }
+        // What `returnFocusTo` chose is focused where it stands: the screen the reader scrolled with the panel open stays put.
+        try { target.focus(isPopover() || (chosen && target === chosen) ? { preventScroll: true } : undefined); } catch { /* element gone — ignore */ }
       }
       _returnTarget = null;
       // After focus went back: a focused element in an inert panel would lose focus to <body>.

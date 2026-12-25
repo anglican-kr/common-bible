@@ -916,6 +916,57 @@ def test_propers_panel_does_not_jump_on_open_and_skips_folded_parts(desktop_cont
     _title_is(page, "죄의 고백 권고문")
 
 
+def test_propers_panel_resumes_after_the_window_narrows_and_widens(desktop_context):
+    """창이 1000px로 좁아져 패널이 본문 위에 뜬 동안에는 바뀌지 않고 재지도 않는다. 다시 1280px로 넓혀 붙은 뒤 같은 구간 안에서 한 번 옮기면
+    그때 기준선의 부분으로 바뀐다. 뜬 동안 잰 값이 앞서 가 다음 안내를 넘을 때까지 따라가지 않았다(PR 전 리뷰, 이슈 #1234)."""
+    page = desktop_context.new_page()
+    _open_rite(page, f"{DAY}?rite=1")
+    _open_sheet(page, "다른 절기에 맞는 권고문")
+    page.set_viewport_size({"width": 1000, "height": 720})
+    page.wait_for_function("() => document.getElementById('propers-sheet').dataset.sideMode === 'float'")
+    _scroll_past(page, "절기에 맞는 다른 예물준비기도", by=40)
+    page.wait_for_timeout(300)
+    assert page.inner_text("#propers-sheet-title") == "죄의 고백 권고문"
+    page.set_viewport_size({"width": 1280, "height": 720})
+    page.wait_for_function("() => document.getElementById('propers-sheet').dataset.sideMode === 'dock'")
+    _scroll_past(page, "절기에 맞는 다른 예물준비기도", by=20)
+    _title_is(page, "예물기도")
+
+
+def test_propers_panel_reopened_from_another_rubric_returns_there(desktop_context):
+    """패널이 열린 채 다른 안내를 누르면 그 부분으로 바뀌고, Esc로 닫으면 포커스는 나중에 누른 안내로 간다. 오버레이는 이미 열려 있어 처음 누른
+    단추를 돌아갈 곳으로 들고 있다(이슈 #1234의 `returnFocusTo`)."""
+    page = desktop_context.new_page()
+    _open_rite(page, f"{DAY}?rite=1")
+    _open_sheet(page, "다른 절기에 맞는 권고문")
+    link = page.locator(".rite-propers-link:text-is('절기에 맞는 다른 서문')")
+    _scroll_past(page, "절기에 맞는 다른 서문", by=-60)
+    link.click()
+    _title_is(page, "평화의 인사 서문")
+    assert _shown_parts(page) == ["절기에 맞는 다른 서문"]
+    y = page.evaluate("() => scrollY")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(SHEET, state="hidden")
+    assert page.evaluate("() => document.activeElement.textContent") == "절기에 맞는 다른 서문"
+    assert abs(page.evaluate("() => scrollY") - y) <= 1
+
+
+def test_propers_panel_close_keeps_the_scrolled_place(desktop_context):
+    """첫 안내(권고문)로 연 패널을 연 채 예식문의 맨 위로 올려 닫으면, 포커스는 창 밖의 누른 안내로 가되 화면은 옮기지 않는다. 첫 안내보다 위라
+    패널은 권고문 그대로다(이슈 #1234)."""
+    page = desktop_context.new_page()
+    _open_rite(page, f"{DAY}?rite=1")
+    _open_sheet(page, "다른 절기에 맞는 권고문")
+    page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
+    page.wait_for_timeout(200)
+    assert page.inner_text("#propers-sheet-title") == "죄의 고백 권고문"
+    assert page.evaluate("""() => [...document.querySelectorAll('.rite-propers-link')][0].getBoundingClientRect().top""") > page.evaluate("innerHeight")
+    page.locator("#propers-sheet-close").click()
+    page.wait_for_selector(SHEET, state="hidden")
+    assert page.evaluate("() => document.activeElement.textContent") == "다른 절기에 맞는 권고문"
+    assert page.evaluate("() => scrollY") == 0
+
+
 @pytest.mark.parametrize("size", [{"width": 390, "height": 844}, {"width": 1000, "height": 800}])
 def test_propers_sheet_does_not_follow_without_two_columns(browser, size):
     """휴대폰의 시트(390px)와 본문 위에 뜬 패널(1000px, 두 열이 아닌 큰 화면)은 본문을 옮겨도 바뀌지 않는다(이슈 #1234)."""

@@ -1876,7 +1876,7 @@ export interface OverlayOptions {
   staysOnNavigate?: (() => boolean) | null;
   // 닫을 때 돌아갈 요소가 문서에서 빠졌거나 숨었으면(남은 패널 밑에서 화면을 다시 그렸을 때) 대신 포커스를 줄 곳.
   returnFocusFallback?: (() => HTMLElement | null) | null;
-  // 닫을 때 묻는다. 요소를 돌려주면 돌아갈 요소 대신 그곳으로 간다(본문을 따라 다른 안내로 바뀐 특정문 패널, ADR-086 §9). null이면 그대로다.
+  // 닫을 때 묻는다. 요소를 돌려주면 돌아갈 요소 대신 그곳으로 가고 화면은 옮기지 않는다(본문을 따라 다른 안내로 바뀐 특정문 패널, ADR-086 §9). null이면 그대로다.
   returnFocusTo?: (() => HTMLElement | null) | null;
 }
 

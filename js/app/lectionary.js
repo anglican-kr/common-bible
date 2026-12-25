@@ -4028,14 +4028,18 @@ function markPropersLinks() {
 /**
  * 닫을 때 포커스가 돌아갈 곳(`returnFocusTo`). 패널이 누른 단추의 부분을 보이면 그 단추다(열린 패널을 다른 안내에서 다시 열었으면 나중에 누른 것).
  * 본문을 따라 다른 부분으로 바뀌었으면 창 안에 보이는 그 부분의 안내 단추 가운데 기준선에 가장 가까운 것이고, 창 안에 없으면 누른 단추다.
- * 창 밖의 단추로 가면 화면이 그 자리로 뛰므로 창 안의 것만 본다. 누른 단추가 문서에서 빠졌으면 null(오버레이가 정한 곳)이다.
+ * 오버레이는 이것이 고른 곳으로 화면을 옮기지 않고 포커스한다. 누른 단추가 접은 부 안에 숨었으면 그 부의 접기 단추다(숨은 요소에는 포커스가 가지
+ * 않아 문서 맨 앞으로 빠졌다, PR 전 리뷰). 누른 단추가 문서에서 빠졌으면 null(오버레이가 정한 곳)이다.
  * @returns {HTMLElement | null}
  */
 function propersReturnTarget() {
   const s = propersShown;
   if (!s) return null;
-  const opener = s.opener.isConnected ? s.opener : null;
-  if (opener && opener.dataset.propersPart === s.part) return opener;
+  const connected = s.opener.isConnected ? s.opener : null;
+  const opener = connected && !connected.getClientRects().length
+    ? /** @type {HTMLElement | null} */ (connected.closest(".rite-part")?.querySelector(".rite-part-fold") ?? null)
+    : connected;
+  if (opener && opener === connected && opener.dataset.propersPart === s.part) return opener;
   const line = propersFollowLine();
   let best = /** @type {HTMLElement | null} */ (null);
   let dist = Infinity;
@@ -4071,11 +4075,13 @@ function schedulePropersFollow() {
 /** 기준선의 부분을 재어, 잰 부분이 바뀌었고 패널이 본문 곁에 붙어 있으면 패널을 그 부분으로 바꾼다. */
 function followPropers() {
   const s = propersShown;
-  if (!s || !propersOverlay?.isOpen) return;
+  // 붙어 있지 않은 동안(창이 좁아져 뜬 패널이나 시트가 됨)에는 재지도 않는다. 잰 값이 그동안 앞서 가면, 다시 붙은 뒤 같은 구간 안의 스크롤이
+  // 「바뀌지 않음」으로 보여 다음 안내를 넘을 때까지 따라가지 않았다(PR 전 리뷰)
+  if (!s || !propersOverlay?.isOpen || propersOverlay.sideMode !== "dock") return;
   const part = eucharistPropersPartAt(propersMarks(), propersFollowLine());
   if (part === null || part === s.seen) return;
   s.seen = part;
-  if (part === s.part || propersOverlay.sideMode !== "dock") return;
+  if (part === s.part) return;
   const body = document.getElementById("propers-sheet-body");
   // 펼친 제목에 포커스가 있었으면 그 단추가 없어지므로, 패널 머리의 닫기 단추에 둔다(포커스가 문서 맨 앞으로 빠지지 않게)
   const focusInBody = !!body && body.contains(document.activeElement);
