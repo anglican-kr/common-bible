@@ -8,15 +8,16 @@
 // 동기화에 적지 않고 성당 찾기의 화면을 떠나면 버린다(routing.js가 다른 화면을 그릴 때 `forgetChurchPosition`을 부른다). 동의는 그 기기에
 // 기억해 다시 묻지 않는다(와이어프레임의 제안). 거리는 기기에서 계산한다(하버사인). 성당의 자료는 `lectionary/churches.json`이고(설계 §8.2),
 // 화면을 처음 열 때 받는다. 홈을 그릴 때는 받지 않는다. 배치와 글은 2026-12-17, 12-18의 와이어프레임을 따른다.
-// 앱 안의 지도(설계 §4, §9.4)는 다른 모듈의 몫이다. 이 모듈은 지도의 자리와 「지도 보기」 단추를 두고, 지도 모듈이 `setChurchMap`으로 자신을
-// 알리기 전까지 그 자리를 그리지 않는다(주고받는 값은 설계 §4.5 「앱과 지도 모듈」).
+// 앱 안의 지도(설계 §4, §9.4)는 지도 모듈(`church-map.js`, 지도 PR #1248)의 몫이다. 이 모듈은 지도의 자리를 두고, `setChurchMap`으로 지도
+// 모듈의 `mountChurchMap`을 받으면 그 자리에 지도를 넣는다. 받기 전에는 자리를 그리지 않는다(약속은 설계 §4.5 「앱 쪽 모듈」).
 // Cross-module dependencies: window.appHelpers (el, clearNode, _$, icon, ICON_PATHS, isLargeLayout, LARGE_LAYOUT_QUERY, isModifiedClick),
 // window.appOverlay (createOverlay), window.appStorage (loadParish), window.appSettings (detectOS), window.appBookmark (openNoticeModal),
 // window.setTitle, window.hideAudioBar, window.announce, window.route. localStorage: the consent and the map's opening (keys below).
 
 /** @typedef {import("../types.js").Church} Church */
 /** @typedef {import("../types.js").ChurchPoint} ChurchPoint */
-/** @typedef {import("../types.js").ChurchMap} ChurchMap */
+/** @typedef {import("../types.js").ChurchMapMount} ChurchMapMount */
+/** @typedef {import("../types.js").ChurchMapHandle} ChurchMapHandle */
 
 import { loadDataJson } from "./data-fetch.js";
 import { enterScreen, backMark } from "./profile-menu.js";
@@ -78,8 +79,6 @@ const TEXT = /** @type {const} */ ({
   mapApp: "지도 앱에서 열기",
   copied: "주소를 복사했습니다.",
   copyFailed: "주소를 복사하지 못했습니다.",
-  mapShow: "지도 보기",
-  mapNote: "지도는 네이버가 제공합니다. 지도를 열면 기기의 접속 정보와 보고 있는 지역이 네이버로 전달됩니다.",
   consentTitle: "위치 정보 이용 동의",
   // 지도가 있을 때는 와이어프레임의 초안이다. 지도가 없는 목록만의 화면에서는 지도의 문장을 뺀 글이다(PM의 기본값, 사용자 확인 대기)
   consentBodyMap: "지금 위치를 네이버 지도에 표시하고 가까운 성당을 찾는 데 씁니다. 지도를 보는 동안 보고 있는 지역이 네이버에 전달됩니다. 앱 운영자는 위치를 받거나 저장하지 않습니다.",
@@ -311,7 +310,7 @@ function writeKey(key, value) {
 /** @returns {boolean} whether this device agreed to the text the consent dialog shows now */
 function consented() {
   const v = readKey(CONSENT_KEY);
-  return _map ? v === "map" : v === "list" || v === "map";
+  return _mount ? v === "map" : v === "list" || v === "map";
 }
 
 // ── Position (memory only, ADR-111 §1) ──
@@ -334,26 +333,20 @@ function forgetChurchPosition() {
   ++_turn;
 }
 
-// ── The map (설계 §4.5 「앱과 지도 모듈」, §9.4) ──
+// ── The map (설계 §4.5 「앱 쪽 모듈」, §9.4) ──
 
-/** The map module, once it has registered itself. Until then the map's slot is not drawn. @type {ChurchMap | null} */
-let _map = null;
+/** The map module's mount (`church-map.js` `mountChurchMap`), once handed in. Until then no map's slot is drawn. @type {ChurchMapMount | null} */
+let _mount = null;
 
 /**
- * The map module registers here (the map session's module, 설계 §4.5). From the next draw the finder has the map's slot: on
- * the phone at the top of the finder, on the large layout at the top of the right column (와이어프레임). The first time on a
- * device the slot shows the note and 「지도 보기」; pressing it, or opening the finder on a device that pressed it before, calls
- * `map.open(slot, api)`. After that the finder calls `map.update()` whenever what `api` reports changes, and keeps the slot in
- * place while it redraws the list.
- * @param {ChurchMap | null} map
+ * The seam to the map module (지도 PR #1248, 설계 §4.5 「앱 쪽 모듈」): `setChurchMap(mountChurchMap)`. From the next draw the finder
+ * has the map's slot (on the phone at the top of the finder, on the large layout at the top of the right column, 와이어프레임) and
+ * mounts the map in it. The map module draws its own 「지도 보기」 gate and its note; this module remembers on the device that
+ * the gate was passed (`MAP_OPEN_KEY`) and hands it back as `opened`. Null takes the map away.
+ * @param {ChurchMapMount | null} mount
  */
-function setChurchMap(map) {
-  _map = map;
-}
-
-/** Tell the open map that the position, the reference point or the church picked changed. */
-function notifyMap() {
-  if (_map && _screen?.root.querySelector(".church-map.is-open")) _map.update?.();
+function setChurchMap(mount) {
+  _mount = mount;
 }
 
 // ── The screen ──
@@ -365,6 +358,7 @@ function notifyMap() {
  * @property {HTMLElement | null} detailBox  the large layout's right column
  * @property {string | null} churchId  the church shown (phone: the church screen; large: the right column)
  * @property {boolean} large
+ * @property {ChurchMapHandle | null} map  the map mounted in the slot, if any
  * @property {() => void} teardown
  */
 /** @type {FinderScreen | null} */
@@ -408,14 +402,19 @@ function renderChurches(churchId) {
   $app.appendChild(root);
   const mq = window.matchMedia?.(LARGE_LAYOUT_QUERY);
   /** @type {FinderScreen} */
-  const s = { root, listBox, detailBox, churchId, large, teardown: () => {} };
+  const s = { root, listBox, detailBox, churchId, large, map: null, teardown: () => {} };
   // The layout crossing the large layout's bound redraws the screen in the other arrangement (same address).
   const onLayout = () => {
     if (!isLive(s)) { s.teardown(); return; }
     if (isLargeLayout() !== s.large) renderChurches(s.churchId);
   };
   mq?.addEventListener?.("change", onLayout);
-  s.teardown = () => { mq?.removeEventListener?.("change", onLayout); if (_screen === s) _screen = null; };
+  s.teardown = () => {
+    mq?.removeEventListener?.("change", onLayout);
+    s.map?.destroy();
+    s.map = null;
+    if (_screen === s) _screen = null;
+  };
   _screen = s;
   if (_data) { draw(s); return; }
   listBox.append(statusBlock(TEXT.loading, false));
@@ -436,6 +435,8 @@ function showChurchTitle(name) {
 
 /** Draw the screen's content once the data is in (or failed). @param {FinderScreen} s */
 function draw(s) {
+  s.map?.destroy();
+  s.map = null;
   clearNode(s.listBox);
   if (s.detailBox) clearNode(s.detailBox);
   if (!_data) {
@@ -462,7 +463,7 @@ function draw(s) {
   // 와이어프레임의 배치: 휴대폰은 지도, 「위치 찾기」 카드(위치를 찾은 뒤에는 「지금 위치에서 가까운 순」 줄), 목록의 차례다. 큰 화면은 왼쪽에 카드와
   // 목록, 오른쪽에 지도와 고른 성당이다. 지도를 쓸 수 없는 사람(화면 읽기 프로그램, 오프라인, 지도를 열지 않은 사람)을 위해 위치가 없을 때도
   // 시도별 목록을 카드 아래에 둔다(PM의 기본값)
-  const slot = buildMapSlot(s);
+  const slot = buildMapSlot();
   if (s.detailBox) {
     s.listBox.append(buildLocateCard(s), buildList(s), buildFoot());
     s.detailBox.append(...(slot ? [slot] : []), el("div", { className: "church-detail-body" }));
@@ -470,7 +471,7 @@ function draw(s) {
   } else {
     s.listBox.append(...(slot ? [slot] : []), buildLocateCard(s), buildList(s), buildFoot());
   }
-  if (slot && readKey(MAP_OPEN_KEY) === "1") openMap(s, slot);
+  if (slot) mountMap(s, slot);
 }
 
 /** The large layout's right column: the church picked, or the hint. @param {FinderScreen} s */
@@ -534,13 +535,13 @@ function buildLocateCard(s) {
   btn.addEventListener("click", () => {
     if (btn.getAttribute("aria-disabled") !== "true") requestLocate(s, btn);
   });
-  card.append(el("p", { className: "church-locate-intro" }, _map ? `${TEXT.intro} ${TEXT.introMap}` : TEXT.intro), btn);
+  card.append(el("p", { className: "church-locate-intro" }, _mount ? `${TEXT.intro} ${TEXT.introMap}` : TEXT.intro), btn);
   return card;
 }
 
 /**
  * 「위치 찾기」: the consent dialog first unless this device agreed to the text it shows now (ADR-111 §2), then the position. The
- * map's own locate button comes here too (`api.locate`). A request already on its way is not started again.
+ * map's own locate button comes here too (`onLocate`). A request already on its way is not started again.
  * @param {FinderScreen} s @param {HTMLElement} trigger  where focus goes back when the dialog closes
  */
 function requestLocate(s, trigger) {
@@ -548,7 +549,7 @@ function requestLocate(s, trigger) {
   // A device without the location feature: say so at once, without asking to agree to something it cannot do
   if (!navigator.geolocation || consented()) { locate(s, !!_here, trigger); return; }
   openConsent(trigger, () => {
-    writeKey(CONSENT_KEY, _map ? "map" : "list");
+    writeKey(CONSENT_KEY, _mount ? "map" : "list");
     if (isLive(s)) locate(s, false, trigger);
   });
 }
@@ -597,7 +598,7 @@ function locate(s, fresh, btn) {
     // The list already drawn is redrawn in place, so an open map keeps its frame; a church screen draws again
     if (live.listBox.querySelector(".church-list")) redrawList(live);
     else draw(live);
-    notifyMap();
+    showNearbyOnMap(live);
     // The card's button was replaced: focus the 「가까운 순」 line's button so the keyboard stays near where it was. A button
     // still on the page (the map's own) keeps the focus.
     if (!btn.isConnected) /** @type {HTMLElement | null} */ (live.root.querySelector(".church-relocate"))?.focus({ preventScroll: true });
@@ -654,51 +655,59 @@ function openConsent(trigger, onAgree) {
     cancel.addEventListener("click", () => overlay.close());
     _consent = { panel, body, overlay };
   }
-  _consent.body.textContent = _map ? TEXT.consentBodyMap : TEXT.consentBody;
+  _consent.body.textContent = _mount ? TEXT.consentBodyMap : TEXT.consentBody;
   _onAgree = onAgree;
   _consent.overlay.open(trigger);
 }
 
 // ── The map's slot ──
 
+// How many of the nearest churches the map marks after a position (`showNearby`)
+const MAP_NEAREST = 10;
+
 /**
- * The map's slot with the note and 「지도 보기」 (설계 §9.4). Null until the map module registers (`setChurchMap`).
- * @param {FinderScreen} s @returns {HTMLElement | null}
+ * The map's slot (설계 §9.4). Null until the map module is handed in (`setChurchMap`).
+ * @returns {HTMLElement | null}
  */
-function buildMapSlot(s) {
-  if (!_map || !_data) return null;
-  const slot = el("section", { className: "church-map", "aria-label": "지도" });
-  const btn = el("button", { type: "button", className: "church-map-btn" }, icon(ICON_PATHS.mapTrifold, "church-map-icon"), el("span", {}, TEXT.mapShow));
-  slot.append(el("p", { className: "church-map-note" }, TEXT.mapNote), btn);
-  btn.addEventListener("click", () => {
-    writeKey(MAP_OPEN_KEY, "1");
-    openMap(s, slot);
-  });
-  return slot;
+function buildMapSlot() {
+  if (!_mount || !_data) return null;
+  return el("section", { className: "church-map-slot", "aria-label": "지도" });
 }
 
 /**
- * Hand the slot to the map module (설계 §4.5 「앱과 지도 모듈」).
+ * Mount the map in its slot (지도 PR #1248 `mountChurchMap`). The gate, the round 「위치 찾기」 button and 「이 지도에서 다시 찾기」 are the
+ * map module's; their presses come back here.
  * @param {FinderScreen} s @param {HTMLElement} slot
  */
-function openMap(s, slot) {
+function mountMap(s, slot) {
   const data = _data;
-  if (!_map || !data || !isLive(s)) return;
-  clearNode(slot);
-  slot.classList.add("is-open");
-  _map.open(slot, {
-    churches: data.churches.flatMap((c) => (c.lat !== undefined && c.lng !== undefined ? [{ id: c.id, name: c.name, lat: c.lat, lng: c.lng }] : [])),
-    here: () => (_here ? { lat: _here.lat, lng: _here.lng } : null),
-    selected: () => (_screen ? _screen.churchId : null),
-    select: (id) => { if (_screen && isLive(_screen)) openChurch(_screen, id); },
-    locate: (trigger) => { if (_screen && isLive(_screen)) requestLocate(_screen, trigger); },
-    orderFrom: (point) => {
-      if (!_screen || !isLive(_screen)) return;
-      _mapCenter = point ? { kind: "map", point } : null;
-      redrawList(_screen);
-      notifyMap();
+  if (!_mount || !data || !isLive(s)) return;
+  s.map = _mount(slot, {
+    churches: data.churches,
+    selected: s.churchId,
+    opened: readKey(MAP_OPEN_KEY) === "1",
+    onOpenMap: () => writeKey(MAP_OPEN_KEY, "1"),
+    onLocate: () => {
+      if (!isLive(s)) return;
+      const active = document.activeElement;
+      requestLocate(s, active instanceof HTMLElement && slot.contains(active) ? active : slot);
     },
+    onPick: (id) => { if (isLive(s)) openChurch(s, id); },
+    onSearchHere: ({ center }) => {
+      if (!isLive(s)) return;
+      _mapCenter = { kind: "map", point: { lat: center.lat, lng: center.lng } };
+      redrawList(s);
+    },
+    onMove: () => {},
   });
+  if (_here) showNearbyOnMap(s);
+}
+
+/** After a position: the map moves to it and marks the nearest churches. @param {FinderScreen} s */
+function showNearbyOnMap(s) {
+  if (!s.map || !_here || !_data) return;
+  const position = { lat: _here.lat, lng: _here.lng };
+  s.map.showNearby({ position, nearestIds: nearestFirst(_data.churches, position).near.slice(0, MAP_NEAREST).map((n) => n.church.id) });
 }
 
 /** Redraw the locate card and the list in place, keeping the map's slot (and its frame) as it is. @param {FinderScreen} s */
@@ -776,7 +785,7 @@ function openChurch(s, id) {
   if (location.pathname !== path) history.replaceState(history.state, "", path);
   s.churchId = id;
   fillDetail(s);
-  notifyMap();
+  s.map?.select(id);
   const church = churchById(id);
   if (church) window.announce(church.name);
 }

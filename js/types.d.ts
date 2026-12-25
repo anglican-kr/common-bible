@@ -2999,20 +2999,27 @@ export type Church = {
 };
 
 /**
- * 지도 모듈이 `setChurchMap`으로 알리는 것(설계 §4.5 「앱과 지도 모듈」). 찾기 화면은 「지도 보기」를 누르면 `open`에 지도의 자리와 찾기 화면 쪽의
- * 값을 넘긴다. `churches`는 좌표가 있는 교회, `here`는 동의하고 받은 내 위치(없으면 null), `selected`는 지금 고른 교회의 식별자다. `select`는
- * 지도에서 누른 교회를 연다(휴대폰은 성당 화면, 큰 화면은 오른쪽 칸). `locate`는 「내 위치 찾기」와 같다(그 실행에서 처음이면 동의 모달부터,
- * `trigger`는 모달을 닫은 뒤 포커스가 돌아갈 단추). `orderFrom`은 목록을 그 점(지도의 가운데)에서 가까운 차례로 다시 늘어놓고, null이면 내
- * 위치(없으면 시도별)로 돌아간다. 찾기 화면은 `here`, 목록의 기준점, `selected`가 바뀌면 `update`를 부른다.
+ * 찾기 화면이 지도 모듈(`church-map.js`의 `mountChurchMap`, 지도 PR #1248)에 넘기는 값(설계 §4.5 「앱 쪽 모듈」). `churches`는 화면의 성당 목록이다
+ * (좌표가 없는 성당은 점이 없다). `opened`는 그 기기가 「지도 보기」를 누른 적이 있는지다. 누르면 `onOpenMap`, 지도의 둥근 「위치 찾기」는
+ * `onLocate`, 점은 `onPick`, 「이 지도에서 다시 찾기」는 `onSearchHere`다.
  */
-export type ChurchMap = {
-  open: (slot: HTMLElement, api: {
-    churches: ReadonlyArray<{ id: string; name: string; lat: number; lng: number }>;
-    here: () => ChurchPoint | null;
-    selected: () => string | null;
-    select: (id: string) => void;
-    locate: (trigger: HTMLElement) => void;
-    orderFrom: (point: ChurchPoint | null) => void;
-  }) => void;
-  update?: () => void;
+export type ChurchMapMountOptions = {
+  churches: ReadonlyArray<{ id: string; name: string; lat?: number; lng?: number }>;
+  selected: string | null;
+  opened: boolean;
+  onOpenMap: () => void;
+  onLocate: () => void;
+  onPick: (id: string) => void;
+  onSearchHere: (view: { center: ChurchPoint; zoom: number }) => void;
+  onMove: (view: { center: ChurchPoint; zoom: number }) => void;
 };
+
+/** 지도 모듈이 돌려주는 것. `select`는 목록에서 고른 성당을 지도에 표시하고, `showNearby`는 동의하고 받은 위치로 지도를 옮긴다. */
+export type ChurchMapHandle = {
+  select: (id: string | null) => void;
+  showNearby: (near: { position: ChurchPoint; nearestIds: string[] }) => void;
+  destroy: () => void;
+};
+
+/** `setChurchMap`이 받는 것: 지도 모듈의 `mountChurchMap`. */
+export type ChurchMapMount = (slot: HTMLElement, options: ChurchMapMountOptions) => ChurchMapHandle;

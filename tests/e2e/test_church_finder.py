@@ -308,53 +308,59 @@ def test_inaccurate_position_and_device_without_location(browser):
     ctx.close()
 
 
-def test_map_slot_appears_only_after_the_map_module_registers(browser):
-    """지도의 자리는 지도 모듈이 `setChurchMap`으로 알리기 전에는 없다. 알리면 안내와 「지도 보기」가 있고, 누르면 그 자리와 값을 넘긴다
-    (설계 §4.5 「앱과 지도 모듈」)."""
+def test_map_slot_appears_only_after_the_map_module_is_handed_in(browser):
+    """지도의 자리는 지도 모듈의 `mountChurchMap`을 `setChurchMap`으로 받기 전에는 없다. 받으면 그 자리에 지도를 넣고, 지도의 눌림(「지도 보기」,
+    둥근 「위치 찾기」, 점, 「이 지도에서 다시 찾기」)을 찾기 화면이 처리한다(설계 §4.5 「앱 쪽 모듈」). 지도 모듈 대신 그 눌림을 부르는 가짜다."""
     ctx = _context(browser)
     page = ctx.new_page()
     _open(page)
     page.wait_for_selector(".church-locate-btn")
-    assert page.locator(".church-map").count() == 0
-    page.evaluate("""() => import('/js/app/churches.js').then((m) => m.setChurchMap({
-      open(slot, api) {
-        window.__mapApi = api;
-        slot.append(Object.assign(document.createElement('p'), { className: 'fake-map', textContent: String(api.churches.length) }),
-          Object.assign(document.createElement('button'), { className: 'fake-locate', textContent: '지도의 위치 단추' }));
-      },
-      update() { window.__mapUpdates = (window.__mapUpdates || 0) + 1; },
+    assert page.locator(".church-map-slot").count() == 0
+    page.evaluate("""() => import('/js/app/churches.js').then((m) => m.setChurchMap((slot, options) => {
+      window.__map = { options, calls: [] };
+      const btn = Object.assign(document.createElement('button'), { className: 'fake-locate', textContent: '지도의 위치 단추' });
+      btn.addEventListener('click', () => options.onLocate());
+      slot.append(Object.assign(document.createElement('p'), { className: 'fake-map', textContent: String(options.opened) }), btn);
+      return {
+        select: (id) => window.__map.calls.push(['select', id]),
+        showNearby: (near) => window.__map.calls.push(['showNearby', near]),
+        destroy: () => window.__map.calls.push(['destroy']),
+      };
     }))""")
     page.click("#page-title .title-back-btn")
     page.wait_for_selector("#app > .home")
     page.click(".home-church-btn")
-    page.wait_for_selector(".church-map .church-map-btn")
-    assert "네이버" in page.locator(".church-map-note").inner_text()
-    page.click(".church-map-btn")
-    # 좌표가 있는 성당만 넘긴다(지어낸 자료 열셋 가운데 좌표 없는 둘을 뺀 열하나)
-    assert page.locator(".fake-map").inner_text() == "11"
-    # 동의하기 전에 지도로 목록을 다시 늘어놓으면 줄의 단추는 「내 위치 찾기」이고, 누르면 동의 모달부터 뜬다
-    page.evaluate("window.__mapApi.orderFrom({ lat: 37.5, lng: 127.0 })")
+    page.wait_for_selector(".church-map-slot .fake-map")
+    # 성당 목록을 넘기고, 「지도 보기」를 누른 적이 없는 기기다
+    assert page.evaluate("window.__map.options.churches.length") == 13
+    assert page.locator(".fake-map").inner_text() == "false"
+    # 「지도 보기」를 누르면 그 기기에 기억해, 다음에 그릴 때 `opened`가 참이다
+    page.evaluate("window.__map.options.onOpenMap()")
+    assert page.evaluate("localStorage.getItem('bible-church-map-open')") == "1"
+    # 동의하기 전에 「이 지도에서 다시 찾기」로 목록을 다시 늘어놓으면 줄의 단추는 「위치 찾기」이고, 누르면 동의 모달부터 뜬다
+    page.evaluate("window.__map.options.onSearchHere({ center: { lat: 37.5, lng: 127.0 }, zoom: 12 })")
+    assert page.locator(".church-locate-title").inner_text() == "지도의 가운데에서 가까운 순"
     assert page.locator(".church-relocate").inner_text() == "위치 찾기"
-    page.click(".church-relocate")
+    # 지도의 둥근 「위치 찾기」도 동의 모달부터다. 지도 쪽 단추의 글과 상태는 바꾸지 않는다
+    page.click(".fake-locate")
     page.wait_for_selector(f"{CONSENT}:not([hidden])")
     assert _geo_calls(page) == 0
+    # 지도가 있으면 동의 글은 와이어프레임의 것(지도에 내 위치를 표시한다)이다
+    assert "네이버 지도에 표시" in page.locator("#church-consent-body").inner_text()
     page.click(f"{CONSENT} .confirm-btn--fill")
     page.wait_for_function("document.querySelector('.church-relocate')?.textContent === '위치 다시 찾기'")
-    # 위치를 받은 뒤에도 지도의 자리는 그대로이고, 지도에 알린다
-    assert page.locator(".fake-map").count() == 1
-    assert page.evaluate("window.__mapUpdates") >= 1
-    assert page.evaluate("window.__mapApi.here().lat") == HERE["latitude"]
-    # 지도의 둥근 단추로 찾아도 그 단추의 글과 상태는 지도 모듈의 것이다(바꾸지 않는다)
-    calls = _geo_calls(page)
-    page.evaluate("window.__mapApi.locate(document.querySelector('.fake-locate'))")
-    page.wait_for_function(f"window.__geoCalls === {calls + 1}")
-    page.wait_for_function("document.querySelector('.church-relocate')?.getAttribute('aria-disabled') === null")
     assert page.locator(".fake-locate").inner_text() == "지도의 위치 단추"
     assert page.locator(".fake-locate").get_attribute("aria-disabled") is None
-    page.evaluate("window.__mapApi.orderFrom({ lat: 35.158, lng: 129.06 })")
-    assert page.locator(".church-locate-title").inner_text() == "지도의 가운데에서 가까운 순"
-    assert page.locator(".church-row-name").first.inner_text() == "바다성당"
+    # 위치를 받은 뒤에도 지도의 자리는 그대로이고, 지도를 내 위치로 옮기며 가까운 성당을 알린다
     assert page.locator(".fake-map").count() == 1
+    near = page.evaluate("window.__map.calls.find((c) => c[0] === 'showNearby')[1]")
+    assert near["position"] == {"lat": HERE["latitude"], "lng": HERE["longitude"]}
+    assert near["nearestIds"][0] == "tstaaa"
+    # 지도의 점을 누르면 그 성당의 화면이다(휴대폰). 찾기 화면을 떠나면 지도를 치운다
+    page.evaluate("window.__map.options.onPick('tsthhh')")
+    page.wait_for_selector(".church-card")
+    assert page.locator("#page-title").inner_text().strip() == "바다성당"
+    assert page.evaluate("window.__map.calls.some((c) => c[0] === 'destroy')")
     ctx.close()
 
 

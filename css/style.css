@@ -1100,30 +1100,9 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 .church-locate-title { flex: 1 1 8em; min-width: 0; margin: 0; font-size: var(--font-sm); font-weight: 600; line-height: var(--leading-snug); color: var(--text-secondary); }
 .church-locate-note { margin: var(--space-1) 0 0; padding: 0 var(--space-4); font-size: var(--font-sm); color: var(--text-secondary); }
 
-/* 지도의 자리(설계 §9.4). 지도 모듈이 알리기 전에는 그리지 않는다(churches.js `setChurchMap`) */
-.church-map {
-  padding: var(--space-4);
-  background: var(--bg-card);
-  border-radius: var(--radius-xl);
-}
-.church-map.is-open { padding: 0; overflow: hidden; }
-.church-map-note { margin: 0 0 var(--space-3); font-size: var(--font-sm); line-height: var(--leading-snug); color: var(--text-secondary); }
-.church-map-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: 48px;
-  border: 1.5px solid var(--text);
-  border-radius: 14px;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.church-map-icon { width: 1.25rem; height: 1.25rem; }
+/* 지도의 자리(설계 §9.4). 지도 모듈이 그 안에 `.church-map`을 넣고, 휴대폰에서의 높이와 모양은 그 모듈의 규칙이 정한다(지도 PR #1248). 큰
+   화면의 오른쪽 위에서는 이 화면이 높이를 정한다(아래 큰 화면의 규칙). 지도 모듈을 받기 전에는 자리를 그리지 않는다(churches.js `setChurchMap`) */
+.church-map-slot { min-width: 0; }
 
 /* 목록 */
 .church-list { display: flex; flex-direction: column; gap: var(--space-4); }
@@ -1249,16 +1228,13 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 .church-fact-value:focus-visible,
 .church-action:focus-visible,
 .church-locate-btn:focus-visible,
-.church-map-btn:focus-visible,
 .church-retry:focus-visible,
 .church-relocate:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
 .church-action:active,
-.church-locate-btn:active,
-.church-map-btn:active { opacity: 0.88; }
+.church-locate-btn:active { opacity: 0.88; }
 @media (hover: hover) {
   .church-action:hover,
   .church-locate-btn:not([aria-disabled="true"]):hover { opacity: 0.88; }
-  .church-map-btn:hover { background: var(--hover-tint); }
 }
 .church-detail-hint { margin: 0; padding: var(--space-8) var(--space-4); text-align: center; font-size: var(--font-sm); color: var(--text-secondary); }
 
@@ -1272,6 +1248,7 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
     gap: var(--space-6);
     align-items: start;
   }
+  .church-detail-col .church-map { height: clamp(280px, 42dvh, 440px); }
   .church-detail-col {
     position: sticky;
     top: calc(var(--top-bar-h, 0px) + var(--space-4));
