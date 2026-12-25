@@ -96,13 +96,12 @@ def test_1920px에서_손잡이_메뉴로_북마크를_왼쪽에_둔다(browser)
     page.click(HANDLE)
     expect(page.locator(MENU)).to_be_visible()
     expect(page.locator(HANDLE)).to_have_attribute("aria-expanded", "true")
-    # Four rows in a fixed order (ADR-106 §6). Alone in the right column, both right rows would change nothing seen: they
-    # are there but cannot be pressed, and focus starts on the first row that can (design §15.5).
-    assert _menu_rows(page) == [["left-top", "왼쪽 위로 이동", False], ["left-bottom", "왼쪽 아래로 이동", False],
-                                ["right-top", "오른쪽 위로 이동", True], ["right-bottom", "오른쪽 아래로 이동", True]]
-    assert page.evaluate("() => document.activeElement.dataset.row") == "left-top"
+    # A row for each side it would stand alone on (ADR-107 §2): alone in the right column, 「오른쪽으로 이동」 would change
+    # nothing seen. It is there but cannot be pressed, and focus starts on the first row that can.
+    assert _menu_rows(page) == [["left", "왼쪽으로 이동", False], ["right", "오른쪽으로 이동", True]]
+    assert page.evaluate("() => document.activeElement.dataset.row") == "left"
     assert page.evaluate("() => [...document.querySelectorAll('.dock-menu-item')].every((i) => i.getAttribute('role') === 'menuitem')")
-    page.click(".dock-menu-item[data-row='left-top']")
+    page.click(".dock-menu-item[data-row='left']")
     page.wait_for_timeout(450)
     app = _box(page, "main#app")
     panel = _box(page, DRAWER)
@@ -112,10 +111,10 @@ def test_1920px에서_손잡이_메뉴로_북마크를_왼쪽에_둔다(browser)
     btn = _box(page, LIST_BTN)
     assert btn["left"] < 100, btn
     assert page.evaluate("() => document.activeElement.classList.contains('dock-handle')")
-    expect(page.locator("#a11y-announce")).to_contain_text("북마크 패널을 왼쪽 위로 옮겼습니다")
+    expect(page.locator("#a11y-announce")).to_contain_text("북마크 패널을 왼쪽으로 옮겼습니다")
     assert page.evaluate("() => document.querySelector('#bookmark-drawer').dataset.dockCell") == "full", "alone: the whole column"
     assert abs(panel["top"] - 125) < 1 and abs(panel["bottom"] - (1000 - 12)) < 1, panel
-    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-panel-sides'))") == {"bookmarks": "left-top"}
+    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-panel-sides'))") == {"bookmarks": "left"}
     page.reload()
     page.wait_for_selector(".chapter-text .verse")
     page.wait_for_timeout(200)
@@ -238,19 +237,17 @@ def test_1180px_아래에서는_오른쪽이고_넓어지면_다시_왼쪽이다
 
 
 def test_손잡이_메뉴는_키보드로_쓰고_Esc는_메뉴만_닫는다(browser):
-    """⑧ Enter로 열면 누를 수 있는 첫 줄(「왼쪽 위로 이동」)에 포커스. 흐린 줄(혼자 선 오른쪽 열의 두 줄)은 화살표로 가도 Enter가 아무것도
-    하지 않는다. 메뉴의 Esc는 메뉴만 닫고 손잡이로 돌아간다."""
+    """⑧ Enter로 열면 누를 수 있는 첫 줄(「왼쪽으로 이동」)에 포커스. 흐린 줄(혼자 선 오른쪽 열의 「오른쪽으로 이동」)은 화살표로 가도
+    Enter가 아무것도 하지 않는다. 메뉴의 Esc는 메뉴만 닫고 손잡이로 돌아간다."""
     ctx = _ctx(browser, 1920)
     page = _page(ctx)
     _open_list(page)
     page.focus(HANDLE)
     page.keyboard.press("Enter")
     page.wait_for_selector(f"{MENU}:not([hidden])")
-    assert page.evaluate("() => document.activeElement.dataset.row") == "left-top"
+    assert page.evaluate("() => document.activeElement.dataset.row") == "left"
     page.keyboard.press("ArrowDown")
-    assert page.evaluate("() => document.activeElement.dataset.row") == "left-bottom"
-    page.keyboard.press("ArrowDown")
-    assert page.evaluate("() => document.activeElement.dataset.row") == "right-top"
+    assert page.evaluate("() => document.activeElement.dataset.row") == "right"
     page.keyboard.press("Enter")
     page.wait_for_timeout(200)
     assert page.locator(MENU).is_visible(), "the row of the side it stands on does nothing"
@@ -259,7 +256,7 @@ def test_손잡이_메뉴는_키보드로_쓰고_Esc는_메뉴만_닫는다(brow
     seen = page.evaluate("""() => { const i = document.activeElement; return { row: getComputedStyle(i).opacity,
         label: getComputedStyle(i.querySelector('.title-action-menu-label')).opacity, bg: getComputedStyle(i).backgroundColor }; }""")
     assert seen["row"] == "1" and seen["label"] == "0.4" and seen["bg"] not in ("rgba(0, 0, 0, 0)", "transparent"), seen
-    page.click(".dock-menu-item[data-row='right-bottom']", force=True)   # Playwright waits on an aria-disabled element otherwise
+    page.click(".dock-menu-item[data-row='right']", force=True)   # Playwright waits on an aria-disabled element otherwise
     page.wait_for_timeout(200)
     assert page.locator(MENU).is_visible(), "a press on the row of the side it stands on does nothing either"
     page.keyboard.press("Escape")
@@ -269,7 +266,7 @@ def test_손잡이_메뉴는_키보드로_쓰고_Esc는_메뉴만_닫는다(brow
     assert page.evaluate("() => document.activeElement.classList.contains('dock-handle')")
     page.keyboard.press("Enter")
     page.wait_for_selector(f"{MENU}:not([hidden])")
-    assert page.evaluate("() => document.activeElement.dataset.row") == "left-top"
+    assert page.evaluate("() => document.activeElement.dataset.row") == "left"
     page.keyboard.press("Enter")
     page.wait_for_timeout(450)
     assert abs(_box(page, DRAWER)["left"] - 147.5) < 1
@@ -356,12 +353,12 @@ def test_절기에_맞는_다른_글도_같은_틀로_왼쪽에_선다(browser):
     handle = f"{SHEET} .dock-handle"
     expect(page.locator(handle)).to_have_attribute("aria-label", "절기에 맞는 다른 글 패널 자리")
     page.click(handle)
-    page.click(".dock-menu-item[data-row='left-top']")
+    page.click(".dock-menu-item[data-row='left']")
     page.wait_for_timeout(450)
     app = _box(page, "main#app")
     sheet = _box(page, SHEET)
     assert abs(app["left"] - GAP - sheet["right"]) < 1, (app, sheet)
-    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-panel-sides'))") == {"propers": "left-top"}
+    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-panel-sides'))") == {"propers": "left"}
     ctx.close()
 
 
@@ -377,11 +374,11 @@ def test_태블릿의_패널에서_손잡이_메뉴로_왼쪽에_둔다(browser)
     assert page.evaluate("() => document.querySelector('#bookmark-drawer').dataset.sideMode") == "dock"
     page.tap(HANDLE)
     page.wait_for_selector(f"{MENU}:not([hidden])")
-    assert [r[2] for r in _menu_rows(page)] == [False, False, True, True], _menu_rows(page)
-    page.tap(".dock-menu-item[data-row='left-top']")
+    assert [r[2] for r in _menu_rows(page)] == [False, True], _menu_rows(page)
+    page.tap(".dock-menu-item[data-row='left']")
     page.wait_for_timeout(450)
     assert _open_now(page, DRAWER)
-    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-panel-sides'))") == {"bookmarks": "left-top"}
+    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-panel-sides'))") == {"bookmarks": "left"}
     assert abs(_box(page, DRAWER)["left"] - 78.75) < 1
     assert _box(page, LIST_BTN)["left"] < 100
     ctx.close()

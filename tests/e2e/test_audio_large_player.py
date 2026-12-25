@@ -874,9 +874,9 @@ def test_붙인_플레이어는_메뉴로_왼쪽과_오른쪽을_오가고_재�
     page.wait_for_timeout(400)
     right = _box(page, SHEET)
     page.locator(MOVE).click()
-    page.click(".dock-menu-item[data-row='left-top']")
+    page.click(".dock-menu-item[data-row='left']")
     expect(page.locator(SHEET)).to_have_attribute("data-side", "left")
-    expect(page.locator("#a11y-announce")).to_contain_text("플레이어를 왼쪽 위로 옮겼습니다")
+    expect(page.locator("#a11y-announce")).to_contain_text("플레이어를 왼쪽으로 옮겼습니다")
     assert page.evaluate("() => document.activeElement.id") == "audio-sheet-move"
     page.wait_for_timeout(400)   # it moves over the panels' coming-in time
     left = _box(page, SHEET)
@@ -885,16 +885,14 @@ def test_붙인_플레이어는_메뉴로_왼쪽과_오른쪽을_오가고_재�
     app = _box(page, "#app")
     assert abs(app["left"] - left["right"] - 16) < 1.5, (app, left)
     expect(page.locator(SHEET)).to_have_attribute("data-dock-cell", "full")
-    assert _sides(page) == {"player": "left-top"}
+    assert _sides(page) == {"player": "left"}, "an empty side: the side only (ADR-107 §2)"
     assert _prefs(page)["docked"] is True
     assert page.evaluate("() => [window.__audio.paused, window.__pauses]") == [False, 0]
     # The same menu keys as a panel's (ADR-104 §10): the rows, then Escape closes the menu only.
     page.locator(MOVE).focus()
     page.keyboard.press("Enter")
-    # Alone in the left column, both left rows are dimmed (design §15.5): the first row that moves it is the right top.
-    assert page.evaluate("() => document.activeElement.dataset.row") == "right-top", "the first row that moves it"
-    page.keyboard.press("ArrowDown")
-    assert page.evaluate("() => document.activeElement.dataset.row") == "right-bottom"
+    # Alone in the left column its row is dimmed, and the empty right is one row (ADR-107 §2): the first row that moves it.
+    assert page.evaluate("() => document.activeElement.dataset.row") == "right", "the first row that moves it"
     page.keyboard.press("ArrowDown")
     assert page.evaluate("() => document.activeElement.dataset.row") == "float"
     page.keyboard.press("Escape")
@@ -959,6 +957,7 @@ def test_왼쪽_끝으로_끌어_놓으면_왼쪽에_붙는다(browser):
     _drag(page, MOVE, 20, 400)
     expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
     expect(page.locator(SHEET)).to_have_attribute("data-side", "left")
+    # The edge band of an empty side is the whole column: only the side is remembered (ADR-107 §2, §5).
     assert _sides(page) == {"player": "left"}
     page.wait_for_timeout(400)
     assert _box(page, SHEET)["left"] < 200
@@ -976,8 +975,7 @@ def test_두_열이_아닌_창에서는_왼쪽에_붙인_플레이어도_오른�
     assert _box(page, SHEET)["right"] > 1100 - 20
     assert _sides(page) == {"player": "right"}
     page.locator(MOVE).click()
-    assert _menu_rows(page) == [["왼쪽 위로 이동", True], ["왼쪽 아래로 이동", True], ["오른쪽 위로 이동", True],
-                                ["오른쪽 아래로 이동", True], ["패널에서 분리", False]]
+    assert _menu_rows(page) == [["왼쪽으로 이동", True], ["오른쪽으로 이동", True], ["패널에서 분리", False]]
     page.keyboard.press("Escape")
     page.evaluate("() => localStorage.setItem('bible-panel-sides', JSON.stringify({ player: 'left' }))")
     page.reload()
@@ -1116,7 +1114,7 @@ def test_헤드폰_단추는_오른쪽에_붙인_플레이어를_따라간다(br
     page.wait_for_timeout(400)
     # Docked left, or floating: the left end.
     page.locator(MOVE).click()
-    page.click(".dock-menu-item[data-row='left-top']")
+    page.click(".dock-menu-item[data-row='left']")
     page.wait_for_timeout(400)
     assert _title_row(page)["headphone"] < 100
     _undock(page)
@@ -1193,4 +1191,91 @@ def test_조금_끌다_놓은_뒤_늦게_오는_click에_바가_반대쪽으로_
     page.wait_for_timeout(500)
     page.locator(MOVE).click()
     expect(page.locator(SHEET)).to_have_attribute("data-at", "top")
+    ctx.close()
+
+
+# ── 3단계: 손잡이를 끌어서 놓기(ADR-107 §5, 설계 §16.14의 10-12) ──
+
+
+def test_붙인_플레이어는_놓을_때까지_붙어_있고_칸_밖에_놓으면_그_자리에_뜬다(browser):
+    """§16.14의 10: 끄는 동안 붙은 채 흐려지고 끌기 표시가 따라간다. 칸이 아닌 곳(읽기 칸 위)에 놓으면 손잡이가 놓은 자리에 오는 떠 있는 바."""
+    ctx, page = _open(browser, viewport={"width": 1920, "height": 1080})
+    _dock(page)
+    page.wait_for_timeout(450)
+    box = _box(page, MOVE)
+    page.mouse.move(box["left"] + box["width"] / 2, box["top"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(900, 600, steps=10)
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    assert page.evaluate("() => document.getElementById('audio-sheet').hasAttribute('data-dock-dragging')")
+    assert page.locator(".dock-drag-ghost").text_content() == "플레이어"
+    page.mouse.up()
+    page.wait_for_timeout(400)
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "float")
+    handle = _box(page, MOVE)
+    assert abs((handle["left"] + handle["right"]) / 2 - 900) < 4 and abs((handle["top"] + handle["bottom"]) / 2 - 600) < 4, handle
+    assert not page.evaluate("() => !!document.querySelector('.dock-drop-zone, .dock-drag-ghost, [data-dock-dragging]')")
+    ctx.close()
+
+
+def test_붙인_플레이어를_같은_열의_아래_칸에_놓으면_북마크와_위아래가_바뀐다(browser):
+    """§16.14의 11(§15.4의 37과 같은 결과): 플레이어의 칸은 창의 끝 64px에서 높이로 고른다."""
+    ctx, page = _open(browser, viewport={"width": 1920, "height": 1080}, path="matt/1")
+    _dock(page)
+    page.wait_for_timeout(450)
+    _open_list(page)
+    expect(page.locator(SHEET)).to_have_attribute("data-dock-cell", "top")
+    _drag(page, MOVE, 1900, 900)
+    page.wait_for_timeout(300)
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    expect(page.locator(SHEET)).to_have_attribute("data-dock-cell", "bottom")
+    assert _sides(page)["player"] == "right-bottom"
+    expect(page.locator("#a11y-announce")).to_contain_text("플레이어를 오른쪽 아래로 옮겼습니다")
+    ctx.close()
+
+
+def test_떠_있는_바를_창_끝에_놓으면_빈_쪽에는_열_전체로_패널_옆에는_그_높이의_칸에_붙는다(browser):
+    """§16.14의 12: 끄는 동안 칸 상자가 보인다(빈 쪽은 열 하나). 왼쪽 여백(칸의 상자 위)에 놓은 바는 붙지 않고 그 자리에 뜬다. 창의 오른쪽
+    끝에 놓으면 빈 쪽은 쪽만, 북마크가 선 쪽은 그 높이의 칸(아래)을 기억한다."""
+    ctx, page = _open(browser, viewport={"width": 1920, "height": 1080})
+    box = _box(page, MOVE)
+    page.mouse.move(box["left"] + box["width"] / 2, box["top"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(300, 700, steps=10)
+    places = page.evaluate("() => [...document.querySelectorAll('.dock-drop-zone')].map((z) => [z.dataset.place, 'over' in z.dataset])")
+    assert places == [["left", False], ["right", False]], places   # both sides empty: a whole column each
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "float")
+    _drag(page, MOVE, 1910, 900)
+    expect(page.locator(SHEET)).to_have_attribute("data-place", "dock")
+    assert _sides(page) == {"player": "right"}, "an empty side: the side only"
+    _undock(page)
+    page.wait_for_timeout(300)
+    _open_list(page)
+    _drag(page, MOVE, 1910, 900)
+    expect(page.locator(SHEET)).to_have_attribute("data-dock-cell", "bottom")
+    assert _sides(page)["player"] == "right-bottom", "beside the bookmark panel, the bottom half of the edge"
+    expect(page.locator("#a11y-announce")).to_contain_text("플레이어를 오른쪽 아래에 붙였습니다")
+    ctx.close()
+
+
+def test_떠_있는_바를_끄는_동안_Esc를_누르면_제자리로_돌아가고_플레이어는_숨지_않는다(browser):
+    """ADR-107 §4: Esc는 끌기만 그만둔다. 바는 끌기 전 자리로 돌아가고, 칸 상자와 문서의 끌기 표시가 남지 않으며, 늦게 뗀 놓기도 메뉴를 열지 않는다."""
+    ctx, page = _open(browser, viewport={"width": 1920, "height": 1080})
+    before = _box(page, SHEET)
+    box = _box(page, MOVE)
+    page.mouse.move(box["left"] + box["width"] / 2, box["top"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(900, 400, steps=10)
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(200)
+    assert page.locator(SHEET).is_visible(), "Escape gave the drag up, not the player"
+    assert not page.evaluate("() => !!document.querySelector('.dock-drop-zone') || document.documentElement.classList.contains('dock-dragging')")
+    after = _box(page, SHEET)
+    assert abs(after["left"] - before["left"]) < 1 and abs(after["top"] - before["top"]) < 1, (before, after)
+    page.wait_for_timeout(500)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    assert page.locator(".dock-menu").is_hidden()
     ctx.close()
