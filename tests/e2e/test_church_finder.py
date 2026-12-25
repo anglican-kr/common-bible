@@ -24,6 +24,11 @@ COUNT_GEO = """
   geo.getCurrentPosition = (ok, fail, opts) => { window.__geoCalls += 1; window.__geoOpts = opts; return orig(ok, fail, opts); };
 })();
 """
+# 바깥 페이지를 여는 단추가 부른 `window.open`을 적어 두고 창은 열지 않는다
+RECORD_OPEN = """
+window.__opened = [];
+window.open = (url, target, features) => { window.__opened.push([String(url), target, features]); return null; };
+"""
 CONSENT = "#church-consent-modal"
 NOTICE = "#bm-confirm-modal"
 
@@ -36,7 +41,7 @@ def _context(browser, *, size=None, geo="grant", script="", data="fixture"):
     if geo == "grant":
         kw.update(geolocation=HERE, permissions=["geolocation"])
     ctx = browser.new_context(**kw)
-    ctx.add_init_script(CLEAR_APP_STORAGE + COUNT_GEO + script)
+    ctx.add_init_script(CLEAR_APP_STORAGE + COUNT_GEO + RECORD_OPEN + script)
     requests = []
 
     def answer(route):
@@ -90,9 +95,14 @@ def test_no_position_before_consent_and_cancel_changes_nothing(browser):
     page.wait_for_selector(f"{CONSENT}:not([hidden])")
     assert page.locator("#church-consent-title").inner_text() == "위치를 사용할까요?"
     assert _geo_calls(page) == 0
-    # 뒤의 어두운 곳을 눌러도 닫히지 않는다
+    # 뒤의 어두운 곳을 눌러도 닫히지 않는다. Esc는 「취소」와 같다
     page.mouse.click(5, 5)
     assert page.locator(CONSENT).is_visible()
+    page.keyboard.press("Escape")
+    page.wait_for_selector(CONSENT, state="hidden")
+    assert _geo_calls(page) == 0
+    page.click(".church-locate-btn")
+    page.wait_for_selector(f"{CONSENT}:not([hidden])")
     page.click(f"{CONSENT} .confirm-btn--text")
     page.wait_for_selector(CONSENT, state="hidden")
     assert _geo_calls(page) == 0
@@ -118,9 +128,13 @@ def test_consent_finds_the_nearest_first_with_distances(browser):
     names = page.locator(".church-row-name").all_inner_texts()
     assert names[0] == "가람교회"
     assert page.locator(".church-row-dist").first.inner_text() == "400m"
-    # 주소가 없는 교회는 끝의 묶음에 있고 거리가 없다
-    assert page.locator(".church-group-title").last.inner_text() == "주소가 없는 교회"
+    # 거리를 모르는 교회(주소는 있는데 좌표가 없는 곳, 주소가 없는 곳)는 끝의 두 묶음에 있고 거리가 없다
+    assert page.locator(".church-group-title").all_inner_texts() == ["거리를 알 수 없는 교회", "주소가 없는 교회"]
+    assert page.locator(".church-group").first.locator(".church-row-name").all_inner_texts() == ["솔내교회"]
     assert "길위의교회" in page.locator(".church-group").last.inner_text()
+    assert page.locator(".church-group .church-row-dist").count() == 0
+    # 묶음의 이름이 목록의 이름이다(빈칸이 든 이름이라 번호를 붙인 id로 잇는다)
+    assert page.locator(".church-group").last.locator("ul").get_attribute("aria-labelledby") == page.locator(".church-group-title").last.get_attribute("id")
     assert "거리는 직선 거리입니다." in page.locator(".church-foot").inner_text()
     # 위치는 주소와 저장소에 적지 않는다
     assert page.url == f"{BASE_URL}/churches"
@@ -162,7 +176,9 @@ def test_region_list_without_position(browser):
     assert page.locator(".church-group-title").all_inner_texts() == [
         "서울", "부산", "인천", "대전", "경기", "강원", "충북", "경남", "제주", "주소가 없는 교회"]
     seoul = page.locator(".church-group").first.locator(".church-row-name").all_inner_texts()
-    assert [n.split()[0] for n in seoul] == ["가람교회", "나루교회", "다솜교회"]
+    assert [n.split()[0] for n in seoul] == ["가람교회", "나루교회", "다솜교회", "새날주교좌성당"]
+    # 좌표가 없는 교회도 시도별 목록에서는 제 시도에 있다
+    assert "솔내교회" in page.locator(".church-group", has=page.locator(".church-group-title", has_text="충북")).inner_text()
     assert page.locator(".church-row[data-church='tstbbb'] .church-badge").inner_text() == "소속교회"
     assert page.locator(".church-row-dist").count() == 0
     assert "주소록 확인 2026.12.28" in page.locator(".church-foot").inner_text()
@@ -189,13 +205,15 @@ def test_church_screen_links_do_not_carry_the_position(browser):
     assert "가람교회" not in page.title()
     tel = page.locator(".church-action--fill")
     assert tel.get_attribute("href") == "tel:020000101"
-    naver = page.locator("a.church-action", has_text="네이버 지도에서 보기")
-    href = naver.get_attribute("href")
-    assert href.startswith("https://map.naver.com/p/search/")
-    assert not re.search(r"37\.5|127\.0|lat|lng", href)
-    assert naver.get_attribute("target") == "_blank" and "noopener" in naver.get_attribute("rel")
-    web = page.locator("a.church-fact[href^='https://']")
-    assert web.get_attribute("href") == "https://garam.example" and "noopener" in web.get_attribute("rel")
+    # 바깥 페이지는 링크가 아니라 단추로 연다: 구글 애널리틱스의 이탈 클릭 기록에 교회의 주소가 실리지 않는다(ADR-111 §9)
+    assert page.locator(".church-card a[href^='http']").count() == 0
+    page.click("button.church-action")
+    page.click("button.church-fact--link")
+    opened = page.evaluate("window.__opened")
+    assert opened[0][0].startswith("https://map.naver.com/p/search/")
+    assert not re.search(r"37\.5|127\.0|lat|lng", opened[0][0])
+    assert opened[1][0] == "https://garam.example"
+    assert all(o[1] == "_blank" and "noopener" in o[2] and "noreferrer" in o[2] for o in opened)
     page.click("#page-title .title-back-btn")
     page.wait_for_selector(".church-relocate")
     assert page.url == f"{BASE_URL}/churches"
@@ -223,9 +241,97 @@ def test_church_address_opened_directly_goes_back_to_the_finder(browser):
     page.click("#page-title .title-back-btn")
     page.wait_for_selector(".church-locate-btn")
     assert page.url == f"{BASE_URL}/churches"
+    # 교무구가 없는 교회(주교좌성당)는 교구만 적는다
+    _open(page, "/churches/tstmmm")
+    page.wait_for_selector(".church-card")
+    assert page.locator(".church-sub").inner_text().strip() == "서울교구"
     _open(page, "/churches/nothere")
     page.wait_for_selector(".church-locate-btn")
     assert page.url == f"{BASE_URL}/churches"
+    # 그 자리의 ‹ 단추는 찾기 화면의 것이라 한 번에 홈으로 간다
+    assert page.locator("#page-title .title-back-btn").get_attribute("aria-label") == "홈"
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector("#app > .home")
+    ctx.close()
+
+
+def test_position_arriving_after_leaving_is_dropped(browser):
+    """위치를 받는 동안 화면을 떠나면 늦게 온 위치는 버리고 창도 띄우지 않는다. 다시 들어오면 「내 위치 찾기」다(ADR-111 §1, 설계 §5.7)."""
+    slow = """
+    (() => { const geo = navigator.geolocation; const orig = geo.getCurrentPosition.bind(geo);
+      geo.getCurrentPosition = (ok, fail, opts) => { window.__geoCalls += 1; setTimeout(() => orig(ok, fail, opts), 1500); }; })();
+    """
+    ctx = _context(browser, script=slow)
+    page = ctx.new_page()
+    _open(page, "/")
+    page.click(".home-church-btn")
+    page.click(".church-locate-btn")
+    page.click(f"{CONSENT} .confirm-btn--fill")
+    page.wait_for_function("window.__geoCalls === 1")
+    assert page.locator(".church-locate-btn").get_attribute("aria-disabled") == "true"
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector("#app > .home")
+    page.wait_for_timeout(2000)
+    assert page.locator(f"{NOTICE}:not([hidden])").count() == 0
+    page.click(".home-church-btn")
+    page.wait_for_selector(".church-locate-btn")
+    assert page.locator(".church-row-dist").count() == 0
+    assert page.locator(".church-locate-btn").get_attribute("aria-disabled") is None
+    ctx.close()
+
+
+def test_inaccurate_position_and_device_without_location(browser):
+    """오차가 1km를 넘으면 목록 위에 안내가 있다. 위치 기능이 없는 기기는 동의한 뒤 알림 창으로 알린다(설계 §5.2, §5.7)."""
+    ctx = _context(browser)
+    ctx.set_geolocation({**HERE, "accuracy": 3000})
+    page = ctx.new_page()
+    _open(page)
+    page.click(".church-locate-btn")
+    page.click(f"{CONSENT} .confirm-btn--fill")
+    page.wait_for_selector(".church-relocate")
+    assert page.locator(".church-locate-note").inner_text() == "위치가 정확하지 않을 수 있습니다."
+    ctx.close()
+    ctx = _context(browser, geo="none", script="Object.defineProperty(Navigator.prototype, 'geolocation', { get: () => undefined });")
+    page = ctx.new_page()
+    _open(page)
+    page.click(".church-locate-btn")
+    page.click(f"{CONSENT} .confirm-btn--fill")
+    page.wait_for_selector(f"{NOTICE}:not([hidden])")
+    assert page.locator("#bm-confirm-title").inner_text() == "위치를 받을 수 없습니다"
+    ctx.close()
+
+
+def test_map_slot_appears_only_after_the_map_module_registers(browser):
+    """지도의 자리는 지도 모듈이 `setChurchMap`으로 알리기 전에는 없다. 알리면 안내와 「지도 보기」가 있고, 누르면 그 자리와 값을 넘긴다
+    (설계 §4.5 「앱과 지도 모듈」)."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    _open(page)
+    page.wait_for_selector(".church-locate-btn")
+    assert page.locator(".church-map").count() == 0
+    page.evaluate("""() => import('/js/app/churches.js').then((m) => m.setChurchMap({
+      open(slot, api) { window.__mapApi = api; slot.append(Object.assign(document.createElement('p'), { className: 'fake-map', textContent: String(api.churches.length) })); },
+      update() { window.__mapUpdates = (window.__mapUpdates || 0) + 1; },
+    }))""")
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector("#app > .home")
+    page.click(".home-church-btn")
+    page.wait_for_selector(".church-map .church-map-btn")
+    assert "네이버" in page.locator(".church-map-note").inner_text()
+    page.click(".church-map-btn")
+    # 좌표가 있는 교회만 넘긴다(지어낸 자료 열셋 가운데 좌표 없는 둘을 뺀 열하나)
+    assert page.locator(".fake-map").inner_text() == "11"
+    page.click(".church-locate-btn")
+    page.click(f"{CONSENT} .confirm-btn--fill")
+    page.wait_for_selector(".church-relocate")
+    # 위치를 받은 뒤에도 지도의 자리는 그대로이고, 지도에 알린다
+    assert page.locator(".fake-map").count() == 1
+    assert page.evaluate("window.__mapUpdates") >= 1
+    assert page.evaluate("window.__mapApi.here().lat") == HERE["latitude"]
+    page.evaluate("window.__mapApi.orderFrom({ lat: 35.158, lng: 129.06 })")
+    assert page.locator(".church-locate-title").inner_text() == "지도의 가운데에서 가까운 차례"
+    assert page.locator(".church-row-name").first.inner_text() == "바다교회"
+    assert page.locator(".fake-map").count() == 1
     ctx.close()
 
 

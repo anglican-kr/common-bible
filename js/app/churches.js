@@ -41,6 +41,8 @@ const REGIONS = [
 
 /** 주소가 없는 교회의 묶음 이름(설계 §9.8의 넷째). 시도별 목록과 가까운 차례의 끝에 둔다. */
 const NO_ADDRESS_GROUP = "주소가 없는 교회";
+/** 주소는 있는데 좌표가 아직 없는 교회의 묶음 이름. 가까운 차례의 끝, 「주소가 없는 교회」 앞에 둔다(시도별 목록에서는 제 시도에 있다). */
+const NO_DISTANCE_GROUP = "거리를 알 수 없는 교회";
 
 // 위치(설계 §5.2): 높은 정밀도를 청하지 않고 15초를 기다린다. 처음 찾을 때는 브라우저가 1분 안에 받아 둔 위치를 그대로 쓰고,
 // 「위치 다시 찾기」는 새로 받는다.
@@ -167,23 +169,26 @@ function formatDistance(km) {
 const byName = (a, b) => a.name.localeCompare(b.name, "ko");
 
 /**
- * 가까운 차례(ADR-111 §8). 좌표가 있는 교회를 `from`에서 가까운 차례로 늘어놓고, 거리가 같으면 이름순이다. 좌표가 없는 교회(주소가 없는 교회와
- * 아직 좌표를 받지 못한 교회)는 `rest`에 이름순으로 둔다.
+ * 가까운 차례(ADR-111 §8). 좌표가 있는 교회를 `from`에서 가까운 차례로 늘어놓고, 거리가 같으면 이름순이다. 거리를 모르는 교회는 따로 이름순으로
+ * 둔다: 주소는 있는데 좌표가 아직 없는 교회(`unknown`, 사람이 좌표를 주기 전)와 주소가 없는 교회(`noAddress`)다.
  * @param {ReadonlyArray<Church>} churches @param {ChurchPoint} from
- * @returns {{ near: Array<{ church: Church, km: number }>, rest: Church[] }}
+ * @returns {{ near: Array<{ church: Church, km: number }>, unknown: Church[], noAddress: Church[] }}
  */
 function nearestFirst(churches, from) {
   /** @type {Array<{ church: Church, km: number }>} */
   const near = [];
   /** @type {Church[]} */
-  const rest = [];
+  const unknown = [];
+  /** @type {Church[]} */
+  const noAddress = [];
   for (const c of churches) {
     if (c.lat !== undefined && c.lng !== undefined) near.push({ church: c, km: distanceKm(from, { lat: c.lat, lng: c.lng }) });
-    else rest.push(c);
+    else (c.address ? unknown : noAddress).push(c);
   }
   near.sort((a, b) => a.km - b.km || byName(a.church, b.church));
-  rest.sort(byName);
-  return { near, rest };
+  unknown.sort(byName);
+  noAddress.sort(byName);
+  return { near, unknown, noAddress };
 }
 
 /**
@@ -235,15 +240,17 @@ function telHref(tel) {
 
 /**
  * 위치를 받지 못했을 때의 알림(설계 §5.7, ADR-074 §3의 표). 브라우저의 오류 코드로 거부(1)와 받지 못함(2 위치를 알 수 없음, 3 시간 초과)을
- * 나누고, 오류가 없으면 위치 기능이 없는 기기다. 거부는 운영체제마다 허용하는 곳이 달라 `deniedHow`가 그 방법이다.
- * @param {{ code: number } | undefined} err @param {string} deniedHow
+ * 나누고, 오류가 없으면 위치 기능이 없는 기기다. 거부는 운영체제마다 허용하는 곳이 달라 `deniedHow`가 그 방법이다. 「위치 다시 찾기」에서
+ * 받지 못했으면(`again`) 그 단추의 이름을 적고, 목록은 앞서 찾은 위치 그대로라고 알린다(「해 질 때 저녁기도」의 「위치 다시 확인」과 같다).
+ * @param {{ code: number } | undefined} err @param {string} deniedHow @param {boolean} [again]
  * @returns {{ title: string, message: string }}
  */
-function locationFailNotice(err, deniedHow) {
-  const below = "지금은 아래 목록에서 찾을 수 있습니다.";
-  if (!err) return { title: "위치를 받을 수 없습니다", message: `이 기기에서는 위치를 받을 수 없습니다. 아래 목록에서 찾을 수 있습니다.` };
-  if (err.code === 1) return { title: "위치가 허용되지 않았습니다", message: `${deniedHow} ‘${TEXT.locate}’를 다시 눌러 주세요. ${below}` };
-  return { title: "위치를 확인하지 못했습니다", message: `잠시 뒤 ‘${TEXT.locate}’를 다시 눌러 주세요. ${below}` };
+function locationFailNotice(err, deniedHow, again = false) {
+  const button = again ? TEXT.relocate : TEXT.locate;
+  const tail = again ? "목록은 앞서 찾은 위치에서 가까운 차례 그대로입니다." : "지금은 아래 목록에서 찾을 수 있습니다.";
+  if (!err) return { title: "위치를 받을 수 없습니다", message: `이 기기에서는 위치를 받을 수 없습니다. ${again ? tail : "아래 목록에서 찾을 수 있습니다."}` };
+  if (err.code === 1) return { title: "위치가 허용되지 않았습니다", message: `${deniedHow} ‘${button}’를 다시 눌러 주세요. ${tail}` };
+  return { title: "위치를 확인하지 못했습니다", message: `잠시 뒤 ‘${button}’를 다시 눌러 주세요. ${tail}` };
 }
 
 // ── END CHURCHES_MODEL ──
@@ -286,6 +293,7 @@ let _locating = false;
 
 /** Drop the position and anything ordered from it (routing.js calls this when it draws a screen that is not the finder's). */
 function forgetChurchPosition() {
+  _screen?.teardown();
   if (!_here && !_mapCenter && !_locating) return;
   _here = null;
   _mapCenter = null;
@@ -300,11 +308,18 @@ let _map = null;
 
 /**
  * The map module registers here (the map session's module, 설계 §4.5). From the next draw the finder shows 「지도 보기」 and its
- * note in the map's slot; pressing it calls `map.open(slot, api)` with the slot and the finder's side of the exchange.
+ * note in the map's slot; pressing it calls `map.open(slot, api)` with the slot and the finder's side of the exchange. After
+ * that the finder calls `map.update()` whenever what `api` reports changes (the position, the point the list is ordered
+ * from, the church picked), and keeps the slot in place while it redraws the list.
  * @param {ChurchMap | null} map
  */
 function setChurchMap(map) {
   _map = map;
+}
+
+/** Tell the open map that the position, the reference point or the church picked changed. */
+function notifyMap() {
+  if (_map && _screen?.root.querySelector(".church-map.is-open")) _map.update?.();
 }
 
 // ── The screen ──
@@ -353,7 +368,7 @@ function renderChurches(churchId) {
   clearNode($app);
   const large = isLargeLayout();
   const listBox = el("div", { className: "church-list-col" });
-  const detailBox = large ? el("div", { className: "church-detail-col", "aria-live": "polite" }) : null;
+  const detailBox = large ? el("div", { className: "church-detail-col" }) : null;
   const root = el("div", { className: `church-view${large ? " church-view--split" : ""}`, role: "region", "aria-label": FINDER_TITLE, tabindex: "-1" });
   if (!large && churchId) root.append(listBox);
   else root.append(listBox, ...(detailBox ? [detailBox] : []));
@@ -387,6 +402,8 @@ function draw(s) {
     // 없는 식별자의 주소는 찾기 화면을 보인다(설계 §9.2)
     history.replaceState(history.state, "", "/churches");
     s.churchId = null;
+    // The ‹ button was made for a church screen (back to the finder); this is the finder, whose ‹ goes home
+    _$("page-title").querySelector(".title-back-btn")?.replaceWith(makeFinderBack(null));
   }
   if (!s.large && church) {
     s.listBox.append(buildChurch(church));
@@ -395,17 +412,20 @@ function draw(s) {
   if (_data.churches.length === 0) {
     s.listBox.append(statusBlock(TEXT.empty, false));
   } else {
-    s.listBox.append(buildLocateCard(s), ...buildMapSlot(s), buildList(s), buildFoot());
+    // The map's slot: above the list on the phone, at the top of the right column on the large layout (설계 §9.5)
+    s.listBox.append(buildLocateCard(s), ...(s.detailBox ? [] : buildMapSlot(s)), buildList(s), buildFoot());
+    if (s.detailBox) s.detailBox.append(...buildMapSlot(s), el("div", { className: "church-detail-body" }));
   }
   if (s.detailBox) fillDetail(s);
 }
 
 /** The large layout's right column: the church picked, or the hint. @param {FinderScreen} s */
 function fillDetail(s) {
-  if (!s.detailBox) return;
-  clearNode(s.detailBox);
+  const body = s.detailBox?.querySelector(".church-detail-body");
+  if (!body) return;
+  clearNode(body);
   const church = churchById(s.churchId);
-  s.detailBox.append(church ? buildChurch(church) : el("p", { className: "church-detail-hint" }, TEXT.pick));
+  body.append(church ? buildChurch(church) : el("p", { className: "church-detail-hint" }, TEXT.pick));
   for (const row of s.listBox.querySelectorAll(".church-row")) {
     const on = row.getAttribute("data-church") === s.churchId;
     row.classList.toggle("is-current", on);
@@ -444,7 +464,7 @@ function buildLocateCard(s) {
       el("p", { className: "church-locate-title" }, _mapCenter ? TEXT.nearMap : TEXT.nearHere));
     const again = el("button", { type: "button", className: "church-relocate" }, _locating ? TEXT.locating : TEXT.relocate);
     if (_locating) again.setAttribute("aria-disabled", "true");
-    again.addEventListener("click", () => { if (again.getAttribute("aria-disabled") !== "true") locate(s, true, again); });
+    again.addEventListener("click", () => { if (again.getAttribute("aria-disabled") !== "true" && !_locating) locate(s, true, again); });
     head.append(again);
     card.append(head);
     if (!_mapCenter && _here && _here.accuracy > ACCURACY_WARN_M) card.append(el("p", { className: "church-locate-note" }, TEXT.inaccurate));
@@ -454,15 +474,24 @@ function buildLocateCard(s) {
     el("span", {}, _locating ? TEXT.locating : TEXT.locate));
   if (_locating) btn.setAttribute("aria-disabled", "true");
   btn.addEventListener("click", () => {
-    if (btn.getAttribute("aria-disabled") === "true") return;
-    if (_consented) { locate(s, false, btn); return; }
-    openConsent(btn, () => {
-      _consented = true;
-      locate(s, false, btn);
-    });
+    if (btn.getAttribute("aria-disabled") !== "true") requestLocate(s, btn);
   });
   card.append(el("p", { className: "church-locate-intro" }, TEXT.intro), btn);
   return card;
+}
+
+/**
+ * 「내 위치 찾기」: the consent dialog first in this run (ADR-111 §2), then the position. The map's own locate button comes
+ * here too (`api.locate`). A request already on its way is not started again.
+ * @param {FinderScreen} s @param {HTMLElement} trigger  where focus goes back when the dialog closes
+ */
+function requestLocate(s, trigger) {
+  if (_locating || !isLive(s)) return;
+  if (_consented) { locate(s, !!referencePoint(), trigger); return; }
+  openConsent(trigger, () => {
+    _consented = true;
+    if (isLive(s)) locate(s, false, trigger);
+  });
 }
 
 /**
@@ -484,7 +513,7 @@ function locate(s, fresh, btn) {
     if (!live || !live.root.isConnected) return;
     const pressed = live.root.querySelector(".church-locate-btn, .church-relocate");
     if (pressed instanceof HTMLElement) setBusy(pressed, false);
-    const notice = locationFailNotice(err, LOCATION_DENIED_HOW[window.appSettings.detectOS()]);
+    const notice = locationFailNotice(err, LOCATION_DENIED_HOW[window.appSettings.detectOS()], fresh && !!_here);
     const otherDialog = [...document.querySelectorAll("[aria-modal='true']")].some((d) => d instanceof HTMLElement && !d.hidden && d.getClientRects().length > 0);
     if (!otherDialog && window.appBookmark?.openNoticeModal) {
       window.appBookmark.openNoticeModal({
@@ -503,7 +532,10 @@ function locate(s, fresh, btn) {
     if (!live || !live.root.isConnected) return;
     _here = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy };
     _mapCenter = null;
-    draw(live);
+    // The list already drawn is redrawn in place, so an open map keeps its frame; a church screen draws again
+    if (live.listBox.querySelector(".church-list")) redrawList(live);
+    else draw(live);
+    notifyMap();
     // The button is gone; focus the 「가까운 차례」 line's button so the keyboard stays near where it was.
     /** @type {HTMLElement | null} */ (live.root.querySelector(".church-relocate"))?.focus({ preventScroll: true });
     const first = _data ? nearestFirst(_data.churches, { lat: _here.lat, lng: _here.lng }).near[0] : undefined;
@@ -572,15 +604,18 @@ function buildMapSlot(s) {
     const data = _data;
     if (!data || !isLive(s)) return;
     clearNode(slot);
+    slot.classList.add("is-open");
     map.open(slot, {
       churches: data.churches.flatMap((c) => (c.lat !== undefined && c.lng !== undefined ? [{ id: c.id, name: c.name, lat: c.lat, lng: c.lng }] : [])),
       here: () => (_here ? { lat: _here.lat, lng: _here.lng } : null),
       selected: () => (_screen ? _screen.churchId : null),
       select: (id) => { if (_screen && isLive(_screen)) openChurch(_screen, id); },
+      locate: (trigger) => { if (_screen && isLive(_screen)) requestLocate(_screen, trigger); },
       orderFrom: (point) => {
         if (!_screen || !isLive(_screen)) return;
         _mapCenter = point ? { kind: "map", point } : null;
         redrawList(_screen);
+        notifyMap();
       },
     });
   });
@@ -604,20 +639,24 @@ function buildList(s) {
   const list = el("div", { className: "church-list" });
   const from = referencePoint();
   if (from) {
-    const { near, rest } = nearestFirst(data.churches, from);
+    const { near, unknown, noAddress } = nearestFirst(data.churches, from);
     const ul = el("ul", { className: "church-rows", "aria-label": _mapCenter ? TEXT.nearMap : TEXT.nearHere });
     for (const { church, km } of near) ul.append(row(s, church, parish, formatDistance(km)));
     list.append(ul);
-    if (rest.length) list.append(group(s, NO_ADDRESS_GROUP, rest, parish));
+    if (unknown.length) list.append(group(s, NO_DISTANCE_GROUP, unknown, parish));
+    if (noAddress.length) list.append(group(s, NO_ADDRESS_GROUP, noAddress, parish));
   } else {
     for (const g of groupByRegion(data.churches)) list.append(group(s, g.name, g.churches, parish));
   }
   return list;
 }
 
+// Group ids are numbered: a name has spaces (「주소가 없는 교회」), and `aria-labelledby` reads spaces as a list of ids.
+let _groupSeq = 0;
+
 /** A titled group of rows. @param {FinderScreen} s @param {string} name @param {Church[]} churches @param {string} parish */
 function group(s, name, churches, parish) {
-  const id = `church-group-${name}`;
+  const id = `church-group-${++_groupSeq}`;
   const ul = el("ul", { className: "church-rows", "aria-labelledby": id });
   for (const c of churches) ul.append(row(s, c, parish, ""));
   return el("section", { className: "church-group" }, el("h2", { className: "church-group-title", id }, name), ul);
@@ -657,6 +696,9 @@ function openChurch(s, id) {
   if (location.pathname !== path) history.replaceState(history.state, "", path);
   s.churchId = id;
   fillDetail(s);
+  notifyMap();
+  const church = churchById(id);
+  if (church) window.announce(church.name);
 }
 
 /** The lines under the list: straight distance (when shown), the date the directory was checked, the coordinates' credit. */
@@ -686,11 +728,19 @@ function buildChurch(c) {
   if (sub.childNodes.length) box.append(sub);
   const rows = el("ul", { className: "church-facts" });
   if (c.address) {
-    const status = el("span", { className: "church-copy-status", role: "status" });
+    const status = el("span", { className: "church-copy-status" });
     const copy = el("button", { type: "button", className: "church-fact church-fact-btn", "aria-label": `주소 ${c.address}, 눌러서 복사` },
       icon(ICON_PATHS.mapPin, "church-fact-icon"), el("span", { className: "church-fact-text" }, c.address));
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let clear;
     copy.addEventListener("click", () => {
-      const done = (/** @type {string} */ msg) => { status.textContent = msg; };
+      // Shown under the address for a few seconds and read out each time (the same text twice in a status is not read again)
+      const done = (/** @type {string} */ msg) => {
+        status.textContent = msg;
+        window.announce(msg);
+        clearTimeout(clear);
+        clear = setTimeout(() => { status.textContent = ""; }, 3000);
+      };
       if (!navigator.clipboard?.writeText) { done(TEXT.copyFailed); return; }
       navigator.clipboard.writeText(c.address).then(() => done(TEXT.copied), () => done(TEXT.copyFailed));
     });
@@ -701,19 +751,33 @@ function buildChurch(c) {
       icon(ICON_PATHS.phone, "church-fact-icon"), el("span", { className: "church-fact-text" }, c.tel))));
   }
   if (c.web) {
-    rows.append(el("li", {}, el("a", { className: "church-fact", href: c.web, target: "_blank", rel: "noopener noreferrer", "aria-label": `홈페이지 ${c.web}, 새 창` },
-      icon(ICON_PATHS.globe, "church-fact-icon"), el("span", { className: "church-fact-text" }, c.web.replace(/^https?:\/\//i, "").replace(/\/$/, "")))));
+    const web = el("button", { type: "button", className: "church-fact church-fact--link", "aria-label": `홈페이지 ${c.web}, 새 창`, "data-href": c.web },
+      icon(ICON_PATHS.globe, "church-fact-icon"), el("span", { className: "church-fact-text" }, c.web.replace(/^https?:\/\//i, "").replace(/\/$/, "")));
+    web.addEventListener("click", () => openOutside(c.web));
+    rows.append(el("li", {}, web));
   }
   box.append(rows);
   const actions = el("div", { className: "church-actions" });
   if (c.tel && telHref(c.tel)) actions.append(el("a", { className: "church-action church-action--fill", href: telHref(c.tel) }, icon(ICON_PATHS.phone, "church-action-icon"), el("span", {}, TEXT.call)));
   const naver = naverMapHref(c);
   if (naver) {
-    actions.append(el("a", { className: "church-action", href: naver, target: "_blank", rel: "noopener noreferrer", "aria-label": `${TEXT.naver}, 새 창` },
-      icon(ICON_PATHS.mapTrifold, "church-action-icon"), el("span", {}, TEXT.naver)));
+    const btn = el("button", { type: "button", className: "church-action", "aria-label": `${TEXT.naver}, 새 창`, "data-href": naver },
+      icon(ICON_PATHS.mapTrifold, "church-action-icon"), el("span", {}, TEXT.naver));
+    btn.addEventListener("click", () => openOutside(naver));
+    actions.append(btn);
   }
   if (actions.childNodes.length) box.append(actions);
   return box;
+}
+
+/**
+ * Open a page of another site in a new window, without telling it where it came from. The two such controls (the homepage
+ * and 「네이버 지도에서 보기」) are buttons, not links: Google Analytics' enhanced measurement records a click on a link to
+ * another site with the link's address (outbound clicks), and these addresses name the church (ADR-111 §9).
+ * @param {string} url
+ */
+function openOutside(url) {
+  window.open(url, "_blank", "noopener,noreferrer");
 }
 
 // ── The ‹ button ──

@@ -2999,10 +2999,11 @@ export type Church = {
 };
 
 /**
- * 지도 모듈이 `setChurchMap`으로 알리는 것(설계 §4.5). 찾기 화면은 「지도 보기」를 누르면 `open`에 지도의 자리와 찾기 화면 쪽의 값을 넘긴다.
- * `churches`는 좌표가 있는 교회, `here`는 동의하고 받은 내 위치(없으면 null), `selected`는 지금 고른 교회의 식별자다. `select`는 지도에서 누른
- * 교회를 연다(휴대폰은 성당 화면, 큰 화면은 오른쪽 칸). `orderFrom`은 목록을 그 점(지도의 가운데)에서 가까운 차례로 다시 늘어놓고, null이면
- * 내 위치(없으면 시도별)로 돌아간다.
+ * 지도 모듈이 `setChurchMap`으로 알리는 것(설계 §4.5 「앱과 지도 모듈」). 찾기 화면은 「지도 보기」를 누르면 `open`에 지도의 자리와 찾기 화면 쪽의
+ * 값을 넘긴다. `churches`는 좌표가 있는 교회, `here`는 동의하고 받은 내 위치(없으면 null), `selected`는 지금 고른 교회의 식별자다. `select`는
+ * 지도에서 누른 교회를 연다(휴대폰은 성당 화면, 큰 화면은 오른쪽 칸). `locate`는 「내 위치 찾기」와 같다(그 실행에서 처음이면 동의 모달부터,
+ * `trigger`는 모달을 닫은 뒤 포커스가 돌아갈 단추). `orderFrom`은 목록을 그 점(지도의 가운데)에서 가까운 차례로 다시 늘어놓고, null이면 내
+ * 위치(없으면 시도별)로 돌아간다. 찾기 화면은 `here`, 목록의 기준점, `selected`가 바뀌면 `update`를 부른다.
  */
 export type ChurchMap = {
   open: (slot: HTMLElement, api: {
@@ -3010,6 +3011,8 @@ export type ChurchMap = {
     here: () => ChurchPoint | null;
     selected: () => string | null;
     select: (id: string) => void;
+    locate: (trigger: HTMLElement) => void;
     orderFrom: (point: ChurchPoint | null) => void;
   }) => void;
+  update?: () => void;
 };

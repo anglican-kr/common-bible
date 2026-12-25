@@ -1215,7 +1215,8 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 }
 .church-fact-icon { width: 1.25rem; height: 1.25rem; flex: 0 0 auto; margin-top: 0.1em; color: var(--text-secondary); }
 .church-fact-text { min-width: 0; }
-a.church-fact .church-fact-text { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--text-tertiary); }
+a.church-fact .church-fact-text,
+.church-fact--link .church-fact-text { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--text-tertiary); }
 .church-copy-status { display: block; font-size: var(--font-xs); color: var(--text-secondary); }
 .church-copy-status:empty { display: none; }
 .church-fact:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
@@ -1234,6 +1235,7 @@ a.church-fact .church-fact-text { text-decoration: underline; text-underline-off
   font-weight: 600;
   text-decoration: none;
 }
+button.church-action { width: 100%; background: none; font: inherit; font-size: var(--font-base); font-weight: 600; cursor: pointer; }
 .church-action--fill { border-color: var(--solid); background: var(--solid); color: var(--on-solid); }
 .church-action-icon { width: 1.25rem; height: 1.25rem; flex: 0 0 auto; }
 .church-action:focus-visible,
@@ -1263,7 +1265,7 @@ a.church-fact .church-fact-text { text-decoration: underline; text-underline-off
   }
   .church-detail-col { position: sticky; top: calc(var(--top-bar-h, 0px) + var(--space-4)); }
   .church-actions { flex-direction: row; flex-wrap: wrap; }
-  .church-action { flex: 1 1 auto; }
+  .church-action, button.church-action { flex: 1 1 auto; width: auto; }
 }
 
 /* 동의 모달(ADR-111 §2): 확인 창(ADR-095)과 같은 모양이다. 모양의 규칙은 위 「확인 창」과 아래의 창 목록에 이 창의 이름을 함께 적었다 */

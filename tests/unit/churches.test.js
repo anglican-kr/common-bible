@@ -119,12 +119,27 @@ test("formatDistance: 1km 아래는 100m 단위(가장 짧아도 100m), 10km 아
   assert.equal(fns.formatDistance(Number.NaN), "");
 });
 
-test("nearestFirst: 좌표가 있는 교회는 가까운 차례, 좌표가 없는 교회는 따로 이름순", () => {
+test("nearestFirst: 좌표가 있는 교회는 가까운 차례, 주소가 없는 교회는 따로 이름순", () => {
   const { churches } = fns.parseChurches(SAMPLE);
-  const { near, rest } = fns.nearestFirst(churches, { lat: 37.59, lng: 127.0 });
+  const { near, unknown, noAddress } = fns.nearestFirst(churches, { lat: 37.59, lng: 127.0 });
   assert.deepEqual(plain(near.map((n) => n.church.name)), ["나루교회", "가람교회", "다솜교회", "바다교회"]);
   assert.ok(near[0].km < near[1].km);
-  assert.deepEqual(plain(rest.map((c) => c.name)), ["걷는길교회"]);
+  assert.deepEqual(plain(unknown), []);
+  assert.deepEqual(plain(noAddress.map((c) => c.name)), ["걷는길교회"]);
+});
+
+test("nearestFirst: 주소는 있는데 좌표가 없는 교회는 거리를 모르는 교회로 따로 둔다. 시도별 목록에서는 제 시도에 있다(자료 세션의 형식, 2026-12-26)", () => {
+  const { churches } = fns.parseChurches({ churches: [
+    { church_id: "p1", name: "좌표교회", region: "충북", address: "충북 ○○시 1", lat: 36.6, lng: 127.5, tel: "043-1" },
+    { church_id: "p2", name: "들길교회", region: "충북", address: "충북 ○○시 들길 2", tel: "043-2" },
+    { church_id: "p3", name: "나그네교회", web: "https://n.example" },
+  ] });
+  const { near, unknown, noAddress } = fns.nearestFirst(churches, { lat: 36.6, lng: 127.4 });
+  assert.deepEqual(plain(near.map((n) => n.church.name)), ["좌표교회"]);
+  assert.deepEqual(plain(unknown.map((c) => c.name)), ["들길교회"]);
+  assert.deepEqual(plain(noAddress.map((c) => c.name)), ["나그네교회"]);
+  const groups = fns.groupByRegion(churches);
+  assert.deepEqual(plain(groups.map((g) => [g.name, g.churches.map((c) => c.name)])), [["충북", ["들길교회", "좌표교회"]], [fns.NO_ADDRESS_GROUP, ["나그네교회"]]]);
 });
 
 test("nearestFirst: 거리가 같으면 이름순이다", () => {
@@ -188,6 +203,16 @@ test("locationFailNotice: 거부는 허용하는 방법과 단추의 이름, 받
   const none = fns.locationFailNotice(undefined, how);
   assert.equal(none.title, "위치를 받을 수 없습니다");
   assert.equal(none.message, "이 기기에서는 위치를 받을 수 없습니다. 아래 목록에서 찾을 수 있습니다.");
+});
+
+test("locationFailNotice: 「위치 다시 찾기」에서 받지 못했으면 그 단추의 이름과, 목록이 앞서 찾은 위치 그대로라는 것을 알린다", () => {
+  const how = "… 확인한 뒤";
+  assert.equal(fns.locationFailNotice({ code: 1 }, how, true).message,
+    `${how} ‘위치 다시 찾기’를 다시 눌러 주세요. 목록은 앞서 찾은 위치에서 가까운 차례 그대로입니다.`);
+  assert.equal(fns.locationFailNotice({ code: 3 }, how, true).message,
+    "잠시 뒤 ‘위치 다시 찾기’를 다시 눌러 주세요. 목록은 앞서 찾은 위치에서 가까운 차례 그대로입니다.");
+  assert.equal(fns.locationFailNotice(undefined, how, true).message,
+    "이 기기에서는 위치를 받을 수 없습니다. 목록은 앞서 찾은 위치에서 가까운 차례 그대로입니다.");
 });
 
 test("동의 모달의 글은 설계 §5.6의 첫째 안이고, 화면의 제목은 「가까운 성당 찾기」다", () => {
