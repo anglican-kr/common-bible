@@ -256,6 +256,8 @@ function syncTabBarActive() {
 /** @type {string | null} */
 let _prevTabIndic = null;   // 인디케이터가 현재 떠 있는 탭(없으면 null) — 슬라이드 판정
 let _curTabActive = "home"; // 리사이즈 재배치용 현재 활성 탭
+/** @type {string | null} */
+let _placedFor = null;      // 원의 자리를 마지막으로 정한 곳(탭 이름이나 "search", 아직 없으면 null). 검색에서 오고 가는 움직임의 판정
 /** @type {Animation | null} */
 let _indicMove = null;   // 고른 탭의 원이 옮겨 가는 움직임(빠르게 이어 누르면 그 자리에서 이어받는다)
 let _indicTarget = NaN;  // 그 움직임이 가는 자리
@@ -302,24 +304,38 @@ function positionTabIndicator(active) {
   const activeEl = active && active !== "search"
     ? $tabBar.querySelector(`.tab-item[data-tab="${active}"]:not([aria-disabled="true"])`)
     : null;
-  if (!(activeEl instanceof HTMLElement)) {
-    ind.classList.remove("is-shown");
-    _prevTabIndic = null; // 다음 표시는 스냅(검색 등에서 돌아올 때 stale 위치서 미끄러짐 방지)
-    return;
-  }
+  // Read now: syncTabBarActive's resetTabCollapse unfolds the bar in an earlier frame callback than `apply`
+  const wasCollapsed = !!$dock?.classList.contains("collapsed");
   const apply = () => {
+    const from = _placedFor;
+    _placedFor = active;
+    const motion = !(_tabIndicMQL && _tabIndicMQL.matches);
+    if (!(activeEl instanceof HTMLElement)) {
+      // 검색(탭이 아닌 곳): 원은 사라진다. 탭에서 검색으로 오면 원이 검색 쪽으로 쏠리며 줄어들어 사라지고, 같은 박자에 검색 원형이
+      // 출렁인다(이슈 #1206). 접힌 탭 바에서는 원이 숨어 있어 사라지는 움직임이 없다
+      const fromTab = from !== null && from !== "search" && from !== active;
+      if (motion && fromTab && !wasCollapsed && _prevTabIndic !== null && tabIndicatorStyled(ind)) leaveIndicator(ind);
+      else if (from !== active) stopIndicator(ind);
+      ind.classList.remove("is-shown");
+      _prevTabIndic = null; // 다음 표시는 미끄러지지 않는다(검색 등에서 돌아올 때 옛 자리에서 미끄러지지 않게)
+      if (motion && active === "search" && from !== null && from !== "search") wobbleSearch();
+      return;
+    }
     if (!tabIndicatorStyled(ind)) return;   // CSS 전의 배치로 위치를 정하지 않는다. `load` 이벤트에서 다시 정한다.
     const left = activeEl.offsetLeft + (activeEl.offsetWidth - ind.offsetWidth) / 2;
-    const slide = _prevTabIndic !== null && _prevTabIndic !== active && !(_tabIndicMQL && _tabIndicMQL.matches);
+    const slide = _prevTabIndic !== null && _prevTabIndic !== active && motion;
+    // 검색에서 탭으로 돌아오면 원이 그 탭 자리에 작게 나타나 부풀며 출렁인다(이슈 #1206)
+    const appear = !slide && motion && from === "search";
+    if (from === "search") settleSearch();
     if (slide) {
       moveIndicator(ind, left, activeEl);
+    } else if (appear) {
+      appearIndicator(ind, left, activeEl);
     } else {
-      // 스냅: 움직임 없이 자리만 잡는다(처음 그릴 때, 검색에서 돌아올 때, 리사이즈, 움직임 줄이기). 나타나는 것은 opacity의 전환이다.
+      // 스냅: 움직임 없이 자리만 잡는다(처음 그릴 때, 리사이즈, 움직임 줄이기). 나타나는 것은 opacity의 전환이다.
       // 한 번의 이동에 위치를 두 번 정하는 일이 있어(같은 프레임의 syncTabBarActive 둘), 같은 곳으로 가는 움직임은 끊지 않는다
       if (!(_indicMove && Math.abs(_indicTarget - left) < 1)) {
-        _indicMove?.cancel();
-        for (const a of _iconMoves) a.cancel();
-        _iconMoves = [];
+        stopIndicator(ind);
         ind.style.transform = `translate(${left}px, -50%)`;
       }
     }
@@ -328,6 +344,217 @@ function positionTabIndicator(active) {
   };
   if (typeof requestAnimationFrame === "function") requestAnimationFrame(apply);
   else apply();
+}
+
+/**
+ * 원과 그 탭의 아이콘 움직임을 그만둔다. 원의 opacity를 Web Animations로 그리는 동안 꺼 둔 CSS 전환도 되살린다.
+ * @param {HTMLElement} ind
+ */
+function stopIndicator(ind) {
+  _indicMove?.cancel();
+  _indicMove = null;
+  for (const a of _iconMoves) a.cancel();
+  _iconMoves = [];
+  ind.style.removeProperty("transition");
+}
+
+/**
+ * 원의 움직임을 맡긴다. CSS의 전환은 Web Animations보다 앞서 그려지므로(cascade의 transition origin) 원의 opacity 전환(나타나고
+ * 사라지는 것)을 그동안 끄고, 이 움직임이 끝나면 되살린다.
+ * @param {HTMLElement} ind @param {Animation} main @param {Animation[]} rest
+ */
+function trackIndicator(ind, main, rest) {
+  ind.style.transition = "none";
+  // 하나의 시간선: 같은 프레임에 만들어 함께 시작하고, 시작한 뒤에도 시작 시각을 원의 것에 맞춘다
+  main.ready.then(() => { for (const a of rest) if (a.playState !== "idle") a.startTime = main.startTime; }, () => {});
+  _indicMove = main;
+  _iconMoves = rest;
+  main.finished.then(() => {
+    if (_indicMove !== main) return;
+    _indicMove = null;
+    ind.style.removeProperty("transition");
+  }, () => {});
+}
+
+/**
+ * 지금 그려진 원의 자리, 크기, 불투명도(돌고 있는 움직임이 있으면 그 순간의 값). translate 뒤의 scale이라 m41이 가로 자리다.
+ * @param {HTMLElement} ind
+ */
+function indicatorNow(ind) {
+  const cs = getComputedStyle(ind);
+  const now = new DOMMatrixReadOnly(cs.transform);
+  return { x: now.m41, sx: Math.hypot(now.a, now.b) || 1, sy: Math.hypot(now.c, now.d) || 1, op: parseFloat(cs.opacity) };
+}
+
+/**
+ * 출렁임의 마루와 골(이슈 #1206). 같은 길이의 주기 WOBBLE_DECAY.length번이고, 주기마다 마루가 먼저 오고 골이 뒤에 온다. 첫 마루는 닿을 때의
+ * 눌림이 들어가게 주기의 0.35에, 그 뒤의 마루는 0.25에, 골은 0.75에 둔다. `f`는 출렁임 단계 안의 비율(0-1)이고 `d`는 그 주기의 진폭이다.
+ * @returns {Array<{ f: number, kind: "crest" | "trough", c: number, d: number }>}
+ */
+function wobbleBeats() {
+  const n = WOBBLE_DECAY.length;
+  /** @type {Array<{ f: number, kind: "crest" | "trough", c: number, d: number }>} */
+  const beats = [];
+  for (let c = 0; c < n; c++) {
+    beats.push({ f: (c + (c === 0 ? 0.35 : 0.25)) / n, kind: "crest", c, d: WOBBLE_DECAY[c] });
+    beats.push({ f: (c + 0.75) / n, kind: "trough", c, d: WOBBLE_DECAY[c] });
+  }
+  return beats;
+}
+
+// 마루와 골은 움직임이 멈추는 때라 그 사이를 사인 곡선처럼 잇는다(ease-in-out)
+const SINE = "cubic-bezier(0.37, 0, 0.63, 1)";
+
+/**
+ * 새로 고른 아이콘(`glyph`, 탭의 `.tab-icon`이나 검색 원형의 `.tab-search-icon`)의 움직임: 이동 단계(`p`까지)에는 그대로이고, 닿으면 조금
+ * 눌렸다가 원의 마루마다 커지고 골마다 작아지며 주기마다 줄어들고, 원과 함께 멈춘다. Fill은 출렁임이 시작될 때 들어오기 시작해 첫 마루(아이콘이
+ * 가장 클 때)에 다 들어온다(CSS의 전환보다 앞서 그린다). `tilt`를 주면 마루마다 왼쪽으로 그만큼(도) 기울고 골마다 반대쪽으로 조금 돌아온다.
+ * @param {Element} glyph @param {number} total @param {number} p @param {number} k @param {number} [tilt]
+ * @returns {Animation[]}
+ */
+function animateGlyph(glyph, total, p, k, tilt = 0) {
+  const beats = wobbleBeats();
+  const n = WOBBLE_DECAY.length;
+  /** @param {number} f */
+  const W = (f) => p + (1 - p) * f;
+  /** @param {number} v @param {number} offset @param {number} [deg] */
+  const sc = (v, offset, deg = 0) => ({ transform: `scale(${1 + (v - 1) * k})${deg ? ` rotate(${deg * k}deg)` : ""}`, offset, easing: SINE });
+  const beatsIcon = beats.map(({ f, kind, c, d }) => kind === "crest"
+    ? sc(ICON_CREST[c], W(f), -tilt * d)
+    : sc(ICON_TROUGH[c], W(f), tilt * WOBBLE_BACK * 0.7 * d));
+  /** @type {Animation[]} */
+  const moves = [glyph.animate([sc(1, 0), sc(1, p), sc(0.88, W(0.12 / n)), ...beatsIcon, sc(1, 1)], { duration: total })];
+  const crest0 = W(beats[0].f);
+  for (const [cls, from, to] of /** @type {const} */ ([[".icon-fill", 0, 1], [".icon-regular", 1, 0]])) {
+    const use = glyph.querySelector(cls);
+    if (use) moves.push(use.animate([{ opacity: from, offset: 0 }, { opacity: from, offset: p }, { opacity: to, offset: crest0 }, { opacity: to, offset: 1 }], { duration: total }));
+  }
+  return moves;
+}
+
+/**
+ * 탭에서 검색으로 갈 때 원이 사라지는 움직임(이슈 #1206): 검색 쪽(오른쪽)으로 조금 쏠려 가로로 늘어났다가 줄어들며 옅어진다. 길이는 이동
+ * 단계(`--tab-liquid-travel`)라, 원이 사라질 때 검색 원형의 출렁임이 시작된다. 끝 탭에서도 탭 바의 안쪽을 넘지 않는다. 원의 틈을 건너가는
+ * 움직임은 없다.
+ * @param {HTMLElement} ind
+ */
+function leaveIndicator(ind) {
+  const { strength: k, travel } = liquidParams();
+  const { x: x0, sx: sx0, sy: sy0, op: op0 } = indicatorNow(ind);
+  stopIndicator(ind);
+  if (typeof ind.animate !== "function" || op0 < 0.05) return;
+  const w = ind.offsetWidth;
+  const box = ind.offsetParent instanceof HTMLElement ? ind.offsetParent : null;
+  const right = box ? box.clientWidth - 2 : Infinity;
+  const end = 0.5;
+  // 쏠린 자리에서 원의 오른쪽 끝이 탭 바의 안쪽(반원의 끝에서 2px 안)을 넘지 않게. 가로로 늘어나는 것도 그 안에서다
+  const shift = Math.max(0, Math.min(10 * k, right - x0 - w * (1 + end) / 2));
+  const mid = x0 + shift * 0.4;
+  const stretch = Math.max(1, Math.min(1 + 0.1 * k, (2 * (right - mid)) / w - 1));
+  /** @param {number} x @param {number} sx @param {number} sy @param {number} op @param {number} offset */
+  const at = (x, sx, sy, op, offset) => ({ transform: `translate(${x}px, -50%) scale(${sx}, ${sy})`, opacity: op, offset });
+  const main = ind.animate([
+    at(x0, sx0, sy0, op0, 0),
+    { ...at(mid, stretch, 1 - 0.06 * k, op0, 0.35), easing: "cubic-bezier(0.4, 0, 0.8, 1)" },
+    at(x0 + shift, end, end, 0, 1),
+  ], { duration: travel, easing: "cubic-bezier(0.3, 0, 0.6, 1)" });
+  trackIndicator(ind, main, []);
+}
+
+/**
+ * 검색에서 탭으로 돌아올 때 원이 그 탭 자리에 나타나는 움직임(이슈 #1206): 이동 단계 동안 작은 원이 부풀어 그 탭의 원이 되고, 닿은 순간부터
+ * 탭 사이를 옮길 때와 같은 세 주기로 부풀었다 줄었다 하며 진폭을 줄이고, 그 탭의 아이콘도 탭 사이를 옮길 때와 같게 움직인다. 같은 시간선이다.
+ * 사라지는 움직임이 돌고 있었으면 그 순간의 자리와 크기에서 이어받는다. 끝 탭에서도 탭 바의 안쪽을 넘지 않는다.
+ * @param {HTMLElement} ind @param {number} x1 @param {HTMLElement} tab
+ */
+function appearIndicator(ind, x1, tab) {
+  const { strength: k, travel, wobble } = liquidParams();
+  const cur = indicatorNow(ind);
+  const start = cur.op < 0.05 ? { x: x1, sx: 0.5, sy: 0.5, op: 0 } : cur;
+  stopIndicator(ind);
+  ind.style.transform = `translate(${x1}px, -50%)`;
+  _indicTarget = x1;
+  if (typeof ind.animate !== "function") return;
+  const w = ind.offsetWidth;
+  const box = ind.offsetParent instanceof HTMLElement ? ind.offsetParent : null;
+  // 가로로 부풀 때 탭 바의 안쪽(반원의 끝에서 1px 안)을 넘지 않고, 세로로는 탭 바의 안쪽 높이를 넘지 않는다(원은 탭 바보다 4px 작다)
+  const room = box ? Math.min(x1, box.clientWidth - (x1 + w)) : Infinity;
+  const gx = w > 0 ? Math.max(0, Math.min(0.08 * k, (2 * (room - 1)) / w)) : 0;
+  const tall = box && w > 0 ? box.clientHeight / w : Infinity;
+  const gy = Math.max(0, Math.min(0.05 * k, tall - 1));
+  const total = travel + wobble;
+  const p = travel / total;
+  /** @param {number} f */
+  const W = (f) => p + (1 - p) * f;
+  /** @param {number} x @param {number} sx @param {number} sy @param {number} op @param {number} offset */
+  const at = (x, sx, sy, op, offset) => ({ transform: `translate(${x}px, -50%) scale(${sx}, ${sy})`, opacity: op, offset, easing: SINE });
+  const ring = wobbleBeats().map(({ f, kind, d }) => kind === "crest"
+    ? at(x1, 1 + gx * d, 1 + gy * d, 1, W(f))
+    : at(x1, 1 - 0.5 * gx * d, 1 - 0.5 * gy * d, 1, W(f)));
+  const main = ind.animate([
+    { ...at(start.x, start.sx, start.sy, start.op, 0), easing: "cubic-bezier(0.33, 0, 0.3, 1)" },
+    at(x1, 1, 1, 1, p),
+    ...ring,
+    at(x1, 1, 1, 1, 1),
+  ], { duration: total });
+  const glyph = tab.querySelector(".tab-icon");
+  trackIndicator(ind, main, glyph ? animateGlyph(glyph, total, p, k) : []);
+}
+
+/** @type {Animation[]} */
+let _searchMoves = [];
+// 검색 원형의 출렁임(이슈 #1206). 유리와 그림자가 함께 움직이므로 탭의 원보다 작게 움직인다(마루에서 가로 6%, 세로 3.5%)
+const SEARCH_CREST = [0.06, 0.035];
+const SEARCH_TROUGH = [-0.03, -0.015];
+const SEARCH_TILT = 12;   // 돋보기가 첫 마루에서 왼쪽으로 기우는 각도(도)
+
+/**
+ * 탭에서 검색으로 갈 때 검색 원형과 돋보기의 움직임(이슈 #1206). 원이 사라지는 이동 단계 동안 검색 원형이 조금 눌렸다가, 그 뒤 탭과 같은
+ * 세 주기로 부풀었다 줄었다 하며 진폭을 줄인다. 돋보기는 같은 박자로 커졌다 돌아오며 왼쪽으로 기울었다 흔들리며 서고, Fill은 탭과 같은 때
+ * 들어온다. 원이 사라지는 움직임과 같은 프레임에 시작하고 같은 길이다. 누를 때의 눌림(CSS `transform`의 전환)과 겹치지 않게 검색 원형은
+ * 따로 떨어진 `scale` 속성으로 움직인다.
+ */
+function wobbleSearch() {
+  if (!$searchBtn || typeof $searchBtn.animate !== "function") return;
+  for (const a of _searchMoves) a.cancel();
+  const { strength: k, travel, wobble } = liquidParams();
+  const total = travel + wobble;
+  const p = travel / total;
+  const n = WOBBLE_DECAY.length;
+  /** @param {number} f */
+  const W = (f) => p + (1 - p) * f;
+  /** @param {number} x @param {number} y @param {number} offset */
+  const sc = (x, y, offset) => ({ scale: `${1 + x * k} ${1 + y * k}`, offset, easing: SINE });
+  const beats = wobbleBeats().map(({ f, kind, d }) => {
+    const [x, y] = kind === "crest" ? SEARCH_CREST : SEARCH_TROUGH;
+    return sc(x * d, y * d, W(f));
+  });
+  const moves = [$searchBtn.animate([sc(0, 0, 0), sc(-0.03, -0.03, p), sc(-0.05, -0.05, W(0.12 / n)), ...beats, sc(0, 0, 1)], { duration: total })];
+  const glyph = $searchBtn.querySelector(".tab-search-icon");
+  if (glyph) moves.push(...animateGlyph(glyph, total, p, k, SEARCH_TILT));
+  const [main, ...rest] = moves;
+  main.ready.then(() => { for (const a of rest) if (a.playState !== "idle") a.startTime = main.startTime; }, () => {});
+  _searchMoves = moves;
+}
+
+/**
+ * 검색에서 탭으로 돌아올 때 검색 원형이 아직 출렁이고 있으면(빠르게 이어 누름) 그 순간의 크기와 기울기에서 짧게 제자리로 돌아온다. 그만두기만
+ * 하면 그 자리로 튄다. Fill은 CSS의 전환으로 빠진다.
+ */
+function settleSearch() {
+  const running = _searchMoves.filter((a) => a.playState === "running");
+  _searchMoves = [];
+  if (!running.length || !$searchBtn) {
+    for (const a of running) a.cancel();
+    return;
+  }
+  const glyph = $searchBtn.querySelector(".tab-search-icon");
+  const btnScale = getComputedStyle($searchBtn).scale;
+  const glyphTransform = glyph ? getComputedStyle(glyph).transform : "none";
+  for (const a of running) a.cancel();
+  const opts = { duration: 180, easing: "cubic-bezier(0.33, 0, 0.3, 1)" };
+  if (btnScale && btnScale !== "none") _searchMoves.push($searchBtn.animate([{ scale: btnScale }, { scale: "1 1" }], opts));
+  if (glyph && glyphTransform !== "none") _searchMoves.push(glyph.animate([{ transform: glyphTransform }, { transform: "none" }], opts));
 }
 
 /** @param {string} raw @param {number} fallback @returns {number} a CSS time in ms */
@@ -367,14 +594,10 @@ function liquidParams() {
  */
 function moveIndicator(ind, x1, tab) {
   const { strength: k, travel, wobble } = liquidParams();
-  // 지금 그려진 자리와 크기(돌고 있는 움직임이 있으면 그 순간의 값). translate 뒤의 scale이라 m41이 가로 자리다
-  const now = new DOMMatrixReadOnly(getComputedStyle(ind).transform);
-  const x0 = now.m41;
-  const [sx0, sy0] = [Math.hypot(now.a, now.b) || 1, Math.hypot(now.c, now.d) || 1];
-  _indicMove?.cancel();
-  // 앞 탭의 아이콘 움직임(크기, Regular와 Fill)을 그만둔다
-  for (const a of _iconMoves) a.cancel();
-  _iconMoves = [];
+  // 지금 그려진 자리, 크기, 불투명도(돌고 있는 움직임이 있으면 그 순간의 값. 나타나는 중이었으면 옅을 수 있다)
+  const { x: x0, sx: sx0, sy: sy0, op: op0 } = indicatorNow(ind);
+  // 앞의 움직임과 앞 탭의 아이콘 움직임(크기, Regular와 Fill)을 그만둔다
+  stopIndicator(ind);
   ind.style.transform = `translate(${x1}px, -50%)`;
   _indicTarget = x1;
   if (Math.abs(x1 - x0) < 0.5 || typeof ind.animate !== "function") return;
@@ -392,52 +615,24 @@ function moveIndicator(ind, x1, tab) {
   /** 출렁임 단계 안의 비율 `f`(0-1)를 전체 시간선의 오프셋으로 @param {number} f */
   const W = (f) => p + (1 - p) * f;
   const ease = "cubic-bezier(0.33, 0, 0.3, 1)";
-  /** @param {number} x @param {number} sx @param {number} sy @param {number} offset */
-  const at = (x, sx, sy, offset) => ({ transform: `translate(${x}px, -50%) scale(${sx}, ${Math.min(sy, tall)})`, offset, easing: ease });
-  // 출렁임: 같은 길이의 주기 WOBBLE_DECAY.length번. 주기마다 가는 쪽으로 지나쳤다가(마루) 반대쪽으로 그 WOBBLE_BACK만큼 넘어가고(골), 진폭이
-  // 주기마다 줄어든다. 마루와 골은 위치가 멈추는 때라 그 사이를 사인 곡선처럼 잇는다(ease-in-out). 첫 마루는 닿을 때의 눌림이 들어가게 주기의
-  // 0.35에, 그 뒤의 마루는 0.25에, 골은 0.75에 둔다
-  const sine = "cubic-bezier(0.37, 0, 0.63, 1)";
-  const n = WOBBLE_DECAY.length;
-  /** @type {Array<{ f: number, kind: "crest" | "trough", c: number }>} */
-  const beats = [];
-  for (let c = 0; c < n; c++) {
-    beats.push({ f: (c + (c === 0 ? 0.35 : 0.25)) / n, kind: "crest", c });
-    beats.push({ f: (c + 0.75) / n, kind: "trough", c });
-  }
-  const crestOf = (/** @type {number} */ c) => W(beats[c * 2].f);
-  const ring = beats.map(({ f, kind, c }) => {
-    const d = WOBBLE_DECAY[c];
-    return kind === "crest"
-      ? { ...at(x1 + dir * o * d, 1 - 0.45 * s * d, 1 + 0.22 * s * d, W(f)), easing: sine }
-      : { ...at(x1 - dir * WOBBLE_BACK * o * d, 1 + 0.22 * s * d, 1 - 0.1 * s * d, W(f)), easing: sine };
-  });
-  const moves = [ind.animate([
-    at(x0, sx0, sy0, 0),
+  const fade = op0 < 0.99;   // 나타나는 중에 다른 탭을 누르면 옅은 원이 진해지며 간다
+  /** @param {number} x @param {number} sx @param {number} sy @param {number} offset @param {number} [op] */
+  const at = (x, sx, sy, offset, op = 1) => ({ transform: `translate(${x}px, -50%) scale(${sx}, ${Math.min(sy, tall)})`,
+    ...(fade ? { opacity: op } : {}), offset, easing: ease });
+  // 출렁임: 주기마다 가는 쪽으로 지나쳤다가(마루) 반대쪽으로 그 WOBBLE_BACK만큼 넘어가고(골), 진폭이 주기마다 줄어든다(wobbleBeats)
+  const ring = wobbleBeats().map(({ f, kind, d }) => kind === "crest"
+    ? { ...at(x1 + dir * o * d, 1 - 0.45 * s * d, 1 + 0.22 * s * d, W(f)), easing: SINE }
+    : { ...at(x1 - dir * WOBBLE_BACK * o * d, 1 + 0.22 * s * d, 1 - 0.1 * s * d, W(f)), easing: SINE });
+  const main = ind.animate([
+    at(x0, sx0, sy0, 0, op0),
     at(x0 + (x1 - x0) * 0.7, 1 + s, 1 - 0.3 * s, p * 0.6),
-    { ...at(x1, 1, 1, p), easing: sine },
+    { ...at(x1, 1, 1, p), easing: SINE },
     ...ring,
     at(x1, 1, 1, 1),
-  ], { duration: total })];
-  // 새 아이콘: 이동하는 동안 그대로, 닿으면 조금 눌렸다가 원의 마루마다 커지고 골마다 작아지며 주기마다 줄어들고, 원과 함께 멈춘다
+  ], { duration: total });
+  // 새 아이콘은 이동하는 동안 그대로이고, 닿으면 원의 마루와 골에 맞춰 움직인다(animateGlyph)
   const glyph = tab.querySelector(".tab-icon");
-  if (glyph) {
-    /** @param {number} v @param {number} offset */
-    const sc = (v, offset) => ({ transform: `scale(${1 + (v - 1) * k})`, offset, easing: sine });
-    const beatsIcon = beats.map(({ f, kind, c }) => sc(kind === "crest" ? ICON_CREST[c] : ICON_TROUGH[c], W(f)));
-    moves.push(glyph.animate([sc(1, 0), sc(1, p), sc(0.88, W(0.12 / n)), ...beatsIcon, sc(1, 1)], { duration: total }));
-    // 새 탭의 Fill은 출렁임이 시작될 때 들어오기 시작해 원의 첫 마루(아이콘이 가장 클 때)에 다 들어온다(CSS의 전환보다 앞서 그린다)
-    for (const [cls, from, to] of /** @type {const} */ ([[".icon-fill", 0, 1], [".icon-regular", 1, 0]])) {
-      const use = glyph.querySelector(cls);
-      if (use) moves.push(use.animate([{ opacity: from, offset: 0 }, { opacity: from, offset: p }, { opacity: to, offset: crestOf(0) }, { opacity: to, offset: 1 }], { duration: total }));
-    }
-  }
-  // 하나의 시간선: 같은 프레임에 만들어 함께 시작하고, 시작한 뒤에도 시작 시각을 원의 것에 맞춘다
-  const [main, ...rest] = moves;
-  main.ready.then(() => { for (const a of rest) if (a.playState !== "idle") a.startTime = main.startTime; }, () => {});
-  _indicMove = main;
-  _iconMoves = rest;
-  main.finished.then(() => { if (_indicMove === main) _indicMove = null; }, () => {});
+  trackIndicator(ind, main, glyph ? animateGlyph(glyph, total, p, k) : []);
 }
 
 // space-between 슬롯 위치는 폭 의존 → 리사이즈/회전 시 재배치(스냅, 디바운스).

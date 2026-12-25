@@ -1061,3 +1061,163 @@ def test_no_liquid_move_when_motion_is_reduced(browser):
         assert all(abs(a - b) <= 0.6 for a, b in zip(st["ind"], st["tab"])), st
     finally:
         ctx.close()
+
+
+# 검색 원형, 돋보기, 원, 고른 탭의 아이콘에 돌고 있는 Web Animations(CSS의 전환은 빼고)를 시각 t에 멈추고 그때의 값을 읽는다
+_SEARCH_STATE = """(t) => { const own = (e) => e ? e.getAnimations().filter((a) => !(a instanceof CSSTransition) && !(a instanceof CSSAnimation)) : [];
+  const bar = document.querySelector('#tab-bar'); const ind = bar.querySelector('.tab-indicator');
+  const btn = document.querySelector('#tab-search'); const glyph = btn.querySelector('.tab-search-icon');
+  const tab = bar.querySelector('.tab-item[aria-current="page"]'); const tabGlyph = tab && tab.querySelector('.tab-icon');
+  for (const e of [ind, btn, glyph, btn.querySelector('.icon-fill'), btn.querySelector('.icon-regular'), tabGlyph,
+                   tab && tab.querySelector('.icon-fill'), tab && tab.querySelector('.icon-regular')]) for (const a of own(e)) { a.pause(); a.currentTime = t; }
+  const m = new DOMMatrixReadOnly(getComputedStyle(ind).transform); const g = new DOMMatrixReadOnly(getComputedStyle(glyph).transform);
+  const s = getComputedStyle(btn).scale; const [bx, by = bx] = s === 'none' ? [1] : s.split(' ').map(Number);
+  const tg = tabGlyph ? new DOMMatrixReadOnly(getComputedStyle(tabGlyph).transform) : null;
+  return { x: m.m41, sx: Math.hypot(m.a, m.b), sy: Math.hypot(m.c, m.d), op: +getComputedStyle(ind).opacity, bx, by,
+           glyph: Math.hypot(g.a, g.b), tilt: Math.atan2(g.b, g.a) * 180 / Math.PI, fill: +getComputedStyle(btn.querySelector('.icon-fill')).opacity,
+           tab: tg ? tg.a : null }; }"""
+
+_TIMING = """(sels) => sels.map((sel) => { const e = document.querySelector(sel);
+  const a = e && e.getAnimations().find((x) => !(x instanceof CSSTransition) && !(x instanceof CSSAnimation));
+  return a ? [a.startTime, a.effect.getComputedTiming().endTime] : null; })"""
+
+
+def _liquid_lengths(page):
+    return page.evaluate("""() => { const cs = getComputedStyle(document.documentElement);
+        return ['--tab-liquid-travel', '--tab-liquid-wobble'].map((n) => parseFloat(cs.getPropertyValue(n))); }""")
+
+
+def _crests(values, floor):
+    return [i for i in range(1, len(values) - 1) if values[i] > values[i - 1] and values[i] >= values[i + 1] and values[i] > floor]
+
+
+def test_choosing_search_shrinks_the_circle_and_wobbles_the_search_button(mobile_context):
+    """탭에서 검색을 고르면 탭의 원은 검색 쪽으로 쏠리며 줄어들어 사라지고, 같은 박자에 검색 원형과 돋보기가 탭과 같은 세 주기로 줄어들며 출렁이고
+    함께 멈춘다. 돋보기는 첫 마루에서 가장 크고 왼쪽으로 기울며 Fill이 다 들어와 있다(이슈 #1206)."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE_URL}/")
+    wait_app_ready(page)
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='home'][aria-current='page']", timeout=10_000)
+    page.wait_for_timeout(500)
+    travel, wobble = _liquid_lengths(page)
+    before = page.evaluate(_INDICATOR)
+    x_home, inner = before["ind"][0], before["inner"]
+    page.click("#tab-search")
+    page.wait_for_function("() => document.querySelector('#tab-search').getAnimations().some((a) => !(a instanceof CSSTransition))")
+    page.evaluate("() => Promise.all(document.getAnimations().filter((a) => !(a instanceof CSSTransition)).map((a) => a.ready))")
+    timing = page.evaluate(_TIMING, ["#tab-bar .tab-indicator", "#tab-search", "#tab-search .tab-search-icon", "#tab-search .icon-fill"])
+    assert all(t is not None for t in timing), timing
+    # 하나의 시간선: 함께 시작하고, 원은 이동 단계 동안 사라지며, 검색 원형과 돋보기는 출렁임 단계 끝에 함께 멈춘다
+    assert len({round(t[0], 3) for t in timing}) == 1, timing
+    assert abs(timing[0][1] - travel) < 1 and all(abs(t[1] - (travel + wobble)) < 1 for t in timing[1:]), timing
+    # 원: 오른쪽(검색 쪽)으로 쏠리며 작아지고 옅어져 사라진다. 탭 바의 안쪽을 넘지 않는다
+    mid, end = page.evaluate(_SEARCH_STATE, travel * 0.5), page.evaluate(_SEARCH_STATE, travel - 1)
+    assert mid["x"] > x_home - inner[0] and end["op"] < 0.05 and end["sx"] < 0.6, (mid, end)
+    ind_box = "() => { const b = document.querySelector('#tab-bar .tab-indicator').getBoundingClientRect(); return [b.left, b.right]; }"
+    for t in range(0, int(travel), 20):
+        page.evaluate(_SEARCH_STATE, t)
+        box = page.evaluate(ind_box)
+        assert box[0] >= inner[0] - 0.5 and box[1] <= inner[2] + 0.5, (t, box, inner)
+    # 이동 단계에는 돋보기가 그대로이고 Fill이 아직 없다
+    for t in range(0, int(travel), 40):
+        st = page.evaluate(_SEARCH_STATE, t)
+        assert abs(st["glyph"] - 1) < 1e-3 and st["fill"] < 0.01, (t, st)
+    # 출렁임: 검색 원형과 돋보기의 마루가 셋이고 차례로 작아지며 같은 때(20ms 안)다
+    samples = [(t, page.evaluate(_SEARCH_STATE, t)) for t in range(int(travel), int(travel + wobble), 10)]
+    btn = [st["bx"] for _, st in samples]
+    glyph = [st["glyph"] for _, st in samples]
+    bc, gc = _crests(btn, 1.005), _crests(glyph, 1.01)
+    assert len(bc) == 3 and btn[bc[0]] > btn[bc[1]] > btn[bc[2]], btn
+    assert len(gc) == 3 and glyph[gc[0]] > glyph[gc[1]] > glyph[gc[2]], glyph
+    assert all(abs(samples[i][0] - samples[j][0]) <= 20 for i, j in zip(bc, gc)), (bc, gc)
+    # 검색 원형은 탭의 원보다 작게 부푼다(유리가 일그러져 보이지 않게)
+    assert 1.03 < btn[bc[0]] < 1.08, btn[bc[0]]
+    first = samples[gc[0]][1]
+    assert first["glyph"] > 1.12 and first["tilt"] < -8 and first["fill"] > 0.9, first
+    end = page.evaluate(_SEARCH_STATE, travel + wobble - 1)
+    assert abs(end["bx"] - 1) < 0.005 and abs(end["glyph"] - 1) < 0.01 and abs(end["tilt"]) < 1, end
+
+
+def test_returning_from_search_grows_the_circle_on_that_tab(mobile_context):
+    """검색에서 탭으로 돌아오면 원이 그 탭 자리에 작게 나타나 부풀며 같은 세 주기로 출렁이고, 그 탭의 아이콘도 같은 시간선에서 움직인다.
+    끝 탭에서도 탭 바의 안쪽을 넘지 않고, 멈추면 원은 그 탭의 자리에 있다. 검색 원형이 출렁이는 중에 돌아오면 검색 원형은 제자리로 돌아온다(이슈 #1206)."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE_URL}/search")
+    wait_app_ready(page)
+    page.wait_for_selector("#tab-search.active", timeout=10_000)
+    page.wait_for_timeout(500)
+    travel, wobble = _liquid_lengths(page)
+    page.click("#tab-bar .tab-item[data-tab='home']")
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='home'][aria-current='page']", timeout=10_000)
+    page.wait_for_function("() => document.querySelector('#tab-bar .tab-indicator').getAnimations().some((a) => !(a instanceof CSSTransition))")
+    page.evaluate("() => Promise.all(document.getAnimations().filter((a) => !(a instanceof CSSTransition)).map((a) => a.ready))")
+    timing = page.evaluate(_TIMING, ["#tab-bar .tab-indicator", "#tab-bar [data-tab='home'] .tab-icon", "#tab-bar [data-tab='home'] .icon-fill"])
+    assert all(t is not None for t in timing), timing
+    assert len({round(t[0], 3) for t in timing}) == 1 and all(abs(t[1] - (travel + wobble)) < 1 for t in timing), timing
+    start = page.evaluate(_SEARCH_STATE, 0)
+    assert start["sx"] < 0.6 and start["op"] < 0.05, start
+    inner = page.evaluate(_INDICATOR)["inner"]
+    sizes = []
+    for t in range(int(travel), int(travel + wobble), 10):
+        st = page.evaluate(_SEARCH_STATE, t)
+        box = page.evaluate(_INDICATOR)
+        assert box["ind"][0] >= inner[0] - 0.5 and box["ind"][2] <= inner[2] + 0.5 and box["ind"][1] >= inner[1] - 0.5 and box["ind"][3] <= inner[3] + 0.5, (t, box)
+        sizes.append(st["sx"])
+    c = _crests(sizes, 1.002)
+    assert len(c) == 3 and sizes[c[0]] > sizes[c[1]] > sizes[c[2]], sizes
+    page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
+    st = page.evaluate(_INDICATOR)
+    assert st["moving"] == 0 and all(abs(a - b) <= 0.6 for a, b in zip(st["ind"], st["tab"])), st
+
+    # 검색 원형이 출렁이는 중에 탭으로 돌아오면(빠르게 이어 누름) 검색 원형은 짧게 제자리로 돌아오고 원은 그 탭에 선다
+    page.wait_for_timeout(300)
+    page.click("#tab-search")
+    page.wait_for_selector("#tab-search.active", timeout=10_000)
+    page.wait_for_timeout(50)
+    page.click("#tab-bar .tab-item[data-tab='calendar']")
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='calendar'][aria-current='page']", timeout=10_000)
+    # 출렁임(940ms)을 끝까지 돌지 않고 짧게(180ms) 돌아온다
+    page.wait_for_timeout(400)
+    assert not page.evaluate("""() => [document.querySelector('#tab-search'), document.querySelector('#tab-search .tab-search-icon')]
+        .some((e) => e.getAnimations().some((a) => !(a instanceof CSSTransition) && a.playState === 'running'))"""), "검색 원형이 아직 출렁인다"
+    page.wait_for_function("() => document.getAnimations().every((a) => a instanceof CSSTransition)", timeout=5_000)
+    st = page.evaluate(_INDICATOR)
+    assert st["moving"] == 0 and all(abs(a - b) <= 0.6 for a, b in zip(st["ind"], st["tab"])), st
+    assert page.evaluate("() => getComputedStyle(document.querySelector('#tab-search')).scale") in ("none", "1"), "검색 원형은 제자리다"
+
+
+def test_search_motion_skips_the_folded_bar_and_reduced_motion(browser):
+    """스크롤로 접힌 탭 바에서 검색을 고르면 숨어 있던 원은 나타나지 않고, 검색 원형만 출렁인다. 움직임 줄이기에서는 검색을 오가도 원, 검색
+    원형, 아이콘 모두 움직이지 않는다(이슈 #1206)."""
+    for reduce in (False, True):
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True,
+                                  reduced_motion="reduce" if reduce else "no-preference")
+        ctx.add_init_script(CLEAR_APP_STORAGE)
+        ctx.add_init_script(_RECORD_MOVES)
+        page = ctx.new_page()
+        try:
+            page.goto(f"{BASE_URL}/gen/1")
+            page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
+            wait_app_ready(page)
+            page.wait_for_timeout(300)
+            page.evaluate("window.scrollTo({ top: 600, behavior: 'instant' })")
+            page.wait_for_selector("#tab-dock.collapsed", timeout=5_000)
+            page.wait_for_timeout(400)
+            page.evaluate("() => { window.__moves = []; }")
+            page.click("#tab-search")
+            page.wait_for_selector("#tab-search.active", timeout=10_000)
+            page.wait_for_timeout(100)
+            moves = page.evaluate("() => window.__moves")
+            assert "indicator" not in moves, moves
+            assert (moves == []) if reduce else ("?" in moves), moves
+            page.wait_for_function("() => document.getAnimations().every((a) => a instanceof CSSTransition)", timeout=5_000)
+            assert page.evaluate("() => +getComputedStyle(document.querySelector('#tab-bar .tab-indicator')).opacity") < 0.01
+            if reduce:
+                page.click("#tab-bar .tab-item[data-tab='home']")
+                page.wait_for_selector("#tab-bar .tab-item[data-tab='home'][aria-current='page']", timeout=10_000)
+                page.wait_for_timeout(100)
+                assert page.evaluate("() => window.__moves") == []
+                st = page.evaluate(_INDICATOR)
+                assert all(abs(a - b) <= 0.6 for a, b in zip(st["ind"], st["tab"])), st
+        finally:
+            ctx.close()
