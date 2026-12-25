@@ -87,10 +87,13 @@
   /* 채움 단추(오디오 재생 단추, 이어 읽기 배너): 본문 색의 바탕에 종이 색 글자(ADR-088 §6) */
   --solid: #2a2520;
   --on-solid: #faf8f5;
-  /* 고른 탭 뒤의 원과 알약(ADR-088 §6) */
-  --selected-tint: color-mix(in srgb, var(--text) 8%, transparent);
-  /* 떠 있는 층(탭 바, 검색 원형, 오디오 바, 선택 바)의 반투명 유리(ADR-088 §6) */
-  --glass-bg: color-mix(in srgb, #ffffff 80%, transparent);
+  /* 고른 탭 뒤의 원과 알약(ADR-088 §6). 유리가 바탕의 색조를 따르므로 원도 그 색조를 물려받는다. 두 테마가 같은 식이다(사용자 결정 2026-12-25) */
+  --selected-tint: color-mix(in srgb, var(--text) 12%, transparent);
+  /* 마우스를 올리거나 누른 줄과 단추, 고른 칩, 방금 읽던 책의 줄의 옅은 바탕(본문 색 8%). 고른 탭의 원(--selected-tint)과 따로 둔다 */
+  --hover-tint: color-mix(in srgb, var(--text) 8%, transparent);
+  /* 떠 있는 층(탭 바, 검색 원형, 오디오 바, 선택 바)의 반투명 유리(ADR-088 §6). 바탕(--bg)에 흰색 50%를 섞은 색의 85%라 절기 종이의 색조를
+     따르고 바탕보다 조금 밝다(사용자 결정 2026-12-25). 다크도 --bg에서 만든다(아래) */
+  --glass-bg: color-mix(in srgb, color-mix(in srgb, #ffffff 50%, var(--bg)) 85%, transparent);
   /* 파괴적 액션의 색(ADR-028). 채움(--danger)은 흰 글자 대비 때문에 다크에서도 짙은 빨강이고, 표면 위의 글자와 테두리(--danger-text)는
      다크에서 밝은 빨강으로 바뀐다. 되돌리기 어려운 동작의 단추는 --danger-text의 테두리와 글자다(#1072). */
   --danger: #c0392b;
@@ -587,7 +590,7 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   outline-offset: -2px;
 }
 @media (hover: hover) {
-  .profile-btn:hover { background: var(--selected-tint); }
+  .profile-btn:hover { background: var(--hover-tint); }
 }
 
 /* The phone's menu dims the home behind it; the large layout's does not (ADR-092 §2). Above the tab bar (--nav-z), under
@@ -684,7 +687,7 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   outline-offset: 2px;
 }
 @media (hover: hover) {
-  .profile-menu-edit:hover { background: var(--selected-tint); }
+  .profile-menu-edit:hover { background: var(--hover-tint); }
 }
 
 
@@ -747,9 +750,9 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   outline-offset: -2px;
 }
 @media (hover: hover) {
-  .profile-menu-item:hover { background: var(--selected-tint); }
+  .profile-menu-item:hover { background: var(--hover-tint); }
 }
-.profile-menu-item:active { background: var(--selected-tint); }
+.profile-menu-item:active { background: var(--hover-tint); }
 
 .profile-menu-about {
   display: flex;
@@ -2549,7 +2552,7 @@ html.drop-push .drop-backing {
   padding: 0 0.625rem;
   border: none;
   border-radius: var(--radius-md);
-  background: var(--selected-tint);
+  background: var(--hover-tint);
   color: var(--text);
   font: inherit;
   font-variant-numeric: tabular-nums;
@@ -3052,11 +3055,11 @@ html.drop-push .drop-backing {
 }
 .confirm-btn--fill:active { opacity: 0.88; }
 .confirm-btn--outline:active,
-.confirm-btn--text:active { background: var(--selected-tint); }
+.confirm-btn--text:active { background: var(--hover-tint); }
 @media (hover: hover) {
   .confirm-btn--fill:hover { opacity: 0.88; }
   .confirm-btn--outline:hover,
-  .confirm-btn--text:hover { background: var(--selected-tint); }
+  .confirm-btn--text:hover { background: var(--hover-tint); }
 }
 
 .settings-row {
@@ -6359,12 +6362,12 @@ html.home-view #app-header { background: var(--home-top); }
 /* ADR-031: the book we were just reading, marked after pop-to-root. Programmatic focus() doesn't trigger
    :focus-visible, so this gives an explicit highlight. */
 .book-row.is-last-read {
-  background: var(--selected-tint);
+  background: var(--hover-tint);
 }
 
 @media (hover: hover) {
   .book-row:hover {
-    background: var(--selected-tint);
+    background: var(--hover-tint);
   }
 }
 
@@ -11007,7 +11010,7 @@ body.bm-select-active .bm-reading-folder a {
 }
 .profile-photo-menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (hover: hover) {
-  .profile-photo-menu-item:hover { background: var(--selected-tint); }
+  .profile-photo-menu-item:hover { background: var(--hover-tint); }
 }
 
 /* 「이동 및 크기 조절」: 가운데에 뜨는 창이다. 원 밖은 어둡게 덮는다. */
@@ -11630,7 +11633,7 @@ a.title-step:focus-visible { background: var(--bg-card); }
   padding: 0 0.625rem;
   border: none;
   border-radius: var(--radius-md);
-  background: var(--selected-tint);
+  background: var(--hover-tint);
   color: var(--text);
   font: inherit;
   font-weight: 600;
