@@ -3,7 +3,7 @@
 Covers:
   - 「모두 보기」로 연 북마크 목록(휴대폰의 시트)에서 지우면 「최근 북마크」에서 빠지고 다음으로 최근 것이 올라온다. 스크롤 자리는 그대로다.
     모두 지우면 빈 안내가 나오고 「모두 보기」가 사라진다. 목록을 닫으면 포커스는 그 묶음의 제목으로 간다
-  - 이름 바꾸기는 그 줄의 이름을 바꾼다. 바뀐 것이 없는 다시 그리기(목록을 열 때)는 묶음의 DOM을 그대로 둔다
+  - 이름 바꾸기는 그 줄의 이름을 바꾸고, 남는 줄의 본문 한 줄은 비었다가 다시 채워지지 않는다. 바뀐 것이 없는 다시 그리기(목록을 열 때)는 묶음의 DOM을 그대로 둔다
   - 같은 기기의 다른 탭: 북마크와 읽기 기록, 읽던 곳을 바꾸면 두 묶음이 따라온다(storage 이벤트)
   - 동기화로 받은 값: 동기화가 부르는 목록의 다시 그리기(`rerenderActiveBookmarkTree`)가 홈의 두 묶음도 고친다
   - 큰 화면: 두 열의 패널(1280×800)에서 지우면 옆의 홈이 따라온다. 팝오버(1133×820)는 「모두 보기」 아래에 그대로 남는다
@@ -128,10 +128,15 @@ def test_renaming_changes_the_row_and_an_unchanged_redraw_keeps_the_section(brow
         assert page.evaluate("() => window.__bmSection === document.querySelector('#app .home-bookmarks')")
         assert page.evaluate("() => window.__placeSection === document.querySelector('#app .home-places')")
 
+        page.wait_for_function("() => [...document.querySelectorAll('#app .home-bookmark-text')].every((t) => t.textContent !== '')")
         tree = json.loads(json.dumps(BOOKMARKS))
         tree[3]["label"] = "새 이름"
-        page.evaluate(f"() => {{ window.syncStoreV2.saveBookmarks({json.dumps(tree)}); window.rerenderActiveBookmarkTree(); }}")
-        page.wait_for_function("() => document.querySelectorAll('#app .home-bookmark-ref')[1]?.textContent === '새 이름'")
+        # Read in the same task as the redraw: a line fetched again would still be empty here (the fetch is async).
+        texts = page.evaluate(f"""() => {{ window.syncStoreV2.saveBookmarks({json.dumps(tree)}); window.rerenderActiveBookmarkTree();
+            return [...document.querySelectorAll('#app .home-bookmark-text')].map((t) => t.textContent); }}""")
+        assert page.evaluate("() => document.querySelectorAll('#app .home-bookmark-ref')[1]?.textContent") == "새 이름"
+        assert all(texts), texts
+        assert texts[1].startswith("하느님을 사랑하는 사람들"), texts
     finally:
         ctx.close()
 

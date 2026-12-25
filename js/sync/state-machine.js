@@ -747,6 +747,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     // Refresh the visible bookmark surface (drawer or /bookmarks full view).
     if (typeof window.rerenderActiveBookmarkTree === "function") window.rerenderActiveBookmarkTree();
     else if (typeof window.renderBookmarkTree === "function") window.renderBookmarkTree();
+    if (typeof window.rerenderActiveBookmarkTree !== "function") window.homeScreen?.refresh();   // the hub refreshes the home itself
     // The saved values may now differ from what the open view drew, with or without a newer time: of two copies with
     // the same time the merge may keep the other one (store-v2.js _tieKeeps). The function compares them and redraws
     // only then (ADR-041 §8).

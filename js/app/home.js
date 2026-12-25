@@ -536,10 +536,12 @@ function bookmarkRowsNow(books) {
  * 최근 북마크(ADR-090 §5). 본문 한 줄은 장 자료를 받은 뒤 채운다. 「모두 보기」는 다른 화면으로 가지 않고 홈 위에 북마크 목록을 연다
  * (ADR-096 §5). 주소(`/bookmarks`)는 새 탭으로 열 때 쓰인다. 다시 그릴 때 `all`로 앞의 「모두 보기」를 넘기면 그 단추를 그대로 옮겨 쓴다: 그
  * 단추에서 연 목록은 닫힐 때 그 단추로 포커스를 돌려주고, 팝오버는 그 단추 아래에 떠 있다(#1223).
+ * 남는 줄의 본문 한 줄은 `texts`(앞 묶음의 글, `snippetKey`로 찾는다)에서 바로 채워 비었다가 다시 채워지지 않게 한다.
  * @param {BooksData} books @param {ReturnType<typeof bookmarkRowsNow>} [rows] @param {HTMLElement | null} [all]
+ * @param {Map<string, string>} [texts]
  * @returns {HTMLElement}
  */
-function buildBookmarks(books, rows = bookmarkRowsNow(books), all = null) {
+function buildBookmarks(books, rows = bookmarkRowsNow(books), all = null, texts = new Map()) {
   const section = el("section", { className: "home-section home-bookmarks", "aria-labelledby": "home-bookmarks-title" });
   section.dataset.key = bookmarksKey(rows);
   const head = el("div", { className: "home-section-head" });
@@ -555,15 +557,37 @@ function buildBookmarks(books, rows = bookmarkRowsNow(books), all = null) {
     const a = el("a", { className: "home-bookmark", href });
     a.dataset.focusKey = bm.id;
     const text = el("span", { className: "home-bookmark-text" });
+    a.dataset.snippet = snippetKey(bm);
     a.append(el("span", { className: "home-bookmark-ref" }, label), text);
-    loadChapter(/** @type {string} */ (bm.bookId), /** @type {number} */ (bm.chapter))
-      .then((data) => { text.textContent = bookmarkSnippet(data, bm.verseSpec); }, () => {});
+    const kept = texts.get(a.dataset.snippet);
+    if (kept) text.textContent = kept;
+    else {
+      loadChapter(/** @type {string} */ (bm.bookId), /** @type {number} */ (bm.chapter))
+        .then((data) => { text.textContent = bookmarkSnippet(data, bm.verseSpec); }, () => {});
+    }
     const li = el("li");
     li.appendChild(a);
     list.appendChild(li);
   }
   section.appendChild(list);
   return section;
+}
+
+/** 본문 한 줄을 정하는 값: 장과 절의 범위. @param {BookmarkTreeBookmark} bm @returns {string} */
+function snippetKey(bm) {
+  return `${bm.bookId}|${bm.chapter}|${bm.verseSpec ?? ""}`;
+}
+
+/** 그려진 최근 북마크의 본문 한 줄, `snippetKey`마다. 아직 받지 못한 줄은 넣지 않는다. @param {Element} section @returns {Map<string, string>} */
+function shownSnippets(section) {
+  /** @type {Map<string, string>} */
+  const texts = new Map();
+  for (const a of section.querySelectorAll("a.home-bookmark")) {
+    const text = a.querySelector(".home-bookmark-text")?.textContent;
+    const key = /** @type {HTMLElement} */ (a).dataset.snippet;
+    if (key && text) texts.set(key, text);
+  }
+  return texts;
 }
 
 /** 「모두 보기」. @returns {HTMLElement} */
@@ -596,7 +620,8 @@ function refreshHomeLists() {
     const rows = bookmarkRowsNow(books);
     if (marks.dataset.key !== bookmarksKey(rows)) {
       const all = /** @type {HTMLElement | null} */ (marks.querySelector(".home-all"));
-      swapSection(marks, () => buildBookmarks(books, rows, rows.length ? all : null));
+      const texts = shownSnippets(marks);
+      swapSection(marks, () => buildBookmarks(books, rows, rows.length ? all : null, texts));
     }
   }
 }
@@ -703,7 +728,8 @@ function watchPrayers(day) {
     const reading = window.syncStoreV2?.loadReading() ?? {};
     if (line && line.dataset.week !== weekMarksKey(reading, day)) line.replaceWith(buildWeekLine(reading, day));
   };
-  const onShown = () => { if (document.visibilityState === "visible") tick(); };
+  // 다시 볼 때 두 묶음도 지금 저장소와 맞춘다. 놓친 storage 이벤트가 있어도 바뀐 것이 없으면 아무것도 하지 않는다(#1223)
+  const onShown = () => { if (document.visibilityState === "visible") { tick(); refreshHomeLists(); } };
   document.removeEventListener("visibilitychange", _onShown);
   _onShown = onShown;
   document.addEventListener("visibilitychange", onShown);
@@ -720,6 +746,9 @@ const HOME_STORAGE_KEYS = new Set(["bible-bookmarks-v2", "bible-bookmarks", "bib
 window.addEventListener("storage", (e) => {
   if (e.key === null || HOME_STORAGE_KEYS.has(e.key)) refreshHomeLists();
 });
+
+// 뒤로-앞으로 캐시에서 되살린 페이지는 그동안의 storage 이벤트를 받지 못했다
+window.addEventListener("pageshow", (e) => { if (e.persisted) refreshHomeLists(); });
 
 window.homeScreen = { refresh: refreshHomeLists, seeAllFallback };
 
