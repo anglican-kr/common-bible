@@ -1,4 +1,5 @@
 ---
+pr: 1217
 date: 2026-12-25
 branch: docs/1215-reminders-design
 title: "docs: 기도 알림의 플랫폼 조사와 설계 (anglican-kr/common-bible#1215)"
@@ -28,6 +29,13 @@ title: "docs: 기도 알림의 플랫폼 조사와 설계 (anglican-kr/common-bi
 - `node --test tests/unit/docs-crossref.test.js tests/unit/docs-wiki.test.js`: 21건 통과.
 - `python3 tools/prose/prose.py lint docs/design/prayer-reminders.md docs/decisions/109-prayer-reminders-web-push.md`: 확정 위반(particle, tilde, term) 0건. 판단 항목은 제품 이름과 「검토한 대안」의 가운뎃점(ADR의 관례)이다.
 - 서울의 해 지는 시각의 범위(17:14부터 19:57까지)는 앱의 `sunsetMinutes` 함수로 2027년을 계산했다.
+- **다른 모델의 대조**(Opus). 틀리거나 낡은 것 열세 곳을 찾아 모두 고쳤다. 큰 것은 다음과 같다.
+  - KISA 안내서의 인용이 조건을 빠뜨렸다. 「수신자의 요청에 따라 전송하는 정보」에는 되풀이해 보내면 광고성 정보라는 단서가, 「공익목적」의 예에는 전송자의 서비스와 관련이 없어야 한다는 조건이 있다. 판단의 근거를 「경제적 이득을 취할 목적」의 정의로 바꾸고, 2026-11의 8차 개정을 출처로 삼았다.
+  - WebKit의 소스는 권한이 정해지지 않았을 때만 사용자 조작을 본다. 권한이 허용된 채 구독만 없어졌으면 조작 없이 다시 구독한다. 조작을 요구하는 것은 Firefox(72부터)다. 설계 문서 §3.2, §8.6, §9.2를 고쳤다.
+  - Firefox는 137부터 `pushsubscriptionchange`에 옛 구독을 싣는다. Chromium의 `push` 이벤트 한도는 5분이 아니라 90초다. `navigate`의 지원 버전을 MDN의 것으로 잘못 적었다. web-push 4.0.0의 날짜는 2026-11-06이다.
+  - Chrome이 권한을 거두는 두 규칙은 같은 기능으로 보인다. iOS의 다른 브라우저로 추가한 웹 앱도 받는다고 볼 근거가 WebKit의 글에 있다.
+  - 대조하지 못한 것: 개인정보 보호법의 조문, AWS와 D1의 요금, Debian 패키지의 버전, 2차 출처로 적은 것들.
+- **논리적 모순의 리뷰**(`/code-review` 한 번). 셋을 고쳤다. 앱이 7일에 한 번만 확인을 보내면 「90일」이 일찍 끝난다(하루에 한 번으로). 오프라인에서 끄면 「바로 지웁니다」가 사실이 아니다(다음에 연결될 때 지우고 문장에서 「바로」를 뺐다). 서비스 워커는 localStorage를 읽지 못해 `pushsubscriptionchange`에서 줄의 값을 보낼 수 없다(주소와 키만 바꾸는 요청을 API에 두었다).
 - 다른 유닛 시험과 e2e는 돌리지 않았다. 문서만 바꿨다.
 
 ## 갱신한 문서
