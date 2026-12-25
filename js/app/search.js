@@ -23,7 +23,7 @@ import { chapterOrder } from "./audio-engine.js";
 
 const {
   _$, el, clearNode, chUnit, chapterTitle, missingChapterText, emptyState, churchName, SHEET_INERT_SELECTORS, isSmallLayout,
-  LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline,
+  LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline, icon, ICON_PATHS,
 } = window.appHelpers;
 const { barBottom } = window.appBars;
 const {
@@ -1822,7 +1822,7 @@ function renderSearchResultList(container, result, query, page, pageSize, pagina
  */
 function buildInPageSearchInput(query) {
   const wrap = el("div", { id: "search-inpage-bar", role: "search" });
-  wrap.appendChild(svgIcon("search-field-icon", ["m20 20-3.7-3.7"], [[11, 11, 6.4]]));
+  wrap.appendChild(icon(ICON_PATHS.magnifyingGlass, "search-field-icon"));
   const input = /** @type {HTMLInputElement} */ (el("input", {
     id: "search-inpage-input",
     type: "search",
@@ -2508,37 +2508,6 @@ function bookTitle(id) {
   return _bookTitles.get(id) || bookName(id);
 }
 
-// CSP-safe inline SVG icon (no markup string — see buildSearchEmptyState).
-/**
- * @param {string} className
- * @param {string[]} paths  `d` attributes
- * @param {Array<[number, number, number]>} [circles]  [cx, cy, r]
- */
-function svgIcon(className, paths, circles) {
-  const NS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.8");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  if (className) svg.setAttribute("class", className);
-  for (const [cx, cy, r] of circles || []) {
-    const c = document.createElementNS(NS, "circle");
-    c.setAttribute("cx", String(cx));
-    c.setAttribute("cy", String(cy));
-    c.setAttribute("r", String(r));
-    svg.appendChild(c);
-  }
-  for (const d of paths) {
-    const p = document.createElementNS(NS, "path");
-    p.setAttribute("d", d);
-    svg.appendChild(p);
-  }
-  return svg;
-}
 
 // ── Search fields and the panel under them (ADR-091 §1) ─────────────────────
 // Two search fields: the top bar's (#search-bar, the large layout) and the mobile in-page bar (#search-inpage-bar,
@@ -2590,7 +2559,7 @@ function chosenBooksText() {
 
 /** The funnel glyph the 「책 선택」 row and button lead with. */
 function funnelIcon() {
-  return svgIcon("search-pick-icon", ["M3 5h18l-7 8v6l-4 2v-8z"]);
+  return icon(ICON_PATHS.funnel, "search-pick-icon");
 }
 
 /**
@@ -2827,10 +2796,8 @@ async function fillGoLines(lines, isStale) {
 
 /** The glyph a 「바로 가기」 line leads with: a calendar for days, a list for the 송가 list, a book for the rest. @param {GoLine} line */
 function goIcon(line) {
-  if (line.kind === "list") return svgIcon("search-go-icon", ["M9 6h11", "M9 12h11", "M9 18h11", "M4 6h1", "M4 12h1", "M4 18h1"]);
-  return line.kind === "date" || line.kind === "lect"
-    ? svgIcon("search-go-icon", ["M4 9h16", "M8 3v4", "M16 3v4", "M5 5h14v15H5z"])
-    : svgIcon("search-go-icon", ["M6 4h11v16H6z", "M9 4v16"]);
+  if (line.kind === "list") return icon(ICON_PATHS.listBullets, "search-go-icon");
+  return icon(line.kind === "date" || line.kind === "lect" ? ICON_PATHS.calendarBlank : ICON_PATHS.book, "search-go-icon");
 }
 
 /**
@@ -2892,7 +2859,7 @@ function createSearchPanel({ input, host, container, popover, results = false, f
     for (const [i, { q, ts }] of entries.entries()) {
       const li = el("li", { className: "search-recent-item" });
       const select = el("button", { type: "button", className: "search-recent-select", "data-option": "", "data-panel-key": `recent:${i}` });
-      select.appendChild(svgIcon("search-recent-icon", ["M12 7v5l3 2"], [[12, 12, 8]]));
+      select.appendChild(icon(ICON_PATHS.clockCounterClockwise, "search-recent-icon"));
       select.appendChild(el("span", { className: "search-recent-text" }, q));
       const dateLabel = formatSearchDate(ts);
       if (dateLabel) select.appendChild(el("span", { className: "search-recent-date" }, dateLabel));
@@ -2948,7 +2915,7 @@ function createSearchPanel({ input, host, container, popover, results = false, f
     if (popover) {
       // 「"요한" 검색」: Enter와 같다. 검색 창에 포커스가 있는 동안 Enter 표시가 이 줄에 있다(§5)
       const search = el("button", { type: "button", className: "search-go-row search-go-search", "data-option": "", "data-panel-key": "go:search" });
-      search.appendChild(svgIcon("search-go-icon", ["m20 20-3.7-3.7"], [[11, 11, 6.4]]));
+      search.appendChild(icon(ICON_PATHS.magnifyingGlass, "search-go-icon"));
       search.appendChild(el("span", { className: "search-go-label" }, `"${q}" 검색`));
       search.appendChild(kbd("Enter"));
       search.addEventListener("click", () => { commitTopSearch(input ? input.value : q); });
@@ -3903,26 +3870,8 @@ function buildSearchExamples(_unused = false, scoped = false, heading = true) {
  * @returns {HTMLElement}
  */
 function buildSearchEmptyState(title, subtitle) {
-  // Shared empty-state component (ADR-032 / DESIGN.md §6). The magnifier glyph
-  // is built as an SVG node (no markup string) so the shared builder stays
-  // XSS-free.
-  const NS = "http://www.w3.org/2000/svg";
-  const icon = document.createElementNS(NS, "svg");
-  icon.setAttribute("viewBox", "0 0 24 24");
-  icon.setAttribute("fill", "none");
-  icon.setAttribute("stroke", "currentColor");
-  icon.setAttribute("stroke-width", "1.8");
-  icon.setAttribute("stroke-linecap", "round");
-  icon.setAttribute("stroke-linejoin", "round");
-  const circle = document.createElementNS(NS, "circle");
-  circle.setAttribute("cx", "11");
-  circle.setAttribute("cy", "11");
-  circle.setAttribute("r", "6.4");
-  const path = document.createElementNS(NS, "path");
-  path.setAttribute("d", "m20 20-3.7-3.7");
-  icon.appendChild(circle);
-  icon.appendChild(path);
-  return emptyState({ icon, title, subtitle });
+  // Shared empty-state component (ADR-032 / DESIGN.md §6) with the magnifier, built as an SVG node (no markup string).
+  return emptyState({ icon: icon(ICON_PATHS.magnifyingGlass), title, subtitle });
 }
 
 // Empty-query /search: the mobile in-page bar and the panel under it (the 「책 선택」 row and the recents, or the

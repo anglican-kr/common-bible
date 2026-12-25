@@ -31,7 +31,7 @@ import {
   _readImportFile, _prepareImport, _pressImport,
 } from "./bookmark-import.js";
 
-const { _$, el, clearNode } = window.appHelpers;
+const { _$, el, clearNode, icon, ICON_PATHS } = window.appHelpers;
 const { createOverlay } = window.appOverlay;
 const { loadBookmarks, generateId, projectedStorageChars } = window.appStorage;
 const { readingContext } = window;
@@ -154,20 +154,10 @@ function closeConfirmModal() {
 // ── END BOOKMARK_CONFIRM ──
 
 // ── BEGIN BOOKMARK_FOLDER_ICON ──
-// Material "folder" glyph (currentColor-filled SVG). Used only by the folder
-// combobox below — the button icon and each option's leading icon.
-function _buildMaterialFolderIcon({ size = 18 } = {}) {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("width", String(size));
-  svg.setAttribute("height", String(size));
-  svg.setAttribute("viewBox", "0 -960 960 960");
-  svg.setAttribute("fill", "currentColor");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(ns, "path");
-  path.setAttribute("d", "M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h240l80 80h320q33 0 56.5 23.5T880-640v400q0 33-23.5 56.5T800-160H160Zm0-80h640v-400H447l-80-80H160v480Zm0 0v-480 480Z");
-  svg.appendChild(path);
-  return svg;
+// Phosphor "folder" glyph (ADR-108). Used only by the folder combobox below — the button icon and each option's
+// leading icon. Sized by CSS (.bm-folder-combobox-*-icon svg).
+function _buildFolderIcon() {
+  return icon(ICON_PATHS.folder);
 }
 // ── END BOOKMARK_FOLDER_ICON ──
 
@@ -192,7 +182,7 @@ function _buildFolderCombobox(folderOptions, selectedFolderId, opts = {}) {
   const hidden = el("input", { type: "hidden", className: "bm-folder-combobox-input", value: initial });
   const listId = `${idPrefix}-listbox`;
   const iconSlot = el("span", { className: "bm-folder-combobox-btn-icon" });
-  iconSlot.appendChild(_buildMaterialFolderIcon({ size: 16 }));
+  iconSlot.appendChild(_buildFolderIcon());
   const textSlot = el("span", { className: "bm-folder-combobox-btn-label" });
   const chevron = el("span", { className: "bm-folder-combobox-chevron", "aria-hidden": "true" }, "▾");
   const btn = el("button", {
@@ -282,7 +272,7 @@ function _buildFolderCombobox(folderOptions, selectedFolderId, opts = {}) {
     const li = el("li", { role: "option", className: "bm-folder-combobox-option", "data-id": dataId });
     if (depth > 0) li.style.paddingLeft = `calc(0.55rem + ${depth} * 0.9rem)`;
     const oIcon = el("span", { className: "bm-folder-combobox-option-icon" });
-    oIcon.appendChild(_buildMaterialFolderIcon({ size: 16 }));
+    oIcon.appendChild(_buildFolderIcon());
     li.appendChild(oIcon);
     li.appendChild(el("span", { className: "bm-folder-combobox-option-label" }, displayName));
     li.addEventListener("click", (e) => {
@@ -919,25 +909,6 @@ const moveOverlay = createOverlay({
   onClose: () => { $bmMoveCancel.onclick = null; $bmMoveNewFolder.onclick = null; },
 });
 
-// Stroke-style SVG from path data (same recipe as bookmark.js's menu icons),
-// kept local so the move rows don't pull a cross-module icon helper.
-/** @param {string[]} paths  SVG path data @returns {SVGSVGElement} */
-function _moveRowIcon(paths) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("aria-hidden", "true");
-  for (const d of paths) {
-    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    p.setAttribute("d", d);
-    p.setAttribute("stroke", "currentColor");
-    p.setAttribute("stroke-width", "1.7");
-    p.setAttribute("stroke-linecap", "round");
-    p.setAttribute("stroke-linejoin", "round");
-    svg.appendChild(p);
-  }
-  return svg;
-}
 
 // One destination row: leading glyph + label, indented by depth. 최상위(root)
 // gets a home glyph; folders get a folder glyph. (새 폴더 is a dedicated button
@@ -946,12 +917,9 @@ function _moveRowIcon(paths) {
 function _buildMoveRow(label, kind, depth = 0) {
   const btn = el("button", { className: "bm-move-item", type: "button" });
   if (depth > 0) btn.style.setProperty("--bm-move-indent", `calc(var(--space-5) * ${depth})`);
-  const icon = el("span", { className: "bm-move-icon", "aria-hidden": "true" });
-  const paths = kind === "root"
-    ? ["M4 10.5 12 4l8 6.5", "M6 9.5V19a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9.5"]
-    : ["M3 7.5a2 2 0 0 1 2-2h3.6l1.8 2H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7.5Z"];
-  icon.appendChild(_moveRowIcon(paths));
-  btn.appendChild(icon);
+  const glyph = el("span", { className: "bm-move-icon", "aria-hidden": "true" });
+  glyph.appendChild(icon(kind === "root" ? ICON_PATHS.house : ICON_PATHS.folder));
+  btn.appendChild(glyph);
   btn.appendChild(el("span", { className: "bm-move-label" }, label));
   return btn;
 }

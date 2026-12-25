@@ -36,7 +36,7 @@ import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, ve
 const {
   _$, el, clearNode, chUnit, chUnitNoun, chapterTitle, chapterSource, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, hangingQuoteClass,
   emptyState, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline, APP_NAME,
-  headerIcon, HEADER_ICON_PATHS,
+  headerIcon, ICON_PATHS, HEADER_ICON_PATHS,
 } = window.appHelpers;
 const { scrollUnderBar } = window.appBars;
 const { createOverlay } = window.appOverlay;
@@ -108,8 +108,8 @@ const CHAPTER_DROP_MAX = 0.6;
 /** The chapter number the picker gives a book's prologue (집회서 머리말), as the audio player does (`sir-0`). */
 const PROLOGUE_CH = 0;
 
-/** 패널을 닫는 단추의 그림: 위로 향한 꺾쇠. 열린 제목 단추의 꺾쇠와 같은 방향이다. */
-const PICK_CLOSE_ICON = "m6 15 6-6 6 6";
+/** 패널을 닫는 단추의 그림: 위로 향한 꺾쇠(Phosphor caret-up). 열린 제목 단추의 꺾쇠와 같은 방향이다. */
+const PICK_CLOSE_ICON = ICON_PATHS.caretUp;
 
 /** 성서 목록과 장 고르기의 「성시」 구분(전례시편과 송가, ADR-099 §5). books.json의 `division`과 같은 이름이다. */
 const LITURGICAL_DIVISION = "liturgical";

@@ -42,23 +42,19 @@ TITLE_TEXT_LEFT = """() => {
   return null;
 }"""
 
-# 단추 안에서 보이는 마지막 그림의 오른쪽 끝 — 도형의 끝에 선 굵기의 절반을 더한다(채운 그림은 선이 없다). 선 굵기는 CSS가 속성을 덮으므로
-# 계산된 값을 읽는다(--bar-stroke).
+# 단추 안에서 보이는 마지막 그림의 오른쪽 끝. Phosphor 그림은 채운 도형이라 선 굵기를 더하지 않는다(ADR-108)
 GLYPH_RIGHT = """(sel) => {
   const svgs = [...document.querySelector(sel).querySelectorAll('svg')].filter((g) => g.getClientRects().length);
   const g = svgs[svgs.length - 1];
   const box = g.getBBox();
   const m = g.getScreenCTM();
-  const shape = g.querySelector('[stroke-width]') ?? g;
-  const stroke = g.querySelector('[stroke]') || g.getAttribute('stroke') ? parseFloat(getComputedStyle(shape).strokeWidth) : 0;
-  return m.a * (box.x + box.width + stroke / 2) + m.e;
+  return m.a * (box.x + box.width) + m.e;
 }"""
 
-# 선 그림 단추(‹ 등) 안의 그림의 왼쪽 끝 — 도형의 끝에서 선 굵기의 절반을 뺀다
+# 단추(‹ 등) 안의 그림의 왼쪽 끝
 GLYPH_LEFT = """(sel) => {
   const g = document.querySelector(sel).querySelector('svg');
-  const shape = g.querySelector('path') ?? g;
-  return g.getScreenCTM().a * (g.getBBox().x - parseFloat(getComputedStyle(shape).strokeWidth) / 2) + g.getScreenCTM().e;
+  return g.getScreenCTM().a * g.getBBox().x + g.getScreenCTM().e;
 }"""
 
 # 날짜 이동 줄의 보이는 달이나 날짜 — 표기 셋 가운데 보이는 것
@@ -117,7 +113,7 @@ def test_title_starts_at_the_left_and_buttons_stand_at_the_right(browser, path, 
     left, right = _content_edges(page)
     assert abs(page.evaluate(TITLE_TEXT_LEFT) - left) <= 1
     if button:
-        # 그림의 오른쪽 끝(선 굵기의 절반까지)이 상단 바의 글이 끝나는 자리에 있다. 왼쪽의 제목과 같은 여백이다
+        # 그림의 오른쪽 끝이 상단 바의 글이 끝나는 자리에 있다. 왼쪽의 제목과 같은 여백이다
         assert abs(page.evaluate(GLYPH_RIGHT, f"#page-title > {button}") - right) <= 1.5
     ctx.close()
 
@@ -396,20 +392,19 @@ def test_today_icon_shows_the_day(browser):
         assert today.locator(".lect-today-num").text_content() == str(d)
         # 캘린더와 전례독서의 「오늘」은 시각으로 탭을 고른다(ADR-066 §2, ADR-084 §2)
         assert today.get_attribute("href") == "/lectionary?office=auto"
-        assert today.locator("use").get_attribute("href") == "#tab-glyph-calendar"
+        # 탭 바의 캘린더 아이콘과 같은 그림이다(Phosphor calendar-blank, ADR-108)
+        assert page.evaluate("() => document.querySelector('#page-title .lect-today path').getAttribute('d')"
+                             " === window.appHelpers.ICON_PATHS.calendarBlank")
         box = _box(page, "#page-title .lect-today")
         assert box["width"] >= 44
-        # 그림의 크기와 선 굵기가 옆의 월간 달력 단추와 같다(사용자 결정 2026-11-28)
+        # 그림의 상자와 축척(곧 선 굵기)이 옆의 월간 달력 단추와 같다(사용자 결정 2026-11-28)
         sizes = page.evaluate(
             """() => ['.lect-today', '.cal-picker-trigger'].map((sel) => {
                 const g = document.querySelector('#page-title ' + sel + ' svg'); const r = g.getBoundingClientRect();
-                const m = g.getScreenCTM(); const shape = g.querySelector('[stroke-width]');
-                return { svg: [Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10],
-                         rect: Math.round(m.a * g.getBBox().width * 10) / 10, stroke: m.a * parseFloat(getComputedStyle(shape).strokeWidth) }; })"""
+                return { svg: [Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10], scale: g.getScreenCTM().a }; })"""
         )
         assert sizes[0]["svg"] == sizes[1]["svg"]
-        assert abs(sizes[0]["rect"] - sizes[1]["rect"]) <= 0.5
-        assert abs(sizes[0]["stroke"] - sizes[1]["stroke"]) <= 0.01
+        assert abs(sizes[0]["scale"] - sizes[1]["scale"]) <= 0.001
     ctx.close()
 
 
@@ -610,9 +605,8 @@ def test_today_follows_the_date_after_midnight(browser):
     ctx.close()
 
 
-# 화면에서의 선 굵기(px) — CSS가 속성을 덮으므로 계산된 값을 읽는다. 탭 바 아이콘은 svg에 굵기가 있다
-SCREEN_STROKE = """(g) => { const shape = g.querySelector('[stroke-width]') ?? g;
-  return Math.round(g.getScreenCTM().a * parseFloat(getComputedStyle(shape).strokeWidth) * 100) / 100; }"""
+# 화면에서의 선 굵기(px) — Phosphor Regular의 선은 256칸 그림의 16칸이다(ADR-108)
+SCREEN_STROKE = """(g) => Math.round(g.getScreenCTM().a * 16 * 100) / 100"""
 # 상단 바의 ‹ ›(ADR-085 §1)와 오른쪽 칸의 보이는 그림마다 상자 크기와 화면에서의 선 굵기
 BAR_ICON_SIZES = f"""() => {{ const stroke = {SCREEN_STROKE};
   return [...document.querySelectorAll('#page-title > .lect-bar-title > :is(.lect-datenav-btn, .cal-picker-step) svg, #page-title > .lect-bar-end svg')]
@@ -632,11 +626,11 @@ def test_steps_are_the_same_size_as_the_other_bar_icons(browser, path, ready):
     assert len(closed) == 4
     assert all(s == closed[-1] for s in closed), closed
     tab = page.evaluate(f"() => ({SCREEN_STROKE})(document.querySelector('#tab-bar .tab-icon'))")
-    assert abs(closed[0]["stroke"] - tab) <= 0.05, (closed[0], tab)
-    # 탭 바의 달력 그림(18칸 그림의 15칸)이 상단 바의 달력 그림(24칸 그림의 15칸)보다 크다
+    assert abs(closed[0]["stroke"] - tab) <= 0.15, (closed[0], tab)
+    # 탭 바의 달력 그림이 상단 바의 달력 그림보다 크다(같은 256칸 그림의 192칸)
     widths = page.evaluate(
         """() => ['#tab-bar .tab-item[data-tab="calendar"] .tab-icon', '#page-title .lect-today-icon']
-            .map((sel) => { const g = document.querySelector(sel); return g.getScreenCTM().a * 15; })"""
+            .map((sel) => { const g = document.querySelector(sel); return g.getScreenCTM().a * 192; })"""
     )
     assert widths[1] < widths[0], widths
     press_center(page, "#page-title .cal-picker-trigger")

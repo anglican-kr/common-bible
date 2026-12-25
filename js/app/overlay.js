@@ -877,14 +877,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     // The large player's handle (index.html #audio-sheet-move): six dots. Dragging it comes in stage 3.
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("viewBox", "0 0 256 256");
     svg.setAttribute("aria-hidden", "true");
     const path = document.createElementNS(ns, "path");
-    path.setAttribute("d", "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01");
-    path.setAttribute("stroke", "currentColor");
-    path.setAttribute("stroke-width", "2.6");
-    path.setAttribute("stroke-linecap", "round");
-    path.setAttribute("fill", "none");
+    path.setAttribute("d", window.appHelpers.ICON_PATHS.dotsSixVertical);
+    path.setAttribute("fill", "currentColor");
     svg.appendChild(path);
     btn.appendChild(svg);
     btn.addEventListener("click", () => {

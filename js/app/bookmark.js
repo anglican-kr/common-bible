@@ -17,7 +17,7 @@
 /** @typedef {import("../types.js").BooksData} BooksData */
 /** @typedef {import("../types.js").AppBookmark} AppBookmark */
 
-const { _$, el, SHEET_INERT_SELECTORS, isTwoColumn } = window.appHelpers;
+const { _$, el, SHEET_INERT_SELECTORS, isTwoColumn, icon, ICON_PATHS } = window.appHelpers;
 const { createOverlay, attachSheetDrag, attachSheetResize } = window.appOverlay;
 const { readingContext } = window;
 
@@ -118,9 +118,8 @@ const BOOKMARK_INERT_SELECTORS = `${SHEET_INERT_SELECTORS}, #install-scrim, #ins
 // gesture/select/menu reach back for the post-mutation re-render (select also for
 // the header refresh; gesture also reads the live select-mode flag); _rerenderActiveBookmarkTree
 // is the re-render hub, now imported from bookmark-tree.js. refreshBookmarkHeaderBtn /
-// closeBookmarkDrawer / _setBookmarkBtnIcon are hoisted declarations below, injected into
-// the tree so its renderers can dismiss the drawer / refresh the header / draw the
-// empty-state glyph. _bmSelectMode is the live import binding from bookmark-select.js.
+// closeBookmarkDrawer are hoisted declarations below, injected into
+// the tree so its renderers can dismiss the drawer / refresh the header. _bmSelectMode is the live import binding from bookmark-select.js.
 initBookmarkGestures({
   rerenderTree: () => _rerenderActiveBookmarkTree(),
   isSelectMode: () => _bmSelectMode,
@@ -137,7 +136,6 @@ initBookmarkTree({
   // address has not changed yet, so the question is asked with the bookmark's.
   closeDrawer: (/** @type {string} */ href) => { if (!drawerStaysFor(href)) closeBookmarkDrawer(); },
   refreshHeaderBtn: () => refreshBookmarkHeaderBtn(),
-  bookmarkBtnIcon: _setBookmarkBtnIcon,
 });
 initBookmarkRibbon({
   rerenderTree: () => _rerenderActiveBookmarkTree(),
@@ -197,25 +195,6 @@ $driveDisconnectDelete.addEventListener("click", async () => {
 // Move-to-folder modal (선택 모드 → 이동).
 // $bmMove* refs moved to bookmark-modals.js with the move picker (PR5e).
 
-// Material Symbols "bookmarks" (two stacked bookmarks) — the list button's glyph. The empty list's icon adds a "+"
-// in the front bookmark (bookmark-tree.js _buildEmptyState, through _setBookmarkBtnIcon).
-const BOOKMARK_ICON_OUTLINE = "M160-80v-560q0-33 23.5-56.5T240-720h320q33 0 56.5 23.5T640-640v560L400-200 160-80Zm80-121 160-86 160 86v-439H240v439Zm480-39v-560H280v-80h440q33 0 56.5 23.5T800-800v560h-80ZM240-640h320-320Z";
-// "+" glyph centred in the front bookmark's hollow, composited as a second <path>. Same 0 -960 960 960 coordinates.
-const BOOKMARK_ICON_ADD_PLUS = "M372-555h56v57h57v56h-57v57h-56v-57h-57v-56h57v-57Z";
-
-/** @param {SVGElement} svg @param {boolean} withPlus */
-function _setBookmarkBtnIcon(svg, withPlus) {
-  while (svg.firstChild) svg.removeChild(svg.firstChild);
-  /** @param {string} d */
-  const mk = (d) => {
-    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    p.setAttribute("d", d);
-    return p;
-  };
-  svg.appendChild(mk(BOOKMARK_ICON_OUTLINE));
-  if (withPlus) svg.appendChild(mk(BOOKMARK_ICON_ADD_PLUS));
-}
-
 /**
  * The bookmark list button at the title row's end, on every screen of the 성서 tab (ADR-096 §5). It opens the list;
  * 「절 선택」 in its menu needs the chapter, so a chapter screen passes it.
@@ -234,13 +213,9 @@ function buildBookmarkListBtn(bookId = null, chapter = null) {
     "aria-expanded": drawerOverlay.isOpen ? "true" : "false",
     type: "button",
   }));
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  // Size comes from CSS (.title-bookmark-btn svg) in rem — see style.css header-icon rule.
-  svg.setAttribute("viewBox", "0 -960 960 960");
-  svg.setAttribute("fill", "currentColor");
-  svg.setAttribute("aria-hidden", "true");
-  _setBookmarkBtnIcon(svg, false);
-  btn.appendChild(svg);
+  // Phosphor bookmarks (two stacked bookmarks, ADR-108). Size comes from CSS (.title-bookmark-btn svg) in rem; the phone's
+  // ribbon stands at this glyph's right end (style.css --bar-glyph-inset-list, ADR-096 §1).
+  btn.appendChild(icon(ICON_PATHS.bookmarks));
   btn.addEventListener("click", () => openBookmarkDrawer(bookId, chapter, btn));
   return btn;
 }
