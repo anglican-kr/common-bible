@@ -898,3 +898,24 @@ def test_tab_press_and_fill_change_move_unless_motion_is_reduced(browser):
         else:
             assert "transform" in props["wrap"] and "opacity" in props["fill"] and "transform" in props["search"], props
         ctx.close()
+
+
+def test_chosen_icon_pops_only_when_the_circle_slides_from_another_tab(mobile_context):
+    """다른 탭으로 옮기면 새로 고른 아이콘만 잠깐 커진다(`.tab-pop`). 처음 그릴 때는 커지지 않는다(ADR-108 §2)."""
+    page = mobile_context.new_page()
+    page.add_init_script("""window.__pops = [];
+      new MutationObserver((ms) => { for (const m of ms) if (m.target.classList?.contains('tab-pop'))
+        window.__pops.push(m.target.closest('.tab-item')?.dataset.tab); })
+        .observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] });""")
+    page.goto(f"{BASE_URL}/gen/1")
+    wait_app_ready(page)
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='bible'][aria-current='page']", timeout=10_000)
+    page.wait_for_timeout(500)
+    assert page.evaluate("() => window.__pops") == []
+    page.click("#tab-bar .tab-item[data-tab='calendar']")
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='calendar'][aria-current='page']", timeout=10_000)
+    page.wait_for_timeout(600)
+    # 한 번의 이동에 위치를 두 번 정해 두 번 붙을 수 있다(같은 프레임이라 한 번의 움직임으로 보인다). 다른 탭은 커지지 않는다
+    assert set(page.evaluate("() => window.__pops")) == {"calendar"}
+    # 움직임이 끝나면 클래스를 뗀다
+    assert page.locator("#tab-bar .tab-pop").count() == 0

@@ -7626,6 +7626,11 @@ body.cites-shown .note-anchor--variant:focus-visible {
 :is(.tab-item.active, .tab-item[aria-current="page"], #tab-search.active, .header-nav-link[aria-current="page"]) .icon-fill {
   opacity: 1;
 }
+/* 고른 탭이 다른 탭에서 옮겨 오면 아이콘이 1.06까지 커졌다 돌아온다(tabbar.js popTabIcon, 사용자 결정 2026-12-25의 「과하지 않게」) */
+.tab-icon.tab-pop { animation: tab-icon-pop var(--duration-base) var(--ease-standard); }
+@keyframes tab-icon-pop {
+  40% { transform: scale(1.06); }
+}
 .tab-item:active .tab-icon-wrap {
   transform: scale(0.92);
   transition: background var(--duration-fast) ease, color var(--duration-fast) ease, transform var(--duration-fast) var(--ease-out);
@@ -7737,6 +7742,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   .tab-item:active .tab-icon-wrap,
   .icon-regular,
   .icon-fill { transition: none; }
+  .tab-icon.tab-pop { animation: none; }
   .tab-item:active .tab-icon-wrap { transform: none; }
   .tab-item,
   .tab-indicator,
