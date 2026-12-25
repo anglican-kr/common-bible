@@ -1,4 +1,5 @@
 ---
+pr: 1214
 date: 2026-12-25
 branch: feat/1206-header-nav-motion
 title: "feat: 큰 화면 상단 바의 고른 탭이 둥근 직사각형으로 옮겨 가며 출렁인다"
