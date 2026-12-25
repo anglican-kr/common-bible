@@ -66,7 +66,7 @@ import {
 } from "./liturgical-engine.js";
 import { preloadOffice, findOffice, preloadRite, findRite, findFixedRite, riteAnnounce } from "./office-engine.js";
 import {
-  riteAvailable, buildEucharistRite, preloadEucharistRite, eucharistDayPropers, eucharistPropersLink, eucharistPropersSheet,
+  riteAvailable, buildEucharistRite, preloadEucharistRite, eucharistDayPropers, eucharistPropersLink, eucharistPropersSheet, eucharistPropersPartAt, eucharistPropersLine,
 } from "./eucharist-rite.js";
 import { eveningStartOf, officeTabAt } from "./sunset.js";
 import { buildTypeButton } from "./type-panel.js";
@@ -3803,7 +3803,11 @@ function buildRiteRubric(text, propers) {
   }
   // 글과 함께 줄바꿈하는 인라인 요소다. <button>은 inline-block이라 말이 통째로 다음 줄로 내려가고 앞 줄이 일찍 끊겼다(PR #981 리뷰).
   // 그래서 Enter와 Space를 직접 받는다. 문서의 keydown(app.js의 Space 재생, citations.js의 칩)까지 올라가지 않게 막는다
-  const trigger = el("span", { className: "rite-propers-link", role: "button", tabindex: "0", "aria-haspopup": "dialog" }, link.phrase);
+  // `data-propers-part`는 큰 화면의 패널이 본문을 따라갈 때 찾는 표시이고, `aria-expanded`는 패널이 지금 이 부분을 보이는지다(이슈 #1234)
+  const trigger = el("span", {
+    className: "rite-propers-link", role: "button", tabindex: "0", "aria-haspopup": "dialog",
+    "aria-expanded": String(propersShown?.part === link.part), "data-propers-part": link.part,
+  }, link.phrase);
   trigger.addEventListener("click", () => propers(link.part, trigger));
   trigger.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" && e.key !== " ") return;
@@ -3825,6 +3829,15 @@ function buildRiteRubric(text, propers) {
 
 /** @type {ReturnType<import("../types.js").AppOverlay["createOverlay"]> | null} */
 let propersOverlay = null;
+/**
+ * 열린 시트가 보이는 것(닫으면 null): 예식문 데이터, 그날의 특정문들, 지금 보이는 부분, 처음 누른 단추. `seen`은 본문을 따라가는 패널이
+ * 마지막으로 잰 부분이다. 잰 부분이 바뀔 때만 패널을 바꾼다(이슈 #1234).
+ * @type {{ doc: import("../types.js").EucharistRiteDoc, days: ReadonlyArray<{ id: import("../types.js").ProperSetId, label: string }>,
+ *   part: import("../types.js").EucharistProperPartId, opener: HTMLElement, seen: import("../types.js").EucharistProperPartId | null } | null}
+ */
+let propersShown = null;
+/** 닫을 때 포커스가 돌아갈 곳. `onClose`가 정하고 `returnFocusTo`가 가져간다. @type {HTMLElement | null} */
+let propersReturn = null;
 /** @type {ReturnType<typeof setTimeout> | null} */
 let propersCloseTimer = null;
 
@@ -3843,6 +3856,15 @@ function propersSheetOverlay() {
     // 큰 화면에서는 왼쪽에도 둘 수 있다(ADR-104 §1). 손잡이는 머리의 맨 앞이다
     sidePanel: { cover: false, dock: { id: "propers", name: "절기에 맞는 다른 글", head: () => document.getElementById("propers-sheet-header") } },
     initialFocus: () => document.getElementById("propers-sheet-close"),
+    // 닫을 때 포커스가 갈 곳은 `propersReturnTarget`이 정한다(지금 부분의 창 안의 안내, 없으면 누른 단추, 숨었으면 그 부의 접기 단추). 화면은 옮기지 않는다(이슈 #1234)
+    // 오버레이는 `onClose` 뒤에 이것을 묻는다. 보이던 것을 비우기 전에 `onClose`에서 정해 둔다
+    returnFocusTo: () => { const t = propersReturn; propersReturn = null; return t; },
+    onClose: () => {
+      propersReturn = propersReturnTarget();
+      propersShown = null;
+      stopPropersFollow();
+      markPropersLinks();
+    },
     onOpen: () => {
       if (propersCloseTimer) { clearTimeout(propersCloseTimer); propersCloseTimer = null; }
       sheet.classList.remove("propers-sheet-closing");
@@ -3917,7 +3939,7 @@ function buildPropersEntry(entry, n, label, tag, top = false) {
 
 /**
  * 「절기에 맞는 다른 …」 시트를 연다(ADR-086 §9). 누른 자리의 부분(`part`)만 모으고, 위에 그날의 특정문들(`days`, eucharist-rite.js
- * `eucharistDayPropers`)을 펼쳐 둔다. 포커스는 닫을 때 누른 단추로 돌아간다.
+ * `eucharistDayPropers`)을 펼쳐 둔다. 닫을 때 포커스가 갈 곳은 `propersReturnTarget`이 정한다.
  * @param {import("../types.js").EucharistRiteDoc} doc
  * @param {ReadonlyArray<{ id: import("../types.js").ProperSetId, label: string }>} days
  * @param {import("../types.js").EucharistProperPartId} part @param {HTMLElement} opener
@@ -3925,13 +3947,41 @@ function buildPropersEntry(entry, n, label, tag, top = false) {
 function openPropersSheet(doc, days, part, opener) {
   const overlay = propersSheetOverlay();
   const sheet = document.getElementById("propers-sheet");
+  const body = document.getElementById("propers-sheet-body");
+  if (!overlay || !sheet || !body) return;
+  fillPropersSheet(doc, days, part, false);
+  sheet.style.height = "";
+  sheet.style.width = "";
+  // 시트는 한 번에 하나: 인용 시트를 그 닫는 길로 먼저 닫는다(포커스 되돌림과 상태 정리가 돈다). 두 열의 창에서는 둘 다 붙인 패널이라,
+  // 같은 쪽이거나 양쪽이 들어가지 않을 때만 오버레이가 닫는다(ADR-104 §2)
+  if (!window.appHelpers.isLargeLayout() || !window.appHelpers.isTwoColumn()) window.appCitations?.closeCiteSheet();
+  // 이미 열린 시트를 다른 안내에서 다시 열면 오버레이는 그대로이고 내용만 바뀐다. 누른 단추는 나중에 누른 안내다(`propersReturnTarget`)
+  propersShown = { doc, days, part, opener, seen: null };
+  overlay.open(opener);
+  propersShown.seen = eucharistPropersPartAt(propersMarks(), propersFollowLine());
+  markPropersLinks();
+  startPropersFollow();
+  // 시트는 읽던 자리를 기억하지 않고 늘 맨 위(이 날의 특정문)부터 보인다(사용자 요청 2026-12-16). 숨긴 동안(display: none)에는 scrollTop을
+  // 바꿀 수 없고 다시 보이면 앞의 자리가 남아 있으므로, 연 뒤에 맞추고 다음 프레임에 한 번 더 맞춘다
+  body.scrollTop = 0;
+  requestAnimationFrame(() => { body.scrollTop = 0; });
+}
+
+/**
+ * 시트의 머리와 본문을 부분 `part`로 채운다. 누른 자리의 부분만 모으고, 위에 그날의 특정문들(`days`, eucharist-rite.js `eucharistDayPropers`)을
+ * 펼쳐 둔다. `follow`는 본문을 따라 바꾸는 것이다: 아주 짧게 흐려졌다 보인다(움직임을 줄이는 설정이면 없다).
+ * @param {import("../types.js").EucharistRiteDoc} doc
+ * @param {ReadonlyArray<{ id: import("../types.js").ProperSetId, label: string }>} days
+ * @param {import("../types.js").EucharistProperPartId} part @param {boolean} follow
+ */
+function fillPropersSheet(doc, days, part, follow) {
   const title = document.getElementById("propers-sheet-title");
   const body = document.getElementById("propers-sheet-body");
-  if (!overlay || !sheet || !title || !body) return;
+  if (!title || !body) return;
   const view = eucharistPropersSheet(doc, part, days);
   title.textContent = view.title;
   clearNode(body);
-  const article = el("div", { className: "propers-sheet-list", lang: "ko" });
+  const article = el("div", { className: `propers-sheet-list${follow ? " propers-sheet-list--follow" : ""}`, lang: "ko" });
   let n = 0;
   // 맨 위(`propers-entry--today`)는 그날의 특정문뿐이다. 그 부분의 글이 없어 빠졌으면 다음 것(「절기」 등)에 붙이지 않는다
   for (const entry of view.days) article.appendChild(buildPropersEntry(entry, n++, entry.label, "h3", entry.id === days[0]?.id));
@@ -3943,16 +3993,116 @@ function openPropersSheet(doc, days, part, opener) {
     article.appendChild(group);
   }
   body.appendChild(article);
-  sheet.style.height = "";
-  sheet.style.width = "";
-  // 시트는 한 번에 하나: 인용 시트를 그 닫는 길로 먼저 닫는다(포커스 되돌림과 상태 정리가 돈다). 두 열의 창에서는 둘 다 붙인 패널이라,
-  // 같은 쪽이거나 양쪽이 들어가지 않을 때만 오버레이가 닫는다(ADR-104 §2)
-  if (!window.appHelpers.isLargeLayout() || !window.appHelpers.isTwoColumn()) window.appCitations?.closeCiteSheet();
-  overlay.open(opener);
-  // 시트는 읽던 자리를 기억하지 않고 늘 맨 위(이 날의 특정문)부터 보인다(사용자 요청 2026-12-16). 숨긴 동안(display: none)에는 scrollTop을
-  // 바꿀 수 없고 다시 보이면 앞의 자리가 남아 있으므로, 연 뒤에 맞추고 다음 프레임에 한 번 더 맞춘다
-  body.scrollTop = 0;
-  requestAnimationFrame(() => { body.scrollTop = 0; });
+}
+
+// ── 본문을 따라가는 특정문 패널(ADR-086 §9, 이슈 #1234) ─────────────
+// 큰 화면에서 패널이 본문 곁에 붙어 있으면(두 열의 "dock") 본문을 위아래로 옮길 때 기준선(보이는 본문의 위에서 3분의 1, 문서 끝에서는 창의 아래)을 가장 마지막에 지난 안내의 부분으로
+// 패널을 바꾼다(`eucharistPropersPartAt`). 휴대폰의 시트와 본문 위에 뜬 패널("float")에서는 바꾸지 않는다.
+// 창의 스크롤을 프레임마다 한 번 재고, 잴 때마다 문서에서 안내를 다시 찾는다. 그래서 날짜, 형식, 칩으로 본문을 다시 그리거나 부를 접어도 다시
+// 이을 것이 없다. 안내는 7개를 넘지 않아 재는 값이 작다. 접은 부 안의 안내는 그려지지 않아(`getClientRects`가 비었다) 세지 않는다.
+// 잰 부분이 바뀔 때만 바꾼다. 화면 아래쪽의 안내를 눌러 연 패널이 여는 순간 기준선 위의 다른 부분으로 바뀌지 않는다.
+// 주소와 방문 기록은 바꾸지 않고(WebKit은 `replaceState`를 많이 부르면 던진다), 포커스를 패널로 옮기지 않으며, 화면 읽기 프로그램에 알리지 않는다.
+
+/** 스크롤 한 번에 잴 프레임. 0이면 기다리는 것이 없다. */
+let propersFollowFrame = 0;
+
+/** 기준선(창 위에서의 거리, px): 보이는 본문의 위에서 3분의 1이고, 문서의 끝에 다가가면 창의 아래로 내려간다(`eucharistPropersLine`). */
+function propersFollowLine() {
+  const bar = document.getElementById("sticky-group")?.getBoundingClientRect().bottom ?? 0;
+  const rest = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+  return eucharistPropersLine(bar, window.innerHeight, rest);
+}
+
+/**
+ * 화면에 그려진 「절기에 맞는 다른 …」 안내 단추들(문서의 차례, 곧 위에서 아래의 차례). 시트 안의 안내는 단추가 없다(`buildRiteRubric`의 null).
+ * @returns {HTMLElement[]}
+ */
+function propersLinks() {
+  return /** @type {HTMLElement[]} */ ([...document.querySelectorAll("#app .rite-propers-link[data-propers-part]")])
+    .filter((e) => e.getClientRects().length > 0);
+}
+
+/** @returns {Array<{ part: import("../types.js").EucharistProperPartId, top: number }>} */
+function propersMarks() {
+  return propersLinks().map((e) => ({
+    part: /** @type {import("../types.js").EucharistProperPartId} */ (e.dataset.propersPart),
+    top: e.getBoundingClientRect().top,
+  }));
+}
+
+/** 패널이 지금 보이는 부분의 안내 단추에 `aria-expanded="true"`를, 나머지에 "false"를 둔다. 패널이 닫혔으면 모두 "false"다. */
+function markPropersLinks() {
+  const part = propersShown?.part ?? null;
+  for (const e of document.querySelectorAll(".rite-propers-link[data-propers-part]")) {
+    e.setAttribute("aria-expanded", String(/** @type {HTMLElement} */ (e).dataset.propersPart === part));
+  }
+}
+
+/**
+ * 닫을 때 포커스가 돌아갈 곳(`returnFocusTo`). 패널이 누른 단추의 부분을 보이면 그 단추다(열린 패널을 다른 안내에서 다시 열었으면 나중에 누른 것).
+ * 본문을 따라 다른 부분으로 바뀌었으면 창 안에 보이는 그 부분의 안내 단추 가운데 기준선에 가장 가까운 것이고, 창 안에 없으면 누른 단추다.
+ * 오버레이는 이것이 고른 곳으로 화면을 옮기지 않고 포커스한다. 누른 단추가 접은 부 안에 숨었으면 그 부의 접기 단추다(숨은 요소에는 포커스가 가지
+ * 않아 문서 맨 앞으로 빠졌다, PR 전 리뷰). 누른 단추가 문서에서 빠졌으면 null(오버레이가 정한 곳)이다.
+ * @returns {HTMLElement | null}
+ */
+function propersReturnTarget() {
+  const s = propersShown;
+  if (!s) return null;
+  const connected = s.opener.isConnected ? s.opener : null;
+  const opener = connected && !connected.getClientRects().length
+    ? /** @type {HTMLElement | null} */ (connected.closest(".rite-part")?.querySelector(".rite-part-fold") ?? null)
+    : connected;
+  if (opener && opener === connected && opener.dataset.propersPart === s.part) return opener;
+  const line = propersFollowLine();
+  let best = /** @type {HTMLElement | null} */ (null);
+  let dist = Infinity;
+  for (const e of propersLinks()) {
+    if (e.dataset.propersPart !== s.part) continue;
+    const r = e.getBoundingClientRect();
+    if (r.bottom <= 0 || r.top >= window.innerHeight) continue;
+    const d = Math.abs(r.top - line);
+    if (d < dist) { best = e; dist = d; }
+  }
+  return best ?? opener;
+}
+
+function startPropersFollow() {
+  window.addEventListener("scroll", schedulePropersFollow, { passive: true });
+}
+
+function stopPropersFollow() {
+  window.removeEventListener("scroll", schedulePropersFollow);
+  if (propersFollowFrame) cancelAnimationFrame(propersFollowFrame);
+  propersFollowFrame = 0;
+}
+
+/** 다음 프레임에 한 번 잰다. 부를 접고 펼칠 때도 부른다(스크롤 없이 안내의 자리가 바뀐다). */
+function schedulePropersFollow() {
+  if (!propersShown || propersFollowFrame) return;
+  propersFollowFrame = requestAnimationFrame(() => {
+    propersFollowFrame = 0;
+    followPropers();
+  });
+}
+
+/** 기준선의 부분을 재어, 잰 부분이 바뀌었고 패널이 본문 곁에 붙어 있으면 패널을 그 부분으로 바꾼다. */
+function followPropers() {
+  const s = propersShown;
+  // 붙어 있지 않은 동안(창이 좁아져 뜬 패널이나 시트가 됨)에는 재지도 않는다. 잰 값이 그동안 앞서 가면, 다시 붙은 뒤 같은 구간 안의 스크롤이
+  // 「바뀌지 않음」으로 보여 다음 안내를 넘을 때까지 따라가지 않았다(PR 전 리뷰)
+  if (!s || !propersOverlay?.isOpen || propersOverlay.sideMode !== "dock") return;
+  const part = eucharistPropersPartAt(propersMarks(), propersFollowLine());
+  if (part === null || part === s.seen) return;
+  s.seen = part;
+  if (part === s.part) return;
+  const body = document.getElementById("propers-sheet-body");
+  // 펼친 제목에 포커스가 있었으면 그 단추가 없어지므로, 패널 머리의 닫기 단추에 둔다(포커스가 문서 맨 앞으로 빠지지 않게)
+  const focusInBody = !!body && body.contains(document.activeElement);
+  s.part = part;
+  fillPropersSheet(s.doc, s.days, part, true);
+  if (body) body.scrollTop = 0;
+  if (focusInBody) document.getElementById("propers-sheet-close")?.focus({ preventScroll: true });
+  markPropersLinks();
 }
 
 /**
@@ -3984,6 +4134,7 @@ function buildRitePart(title, key, n, folded) {
     apply(shut);
     if (shut) folded.add(key);
     else folded.delete(key);
+    schedulePropersFollow();   // 접고 펼치면 아래 안내의 자리가 바뀐다(이슈 #1234)
   });
   part.append(head, body);
   return { part, body };
