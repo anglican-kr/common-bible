@@ -2,6 +2,7 @@
 date: 2026-12-25
 branch: feat/book-gauge-fade-1195
 title: "style: 성서 목록의 읽은 장 선이 독서율보다 길게 보이지 않게"
+pr: 1198
 ---
 
 ## 요약
