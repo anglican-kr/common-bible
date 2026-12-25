@@ -62,8 +62,8 @@ def _box(page, selector):
 
 
 def test_menu_for_someone_not_connected(browser):
-    """연결하지 않은 사람의 메뉴는 「Google 계정 연결」 단추와 설명, 「설정」, 맨 아래의 저작권과 버전이다. 기능이 없는 줄(독서 통계,
-    알림, 편집)은 없다. 줄 묶음은 위아래 구분선에서 띄운다(#1171). 휴대폰에서는 뒤를 덮고, 메뉴는 단추 바로 아래에서 단추의 오른쪽
+    """연결하지 않은 사람의 메뉴는 「Google 계정 연결」 단추와 설명, 「프로필 편집」, 「독서 통계」(ADR-102 §1), 「설정」, 맨 아래의
+    저작권과 버전이다. 기능이 없는 줄(알림)과 머리 줄의 「편집」은 없다. 줄 묶음은 위아래 구분선에서 띄운다(#1171). 휴대폰에서는 뒤를 덮고, 메뉴는 단추 바로 아래에서 단추의 오른쪽
     끝에 맞춘다(ADR-092 §2)."""
     ctx, page = _phone(browser)
     try:
@@ -77,9 +77,9 @@ def test_menu_for_someone_not_connected(browser):
         assert menu.get_attribute("role") == "dialog"
         assert menu.get_by_role("button", name="Google 계정 연결").is_visible()
         assert menu.locator(".profile-connect-note").inner_text() == "북마크와 읽기 기록을 여러 기기에서 이어 봅니다"
-        # 연결하지 않아도 이름은 정한다: 「설정」 위의 「프로필 편집」(ADR-094 §3).
-        assert menu.locator(".profile-menu-item").all_inner_texts() == ["프로필 편집", "설정"]
-        for gone in ("독서 통계", "알림", "편집"):
+        # 연결하지 않아도 이름은 정한다: 「설정」 위의 「프로필 편집」(ADR-094 §3). 「독서 통계」는 「설정」 바로 위(ADR-102 §1).
+        assert menu.locator(".profile-menu-item").all_inner_texts() == ["프로필 편집", "독서 통계", "설정"]
+        for gone in ("알림", "편집"):
             assert menu.get_by_text(gone, exact=True).count() == 0, gone
         assert menu.locator(".profile-menu-about").inner_text().startswith("© 대한성공회, Via Media")
         assert page.locator(".profile-menu-scrim").is_visible()
