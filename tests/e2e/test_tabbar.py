@@ -1244,3 +1244,90 @@ def test_search_motion_skips_the_folded_bar_and_reduced_motion(browser):
                 assert all(abs(a - b) <= 0.6 for a, b in zip(st["ind"], st["tab"])), st
         finally:
             ctx.close()
+
+
+# 다시 누를 때: 원과 고른 탭의 아이콘에 돌고 있는 Web Animations를 시각 t에 멈추고 원의 가로 자리와 크기, 아이콘의 세로 자리와 크기를 읽는다
+_REPRESS_STATE = """([tab, t]) => { const own = (e) => e.getAnimations().filter((a) => !(a instanceof CSSTransition) && !(a instanceof CSSAnimation));
+  const ind = document.querySelector('#tab-bar .tab-indicator'); const g = document.querySelector(`#tab-bar [data-tab="${tab}"] .tab-icon`);
+  for (const e of [ind, g]) for (const a of own(e)) { a.pause(); a.currentTime = t; }
+  const m = new DOMMatrixReadOnly(getComputedStyle(ind).transform); const n = new DOMMatrixReadOnly(getComputedStyle(g).transform);
+  return { x: m.m41, sx: m.a, sy: m.d, iy: n.f, is: n.a }; }"""
+
+_INDICATOR_MOVING = "() => document.querySelector('#tab-bar .tab-indicator').getAnimations().some((a) => !(a instanceof CSSTransition))"
+
+
+def _repress_samples(page, tab):
+    page.click(f"#tab-bar .tab-item[data-tab='{tab}']")
+    page.wait_for_function(_INDICATOR_MOVING, timeout=3_000)
+    return [page.evaluate(_REPRESS_STATE, [tab, t]) for t in range(0, 320, 10)]
+
+
+def test_repressing_the_chosen_tab_squashes_in_place_and_hops_when_scrolling_up(mobile_context):
+    """고른 탭을 다시 누르면 원은 옮겨 가지 않고(가로 자리 그대로) 세로로 납작해졌다 돌아오고, 아이콘도 같은 박자로 눌렸다 돌아온다. 맨 위로
+    올라가는 경우(성서 목록을 내려 본 채 성서 탭)에는 아이콘이 위로 튀었다 내려앉고, 이미 맨 위면 같은 움직임을 절반 세기로 한다. 화면이 바뀌는
+    경우(장에서 성서 탭)는 눌렸다 부풀기만이고, 이어지는 위치 정하기에 끊기지 않는다(이슈 #1206)."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE_URL}/old_testament")
+    wait_app_ready(page)
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='bible'][aria-current='page']", timeout=10_000)
+    page.wait_for_timeout(500)
+    # 내려 본 채 다시 누름: 위로 올라간다
+    page.evaluate("window.scrollTo({ top: 600, behavior: 'instant' })")
+    page.wait_for_timeout(200)
+    full = _repress_samples(page, "bible")
+    assert max(abs(s["x"] - full[0]["x"]) for s in full) < 0.5, full
+    assert min(s["sy"] for s in full) < 0.9 and max(s["sx"] for s in full) > 1.04, full
+    assert min(s["iy"] for s in full) < -2.5 and min(s["is"] for s in full) < 0.93, full
+    assert abs(full[-1]["sy"] - 1) < 0.01 and abs(full[-1]["iy"]) < 0.2, full[-1]
+    page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
+    page.wait_for_function("() => scrollY < 2", timeout=5_000)
+    page.wait_for_timeout(300)
+    # 이미 맨 위: 절반 세기
+    half = _repress_samples(page, "bible")
+    assert 0.92 < min(s["sy"] for s in half) < 0.97, half
+    assert -2.5 < min(s["iy"] for s in half) < -1, half
+    page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
+    # 장에서 다시 누름: 성서 목록으로 화면이 바뀐다. 눌렸다 부풀기만이고 아이콘은 위로 튀지 않는다
+    page.goto(f"{BASE_URL}/gen/1")
+    page.wait_for_selector("article.chapter-text .verse", timeout=10_000)
+    page.wait_for_timeout(500)
+    page.click("#tab-bar .tab-item[data-tab='bible']")
+    page.wait_for_function(_INDICATOR_MOVING, timeout=3_000)
+    page.wait_for_function("() => location.pathname !== '/gen/1'", timeout=10_000)
+    page.wait_for_timeout(120)
+    assert page.evaluate(_INDICATOR_MOVING), "화면이 바뀌어도 다시 누르는 움직임이 끝까지 돈다"
+    press = [page.evaluate(_REPRESS_STATE, ["bible", t]) for t in range(0, 320, 10)]
+    assert min(s["sy"] for s in press) < 0.9 and min(s["iy"] for s in press) > -0.5, press
+
+
+def test_repress_skips_the_folded_bar_and_reduced_motion(browser):
+    """접힌 탭 바의 성서 원형을 누르면 펼치기만 하고 다시 누르는 움직임은 없다(펼치는 움직임과 겹치지 않게). 움직임 줄이기에서는 고른 탭을 다시
+    눌러도 원과 아이콘이 움직이지 않는다(이슈 #1206)."""
+    for reduce in (False, True):
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True,
+                                  reduced_motion="reduce" if reduce else "no-preference")
+        ctx.add_init_script(CLEAR_APP_STORAGE)
+        ctx.add_init_script(_RECORD_MOVES)
+        page = ctx.new_page()
+        try:
+            page.goto(f"{BASE_URL}/gen/1")
+            page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
+            wait_app_ready(page)
+            page.wait_for_timeout(300)
+            if reduce:
+                page.evaluate("() => { window.__moves = []; }")
+                page.click("#tab-bar .tab-item[data-tab='bible']")
+                page.wait_for_function("() => location.pathname !== '/gen/1'", timeout=10_000)
+                page.wait_for_timeout(200)
+                assert page.evaluate("() => window.__moves") == []
+            else:
+                page.evaluate("window.scrollTo({ top: 600, behavior: 'instant' })")
+                page.wait_for_selector("#tab-dock.collapsed", timeout=5_000)
+                page.wait_for_timeout(400)
+                page.evaluate("() => { window.__moves = []; }")
+                page.locator("#tab-dock.collapsed .tab-item[data-tab='bible']").click()
+                page.wait_for_selector("#tab-dock:not(.collapsed)", timeout=5_000)
+                page.wait_for_timeout(100)
+                assert "bible" not in page.evaluate("() => window.__moves")
+        finally:
+            ctx.close()
