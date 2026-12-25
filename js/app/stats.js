@@ -4,31 +4,33 @@
 // 독서 통계 화면(`/stats`, 홈 탭, ADR-102 §1, §8, §9, 설계 docs/design/reading-grid.md §12, §13). 프로필 메뉴의 「독서 통계」가 연다.
 // 휴대폰은 설정 화면과 같이 ‹ 단추가 메뉴가 열린 홈으로 돌아가고, 큰 화면도 패널이 아니라 화면이며 ‹ 단추가 들어온 화면으로 돌아간다
 // (ADR-092 §3, profile-menu.js `makeBackButton`). 지금은 「성서 읽기」 한 묶음이다. 「기도와 독서」는 뒤 단계에서 그 위에 같은 카드로 더한다.
-// 「성서 읽기」는 절 격자의 그림(확대 없이 전체 보기), 그 아래의 한 줄(상태와 「다시 시도」, 완독 직후의 그림 제목), 숫자, 스크린 리더에만
-// 읽히는 책마다의 목록이다. 그림을 정하는 차례는 reading-rounds.js `choosePicture`, 격자의 계산과 그리기는 reading-grid.js가 맡는다.
-// 6단계(확대, 옮기기, 칸 누르기)는 같은 `canvas`와 reading-grid.js `mountGridCanvas` 위에 더한다.
-// Cross-module dependencies: window.appHelpers (el, clearNode, _$), window.setTitle, window.hideAudioBar, window.syncStoreV2,
-// window.readingLog, window.driveSync (syncOnce).
+// 「성서 읽기」는 절 격자의 그림, 그 아래의 도구 줄(칸을 누른 결과의 한 줄과 확대 단추 셋), 상태의 한 줄(상태와 「다시 시도」), 완독 직후의
+// 그림 제목, 숫자, 스크린 리더에만 읽히는 책마다의 목록이다. 그림을 정하는 차례는 reading-rounds.js `choosePicture`, 격자의 계산과 그리기,
+// 확대와 옮기기는 reading-grid.js가 맡는다(ADR-102 §8). 이 파일은 칸의 절 번호를 그리는 데 필요한 장 파일을 받고 칸을 누른 결과를 쓴다.
+// Cross-module dependencies: window.appHelpers (el, clearNode, _$, icon, ICON_PATHS), window.setTitle, window.hideAudioBar,
+// window.syncStoreV2, window.readingLog, window.driveSync (syncOnce), window.announce.
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 /** @typedef {import("../types.js").ReadingRecord} ReadingRecord */
 /** @typedef {import("./reading-grid.js").GridLayout} GridLayout */
 /** @typedef {import("./reading-grid.js").GridCanvas} GridCanvas */
+/** @typedef {import("../types.js").BibleVerse} BibleVerse */
 /** @typedef {import("./reading-rounds.js").PickOutcome} PickOutcome */
 /** @typedef {import("./reading-rounds.js").PickDeps} PickDeps */
 /** @typedef {import("./reading-rounds.js").ArtPicture} ArtPicture */
 
-import { loadBooks, loadDataJson } from "./data-fetch.js";
+import { loadBooks, loadChapter, loadDataJson } from "./data-fetch.js";
 import { readThroughs, unitReadCounts } from "./reading-progress.js";
 import {
   currentRound, roundPicture, roundDone, parseArtPicture, choosePicture, readStoredPicture, storePicture, dropOtherPictures, PICK_WAIT_MS,
   SYNC_WAIT_MS,
 } from "./reading-rounds.js";
-import { gridLayout, readCells, readTally, paintCells, coverColor, parseHexColor, allCells, mountGridCanvas } from "./reading-grid.js";
+import { gridLayout, readCells, readTally, paintCells, coverColor, parseHexColor, allCells, chapterOfCell, mountGridCanvas } from "./reading-grid.js";
+import { formatVerseNumber, spokenVerseNumber } from "./views.js";
 import { makeBackButton } from "./profile-menu.js";
 import { isConnected } from "./profile.js";
 
-const { el, clearNode, _$ } = window.appHelpers;
+const { el, clearNode, _$, icon, ICON_PATHS } = window.appHelpers;
 
 // ── BEGIN STATS_MODEL ──
 // Pure: tests/unit/stats.test.js slices this block.
@@ -112,6 +114,41 @@ function bookLines(books, nameOf) {
   return books.map((b) => `${nameOf(b.id)} ${percentLabel(b.read, b.total)}`);
 }
 
+// 칸을 누른 결과(ADR-102 §8, 설계 §13)와 확대 단추의 이름.
+const CELL_STATE = /** @type {const} */ ({ read: "읽음", unread: "아직 읽지 않음" });
+const ZOOM_TEXT = /** @type {const} */ ({ in: "확대", out: "축소", fit: "전체 보기" });
+
+/**
+ * 누른 칸의 자리(설계 §13): 「시편 97:8」. `verse`는 장 화면이 찍는 절 번호(views.js `formatVerseNumber`: 반절 「8ㄱ」, 병합 절 「8-9」,
+ * 그리스어 추가 본문 「(3)」, 괄호 번호 「24(91)」)와, 그 번호가 장을 담고 있는지(옮겨 실린 절 「41:6」)다. 장 파일을 받기 전(null)은
+ * 「시편 97장」이다.
+ * @param {string} name 책 이름(`books.json`의 `name_ko`) @param {number} chapter
+ * @param {{ num: string, hasChapter: boolean } | null} verse
+ * @returns {string}
+ */
+function cellPlace(name, chapter, verse) {
+  if (!verse) return `${name} ${chapter}장`;
+  return verse.hasChapter ? `${name} ${verse.num}` : `${name} ${chapter}:${verse.num}`;
+}
+
+/** 칸을 누른 결과의 한 줄: 「시편 97:8 · 읽음」, 「시편 97:8 · 아직 읽지 않음」. @param {string} place @param {boolean} read @returns {string} */
+function cellLine(place, read) {
+  return `${place} · ${read ? CELL_STATE.read : CELL_STATE.unread}`;
+}
+
+/**
+ * 스크린 리더에 알리는 같은 내용(설계 §13). 쌍점과 괄호는 장 화면에서 절을 누를 때처럼 뜻으로 읽는다(views.js `spokenVerseNumber`,
+ * 사용자 결정 2026-11-07): 「시편 97장 8절, 읽음」. 장 파일을 받기 전(`spoken`이 null)은 「시편 97장, 읽음」이다.
+ * @param {string} name @param {number} chapter
+ * @param {{ spoken: string, hasChapter: boolean } | null} verse `spoken`은 `spokenVerseNumber`의 결과
+ * @param {boolean} read
+ * @returns {string}
+ */
+function cellSpoken(name, chapter, verse, read) {
+  const place = !verse ? `${name} ${chapter}장` : verse.hasChapter ? `${name} ${verse.spoken}` : `${name} ${chapter}장 ${verse.spoken}`;
+  return `${place}, ${read ? CELL_STATE.read : CELL_STATE.unread}`;
+}
+
 // 정하기가 끝난 결과 가운데 그대로 두는 것: 실패와 기다림 밖의 상태다. 「다시 시도」나 그 뒤의 기록 변경이 다시 정한다.
 const SETTLED_FAILURES = /** @type {const} */ (["sync-failed", "fetch-failed", "no-pictures", "offline", "stale"]);
 
@@ -141,15 +178,27 @@ const FALLBACK = /** @type {const} */ ({ light: { cover: "#e6e2da", read: "#5a55
  */
 
 /**
+ * A chapter file as the grid needs it: each unit's verse (the fields that name it) and the number the chapter screen
+ * prints for it. null: the file could not be had (tried again once back online).
+ * @typedef {{ verses: BibleVerse[], labels: string[] } | null} GridChapter
+ */
+
+/**
  * @typedef {{
  *   root: HTMLElement, card: HTMLElement, box: HTMLElement, canvas: HTMLCanvasElement, grid: GridCanvas,
+ *   tools: HTMLElement, cellLine: HTMLElement, zoomIn: HTMLButtonElement, zoomOut: HTMLButtonElement, zoomFit: HTMLButtonElement,
  *   status: HTMLElement, statusText: HTMLElement, retry: HTMLButtonElement, caption: HTMLElement, numbers: HTMLElement,
  *   srList: HTMLElement, alive: boolean, attempt: { synced: boolean }, state: CardState,
  *   layout: GridLayout | null, books: ReadonlyArray<BookEntry>, picture: ArtPicture | null, finishedRound: number,
  *   marker: unknown, markerTimer: ReturnType<typeof setTimeout> | null, readingKey: string, needDecide: boolean,
  *   cleaned: boolean, teardown: Array<() => void>,
+ *   read: Uint8Array | null, selected: number, announceCell: number,
+ *   chapters: Map<number, GridChapter>, chapterQueue: number[], chapterLoading: Set<number>, chapterWanted: Set<number>,
  * }} StatsScreen
  */
+
+// 절 번호를 그릴 장 파일을 한꺼번에 받는 수의 위. 칸 16px에서 휴대폰 화면 하나가 수십 장을 보인다.
+const CHAPTER_FETCHES = 4;
 
 /** The screen on display, if any. @type {StatsScreen | null} */
 let _screen = null;
@@ -187,8 +236,19 @@ function renderStats() {
   window.hideAudioBar();
   clearNode($app);
 
-  const canvas = /** @type {HTMLCanvasElement} */ (el("canvas", { className: "stats-grid", role: "img", "aria-label": "성서 읽기 그림." }));
+  // 포커스를 받아 방향 키로 옮기고 +, -, 0으로 확대, 축소, 전체 보기를 한다(ADR-102 §8, reading-grid.js `mountGridCanvas`)
+  const canvas = /** @type {HTMLCanvasElement} */ (el("canvas", { className: "stats-grid", role: "img", "aria-label": "성서 읽기 그림.", tabindex: "0" }));
   const box = el("div", { className: "stats-grid-box" }, canvas);
+  // 그림 아래의 도구 줄: 칸을 누른 결과의 한 줄과 확대 단추 셋(ADR-102 §8, WCAG 2.5.1). 한 줄은 상태의 한 줄과 따로 두고, 스크린 리더에는
+  // #a11y-announce로 알린다(이 줄은 라이브 영역이 아니다. 두 번 읽히지 않게)
+  const cellLineEl = el("p", { className: "stats-cell-line" });
+  cellLineEl.hidden = true;
+  const zoomBtn = (/** @type {string} */ label, /** @type {string} */ d) =>
+    /** @type {HTMLButtonElement} */ (el("button", { type: "button", className: "stats-zoom-btn", "aria-label": label, "aria-disabled": "true" }, icon(d)));
+  const zoomIn = zoomBtn(ZOOM_TEXT.in, ICON_PATHS.magnifyingGlassPlus);
+  const zoomOut = zoomBtn(ZOOM_TEXT.out, ICON_PATHS.magnifyingGlassMinus);
+  const zoomFit = zoomBtn(ZOOM_TEXT.fit, ICON_PATHS.cornersIn);
+  const tools = el("div", { className: "stats-grid-tools" }, cellLineEl, el("div", { className: "stats-zoom" }, zoomIn, zoomOut, zoomFit));
   const statusText = el("span", { className: "stats-status-text" });
   const retry = /** @type {HTMLButtonElement} */ (el("button", { type: "button", className: "stats-retry" }, RETRY_TEXT));
   retry.hidden = true;
@@ -196,7 +256,7 @@ function renderStats() {
   const status = el("div", { className: "stats-status", role: "status", tabindex: "-1" }, statusText, retry);
   const caption = el("div", { className: "stats-caption" });
   caption.hidden = true;
-  const card = el("div", { className: "stats-card stats-grid-card" }, box, status, caption);
+  const card = el("div", { className: "stats-card stats-grid-card" }, box, tools, status, caption);
   const numbers = el("ul", { className: "stats-card stats-numbers" });
   const srList = el("ul", {});
   const heading = el("h2", { className: "stats-heading", id: "stats-bible-heading" }, "성서 읽기");
@@ -208,12 +268,31 @@ function renderStats() {
 
   /** @type {StatsScreen} */
   const s = {
-    root, card, box, canvas, grid: mountGridCanvas(canvas), status, statusText, retry, caption, numbers, srList,
+    root, card, box, canvas, grid: /** @type {GridCanvas} */ (/** @type {unknown} */ (null)), tools, cellLine: cellLineEl, zoomIn, zoomOut, zoomFit,
+    status, statusText, retry, caption, numbers, srList,
     alive: true, attempt: { synced: false }, state: "init", layout: null, books: [], picture: null, finishedRound: 0,
     marker: null, markerTimer: null, readingKey: "", needDecide: false, cleaned: false, teardown: [],
+    read: null, selected: -1, announceCell: -1, chapters: new Map(), chapterQueue: [], chapterLoading: new Set(), chapterWanted: new Set(),
   };
+  s.grid = mountGridCanvas(canvas, {
+    onPress: (cell) => onCellPress(s, cell),
+    verseLabel: (k, unit) => s.chapters.get(k)?.labels[unit] ?? null,
+    wantChapters: (list) => wantChapters(s, list),
+    bookName: (b) => bookName(s, b),
+    onView: ({ zoomed, canIn }) => {
+      zoomIn.setAttribute("aria-disabled", String(!canIn));
+      zoomOut.setAttribute("aria-disabled", String(!zoomed));
+      zoomFit.setAttribute("aria-disabled", String(!zoomed));
+    },
+  });
   _screen = s;
   retry.addEventListener("click", () => onRetry(s));
+  // aria-disabled, not disabled: a button that goes out of use as it is pressed (축소 down to the whole view) keeps the focus.
+  const onZoom = (/** @type {HTMLButtonElement} */ btn, /** @type {() => void} */ act) =>
+    btn.addEventListener("click", () => { if (isLive(s) && btn.getAttribute("aria-disabled") !== "true") act(); });
+  onZoom(zoomIn, () => s.grid.zoomStep(1));
+  onZoom(zoomOut, () => s.grid.zoomStep(-1));
+  onZoom(zoomFit, () => s.grid.fit());
   // The route to another screen empties #app; the first callback after that lets go of the screen (and the observers).
   const ro = new ResizeObserver(() => {
     if (isLive(s)) s.grid.draw(s.box.clientWidth);
@@ -252,7 +331,7 @@ async function start(s) {
  * @param {StatsScreen} s
  */
 async function restart(s) {
-  s.card.replaceChildren(s.box, s.status, s.caption);
+  s.card.replaceChildren(s.box, s.tools, s.status, s.caption);
   s.state = "init";
   s.statusText.textContent = "";
   s.status.hidden = true;
@@ -431,7 +510,9 @@ function paint(s) {
   const readColor = parseHexColor(css.getPropertyValue("--grid-read").trim()) ?? /** @type {[number, number, number]} */ (parseHexColor(FALLBACK[theme].read));
   const showing = s.state === "picture" || s.state === "finished" ? s.picture : null;
   const finished = s.state === "finished" ? s.finishedRound : 0;
-  const rgba = paintCells(layout, finished ? allCells(layout) : read, { picture: showing, cover: coverColor(showing, theme, themeCover), readColor });
+  // 칸을 누른 결과는 그린 칸을 따른다: 완독 직후의 「앞 회차의 그림 전체」에서는 모든 칸이 읽음이다
+  s.read = finished ? allCells(layout) : read;
+  const rgba = paintCells(layout, s.read, { picture: showing, cover: coverColor(showing, theme, themeCover), readColor });
   s.grid.setBitmap(rgba, layout);
   s.grid.draw(s.box.clientWidth);
   s.canvas.setAttribute("aria-label", canvasLabel({ read: tally.read, total: tally.total, picture: !!showing, ...(finished ? { finished } : {}) }));
@@ -463,6 +544,118 @@ function paint(s) {
   s.numbers.hidden = false;
   const names = new Map(s.books.map((b) => [b.id, b.name_ko]));
   s.srList.replaceChildren(...bookLines(tally.books, (id) => names.get(id) ?? id).map((t) => el("li", {}, t)));
+  // 기록이 바뀌면 누른 칸의 「읽음」도 바뀐다(알리지 않는다)
+  if (s.selected >= 0) showCell(s);
+}
+
+// ── 칸 누르기와 절 번호(ADR-102 §8, 설계 §13) ──
+
+/** @param {StatsScreen} s @param {number} b the book's index in the layout @returns {string} */
+function bookName(s, b) {
+  const id = s.layout?.books[b]?.id;
+  return (id && s.books.find((x) => x.id === id)?.name_ko) || id || "";
+}
+
+/**
+ * A press on the grid (reading-grid.js `mountGridCanvas`): the cell's line, a border on it and the same said to a
+ * screen reader. A press off the cells (the empty end of the last row) clears the line.
+ * @param {StatsScreen} s @param {number} cell
+ */
+function onCellPress(s, cell) {
+  if (!isLive(s) || !s.layout) return;
+  s.selected = cell;
+  s.grid.select(cell);
+  if (cell < 0) { s.announceCell = -1; showCell(s); return; }
+  const at = chapterOfCell(s.layout, cell);
+  // The chapter's file is wanted for the verse number: say the line once it is in (or could not be had), not twice.
+  if (at && !s.chapters.has(at.chapterIndex)) {
+    s.announceCell = cell;
+    if (!s.chapterLoading.has(at.chapterIndex)) {
+      s.chapterQueue = [at.chapterIndex, ...s.chapterQueue.filter((k) => k !== at.chapterIndex)];
+      pumpChapters(s);
+    }
+    showCell(s);
+    return;
+  }
+  s.announceCell = -1;
+  showCell(s, true);
+}
+
+/** Write the pressed cell's line (설계 §13), and say it when `say`. @param {StatsScreen} s @param {boolean} [say] */
+function showCell(s, say = false) {
+  const L = s.layout;
+  const at = L && s.selected >= 0 ? chapterOfCell(L, s.selected) : null;
+  if (!L || !at) {
+    s.cellLine.textContent = "";
+    s.cellLine.hidden = true;
+    return;
+  }
+  const name = bookName(s, at.bookIndex);
+  const entry = s.chapters.get(at.chapterIndex);
+  const v = entry ? entry.verses[at.unit] : undefined;
+  const read = !!s.read?.[s.selected];
+  const hasChapter = !!v && !!v.chapter_ref && !v.lxx_only;
+  s.cellLine.textContent = cellLine(cellPlace(name, at.chapter, entry && v ? { num: entry.labels[at.unit], hasChapter } : null), read);
+  s.cellLine.hidden = false;
+  if (say) window.announce(cellSpoken(name, at.chapter, entry && v ? { spoken: spokenVerseNumber(v, L.books[at.bookIndex].id), hasChapter } : null, read));
+}
+
+/**
+ * The chapters whose verse numbers the grid shows now (each frame that draws numbers): fetch those not had yet, a few
+ * at a time; one the view has left by its turn is skipped.
+ * @param {StatsScreen} s @param {ReadonlyArray<number>} list
+ */
+function wantChapters(s, list) {
+  s.chapterWanted = new Set(list);
+  const pressed = s.announceCell >= 0 && s.layout ? chapterOfCell(s.layout, s.announceCell)?.chapterIndex : undefined;
+  s.chapterQueue = s.chapterQueue.filter((k) => s.chapterWanted.has(k) || k === pressed);
+  for (const k of list) {
+    if (!s.chapters.has(k) && !s.chapterLoading.has(k) && !s.chapterQueue.includes(k)) s.chapterQueue.push(k);
+  }
+  pumpChapters(s);
+}
+
+/** @param {StatsScreen} s */
+function pumpChapters(s) {
+  while (isLive(s) && s.chapterLoading.size < CHAPTER_FETCHES && s.chapterQueue.length) {
+    const k = /** @type {number} */ (s.chapterQueue.shift());
+    if (s.chapters.has(k) || s.chapterLoading.has(k)) continue;
+    s.chapterLoading.add(k);
+    void fetchGridChapter(s, k);
+  }
+}
+
+/**
+ * Fetch chapter `k` (canon order) with the app's own chapter fetch (the service worker keeps the files). A file whose
+ * verse count differs from `bible-units.json`'s count for it is not used: its numbers would sit on other cells.
+ * @param {StatsScreen} s @param {number} k
+ */
+async function fetchGridChapter(s, k) {
+  const L = /** @type {GridLayout} */ (s.layout);
+  const bi = L.chapterBook[k];
+  const chapter = k - L.bookFirstChapter[bi] + 1;
+  /** @type {GridChapter} */
+  let entry = null;
+  try {
+    const data = await loadChapter(L.books[bi].id, chapter);
+    const verses = Array.isArray(data?.verses) ? data.verses : [];
+    if (verses.length === L.books[bi].counts[chapter - 1]) {
+      const kept = verses.map((v) => /** @type {BibleVerse} */ ({
+        number: v.number, part: v.part, range_end: v.range_end, alt_ref: v.alt_ref, lxx_only: v.lxx_only, chapter_ref: v.chapter_ref,
+      }));
+      entry = { verses: kept, labels: kept.map((v) => formatVerseNumber(v)) };
+    }
+  } catch { entry = null; }
+  s.chapterLoading.delete(k);
+  if (!isLive(s) || s.layout !== L) return;
+  s.chapters.set(k, entry);
+  if (entry) s.grid.redraw();
+  if (s.selected >= 0 && chapterOfCell(L, s.selected)?.chapterIndex === k) {
+    const say = s.announceCell === s.selected;
+    s.announceCell = -1;
+    showCell(s, say);
+  }
+  pumpChapters(s);
 }
 
 /**
@@ -497,8 +690,14 @@ window.addEventListener("online", () => {
   if (!s || !isLive(s)) return;
   if (s.state === "units-failed") { void restart(s); return; }
   if (s.state === "offline") { s.attempt = { synced: false }; void decide(s); }
+  // 받지 못한 장 파일은 다시 받는다(절 번호, 누른 칸의 한 줄)
+  for (const [k, entry] of s.chapters) if (!entry) s.chapters.delete(k);
+  s.grid.redraw();
 });
 
 window.readingStats = { refresh: () => refresh() };
 
-export { renderStats, decideAgain, STATUS_TEXT, percentLabel, doneDateLabel, finishedLine, canvasLabel, numberRows, bookLines, groupDigits };
+export {
+  renderStats, decideAgain, STATUS_TEXT, percentLabel, doneDateLabel, finishedLine, canvasLabel, numberRows, bookLines, groupDigits, cellPlace, cellLine,
+  cellSpoken, CELL_STATE, ZOOM_TEXT,
+};
