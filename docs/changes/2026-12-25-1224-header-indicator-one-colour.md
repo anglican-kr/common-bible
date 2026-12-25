@@ -1,4 +1,5 @@
 ---
+pr: 1227
 date: 2026-12-25
 branch: fix/1224-header-indicator
 title: "fix: 큰 화면 상단 바의 고른 탭 바탕을 쉬는 동안 둥근 직사각형 하나로 그린다"
