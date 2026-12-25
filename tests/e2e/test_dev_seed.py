@@ -8,6 +8,7 @@
 import json
 import pathlib
 import re
+import urllib.parse
 
 from .conftest import BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT
 
@@ -164,7 +165,7 @@ def test_connecting_waits_until_the_test_record_is_restored(browser):
     try:
         page = ctx.new_page()
         google = []
-        page.on("request", lambda r: google.append(r.url) if "accounts.google.com" in r.url else None)
+        page.on("request", lambda r: google.append(r.url) if urllib.parse.urlsplit(r.url).hostname == "accounts.google.com" else None)
         _open_settings(page)
         page.evaluate("() => window.driveSync.signIn()")
         page.wait_for_selector("#notice-stack .snackbar:text-is('시험 기록을 먼저 되돌려 주세요. 설정의 ‘디버그 모드’에 있습니다.')")
