@@ -44,6 +44,26 @@ ADR-083 §3(그 전에는 「전례독서 화면의 제목은 고른 감사성�
 
 ## 검증
 
+- 유닛 3,650개와 타입 검사가 통과했다.
+  - `lectionary.data.test.js`: 12.25의 네 주소(처음, 밤, 새벽, 낮)에서 제목이 「성탄대축일」이고 한 줄이 드리는 차례와 고른 것을 낸다. 문서 제목의 이름은 고른 감사성찬례다. 기도 탭 넷의 이름도 「성탄대축일」이다. 성 토요일, 12.24, 평일은 그대로다.
+  - `lectionary.test.js`: 그 밖의 후보를 고른 화면은 한 줄에 온전한 이름을 적고, 한 줄이 없으면 제목이 고른 감사성찬례의 이름이다.
+- e2e: `test_lectionary_view.py`, `test_eucharist_rite.py`, `test_calendar_view.py`, `test_office_readings.py`, `test_evening_prayer.py` 435개 가운데 434개가 통과했다.
+  - 새 시험 `test_christmas_eucharist_line_is_plain_text_and_fits`: 390px과 320px 가장 큰 글자에서 한 줄이 화면 안의 한 줄이다. 자리마다 높이가 44px 이상이고 테두리와 바탕이 없다. 고른 것만 굵고 색이 다르며, 전례색 줄과 1형식, 2형식 칩 사이에 있다. 아침기도 탭의 제목과 문서 제목도 본다.
+  - 바뀐 시험: 12.25의 제목과 한 줄, 누른 뒤 제목의 자리와 포커스(`test_title_follows_the_choice_and_stays_in_place`), 예식문 2형식에서 한 줄로 고르기(`test_switch_candidate_keeps_rite`), 캘린더에서 연 12.25(`test_calendar_view.py` 네 곳).
+  - `test_parish_redraw_waits_for_a_window_opened_from_the_settings_popover` 하나는 실패한다. 고치기 전의 `release/3.0`(89d018b3)에서도 같은 자리(소속교회를 바꾼 뒤 제목을 기다림)에서 실패해 이번 변경과 상관없다.
+- 고치기 전과 고친 뒤를 390px 라이트와 다크, 320px 가장 큰 글자, 1280px로 찍어 비교했다(`common-bible-newdesign/christmas-title.png`).
+
+## 리뷰 반영
+
+- PR 전 리뷰(바뀐 범위로 1회): Critical과 Important는 없었다. 반영한 Minor는 다음과 같다.
+  - `EUCHARIST_FEAST_NAME`, `buildChoices`, 문서 제목의 주석이 예전 규칙을 적고 있었다.
+  - 주제 문서와 ADR-038의 「제목은 고른 전례일의 이름」에 12.25 예외를 적었다.
+  - 그 밖의 후보를 고른 화면은 한 줄에 온전한 이름(「성탄 밤」)을 적는다. 짧은 이름만으로는 무슨 줄인지 모른다.
+  - 감사성찬례 하나만 보이는 경우에는 한 줄이 없으므로 제목을 고른 감사성찬례의 이름으로 둔다.
+  - 두 경우 모두 지금 데이터에는 없다.
+- 리뷰가 찾은 도구의 빈틈(이 PR 밖): `npm run typecheck`와 유닛은 한 파일 안의 같은 이름 함수 두 개를 잡지 못한다. 구현 중에 기존 `eucharistPicksOf`와 같은 이름을 쓴 함수가 typecheck를 통과하고 화면을 깨뜨렸다(그림을 찍다가 찾아 이름을 바꿨다). 파일을 모듈로 읽는 검사(`node --check`)는 잡는다.
+- 앞 범위(기도 탭의 제목을 기도의 이름으로)의 리뷰에서 고친 주제 문서의 함수 이름(`buildOfficeInfo` → `buildTabInfo`)은 남겼다.
+
 ## 갱신한 문서
 
 - `docs/decisions/083-christmas-midnight-eucharist.md` 상태, 요약, §3, 「검토한 대안」 셋

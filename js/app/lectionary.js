@@ -1617,8 +1617,9 @@ function wantsGloria(slot, lastChapter) {
  */
 const EUCHARIST_ORDER = ["d1225-성탄-밤", "d1225-성탄-새벽", "d1225-성탄-낮"];
 /**
- * 그 감사성찬례들을 드리는 축일의 이름(ADR-083 §3). 캘린더(월간 칸과 목록 줄의 제목)는 그날을 감사성찬례 이름(성탄 낮, 밤, 새벽) 대신 이 이름
- * 하나로 적는다. 전례독서 화면의 제목은 고른 감사성찬례의 이름 그대로다.
+ * 그 감사성찬례들을 드리는 축일의 이름 — 그날의 이름이다(ADR-083 §3, 사용자 결정 2026-12-25). 캘린더(월간 칸과 목록 줄의 제목)와 전례독서
+ * 화면의 다섯 탭의 제목은 그날을 감사성찬례 이름(성탄 낮, 밤, 새벽) 대신 이 이름 하나로 적는다(`dayTitleOf`). 고른 감사성찬례는 감사성찬례 탭의
+ * 한 줄(`feastEucharistsOf`)과 문서 제목이 보인다.
  */
 const EUCHARIST_FEAST_NAME = "성탄대축일";
 /** 감사성찬례를 고르는 한 줄(「밤 · 새벽 · 낮」)에 적는 짧은 이름(ADR-083 §3). 축일의 이름이 제목에 있어 줄에서는 뺀다. */
@@ -1631,7 +1632,8 @@ const EUCHARIST_SHORT_NAME = Object.freeze({ "d1225-성탄-밤": "밤", "d1225-�
  * @param {LectionaryModel} m @returns {string}
  */
 function dayTitleOf(m) {
-  return EUCHARIST_ORDER.includes(m.selected.observance.id) ? EUCHARIST_FEAST_NAME : m.dayName;
+  // 고른 감사성찬례를 보일 한 줄이 없으면(그날 그 감사성찬례만 보이면) 제목이 그 이름이어야 무엇을 보는지 안다
+  return EUCHARIST_ORDER.includes(m.selected.observance.id) && feastEucharistsOf(m) ? EUCHARIST_FEAST_NAME : m.dayName;
 }
 
 /**
@@ -1642,9 +1644,12 @@ function dayTitleOf(m) {
 function feastEucharistsOf(m) {
   const rows = m.choices.filter((c) => EUCHARIST_ORDER.includes(c.candidate.observance.id));
   if (rows.length < 2) return null;
+  // 짧은 이름은 제목이 축일의 이름일 때만이다. 그 밖의 후보(소속교회의 축성일 등)를 고른 화면은 제목이 그 후보라 줄에 온전한 이름을 적는다
+  const short = rows.some((c) => c.active);
   return rows.map((c) => {
     const id = c.candidate.observance.id;
-    return { id, short: EUCHARIST_SHORT_NAME[/** @type {keyof typeof EUCHARIST_SHORT_NAME} */ (id)] ?? c.name, name: c.name, href: c.href, active: c.active };
+    const brief = EUCHARIST_SHORT_NAME[/** @type {keyof typeof EUCHARIST_SHORT_NAME} */ (id)];
+    return { id, short: short && brief ? brief : c.name, name: c.name, href: c.href, active: c.active };
   });
 }
 
@@ -2790,7 +2795,7 @@ function buildFeastEucharists(picks) {
 
 /**
  * 전례독서 목록 — 다른 후보를 제목 아래에 한 줄씩 링크로 그린다(사용자 결정 2026-11-04, ADR-038 §3 「전례일 스위처」).
- * 기념만 하거나 생략하는 후보는 링크가 아니라 이름 줄의 글이다. 고른 후보는 제목이라 줄이 없고, 후보가 하나뿐이면 고를 것이 없어 그리지 않는다. 이름은 밑줄 링크이고 뒤에 상태 표시(「· 저녁」)가 온다.
+ * 기념만 하거나 생략하는 후보는 링크가 아니라 이름 줄의 글이다. 고른 후보는 제목이라 줄이 없고(12.25의 감사성찬례는 이 목록 대신 `buildFeastEucharists`의 한 줄이다, ADR-083 §3), 후보가 하나뿐이면 고를 것이 없어 그리지 않는다. 이름은 밑줄 링크이고 뒤에 상태 표시(「· 저녁」)가 온다.
  * 누른 줄은 제목으로 올라가 사라지므로 포커스는 후보가 아니라 줄의 자리로 돌려준다(WCAG 2.4.3). 후보가 둘이면 Enter를 거듭 눌러 오갈 수 있다.
  * @param {LectionaryModel} m @returns {HTMLElement | null}
  */
@@ -4761,7 +4766,8 @@ async function renderLectionaryView(parsed) {
   noteSlotReading(model.date, resolved, "eucharist", model.selected.observance.id,
     /** @type {EucharistBody | null} */ (euBody.state.eucharistBody ?? null));
   noteDrawnTab(model.date, "eucharist");
-  // 문서 제목도 머리처럼 고른 전례일의 이름이다(2026-11-04, buildHeader). 다만 소속교회의 축성일과 세례명 줄이면 「전례독서」뿐이다(ADR-041 §8).
+  // 문서 제목도 머리처럼 고른 전례일의 이름이다(2026-11-04, buildHeader). 12.25는 머리의 제목이 축일의 이름이고 문서 제목은 고른 감사성찬례의
+  // 이름이다(ADR-083 §3, 사용자 결정 2026-12-25). 다만 소속교회의 축성일과 세례명 줄이면 「전례독서」뿐이다(ADR-041 §8).
   // 방문 기록의 제목은 그날을 소속교회와 세례명 없이 열 때의 제목이라, 이 화면의 방문은 그날 다른 사람의 방문과 같다(ADR-041 §8)
   if (model.privateSelection) {
     const open = lectionaryModelOf(resolved, { obs: null, track: null, set: null, collect: null }, false);
