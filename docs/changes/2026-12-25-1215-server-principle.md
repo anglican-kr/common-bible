@@ -1,8 +1,10 @@
 ---
+pr: 1225
 date: 2026-12-25
 branch: docs/1215-server-principle
 title: "docs: 서버 의존의 원칙을 「최소화한다」로 바꾸고 기도 알림의 서버 자리와 마일스톤을 반영 (anglican-kr/common-bible#1215)"
 ---
+pr: 1225
 
 ## 요약
 
