@@ -514,7 +514,7 @@ def test_eve_evening_prays_the_collect_of_the_next_feast(mobile_context):
 def test_christmas_offices_pray_the_collect_of_their_eucharist(mobile_context):
     """12월 25일은 한 축일에 감사성찬례가 셋이라, 기도마다 정한 감사성찬례의 본기도를 쓴다. 아침기도는 성탄 새벽이고, 낮기도의 「오늘」과
     저녁기도는 성탄 낮이다. 12월 24일 저녁(성탄 전일의 줄)은 다음 날 지정 전례일인 성탄 낮이다. 다른 날의 아침기도는 그날 지정 전례일의
-    본기도 그대로다(ADR-059 §4, ADR-083 §4, 사용자 결정 2026-12-25). 본기도의 글은 감사성찬례 탭의 것과 견준다."""
+    본기도 그대로다(ADR-059 §4, ADR-083 §4, 사용자 결정 2026-12-25). 본기도의 글은 감사성찬례 탭의 것과 비교한다."""
     page = mobile_context.new_page()
 
     def eucharist(path):
