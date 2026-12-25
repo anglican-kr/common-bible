@@ -612,8 +612,8 @@ PR 하나로 검증할 수 있는 크기로 나눈다. 앱의 PR은 `release/3.0
 ### 코드의 자리
 
 - 정하기의 차례(§6의 1-10)는 `js/app/reading-rounds.js`의 블록 `ROUNDS_FLOW`(`choosePicture`)에 두었다. 저장, 동기화, 목록 받기, 시각, 무작위를 모두 인자(`deps`)로 받아 유닛 시험이 가짜로 실행한다. §7의 경우(정하기 전 동기화가 다른 기기의 그림을 받아 옴, 올리기 실패의 거두기, 병합이 다른 그림을 남김, 쓰기 직전에 회차가 오르거나 다른 탭이 정함, 완독 직후, 다른 탭의 표시를 기다림)를 이 함수의 시험이 본다. 그림 파일을 받는 일은 `js/app/stats.js`가 결과를 받아 한다(`data-fetch.js`의 새 함수 `loadDataJson`).
-- 동기화 한 번을 기다리는 함수의 이름은 `syncOnce`다(`state-machine.js`, `window.driveSync.syncOnce`). 기다리는 사이클은 부른 때 이미 시작한 전체 사이클의 다음 번호다. 설계의 실패 경우 밖에 둘을 더했다. 저장한 로그인을 갱신하는 중(상태 `DISABLED`이고 동기화를 켜 둔 표시가 있다)에 부르면 바로 실패하지 않고 첫 사이클을 기다린다. `OFFLINE`, `NEEDS_CONSENT`, `ERROR`, `DISABLED`로 바뀌면 기다리는 함수를 한도(20초) 전에 실패로 끝낸다.
-- 오래된 표시를 거두는 `dropStalePick`은 `store-v2.js`에 두었고, 상태 기계가 그 페이지에서 처음 사이클을 시작하기 전에 한 번 부른다(`_startCycle`). 표시와 거두기(`loadPickMarker`, `savePickMarker`, `clearPickMarker`, `withdrawPick`)도 그 파일이다.
+- 동기화 한 번을 기다리는 함수의 이름은 `syncOnce`다(`state-machine.js`, `window.driveSync.syncOnce`). 기다리는 사이클은 호출한 때 이미 시작한 전체 사이클의 다음 번호다. 설계의 실패 경우 밖에 둘을 더했다. 저장한 로그인을 갱신하는 중(상태 `DISABLED`이고 동기화를 켜 둔 표시가 있다)에 호출하면 바로 실패하지 않고 첫 사이클을 기다린다. `OFFLINE`, `NEEDS_CONSENT`, `ERROR`, `DISABLED`로 바뀌면 기다리는 함수를 한도(20초) 전에 실패로 끝낸다.
+- 오래된 표시를 거두는 `dropStalePick`은 `store-v2.js`에 두었고, 상태 기계가 그 페이지에서 처음 사이클을 시작하기 전에 한 번 호출한다(`_startCycle`). 표시와 거두기(`loadPickMarker`, `savePickMarker`, `clearPickMarker`, `withdrawPick`)도 그 파일이다.
 - 프로필 메뉴의 줄 차례는 순수 함수 `menuRows`가 정한다(`profile-menu.js`, 유닛 시험 `profile-menu.test.js`).
 - 큰 화면에서 주소로 바로 연 `/stats`의 ‹ 단추는 홈으로 가서 상단 바의 프로필 단추로 메뉴를 연다. 전에는 홈 화면 안의 단추만 찾아 큰 화면에서는 메뉴가 열리지 않았다(`openMenuOnHome`, ADR-102 §1의 「주소로 바로 열었으면 홈으로 가서 메뉴를 연다」).
 

@@ -5,7 +5,7 @@
 // 그 회차의 그림 식별자 `p`, 그림을 정한 시각 `t`(UTC 초), Google 계정을 연결한 채 정했는지 `c`(1), 그 회차를 마친 시각 `done`(UTC 초)을
 // 담는다(`{ "2": { "p": "3f9c1a7e5b2d4c80", "t": 1766550000, "c": 1, "done": 1798000000 } }`). 이 모듈은 그 값을 읽고 쓰는 순수 함수를
 // 둔다. 병합은 js/sync/store-v2.js의 `_mergeRounds`가 맡는다(그 파일은 앱의 모듈을 가져올 수 없어 형식 검사를 따로 둔다. 둘을 함께 고친다).
-// `done`을 적는 일(reading-progress.js의 `cheerIfDue`)과 통계 화면(js/app/stats.js)이 이 모듈을 부른다. 통계 화면은 그림 파일의 형식 검사
+// `done`을 적는 일(reading-progress.js의 `cheerIfDue`)과 통계 화면(js/app/stats.js)이 이 모듈을 호출한다. 통계 화면은 그림 파일의 형식 검사
 // (`parseArtList`, `parseArtPicture`), 정하기의 차례(`choosePicture`, 블록 `ROUNDS_FLOW`), 기기의 저장(`readStoredPicture` 등)을 쓴다.
 // Leaf module: no imports (reading-progress.js imports this one). The pure block reads no storage, DOM or clock; times
 // come in as UTC seconds and the read-through count as a number (reading-progress.js readThroughs). ROUNDS_FLOW gets every
@@ -330,7 +330,7 @@ const PICK_LOOP_MAX = 4;
 /**
  * 이번 회차에 보일 그림을 정한다(설계 §6). 그림 기록이 이미 있으면 그 그림이고, 완독 직후면 앞 회차의 그림이다. 없으면 정해서 저장하고,
  * 연결한 기기는 동기화로 올린 것을 확인한 뒤에야 그 그림을 돌려준다. 확인하지 못하면 그 기록을 거둔다. 그림 파일을 받는 일은 하지 않는다.
- * 기다리는 동안(동기화, 목록 받기) `deps.busy()`를 부른다. 기다린 뒤 화면이 닫혔으면(`deps.alive()`가 거짓) "gone"이다.
+ * 기다리는 동안(동기화, 목록 받기) `deps.busy()`를 호출한다. 기다린 뒤 화면이 닫혔으면(`deps.alive()`가 거짓) "gone"이다.
  * @param {PickDeps} deps
  * @param {{ synced: boolean }} attempt 이번 시도(화면을 열 때나 「다시 시도」마다 새로). 정하기 전 동기화를 한 번 마쳤으면 참이다
  * @returns {Promise<PickOutcome>}
