@@ -91,9 +91,10 @@
   --selected-tint: color-mix(in srgb, var(--text) 12%, transparent);
   /* 마우스를 올리거나 누른 줄과 단추, 고른 칩, 방금 읽던 책의 줄의 옅은 바탕(본문 색 8%). 고른 탭의 원(--selected-tint)과 따로 둔다 */
   --hover-tint: color-mix(in srgb, var(--text) 8%, transparent);
-  /* 떠 있는 층(탭 바, 검색 원형, 오디오 바, 선택 바)의 반투명 유리(ADR-088 §6). 바탕(--bg)에 흰색 50%를 섞은 색의 85%라 절기 종이의 색조를
-     따르고 바탕보다 조금 밝다(사용자 결정 2026-12-25). 다크도 --bg에서 만든다(아래) */
-  --glass-bg: color-mix(in srgb, color-mix(in srgb, #ffffff 50%, var(--bg)) 85%, transparent);
+  /* 떠 있는 층(탭 바, 검색 원형, 오디오 바, 선택 바)의 반투명 유리(ADR-088 §6). 바탕(--bg)에 흰색 50%를 섞은 색이라 절기 종이의 색조를
+     따르고 바탕보다 조금 밝다. 불투명도 62%라 뒤의 절기 색과 본문 글이 흐리게 비친다(사용자 결정 2026-12-25 「D」, 이슈 #1201). 다크도 --bg에서
+     만든다(아래) */
+  --glass-bg: color-mix(in srgb, color-mix(in srgb, #ffffff 50%, var(--bg)) 62%, transparent);
   /* 파괴적 액션의 색(ADR-028). 채움(--danger)은 흰 글자 대비 때문에 다크에서도 짙은 빨강이고, 표면 위의 글자와 테두리(--danger-text)는
      다크에서 밝은 빨강으로 바뀐다. 되돌리기 어려운 동작의 단추는 --danger-text의 테두리와 글자다(#1072). */
   --danger: #c0392b;
@@ -143,11 +144,27 @@
   --shadow-4: 0 12px 32px rgba(0, 0, 0, 0.25);  /* 모달 */
 
   /* ── Liquid-glass 질감(ADR-030). sheen은 background-image로 바탕 위에 겹치고, inset은 box-shadow 뒤에 붙인다 ──
-     떠 있는 유리(탭 바, 검색 원형, 고른 탭의 원, 오디오 바, 선택 바)에는 sheen을 쓰지 않는다. 평평한 바탕색에 inset의 가장자리 빛만 둔다
-     (사용자 결정 2026-12-25, ADR-088 §6, 이슈 #1201). sheen은 「더 보기」 메뉴와 그 팝오버의 바탕에만 남았다 */
+     떠 있는 유리(탭 바, 검색 원형, 고른 탭의 원, 오디오 바, 선택 바)에는 sheen을 쓰지 않는다. 비침과 가장자리 빛(아래 --glass-rim)으로 유리를
+     만든다(사용자 결정 2026-12-25, ADR-088 §6, 이슈 #1201). sheen과 이 inset은 「더 보기」 메뉴와 그 팝오버의 바탕에만 남았다 */
   --glass-sheen: linear-gradient(to bottom, color-mix(in srgb, #fff 16%, transparent) 0%, transparent 55%);
   --glass-inset: inset 0 1px 0.5px color-mix(in srgb, #fff 30%, transparent),
                  inset 0 -1px 1px color-mix(in srgb, #000 7%, transparent);
+  /* 떠 있는 유리(탭 바, 검색 원형, 오디오 바, 선택 바)의 비침과 가장자리 빛(사용자 결정 2026-12-25 「D」, ADR-088 §6, 이슈 #1201). 채운 그라데이션
+     없이, 뒤를 흐리게 비추고(--glass-filter) 위쪽 안쪽 가장자리를 밝게, 아래쪽 안쪽에 옅은 그늘을(--glass-rim), 테두리는 위를 밝게 아래를
+     어둡게 그린다. 흐림의 반경은 아이폰에서 스크롤이 끊기면 낮출 수 있게 토큰 하나(--glass-blur)다. 값은 시안의 값이고 실제 기기에서 조정한다 */
+  --glass-blur: 20px;
+  --glass-filter: blur(var(--glass-blur)) saturate(170%);
+  --glass-rim: inset 0 1px 0 color-mix(in srgb, #fff 58%, transparent),
+               inset 0 -1px 0.5px color-mix(in srgb, #000 7%, transparent),
+               inset 0 -6px 8px -8px color-mix(in srgb, #000 12%, transparent);
+  --glass-border: color-mix(in srgb, var(--text) 8%, transparent);
+  --glass-border-top: color-mix(in srgb, #fff 60%, transparent);
+  --glass-border-bottom: color-mix(in srgb, var(--text) 15%, transparent);
+  /* 고른 탭의 원은 볼록한 유리 방울처럼: 안쪽 위의 밝은 가장자리와 옅은 빛, 아래의 그늘, 바깥의 아주 옅은 그림자. 바탕(--selected-tint)은 그대로 */
+  --glass-drop: inset 0 1px 0.5px color-mix(in srgb, #fff 70%, transparent),
+                inset 0 4px 6px -4px color-mix(in srgb, #fff 45%, transparent),
+                inset 0 -2px 3px color-mix(in srgb, #000 9%, transparent),
+                0 1px 1.5px color-mix(in srgb, #000 7%, transparent);
 
   /* ── Spacing (8pt 그리드, px 절대값 — 폰트 크기 설정과 독립된 레이아웃 단위) ── */
   --space-0_5: 2px;
@@ -266,8 +283,8 @@
   --border: #403f48;
   --solid: #d9d4cc;
   --on-solid: #232229;
-  /* 떠 있는 층은 그 절기의 바탕보다 조금 밝은 색이다. 종이 색에서는 차콜 #39383e다(사용자 결정 2026-12-22) */
-  --glass-bg: color-mix(in srgb, color-mix(in srgb, #ffffff 10%, var(--bg)) 88%, transparent);
+  /* 떠 있는 층은 그 절기의 바탕보다 조금 밝은 색이다. 종이 색에서는 차콜 #39383e다(사용자 결정 2026-12-22). 불투명도는 66%다(2026-12-25 「D」) */
+  --glass-bg: color-mix(in srgb, color-mix(in srgb, #ffffff 10%, var(--bg)) 66%, transparent);
   /* 큰 화면에서 떠 있는 패널(절기의 바탕에 흰색 10%)에서도 4.5:1이다(#1072, 전에는 #ee8888로 4.19:1). */
   --danger-text: #f19595;
   --rubric: #dc8c77;
@@ -293,6 +310,16 @@
   --glass-sheen: linear-gradient(to bottom, color-mix(in srgb, #fff 7%, transparent) 0%, transparent 55%);
   --glass-inset: inset 0 1px 0.5px color-mix(in srgb, #fff 12%, transparent),
                  inset 0 -1px 1px color-mix(in srgb, #000 22%, transparent);
+  --glass-rim: inset 0 1px 0 color-mix(in srgb, #fff 22%, transparent),
+               inset 0 -1px 0.5px color-mix(in srgb, #000 30%, transparent),
+               inset 0 -6px 8px -8px color-mix(in srgb, #000 40%, transparent);
+  --glass-border: color-mix(in srgb, #fff 7%, transparent);
+  --glass-border-top: color-mix(in srgb, #fff 16%, transparent);
+  --glass-border-bottom: color-mix(in srgb, #000 35%, transparent);
+  --glass-drop: inset 0 1px 0.5px color-mix(in srgb, #fff 24%, transparent),
+                inset 0 4px 6px -4px color-mix(in srgb, #fff 14%, transparent),
+                inset 0 -2px 3px color-mix(in srgb, #000 32%, transparent),
+                0 1px 1.5px color-mix(in srgb, #000 25%, transparent);
 
   /* Lighter than --bg-card so the OFF track never disappears into the panel. */
   --switch-off-track: #57555f;
@@ -7734,10 +7761,12 @@ body.cites-shown .note-anchor--variant:focus-visible {
   border-radius: var(--radius-pill);
   /* 유리 효과, 테두리, 그림자는 오디오 바와 같다(ADR-030). */
   background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
-  box-shadow: var(--shadow-2), var(--glass-inset);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--glass-border);
+  border-top-color: var(--glass-border-top);
+  border-bottom-color: var(--glass-border-bottom);
+  box-shadow: var(--shadow-2), var(--glass-rim);
   font-family: var(--font-ui);
 }
 
@@ -7825,7 +7854,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   aspect-ratio: 1 / 1;
   border-radius: var(--radius-pill);
   background: var(--selected-tint);
-  box-shadow: var(--glass-inset);
+  box-shadow: var(--glass-drop);
   opacity: 0;
   transform: translate(0, -50%);
   /* 옮겨 가는 움직임과 검색을 오갈 때 사라지고 나타나는 움직임은 tabbar.js가 Web Animations로 그린다(키프레임이 출발점과 도착점에 따라
@@ -7861,11 +7890,13 @@ body.cites-shown .note-anchor--variant:focus-visible {
   border-radius: var(--radius-pill);
   /* 탭 바와 같은 글래스를 요소에 직접 입힌다(ADR-030 §2). */
   background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
   color: var(--text-secondary);   /* 고르지 않은 탭과 같다(ADR-088 §6) */
-  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
-  box-shadow: var(--shadow-2), var(--glass-inset);
+  border: 1px solid var(--glass-border);
+  border-top-color: var(--glass-border-top);
+  border-bottom-color: var(--glass-border-bottom);
+  box-shadow: var(--shadow-2), var(--glass-rim);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   /* 탭의 눌림과 같다: 누를 때 --duration-fast, 풀릴 때 --duration-base. 검색을 고를 때의 출렁임은 tabbar.js가 이 전환과 겹치지 않는
@@ -7956,8 +7987,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
     /* 좌단 --space-2 = (--dock-control − --touch-target)/2라 재생 버튼 중심이 왼쪽 반원 캡 중심과 같다. */
     padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
     border-radius: var(--radius-pill);
-    border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
-    box-shadow: var(--shadow-2), var(--glass-inset);
+    border: 1px solid var(--glass-border);
+    border-top-color: var(--glass-border-top);
+    border-bottom-color: var(--glass-border-bottom);
+    box-shadow: var(--shadow-2), var(--glass-rim);
     transition: left var(--duration-base) var(--ease-standard),
                 right var(--duration-base) var(--ease-standard),
                 bottom var(--duration-base) var(--ease-standard),
@@ -8058,8 +8091,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   /* 휴대폰의 떠 있는 바는 탭 바와 같은 유리다(위의 `body #audio-bar`, ADR-088 §6). 큰 화면에는 바가 없고 플레이어(#audio-sheet)가
      그 일을 한다(ADR-100 §2). 큰 화면에서 이 띠가 보이는 것은 mp3를 불러오지 못한 안내뿐이다(아래 「큰 화면의 안내」). */
   background: color-mix(in srgb, var(--bg) 50%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
   border-top: none;
   max-width: var(--max-width);
   margin: 0 auto;
@@ -9523,10 +9556,12 @@ body.verse-select-active .cite-chip {
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-pill);
   background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
-  box-shadow: var(--shadow-1), var(--glass-inset);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--glass-border);
+  border-top-color: var(--glass-border-top);
+  border-bottom-color: var(--glass-border-bottom);
+  box-shadow: var(--shadow-1), var(--glass-rim);
   font-size: var(--font-sm);
   color: var(--text-secondary);
   pointer-events: none;
@@ -9547,10 +9582,12 @@ body.verse-select-active .cite-chip {
   margin-right: var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
-  box-shadow: var(--shadow-2), var(--glass-inset);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--glass-border);
+  border-top-color: var(--glass-border-top);
+  border-bottom-color: var(--glass-border-bottom);
+  box-shadow: var(--shadow-2), var(--glass-rim);
 }
 
 /* pill 안의 액션 버튼(.tab-item 미러). 색은 중립 --text다(ADR-028). */
@@ -9588,10 +9625,12 @@ body.verse-select-active .cite-chip {
   padding: 0;
   border-radius: var(--radius-pill);
   background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
-  box-shadow: var(--shadow-2), var(--glass-inset);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--glass-border);
+  border-top-color: var(--glass-border-top);
+  border-bottom-color: var(--glass-border-bottom);
+  box-shadow: var(--shadow-2), var(--glass-rim);
   color: var(--text-secondary);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -9621,10 +9660,12 @@ body.verse-select-active .cite-chip {
   padding: 0 var(--space-1);
   border-radius: var(--radius-pill);
   background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
-  box-shadow: var(--shadow-2), var(--glass-inset);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--glass-border);
+  border-top-color: var(--glass-border-top);
+  border-bottom-color: var(--glass-border-bottom);
+  box-shadow: var(--shadow-2), var(--glass-rim);
   transition: top var(--duration-fast) var(--ease-standard);
 }
 #verse-select-bar:not([hidden]) { display: flex; }
@@ -9671,7 +9712,8 @@ body.verse-select-active .cite-chip {
 }
 #verse-select-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-/* 투명도 감소 / backdrop-filter 미지원 → 떠 있는 층(--glass-bg를 쓰는 곳 모두)을 불투명하게 그린다. 광택도 없앤다. --glass-inset은 유지한다.
+/* 투명도 감소 / backdrop-filter 미지원 → 떠 있는 층(--glass-bg를 쓰는 곳 모두)을 불투명하게 그린다. 광택도 없앤다. 가장자리 빛(--glass-rim, 테두리)과
+   고른 탭의 볼록한 원(--glass-drop)은 투명도와 상관없어 유지한다.
    특이도가 같은 규칙을 이기도록 그 규칙들(탭 바, 오디오 바, 선택 바)의 뒤에 둔다. 두 테마 모두 투명할 때와 같이 그 절기의 바탕보다 조금 밝은 색이다(ADR-088 §4, §6, 이슈 #1201). */
 @media (prefers-reduced-transparency: reduce) {
   :root { --glass-sheen: none; --glass-bg: color-mix(in srgb, #ffffff 50%, var(--bg)); }
