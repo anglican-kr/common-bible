@@ -457,7 +457,7 @@ def _wheel_weeks(page, n):
 def test_month_table_scrolls_on_and_the_bar_and_address_follow_the_most_visible_month(desktop_context):
     """2026년 12월 — 표를 휠로 내리면 주의 경계에 맞춰 멈춘다. 제목의 달은 화면에 가장 많이 보이는 달이라, 한 주 내려도 12월이고 네 주 내리면
     1월이다. 제목이 바뀌면 그 달이 아닌 날을 흐리게 그리고, 스크롤이 멈추면 방문 기록을 늘리지 않고 주소를 그 달로 바꾼다. 아래 끝이 가까워지면 주를
-    더하고, 멈춘 뒤 그린 주가 26주를 넘으면 먼 주를 내린다(ADR-093 §1)."""
+    더하고, 멈춘 뒤 그린 주가 26주를 넘으면 먼 주를 내린다. 화면에서 주를 더하는 거리(2000px) 안의 주는 내리지 않는다(ADR-093 §1, #1249)."""
     page = desktop_context.new_page()
     _open(page, "calendar/2026-12")
     length = page.evaluate("history.length")
@@ -480,17 +480,38 @@ def test_month_table_scrolls_on_and_the_bar_and_address_follow_the_most_visible_
     _wait_month(page, "2026년 12월")
     page.wait_for_url(f"{BASE}/calendar/2026-12")
     assert "cal-cell--out" not in _cell(page, "2026-12-31").get_attribute("class")
-    # 내려 갈수록 아래에 주를 더하고, 그린 주는 26주를 넘지 않는다
+    # 내려 갈수록 아래에 주를 더하고, 멈춘 뒤 위쪽의 먼 주를 내린다. 화면 위로 2000px 안의 주는 남는다
     page.mouse.move(640, 450)
     for _ in range(12):
         page.mouse.wheel(0, 600)
         page.wait_for_timeout(150)
-    # 멈춘 뒤에 내린다
-    page.wait_for_function("() => document.querySelectorAll('li.cal-week-row').length <= 26", timeout=5000)
+    page.wait_for_function("""() => { const rows = document.querySelectorAll('li.cal-week-row');
+        return rows[0].getBoundingClientRect().bottom >= -2002 && rows[0].getBoundingClientRect().top < -2000; }""", timeout=5000)
     state = page.evaluate("""() => { const rows = [...document.querySelectorAll('li.cal-week-row')];
         return { n: rows.length, first: rows[0].dataset.date, last: rows[rows.length - 1].dataset.date }; }""")
     assert state["last"] > last and state["first"] > "2026-11-01", (last, state)
     assert abs(_top_week(page)["gap"]) <= 2
+
+
+@pytest.mark.parametrize("scale", [1, 1.25])
+def test_month_table_left_alone_stays_still(browser, scale):
+    """월간 표를 연 채 두면 표가 움직이지 않는다(#1249). 멈춘 뒤 먼 주를 내리면서 줄을 더하는 거리(위아래 2000px) 안의 주까지 내리면, 그 끝이
+    가까워져 주를 다시 더하고, 더한 만큼 바뀐 스크롤 값이 멈춤 판단을 다시 시작해 또 내렸다. 약 1초마다 위쪽의 주를 내리고 더하기를 되풀이하며 표가
+    소수 픽셀씩 흔들렸다. 2027년 3월을 1920×950에서 열면 위쪽 주가 아래쪽 주보다 많아 위에서 내렸다."""
+    ctx = browser.new_context(viewport={"width": 1920, "height": 950}, device_scale_factor=scale)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    try:
+        page = ctx.new_page()
+        _open(page, "calendar/2027-03")
+        page.wait_for_timeout(2500)   # 처음 그린 뒤 주를 더하고 멈춘 뒤 내리기까지
+        page.evaluate("""() => { window.__weekChanges = 0; window.__scrolls = new Set([scrollY]);
+            new MutationObserver((ms) => { window.__weekChanges += ms.length; }).observe(document.querySelector('.cal-week-rows'), { childList: true });
+            addEventListener('scroll', () => window.__scrolls.add(scrollY), { passive: true }); }""")
+        page.wait_for_timeout(3000)
+        changes, scrolls = page.evaluate("[window.__weekChanges, [...window.__scrolls]]")
+        assert changes == 0 and len(scrolls) == 1, (changes, scrolls)
+    finally:
+        ctx.close()
 
 
 def test_reading_belongs_to_the_calendar_tab(mobile_context):
