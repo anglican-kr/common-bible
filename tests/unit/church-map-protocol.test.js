@@ -114,7 +114,7 @@ test("지도 문서의 CSP: 기본은 모두 막고, 네이버의 호스트와 s
 test("지도 문서에는 인라인 스크립트와 인라인 스타일이 없고, 스크립트는 같은 출처의 일반 스크립트다", () => {
   // The map document's comments name no tag, so the whole file is scanned (case-insensitively, as the browser reads tags).
   const scan = MAP_HTML;
-  const tags = [...scan.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
+  const tags = [...scan.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)];
   assert.equal(tags.length, (scan.match(/<script\b/gi) ?? []).length, "every <script> is a complete tag");
   assert.deepEqual(tags.map((m) => m[1].match(/src="([^"]+)"/)?.[1]), ["/js/map/church-map-protocol.js", "/js/map/map-frame.js"]);
   for (const m of tags) {
