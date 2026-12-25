@@ -1,7 +1,7 @@
 // ── Unit tests for js/app/art-export.js ─────────────────────────────────
 // Run with: node --test tests/unit/art-export.test.js
 //
-// Runs the EXPORT_CALC block in node:vm (same approach as reading-rounds.test.js). 이슈 #1228, 설계 reading-grid §20.
+// Runs the EXPORT_CALC block in node:vm (same approach as reading-rounds.test.js). 이슈 #1228, 설계 reading-grid §21.
 // Times are built from the local calendar (new Date(y, m, d, h)) so the date labels hold in any time zone.
 
 import test from "node:test";
@@ -44,7 +44,7 @@ const BOOKS = [
 ];
 const ALL_CHAPTERS = (t, d = 600) => [[t, "gen", 1, d, 0, "0-30", 31], [t + 10, "gen", 2, d, 1], [t + 20, "jhn", 1, d]];
 
-// ── roundSpan(설계 §20 「세는 규칙」) ──
+// ── roundSpan(설계 §21 「세는 규칙」) ──
 
 test("roundSpan: 2회차는 앞 회차를 마친 때보다 늦고 이 회차를 마친 때 이하의 건만 센다", () => {
   const prevDone = at(2026, 3, 1, 8), done = at(2026, 12, 24, 21);

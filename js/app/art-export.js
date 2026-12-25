@@ -1,7 +1,7 @@
 // @ts-check
 "use strict";
 
-// 완독한 그림을 저장하고 공유한다(이슈 #1228, ADR-102 §11, 설계 docs/design/reading-grid.md §20). 저장하는 그림은 화면의 격자 그림(157×226칸)을
+// 완독한 그림을 저장하고 공유한다(이슈 #1228, ADR-102 §11, 설계 docs/design/reading-grid.md §21). 저장하는 그림은 화면의 격자 그림(157×226칸)을
 // 칸 하나를 정수배로 키운 PNG이고, 아래 글 띠에 그림의 제목, 작가와 연도, 「N번째 완독」, 독서 기간, 읽은 시간을 적는다(사용자 결정
 // 2026-12-25). 이름, 프로필 사진, 앱 이름은 넣지 않는다. 그림은 서버 없이 기기의 `canvas`로 만든다. 공유는 파일을 넘길 수 있으면 공유 창
 // (`navigator.share`), 아니면 내려받기다.
@@ -13,12 +13,12 @@
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 /**
- * 한 회차의 독서 기간과 읽은 시간(설계 §20 「세는 규칙」). `start`는 그 회차의 읽기 가운데 가장 이른 건의 시각, `seconds`는 그 회차의
+ * 한 회차의 독서 기간과 읽은 시간(설계 §21 「세는 규칙」). `start`는 그 회차의 읽기 가운데 가장 이른 건의 시각, `seconds`는 그 회차의
  * 읽기에 든 초의 합이고, 알 수 없으면 null이다. `done`은 그 회차를 마친 시각(UTC 초)이다.
  * @typedef {{ round: number, done: number, start: number | null, seconds: number | null }} RoundSpan
  */
 /**
- * 그림 아래 글 띠의 글(설계 §20 「글」). 빈 글자는 그 줄을 두지 않는다.
+ * 그림 아래 글 띠의 글(설계 §21 「글」). 빈 글자는 그 줄을 두지 않는다.
  * @typedef {{ title: string, by: string, round: string, period: string, time: string }} ExportTexts
  */
 /**
@@ -29,7 +29,7 @@
 
 // ── BEGIN EXPORT_CALC ──
 
-// 읽은 기록 한 건의 시간(초)으로 세는 위(Claude 판단, 설계 §20). 장 화면의 시간은 화면이 보이는 동안 흐르므로, 큰 화면에서 장을 열어 둔
+// 읽은 기록 한 건의 시간(초)으로 세는 위(Claude 판단, 설계 §21). 장 화면의 시간은 화면이 보이는 동안 흐르므로, 큰 화면에서 장을 열어 둔
 // 채 자리를 비우면 몇 시간이 한 건에 들어간다. 가장 긴 장(시편 119편)을 천천히 읽어도 한 시간 안이다.
 const LOG_ENTRY_MAX_SEC = 3600;
 // 칸 하나를 키우는 배수(PM의 기본값 2026-12-25): 157×226칸이 1256×1808px. 보간 없이 칸이 또렷하다.
@@ -39,7 +39,7 @@ const EXPORT_SCALE = 8;
 function isSpanTime(x) { return typeof x === "number" && Number.isSafeInteger(x) && x >= 0; }
 
 /**
- * 한 회차의 독서 기간과 읽은 시간을 읽은 기록(`reading.log`와 사용자 자료 DB의 건)에서 센다(설계 §20 「세는 규칙」).
+ * 한 회차의 독서 기간과 읽은 시간을 읽은 기록(`reading.log`와 사용자 자료 DB의 건)에서 센다(설계 §21 「세는 규칙」).
  * - 그 회차의 읽기는 앞 회차를 마친 시각(`prevDone`)보다 늦고 이 회차를 마친 시각(`done`) 이하에 센 건이다. 건이 어느 회차의 칸을
  *   칠했는지는 묻지 않는다. 그래서 모든 건이 한 회차에만 들어가고, 앞 회차 동안 더 읽어 둔 장은 앞 회차의 시간이다.
  * - 2회차부터 앞 회차를 마친 시각이 없으면(이 기능 전에 마친 회차, 옛 버전 기기가 마치고 아직 적지 않은 회차) 시작을 알 수 없다.
@@ -184,7 +184,7 @@ function exportFileName(round) {
 
 // ── END EXPORT_CALC ──
 
-// ── 그리기(설계 §20 「그림」) ──
+// ── 그리기(설계 §21 「그림」) ──
 
 // 바탕과 글의 색은 테마와 상관없이 하나다(PM의 기본값 2026-12-25). 밝은 종이색.
 const EXPORT_COLORS = Object.freeze({ paper: "#f6f2e9", text: "#26231f", muted: "#6a645a", rule: "#d8d0c2" });
