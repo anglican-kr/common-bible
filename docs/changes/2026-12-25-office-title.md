@@ -38,3 +38,10 @@ ADR-057 §3(그 전에는 「머리에는 그날의 이름과 전례색, 성무�
 - `docs/decisions/057-daily-office-readings-screen.md` §3, 요약, 「검토한 대안」 둘
 - `docs/decisions/059-daily-office-rite.md` §2(ⓘ 단추의 자리), `068-compline-tab.md` §1, `071-midday-tab.md` §1: 머리의 제목 줄과 아랫줄
 - `docs/topics/liturgical.md`: 성무일과 탭의 머리, 밤기도의 머리
+
+## 리뷰 반영
+
+- PR 전 리뷰(1회): Critical과 Important는 없었다. Minor 셋을 반영했다. ADR-059 §2(ⓘ 단추의 자리), ADR-068 §1, ADR-071 §1이 머리의 제목 줄을 예전 기준으로 적고 있어 고쳤고, 원장에서 기도 시간 알림과 화면 읽기 프로그램의 알림을 구별해 적었다.
+- `/code-review high --fix --include-pre-existing` 1회차: important는 없었다.
+  - 주제 문서 `liturgical.md`가 ⓘ 단추의 함수를 없는 이름(`buildOfficeInfo`)으로 적고 있었다(이전부터). `buildTabInfo`로 고쳤다.
+  - 성탄대축일의 기도 탭은 그날의 이름으로 감사성찬례 낮 미사의 이름 「성탄 낮」을 적는다(이전부터, `buildOfficeTabModel`이 기본 독서 모델의 이름을 쓴다). 이번 PR로 그 이름이 제목에서 아랫줄로 옮겨 갔을 뿐이다. 기도 탭에서 「성탄대축일」로 적을지는 동작이 바뀌는 일이라 고치지 않고 PM에게 넘긴다.
