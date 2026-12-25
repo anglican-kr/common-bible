@@ -358,6 +358,13 @@ function initDriveSync() {
 
 // Called by settings popover "연결" button.
 function signIn() {
+  // dev 주소의 시험 기록을 심은 동안에는 연결하지 않는다(ADR-110 §3, js/app/dev-seed.js `DEV_SEED_KEY`). 연결하면 심은 기록이 드라이브로
+  // 올라가 다른 기기의 실제 기록을 바꾼다. 표시는 dev 주소에서만 생긴다.
+  if (localStorage.getItem("bible-dev-seed") !== null) {
+    window._showSyncSnackbar?.("시험 기록을 먼저 되돌려 주세요. 설정의 ‘디버그 모드’에 있습니다.");
+    window.syncDebugLog?.log({ kind: "ACTION", event: "SIGN_IN_HELD_DEV_SEED" });
+    return;
+  }
   const T = window.syncTransport;
   clearDeletePending();   // reconnecting puts the file back in use — the note no longer applies
   localStorage.setItem("bible-drive-sync", "1");

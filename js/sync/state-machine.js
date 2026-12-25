@@ -799,6 +799,19 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     return true;
   }
 
+  // dev 주소의 시험 기록을 심은 동안의 표시(ADR-110 §3, js/app/dev-seed.js `DEV_SEED_KEY`, 이름을 함께 고친다). 연결은 drive-sync.js
+  // `signIn`이 막고, 이것은 연결한 다른 탭과 같은 때 심은 경우까지 막는다. 막은 것은 그 페이지에서 한 번만 적는다.
+  let _devSeedLogged = false;
+  function _devSeedHeld() {
+    let held = false;
+    try { held = localStorage.getItem("bible-dev-seed") !== null; } catch { /* none */ }
+    if (held && !_devSeedLogged) {
+      _devSeedLogged = true;
+      L.log({ kind: "ACTION", event: "SYNC_HELD_DEV_SEED" });
+    }
+    return held;
+  }
+
   // The one place a cycle starts — a cycle still running (it left SYNCING and came back) settles this
   // SYNCING itself (see _leftSyncing), and _cycleDone keeps pointing at it.
   /** @param {boolean} [pull] receive only: download and merge, upload nothing (ADR-079 §1) */
@@ -976,7 +989,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
 
       case S.IDLE:
         // While held (see _session.held) no cycle starts: a silent refresh's or a timer's request is dropped too.
-        if (event.type === "SYNC_REQUEST" && !_session.held) {
+        // While dev test data is planted (ADR-110 §3) none starts either, so it never reaches Drive.
+        if (event.type === "SYNC_REQUEST" && !_session.held && !_devSeedHeld()) {
           // A receive-only request (requestSync `pull`) uploads nothing. A re-run still owed to an edit makes it a
           // full cycle, so the edit is not left waiting for the next moment that uploads.
           const pull = event.pull === true && !_resyncRequested;

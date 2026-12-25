@@ -3820,6 +3820,33 @@ html.drop-push .drop-backing {
   grid-column: 1 / -1;
   line-height: var(--leading-normal);
 }
+/* 시험 기록(dev 주소만, ADR-110): 단추 둘과, 심은 동안의 알림과 결과가 아래 줄에 */
+.dev-seed-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+}
+.dev-seed-row > :last-child { margin-left: 0; }
+.dev-seed-row .settings-action-btn { justify-self: end; }
+.dev-seed-caption {
+  grid-column: 1 / -1;
+  line-height: var(--leading-normal);
+}
+/* 심은 동안 통계 화면의 맨 위에 「시험 기록」(dev 주소만, html[data-dev-seed]는 app.js와 설정이 둔다) */
+html[data-dev-seed] .stats-view::before {
+  content: "시험 기록";
+  display: block;
+  margin: 0 0 var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--accent);
+  color: var(--bg);
+  font-size: var(--font-sm);
+  font-weight: 600;
+  text-align: center;
+}
 /* 「키보드 단축키」의 ⓘ 목록(#1122): 스위치로 끄는 키와 늘 동작하는 키의 두 목록. 키는 검색 창의 키 표시와 같은 모양이다 */
 .key-list-head {
   margin: var(--space-3) 0 var(--space-1);
