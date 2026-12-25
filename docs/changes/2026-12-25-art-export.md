@@ -1,4 +1,5 @@
 ---
+pr: 1232
 date: 2026-12-25
 branch: feat/1228-art-export
 title: "feat: 완독한 그림을 저장하고 공유하기 (anglican-kr/common-bible#1228)"
