@@ -36,4 +36,6 @@ title: "feat: 독서 통계 「성서 읽기」 묶음에 문장 (anglican-kr/co
 
 ## 리뷰 반영
 
-PR 뒤 리뷰(`/code-review high --fix --include-pre-existing`) 1회차, important 0. 고친 것 없음. 화면 글과 요소 하나의 변경이라 그 회차로 마쳤다.
+PR 뒤 리뷰(`/code-review high --fix --include-pre-existing`) 1회차, important 0. 고친 것 없음.
+
+문구를 「성서 읽기는 …」으로 바꾸고 `text-wrap: pretty`를 더한 뒤 2회차, important 0. 고친 것 없음. 화면 글과 요소 하나의 변경이라 그 회차로 마쳤다.
