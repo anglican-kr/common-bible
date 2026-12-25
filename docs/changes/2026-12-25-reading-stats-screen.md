@@ -29,7 +29,7 @@ title: "feat: 독서 통계 화면과 회차마다의 그림 (anglican-kr/common
 
 - `npm run typecheck` 통과.
 - `node --test tests/unit/*.test.js` 전부 통과. 더한 시험: `stats.test.js`(새 파일, 숫자와 글), `reading-rounds.test.js`(그림 파일의 형식 검사, 완독 직후, 고르기 표시, `choosePicture`의 경우마다), `state-machine.test.js`(`syncOnce`의 성공, 도는 사이클의 다음 번, 실패, 병합 저장 실패, 꺼짐과 동의 필요, 켜지는 중, 한도, 연결 해제, 첫 사이클 전의 `dropStalePick`, 병합 뒤 `readingStats.refresh`), `store-v2.test.js`(표시와 `withdrawPick`, `dropStalePick`), `reading-grid.test.js`(`allCells`, `gridDrawSize`), `profile-menu.test.js`(`menuRows`).
-- e2e(`pyenv exec python -m pytest`, 작업 폴더 서버 8093): 새 파일 `test_reading_stats.py` 13개 통과(메뉴로 들어가고 돌아오기 휴대폰과 큰 화면, 주소로 바로 연 경우, 처음 연 사람의 `first`(통독 횟수 2인 기록), 읽은 칸은 그림의 색이고 읽지 않은 칸은 가림 색(`canvas`의 픽셀), 사용자 자료 DB의 저장, 다시 열기와 오프라인의 저장한 그림, 목록과 그림 받기 실패와 「다시 시도」, 오프라인에서 처음 연 상태, 완독 직후, 다음 회차의 다른 그림, 다크의 가림 색, 같은 기기의 두 탭). `test_profile_menu.py` 31개(연결하지 않은 사람의 메뉴의 줄을 고침. 사진 메뉴 시험 하나가 파일 전체를 돌릴 때 한 번 실패했고 혼자 두 번 돌려 통과), `test_settings_popover.py` 23개 통과.
+- e2e(`pyenv exec python -m pytest`, 작업 폴더 서버 8093): 새 파일 `test_reading_stats.py` 14개 통과(끝까지 스크롤하면 마지막 카드가 탭 바 위로 다 올라옴(390px와 320px의 가장 큰 글자, 완독 직후), 메뉴로 들어가고 돌아오기 휴대폰과 큰 화면, 주소로 바로 연 경우, 처음 연 사람의 `first`(통독 횟수 2인 기록), 읽은 칸은 그림의 색이고 읽지 않은 칸은 가림 색(`canvas`의 픽셀), 사용자 자료 DB의 저장, 다시 열기와 오프라인의 저장한 그림, 목록과 그림 받기 실패와 「다시 시도」, 오프라인에서 처음 연 상태, 완독 직후, 다음 회차의 다른 그림, 다크의 가림 색, 같은 기기의 두 탭). `test_profile_menu.py` 31개(연결하지 않은 사람의 메뉴의 줄을 고침. 사진 메뉴 시험 하나가 파일 전체를 돌릴 때 한 번 실패했고 혼자 두 번 돌려 통과), `test_settings_popover.py` 23개 통과.
 - 화면 그림: `/home/joshua/projects/common-bible-newdesign/stats-screen.png`(합성 그림, 상태와 크기마다), `stats-screen-prodigal.png`(로컬 데이터의 「돌아온 탕자」). 저장소에 넣지 않았다.
 
 ## 갱신한 문서

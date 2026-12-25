@@ -417,3 +417,35 @@ def test_two_tabs_of_one_device_show_one_picture_and_follow_each_other(browser):
         assert _close(_pixel(a, gen50), _picture_color(FIRST, gen50))
     finally:
         ctx.close()
+
+
+LAST_CARD_CLEARS_THE_TAB_BAR = """async () => {
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const card = [...document.querySelectorAll('.stats-view .stats-card')].filter((e) => !e.hidden).at(-1).getBoundingClientRect();
+    const bar = document.getElementById('tab-dock').getBoundingClientRect();
+    return { cardBottom: card.bottom, barTop: bar.top }; }"""
+
+
+def test_scrolled_to_the_end_the_last_card_clears_the_tab_bar(browser):
+    """끝까지 스크롤하면 마지막 카드(숫자)가 떠 있는 탭 바 위로 다 올라온다. 완독 직후(그림 아래 제목까지 있는 가장 긴 화면)와 320px의
+    가장 큰 글자에서 본다. 안전 영역은 다른 화면과 같은 `#app`의 아래 여백이 맡는다."""
+    done = int(time.time()) - 3600
+    reading = {"counts": _all_read(), "cheered": 1, "rounds": {"1": {"p": FIRST, "t": 100, "done": done}}}
+    for size, font in (({"width": 390, "height": 844}, None), ({"width": 320, "height": 568}, 24)):
+        ctx = browser.new_context(viewport=size, user_agent=IPHONE_UA, has_touch=True, is_mobile=True)
+        doc = {"reading": reading}
+        init = f"localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))});"
+        if font:
+            init += f"localStorage.setItem('bible-font-size', '{font}');"
+        ctx.add_init_script(CLEAR_APP_STORAGE + init)
+        _route_art(ctx, {})
+        try:
+            page = ctx.new_page()
+            _open_home(page)
+            _enter_stats(page)
+            _wait_status(page, "첫 번째 완독 그림입니다. 다음 회차를 읽기 시작하면 새 그림이 나옵니다.")
+            got = page.evaluate(LAST_CARD_CLEARS_THE_TAB_BAR)
+            assert got["cardBottom"] <= got["barTop"], (size, font, got)
+        finally:
+            ctx.close()
