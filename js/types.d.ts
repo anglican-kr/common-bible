@@ -1221,6 +1221,7 @@ export type Route =
   | { view: "settings" }
   | { view: "profile" }
   | { view: "stats" }
+  | { view: "churches"; churchId: string | null }
   | CalendarRoute
   | LectionaryRoute
   | { view: "division"; division: string }
@@ -1678,7 +1679,7 @@ export interface AppBuild {
 }
 
 /** `ICON_PATHS`의 이름(Phosphor 아이콘, ADR-108). */
-export type IconName = "house" | "houseFill" | "bookOpen" | "bookOpenFill" | "calendarBlank" | "calendarBlankFill" | "notepad" | "notepadFill" | "magnifyingGlass" | "magnifyingGlassFill" | "magnifyingGlassPlus" | "magnifyingGlassMinus" | "cornersIn" | "caretLeft" | "caretRight" | "caretUp" | "gridNine" | "listBullets" | "skipBack" | "skipForward" | "moon" | "headphones" | "funnel" | "book" | "clockCounterClockwise" | "bookmarks" | "bookmarkSimple" | "bookmarkSimpleFill" | "folder" | "folderOpen" | "folderPlus" | "bookOpenText" | "list" | "dotsThree" | "dotsSixVerticalBold" | "check" | "checkBold" | "checkCircle" | "listChecks" | "uploadSimple" | "downloadSimple" | "export" | "trash" | "x" | "copy" | "notePencil" | "user" | "chartBar" | "gear" | "pencilSimple" | "camera" | "image" | "info" | "arrowClockwise";
+export type IconName = "house" | "houseFill" | "bookOpen" | "bookOpenFill" | "calendarBlank" | "calendarBlankFill" | "notepad" | "notepadFill" | "magnifyingGlass" | "magnifyingGlassFill" | "magnifyingGlassPlus" | "magnifyingGlassMinus" | "cornersIn" | "caretLeft" | "caretRight" | "caretUp" | "gridNine" | "listBullets" | "skipBack" | "skipForward" | "moon" | "headphones" | "funnel" | "book" | "clockCounterClockwise" | "bookmarks" | "bookmarkSimple" | "bookmarkSimpleFill" | "folder" | "folderOpen" | "folderPlus" | "bookOpenText" | "list" | "dotsThree" | "dotsSixVerticalBold" | "check" | "checkBold" | "checkCircle" | "listChecks" | "uploadSimple" | "downloadSimple" | "export" | "trash" | "x" | "copy" | "notePencil" | "user" | "chartBar" | "gear" | "pencilSimple" | "camera" | "image" | "info" | "arrowClockwise" | "mapPin" | "crosshair" | "phone" | "globe" | "mapTrifold";
 
 export interface AppHelpers {
   /** 「북.」으로 시작하는 성당(북한에 있던 성당)인가 — 축성일 줄과 소속교회 목록에서 뺀다(ADR-038 §3, ADR-041 §6). */
@@ -2370,6 +2371,8 @@ export interface AppSettings {
   updateFontSizeRow: (row: Element) => void;
   /** 테마 줄에서 저장된 테마의 단추를 눌린 것으로 보인다. 열린 글자 패널이 다른 기기의 테마를 받을 때 부른다. */
   updateThemeRow: (row: Element) => void;
+  /** 기기의 운영체제(토글의 모양, 위치를 허용하는 방법). 아이패드는 터치 지점으로 아이폰과 같이 본다. 가까운 성당 찾기도 쓴다(ADR-111 §2). */
+  detectOS: () => "ios" | "android" | "desktop";
 }
 
 /** A settings <select> entry: [value, visible text], or a labelled group of them (settings-ui.js). */
@@ -2972,3 +2975,41 @@ export interface EucharistRiteDoc {
   special?: EucharistSpecialRite[];
   litanies?: EucharistLitany[];
 }
+
+// ── 가까운 성당 찾기(js/app/churches.js, ADR-111, 설계 docs/design/church-finder.md) ─────────────
+
+/** 위도와 경도(도). */
+export type ChurchPoint = { lat: number; lng: number };
+
+/**
+ * 화면이 쓰는 교회 하나 — 데이터 `lectionary/churches.json`(설계 §8.2)의 줄을 `parseChurches`가 고른 것. 없는 값은 빈 글이다.
+ * `region`은 목록에 적는 시도의 이름(「서울」), 주소가 없거나 정해 둔 열일곱 이름이 아니면 빈 글이다. 좌표는 주소가 있고 두 값이 다 맞을 때만 있다.
+ */
+export type Church = {
+  id: string;
+  name: string;
+  diocese: string;
+  deanery: string;
+  region: string;
+  address: string;
+  tel: string;
+  web: string;
+  lat?: number;
+  lng?: number;
+};
+
+/**
+ * 지도 모듈이 `setChurchMap`으로 알리는 것(설계 §4.5). 찾기 화면은 「지도 보기」를 누르면 `open`에 지도의 자리와 찾기 화면 쪽의 값을 넘긴다.
+ * `churches`는 좌표가 있는 교회, `here`는 동의하고 받은 내 위치(없으면 null), `selected`는 지금 고른 교회의 식별자다. `select`는 지도에서 누른
+ * 교회를 연다(휴대폰은 성당 화면, 큰 화면은 오른쪽 칸). `orderFrom`은 목록을 그 점(지도의 가운데)에서 가까운 차례로 다시 늘어놓고, null이면
+ * 내 위치(없으면 시도별)로 돌아간다.
+ */
+export type ChurchMap = {
+  open: (slot: HTMLElement, api: {
+    churches: ReadonlyArray<{ id: string; name: string; lat: number; lng: number }>;
+    here: () => ChurchPoint | null;
+    selected: () => string | null;
+    select: (id: string) => void;
+    orderFrom: (point: ChurchPoint | null) => void;
+  }) => void;
+};

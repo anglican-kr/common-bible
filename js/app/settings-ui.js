@@ -1,7 +1,7 @@
 // @ts-check
 "use strict";
 
-import { eveningStartOf, eveningCaption } from "./sunset.js";
+import { eveningStartOf, eveningCaption, LOCATION_DENIED_HOW } from "./sunset.js";
 import { toKey, seasonOf, seasonStarts } from "./season.js";
 import {
   makeProfileButton, initProfileMenu, refreshProfile, reopenProfileMenu, makeBackButton, hangUnderProfileButton, dialogOver, outsidePressCloser,
@@ -886,17 +886,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   const SUNSET_INFO = "켜면 이 기기의 위치로 그날 해 지는 시각을 계산해, 그때부터 저녁기도를 먼저 보여줍니다. 성 토요일에는 그때부터 부활밤을 먼저 보여줍니다. 위치는 이 기기에만 저장합니다.";
   const SUNSET_ASKING = "위치를 확인하는 중…";
   // 위치를 받지 못하면 까닭을 알림 창으로 알린다(사용자 결정 2026-12-24, #1105. ADR-074 §3). 거부는 허용하는 곳이 운영체제마다 달라
-  // 고른다: 아이폰은 기기의 설정(위치 서비스, 브라우저의 위치 접근), Android와 PC는 권한 창에서 막으면 브라우저의 사이트 권한이다.
-  // 메뉴 이름은 판마다 달라 확인할 수 있는 이름만 쓴다
+  // 고른다(sunset.js `LOCATION_DENIED_HOW`, 가까운 성당 찾기와 같은 글이다)
   const SUNSET_UNTIL = "그때까지 저녁기도는 오후 5시부터 엽니다.";
   // 「위치 다시 확인」에서 받지 못하면 저장해 둔 앞의 위치를 그대로 쓴다(#1118)
   const SUNSET_KEPT = "앞서 확인한 위치를 그대로 씁니다.";
-  /** @type {Record<"ios" | "android" | "desktop", string>} */
-  const SUNSET_DENIED_HOW = {
-    ios: "기기의 설정에서 위치 서비스가 켜져 있는지, Safari(또는 쓰는 브라우저)와 이 사이트에 위치 접근이 허용되어 있는지 확인한 뒤",
-    android: "기기의 설정에서 위치가 켜져 있는지, 브라우저의 사이트 설정에서 이 사이트의 위치가 허용되어 있는지 확인한 뒤",
-    desktop: "브라우저의 사이트 설정에서 이 사이트의 위치를 허용하고 컴퓨터의 위치 서비스가 켜져 있는지 확인한 뒤",
-  };
   /**
    * The notice for a failed request: the browser's error code tells a refusal from a position that could not be had
    * (GeolocationPositionError: 1 denied, 2 unavailable, 3 timeout); no error means the device has no geolocation or zone.
@@ -910,7 +903,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         message: refresh ? `이 기기에서는 위치를 받을 수 없어 ${SUNSET_KEPT}` : "이 기기에서는 위치를 받을 수 없어 저녁기도를 오후 5시부터 엽니다." };
     }
     const tail = refresh ? SUNSET_KEPT : SUNSET_UNTIL;
-    if (err.code === 1) return { title: "위치가 허용되지 않았습니다", message: `${SUNSET_DENIED_HOW[detectOS()]} ${again} ${tail}` };
+    if (err.code === 1) return { title: "위치가 허용되지 않았습니다", message: `${LOCATION_DENIED_HOW[detectOS()]} ${again} ${tail}` };
     return { title: "위치를 확인하지 못했습니다", message: `잠시 뒤 ${again} ${tail}` };
   };
   const SUNSET_REFRESH = "위치 다시 확인";
@@ -2494,6 +2487,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     makeAppearanceRows,
     updateFontSizeRow,
     updateThemeRow,
+    detectOS,
   };
 })();
 

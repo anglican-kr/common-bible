@@ -198,6 +198,7 @@
     | 선택 바: 공유, 이동, 삭제, 취소 | 직접 그림 | `export`, `folder`(확인 대기: 이동을 뜻하는 아이콘이 없다), `trash`, `x` |
     | 옮기기 창의 최상위 | 직접 그림 | `house` |
     | 절 선택 바: 손잡이, 북마크에 저장, 복사, 숨긴 노트, 취소 | 직접 그림 | `dots-six-vertical`의 Bold, `bookmark-simple`, `copy`, `note-pencil`, `x` |
+    | 가까운 성당 찾기(ADR-111): 홈의 단추와 성당 화면의 주소, 「내 위치 찾기」, 전화, 홈페이지, 「네이버 지도에서 보기」와 「지도 보기」 | 없음(새 자리) | `map-pin`(설계 §9.1), `crosshair`, `phone`, `globe`, `map-trifold`(확인 대기) |
     | 패널과 인용 시트, 플레이어의 손잡이 | 직접 그림 | `dots-six-vertical`의 Bold(확인 대기: Regular는 점이 전보다 옅다) |
     | 프로필 단추와 편집의 사람, 프로필 편집, 설정, 카메라 표시, 사진 고르기, 사진 찍기 | 직접 그림, Feather의 톱니 | `user`, `pencil-simple`, `gear`, `camera`, `image`, `camera` |
     | 프로필 메뉴의 「독서 통계」(2026-12-25, ADR-102 §1, 확인 대기) | 없음(새 줄) | `chart-bar` |

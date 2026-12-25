@@ -96,6 +96,11 @@ test("tabOf: /settings 는 홈 탭(ADR-090 §2 — 설정 탭을 없앴다)", ()
   assert.equal(tabOf("/settings"), "home");
 });
 
+test("tabOf: /churches와 /churches/<식별자>는 홈 탭(ADR-111 §8)", () => {
+  assert.equal(tabOf("/churches"), "home");
+  assert.equal(tabOf("/churches/aaaaaa"), "home");
+});
+
 test("tabOf: 해시 변형도 첫 세그먼트만(/search#x → search)", () => {
   assert.equal(tabOf("/search#x"), "search");
 });

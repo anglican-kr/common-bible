@@ -946,7 +946,6 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
 .title-action-menu::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--text) 24%, transparent);
   border: 2px solid transparent;
-  background-clip: padding-box;
   border-radius: 999px;
 }
 
@@ -1021,6 +1020,256 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
   padding-left: 0;
   padding-right: 0;
 }
+
+/* ── 가까운 성당 찾기(ADR-111 §8, 설계 church-finder §9, DESIGN.md 「가까운 성당 찾기」) ──
+   휴대폰: 한 열. 맨 위에 「내 위치 찾기」 카드, 그 아래에 목록(시도별 묶음, 위치를 받은 뒤에는 가까운 차례), 목록 아래의 작은 글이다. 성당 화면은
+   이름, 교구와 교무구, 거리, 주소와 전화와 홈페이지의 줄, 「전화 걸기」와 「네이버 지도에서 보기」다. 큰 화면: 왼쪽에 목록, 오른쪽에 고른 교회
+   (위에 붙어 따라온다). 카드의 모양은 설정과 독서 통계의 카드와 같다. */
+.church-view {
+  font-family: var(--font-ui);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  padding-bottom: var(--space-6);
+}
+.church-view:focus { outline: none; }
+.church-list-col,
+.church-detail-col { min-width: 0; }
+.church-list-col { display: flex; flex-direction: column; gap: var(--space-4); }
+
+.church-status {
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: var(--font-sm);
+  line-height: var(--leading-normal);
+}
+.church-status p { margin: 0 0 var(--space-3); }
+.church-retry,
+.church-relocate {
+  min-height: var(--touch-target);
+  padding: 0 var(--space-3);
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.church-relocate { flex: 0 0 auto; margin-inline-end: calc(-1 * var(--space-3)); font-size: var(--font-sm); }
+.church-relocate[aria-disabled="true"] { text-decoration: none; color: var(--text-secondary); cursor: default; }
+
+/* 「내 위치 찾기」 카드 */
+.church-locate {
+  padding: var(--space-4);
+  background: var(--bg-card);
+  border-radius: var(--radius-xl);
+}
+.church-locate-intro {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-sm);
+  line-height: var(--leading-snug);
+  color: var(--text-secondary);
+}
+.church-locate-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--space-2) var(--space-4);
+  border: 1.5px solid var(--solid);
+  border-radius: 14px;
+  background: var(--solid);
+  color: var(--on-solid);
+  font: inherit;
+  font-size: var(--font-base);
+  font-weight: 600;
+  cursor: pointer;
+}
+.church-locate-btn[aria-disabled="true"] { opacity: 0.6; cursor: default; }
+.church-locate-icon { width: 1.25rem; height: 1.25rem; flex: 0 0 auto; }
+.church-locate-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.church-locate-title { margin: 0; font-size: var(--font-base); font-weight: 700; line-height: var(--leading-snug); }
+.church-locate-note { margin: var(--space-1) 0 0; font-size: var(--font-sm); color: var(--text-secondary); }
+
+/* 지도의 자리(설계 §9.4). 지도 모듈이 알리기 전에는 그리지 않는다(churches.js `setChurchMap`) */
+.church-map {
+  padding: var(--space-4);
+  background: var(--bg-card);
+  border-radius: var(--radius-xl);
+}
+.church-map-note { margin: 0 0 var(--space-3); font-size: var(--font-sm); line-height: var(--leading-snug); color: var(--text-secondary); }
+.church-map-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 48px;
+  border: 1.5px solid var(--text);
+  border-radius: 14px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.church-map-icon { width: 1.25rem; height: 1.25rem; }
+
+/* 목록 */
+.church-list { display: flex; flex-direction: column; gap: var(--space-4); }
+.church-group-title {
+  margin: 0 0 var(--space-2);
+  padding: 0 var(--space-4);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+  color: var(--text-secondary);
+}
+.church-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--space-4);
+  background: var(--bg-card);
+  border-radius: var(--radius-xl);
+}
+.church-rows > li + li { border-top: 1px solid var(--border); }
+.church-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--settings-row-h);
+  padding: var(--space-3) 0;
+  color: var(--text);
+  text-decoration: none;
+}
+.church-row-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.church-row-name { font-size: var(--font-base); font-weight: 600; line-height: var(--leading-snug); }
+.church-row-addr { font-size: var(--font-sm); line-height: var(--leading-snug); color: var(--text-secondary); }
+.church-row-dist {
+  flex: 0 0 auto;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.church-row.is-current .church-row-name { text-decoration: underline; text-underline-offset: 3px; }
+.church-badge {
+  display: inline-block;
+  padding: 1px var(--space-2);
+  border: 1px solid var(--text-secondary);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-2xs);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  vertical-align: 0.15em;
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .church-row:hover .church-row-name { text-decoration: underline; text-underline-offset: 3px; }
+}
+.church-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+.church-foot { padding: 0 var(--space-4); font-size: var(--font-xs); line-height: var(--leading-normal); color: var(--text-secondary); }
+.church-foot p { margin: 0; }
+
+/* 성당 화면 */
+.church-card {
+  padding: var(--space-5) var(--space-4);
+  background: var(--bg-card);
+  border-radius: var(--radius-xl);
+}
+.church-name { margin: 0; font-size: var(--font-xl); font-weight: 700; line-height: var(--leading-snug); }
+.church-sub {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-sm);
+  line-height: var(--leading-snug);
+  color: var(--text-secondary);
+}
+.church-sub-dist { font-weight: 600; }
+.church-facts { list-style: none; margin: var(--space-4) 0 0; padding: 0; }
+.church-facts > li + li { border-top: 1px solid var(--border); }
+.church-fact {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: var(--space-3) 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-base);
+  line-height: var(--leading-snug);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.church-fact-icon { width: 1.25rem; height: 1.25rem; flex: 0 0 auto; margin-top: 0.1em; color: var(--text-secondary); }
+.church-fact-text { min-width: 0; }
+a.church-fact .church-fact-text { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--text-tertiary); }
+.church-copy-status { display: block; font-size: var(--font-xs); color: var(--text-secondary); }
+.church-copy-status:empty { display: none; }
+.church-fact:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+.church-actions { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-4); }
+.church-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  padding: var(--space-2) var(--space-4);
+  border: 1.5px solid var(--text);
+  border-radius: 14px;
+  color: var(--text);
+  font-size: var(--font-base);
+  font-weight: 600;
+  text-decoration: none;
+}
+.church-action--fill { border-color: var(--solid); background: var(--solid); color: var(--on-solid); }
+.church-action-icon { width: 1.25rem; height: 1.25rem; flex: 0 0 auto; }
+.church-action:focus-visible,
+.church-locate-btn:focus-visible,
+.church-map-btn:focus-visible,
+.church-retry:focus-visible,
+.church-relocate:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.church-action:active,
+.church-locate-btn:active,
+.church-map-btn:active { opacity: 0.88; }
+@media (hover: hover) {
+  .church-action--fill:hover,
+  .church-locate-btn:not([aria-disabled="true"]):hover { opacity: 0.88; }
+  .church-action:not(.church-action--fill):hover,
+  .church-map-btn:hover { background: var(--hover-tint); }
+}
+.church-detail-hint { margin: 0; padding: var(--space-8) var(--space-4); text-align: center; font-size: var(--font-sm); color: var(--text-secondary); }
+
+/* 큰 화면: 왼쪽에 목록, 오른쪽에 고른 교회(설계 §9.5). 오른쪽 칸은 스크롤해도 제목 줄 아래에 남는다 */
+@media (min-width: 700px) and (min-height: 600px) {
+  #app:has(> .church-view--split) { max-width: 58rem; }
+  .church-view--split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-6);
+    align-items: start;
+  }
+  .church-detail-col { position: sticky; top: calc(var(--top-bar-h, 0px) + var(--space-4)); }
+  .church-actions { flex-direction: row; flex-wrap: wrap; }
+  .church-action { flex: 1 1 auto; }
+}
+
+/* 동의 모달(ADR-111 §2): 확인 창(ADR-095)과 같은 모양이다. 모양의 규칙은 위 「확인 창」과 아래의 창 목록에 이 창의 이름을 함께 적었다 */
+#church-consent-title { font-size: var(--font-md); font-weight: 700; line-height: var(--leading-snug); margin: 0 0 var(--space-3); }
+#church-consent-title:focus { outline: none; }
+#church-consent-body { font-size: var(--font-sm); line-height: var(--leading-normal); margin: 0 0 var(--space-3); word-break: keep-all; overflow-wrap: anywhere; }
 
 /* ── 독서 통계(ADR-102 §1, §8, §9, 설계 reading-grid §12, §13, DESIGN.md 「독서 통계의 격자」) ──
    한 열: 묶음 이름 「성서 읽기」, 그림의 카드(그림, 그 아래 한 줄, 완독한 그림의 제목), 숫자의 카드. 설정 화면의 묶음과 같은 모양이다
@@ -3328,7 +3577,8 @@ html.drop-push .drop-backing {
 #drive-disconnect-modal,
 #bm-merge-modal,
 #bm-confirm-modal,
-#bm-import-modal {
+#bm-import-modal,
+#church-consent-modal {
   width: min(18.1rem, calc(100vw - 2 * var(--space-6)));
   box-sizing: border-box;
   padding: var(--space-6);
@@ -3419,7 +3669,8 @@ html.drop-push .drop-backing {
   #drive-disconnect-modal,
   #bm-merge-modal,
   #bm-confirm-modal,
-  #bm-import-modal { width: min(26rem, calc(100vw - 2 * var(--space-6))); }
+  #bm-import-modal,
+  #church-consent-modal { width: min(26rem, calc(100vw - 2 * var(--space-6))); }
   .confirm-actions { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; }
   .confirm-btn { flex: 0 0 auto; width: auto; min-width: 5.5rem; padding-inline: var(--space-5); white-space: nowrap; }
 }
@@ -6350,13 +6601,21 @@ html.home-view #app-header { background: var(--home-top); }
   color: var(--hero-text);
   background: linear-gradient(160deg, var(--hero-1) 0%, var(--hero-2) 52%, var(--hero-3) 100%);
 }
+/* 히어로의 첫 줄: 왼쪽의 날짜, 오른쪽 끝의 「가까운 성당 찾기」(ADR-111 §8, 설계 church-finder §9.1). 줄을 바꾸지 않는다. 둘이 한 줄에 들어가지
+   않으면 home.js `fitChurchButton`이 단추의 글을 숨긴다(--icon-only). 위아래의 음수 여백은 44px의 누르는 영역을 줄의 높이에 넣지 않는다 */
+.home-hero-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: calc(-1 * var(--space-2)) 0;
+}
 .home-date {
-  align-self: flex-start;
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
   min-height: var(--touch-target);
-  margin: calc(-1 * var(--space-2)) 0;
   color: var(--hero-text-secondary);
   font-size: var(--font-sm);
   text-decoration: none;
@@ -6364,6 +6623,45 @@ html.home-view #app-header { background: var(--home-top); }
 @media (hover: hover) {
   .home-date:hover { text-decoration: underline; }
 }
+/* 알약 모양의 단추. 보이는 알약은 2rem이고 누르는 영역은 44px이다(위아래의 투명한 테두리). 그라디언트 위에서 이번 주 상자와 같은 반투명 흰 바탕이다 */
+.home-church-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 2rem;
+  padding: 0 var(--space-3);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.62);
+  color: var(--hero-text);
+  font-size: var(--font-sm);
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  position: relative;
+}
+/* 44px의 누르는 영역(DESIGN.md §8): 알약 위아래로 넓힌다 */
+.home-church-btn::before {
+  content: "";
+  position: absolute;
+  inset: calc((2rem - var(--touch-target)) / 2) 0;
+  min-height: var(--touch-target);
+}
+[data-theme="dark"] .home-church-btn {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.28);
+}
+.home-church-icon { width: 1.15rem; height: 1.15rem; flex: 0 0 auto; }
+.home-hero-head--icon-only .home-church-label { display: none; }
+.home-hero-head--icon-only .home-church-btn { width: 2.25rem; min-height: 2.25rem; padding: 0; justify-content: center; }
+.home-church-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: hover) {
+  .home-church-btn:hover { background: rgba(255, 255, 255, 0.8); }
+  [data-theme="dark"] .home-church-btn:hover { background: rgba(0, 0, 0, 0.4); }
+}
+.home-church-btn:active { opacity: 0.8; }
 .home-day {
   display: flex;
   align-items: center;
@@ -10602,7 +10900,8 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 
 #bm-new-folder-scrim,
 #bm-confirm-scrim,
-#bm-import-scrim {
+#bm-import-scrim,
+#church-consent-scrim {
   display: none;
   position: fixed;
   inset: 0;
@@ -10712,12 +11011,14 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 
 /* ── Destructive confirm modal ── */
 
-#bm-confirm-scrim:not([hidden]) {
+#bm-confirm-scrim:not([hidden]),
+#church-consent-scrim:not([hidden]) {
   display: block;
 }
 
 #bm-confirm-modal,
-#bm-import-modal {
+#bm-import-modal,
+#church-consent-modal {
   font-family: var(--font-ui);
   display: none;
   position: fixed;
@@ -10731,7 +11032,8 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   box-shadow: var(--shadow-4);
 }
 
-#bm-confirm-modal:not([hidden]) {
+#bm-confirm-modal:not([hidden]),
+#church-consent-modal:not([hidden]) {
   display: block;
 }
 
@@ -10875,6 +11177,7 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 #bm-merge-modal,
 #bm-confirm-modal,
 #bm-import-modal,
+#church-consent-modal,
 #update-modal,
 #diag-modal {
   --dialog-gap-top: max(var(--space-4), env(safe-area-inset-top, 0px));
@@ -11960,7 +12263,7 @@ html.side-docked #chapter-ribbon {
   @media (prefers-reduced-motion: no-preference) {
     :is(#profile-menu, #settings-panel, #profile-edit-panel, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
       #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
-      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop) {
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, #church-consent-modal, .profile-crop) {
       transition-property: opacity, scale, display;
       transition-duration: var(--popover-out-duration);
       transition-timing-function: var(--popover-out-ease);
@@ -11968,12 +12271,12 @@ html.side-docked #chapter-ribbon {
     }
     :is(#profile-menu, #settings-panel, #profile-edit-panel, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
       #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
-      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop):not([hidden]) {
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, #church-consent-modal, .profile-crop):not([hidden]) {
       animation: popover-in var(--popover-in-duration) var(--popover-in-ease) backwards;
     }
     :is(#profile-menu, #settings-panel, #profile-edit-panel, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
       #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
-      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop)[hidden] {
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, #church-consent-modal, .profile-crop)[hidden] {
       opacity: 0;
       scale: 0.97;
       pointer-events: none;
@@ -11982,9 +12285,9 @@ html.side-docked #chapter-ribbon {
     }
     /* The dialogs and their scrims keep 0.25s both ways: they hold the next step back while they go. */
     :is(#drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
-      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop) { transition-duration: var(--dialog-out-duration); }
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, #church-consent-modal, .profile-crop) { transition-duration: var(--dialog-out-duration); }
     :is(#drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
-      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop):not([hidden]) {
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, #church-consent-modal, .profile-crop):not([hidden]) {
       animation: popover-in var(--dialog-in-duration) var(--popover-in-ease) backwards;
     }
     /* Menus opened from a button are quicker than the popovers and dialogs. */
@@ -11998,23 +12301,23 @@ html.side-docked #chapter-ribbon {
     .cal-picker { transform-origin: top left; }
     /* The dialogs are centred with translate(-50%, -50%) the same way: their own top left corner is the visible centre. */
     :is(#drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
-      #bm-save-modal, #bm-new-folder-modal, #install-modal, .profile-crop) { transform-origin: 0 0; }
+      #bm-save-modal, #bm-new-folder-modal, #install-modal, #church-consent-modal, .profile-crop) { transform-origin: 0 0; }
     /* The ids in these :is() lists weigh on every member, so these rules outweigh the classes' own (.title-action-menu,
        .cal-picker): meant for their animation, and to keep in mind for a transition, opacity or scale given to them later. */
 
     :is(#drive-disconnect-scrim, #bm-confirm-scrim, #bm-merge-scrim, #bm-import-scrim, #update-scrim, #diag-scrim, #bm-move-scrim,
-      #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, .profile-crop-scrim) {
+      #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, #church-consent-scrim, .profile-crop-scrim) {
       transition-property: opacity, display;
       transition-duration: var(--dialog-out-duration);
       transition-timing-function: var(--popover-out-ease);
       transition-behavior: allow-discrete;
     }
     :is(#drive-disconnect-scrim, #bm-confirm-scrim, #bm-merge-scrim, #bm-import-scrim, #update-scrim, #diag-scrim, #bm-move-scrim,
-      #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, .profile-crop-scrim):not([hidden]) {
+      #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, #church-consent-scrim, .profile-crop-scrim):not([hidden]) {
       animation: scrim-in var(--dialog-in-duration) var(--popover-in-ease) backwards;
     }
     :is(#drive-disconnect-scrim, #bm-confirm-scrim, #bm-merge-scrim, #bm-import-scrim, #update-scrim, #diag-scrim, #bm-move-scrim,
-      #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, .profile-crop-scrim)[hidden] {
+      #bm-save-scrim, #bm-new-folder-scrim, #install-scrim, #church-consent-scrim, .profile-crop-scrim)[hidden] {
       opacity: 0;
       pointer-events: none;
     }
@@ -12669,7 +12972,7 @@ a.title-step:focus-visible { background: var(--bg-card); }
     align-items: end;
   }
   /* 격자 칸은 기본으로 늘어나 날짜 링크가 두 열에 걸친 줄 전체를 덮는다. 플렉스 열에서처럼 글자 폭으로 둔다 */
-  .home-date { grid-area: date; justify-self: start; }
+  .home-hero-head { grid-area: date; }
   .home-day { grid-area: day; }
   .home-prayers { grid-area: prayers; }
   .home-week-rule { display: none; }

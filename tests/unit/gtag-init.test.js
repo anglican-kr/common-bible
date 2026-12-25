@@ -117,6 +117,15 @@ test("pageViewAddress: 뺄 값이 없거나 전례독서가 아닌 주소는 받
   }
 });
 
+test("pageViewAddress: 성당 화면의 주소는 식별자 없이 찾기 화면의 주소다(ADR-111 §9)", () => {
+  const { pageViewAddress } = run();
+  assert.equal(pageViewAddress(`${SITE}/churches/aaaaaa`), `${SITE}/churches`);
+  assert.equal(pageViewAddress(`${SITE}/churches/aaaaaa?x=1#y`), `${SITE}/churches`);
+  assert.equal(pageViewAddress(`${SITE}/churches`), `${SITE}/churches`);
+  // 다른 화면은 그대로다
+  assert.equal(pageViewAddress(`${SITE}/churchesx/1`), `${SITE}/churchesx/1`);
+});
+
 test("gtag-init: 앱을 연 주소에서 고른 값을 뺀 주소를 태그에 먼저 정해 둔다(ADR-041 §8)", () => {
   // 태그가 첫 방문 기록 전에 스스로 보내는 기록(스크롤 등)이 세례명 줄의 주소를 싣지 않게 한다
   const queue = run(`${SITE}/lectionary/2026-11-06?obs=my-saint`).queue();
