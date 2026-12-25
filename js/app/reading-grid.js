@@ -560,6 +560,8 @@ function mountGridCanvas(canvas, hooks = {}) {
   let colors = { line: "#000", label: "#000", halo: "#fff", font: "sans-serif" };
   let frame = 0;
   let anim = 0;
+  // The scale the running button zoom ends at: a press meanwhile steps on from there, so two quick presses zoom ×4.
+  let animEnd = 0;
   let reported = "";
 
   const box = () => ({ cssWidth: size.cssWidth, cssHeight: size.cssHeight });
@@ -575,7 +577,9 @@ function mountGridCanvas(canvas, hooks = {}) {
     const b = box();
     const zoomed = isZoomed(view, b, layout), canIn = canZoomIn(view, b, layout);
     canvas.classList.toggle("is-zoomed", zoomed);
+    // What is drawn, for the e2e (the cell's size and the grid's corner in CSS px)
     canvas.dataset.cell = view.scale.toFixed(2);
+    canvas.dataset.origin = `${view.ox.toFixed(1)},${view.oy.toFixed(1)}`;
     const key = `${zoomed}${canIn}`;
     if (key === reported) return;
     reported = key;
@@ -593,7 +597,10 @@ function mountGridCanvas(canvas, hooks = {}) {
     const dpr = size.pxWidth / size.cssWidth;
     const r = visibleCells(v, b, L);
     report();
-    if (r.x1 <= r.x0 || r.y1 <= r.y0) return;
+    // The labels drawn this frame (book names, verse numbers), for the e2e.
+    let bookLabels = 0, verseLabels = 0;
+    const counted = () => { canvas.dataset.labels = `${bookLabels},${verseLabels}`; };
+    if (r.x1 <= r.x0 || r.y1 <= r.y0) { counted(); return; }
     // Device pixels throughout, each cell edge rounded to one: the lines and the cells meet without a blur.
     const X = (/** @type {number} */ cx) => Math.round((v.ox + cx * s) * dpr);
     const Y = (/** @type {number} */ cy) => Math.round((v.oy + cy * s) * dpr);
@@ -660,6 +667,7 @@ function mountGridCanvas(canvas, hooks = {}) {
             ctx.font = `${fs * dpr}px ${colors.font}`;
           }
           label(text, (X(x) + X(x + 1)) / 2, (Y(y) + Y(y + 1)) / 2, Math.max(2, fs * 0.3) * dpr);
+          verseLabels++;
         }
       }
       hooks.wantChapters?.([...want]);
@@ -687,8 +695,10 @@ function mountGridCanvas(canvas, hooks = {}) {
           ctx.fillStyle = colors.label;
           ctx.fillText(name, x, y);
         } else label(name, x, y, 3 * dpr);
+        bookLabels++;
       });
     }
+    counted();
     // 누른 칸의 테두리(설계 §13). 칸이 작으면 8px의 테두리를 칸의 가운데에 그린다
     if (selected >= 0 && selected < L.total) {
       const cx = selected % L.cols, cy = Math.floor(selected / L.cols);
@@ -710,7 +720,7 @@ function mountGridCanvas(canvas, hooks = {}) {
   const schedule = () => { if (!frame) frame = requestAnimationFrame(paint); };
   /** @param {GridView} next */
   const setView = (next) => { view = next; schedule(); };
-  const stopAnim = () => { if (anim) { cancelAnimationFrame(anim); anim = 0; } };
+  const stopAnim = () => { if (anim) { cancelAnimationFrame(anim); anim = 0; } animEnd = 0; };
 
   /**
    * A button's or key's zoom about the middle of the picture (설계 §13): eased over ZOOM_ANIM_MS, or at once with reduced
@@ -719,9 +729,9 @@ function mountGridCanvas(canvas, hooks = {}) {
    */
   const zoomTo = (scaleOf) => {
     if (!layout || !view) return;
-    stopAnim();
     const L = layout, b = box(), from = view;
-    const end = scaleOf(from, b, L);
+    const end = scaleOf(anim && animEnd ? { ...from, scale: animEnd } : from, b, L);
+    stopAnim();
     const cx = b.cssWidth / 2, cy = b.cssHeight / 2;
     if (reducedMotion() || !(from.scale > 0)) { setView(zoomAt(from, end / from.scale, cx, cy, b, L)); return; }
     const t0 = performance.now();
@@ -730,8 +740,10 @@ function mountGridCanvas(canvas, hooks = {}) {
       const e = 1 - (1 - t) ** 3;
       view = zoomAt(from, (from.scale * (end / from.scale) ** e) / from.scale, cx, cy, b, L);
       anim = t < 1 ? requestAnimationFrame(step) : 0;
+      if (!anim) animEnd = 0;
       paint();
     };
+    animEnd = end;
     anim = requestAnimationFrame(step);
   };
 
