@@ -1,6 +1,7 @@
 ---
 date: 2026-12-25
 branch: feat/christmas-office-collect-1231
+pr: 1233
 title: "feat: 성탄대축일 아침기도의 본기도를 성탄 새벽의 것으로"
 ---
 
