@@ -567,9 +567,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 
 ---
 
-## 81. 검색 강조나 어절 주석이 따옴표 옆 낱말을 감싸면 따옴표를 묶지 못한다 (2026-11-24)
+## 81. 검색 강조나 어절 주석이 따옴표 옆 낱말을 감싸면 따옴표를 묶지 못한다 (2026-11-24) — 해소 (2026-12-25)
 
-- §81 → [topics/design-system.md](topics/design-system.md)
+- §81 → [topics/design-system.md](topics/design-system.md). 해소 기록은 그 절에 있다.
 
 ---
 
