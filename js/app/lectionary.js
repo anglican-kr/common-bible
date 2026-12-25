@@ -1210,12 +1210,12 @@ function lectionaryTabs(path, active, here = null, form = "readings", fixed = []
 }
 
 /**
- * 아침기도나 저녁기도 탭의 모델(ADR-060 §1). 머리는 그날의 이름과 전례색, 성무일과의 해다(ADR-057 §3). 이름과 색은 소속교회와 세례명을 넣지 않은
- * 그날의 기본 독서의 것이다(`day`). 해는 그 기도에 쓴 줄의 해이고, 해가 정해지지 않은 줄(주요축일, 12월 26-28일, 부활주일, 전일과 전야)에는 없다.
+ * 아침기도나 저녁기도 탭의 모델(ADR-060 §1). 머리는 기도의 이름을 제목으로, 그 아래 줄에 그날의 이름과 전례색, 성무일과의 해다(ADR-057 §3).
+ * 이름과 색은 소속교회와 세례명을 넣지 않은 그날의 기본 독서의 것이다(`day`). 해는 그 기도에 쓴 줄의 해이고, 해가 정해지지 않은 줄(주요축일, 12월 26-28일, 부활주일, 전일과 전야)에는 없다.
  * 아침과 저녁이 탭으로 나뉘어, 아침은 해 1의 줄이고 저녁은 성탄 전일인 12월 24일도 탭마다 제 줄의 해를 보인다. 저녁이 전일이나 전야의 줄이면 그
  * 이름을 적는다. 그날의 줄과 다른 독서가 나오는 까닭을 알리려는 것이다. 날짜 이동과 「오늘」은 같은 탭으로 간다.
- * 낮기도와 밤기도(ADR-071 §1, ADR-068 §1)는 독서 표를 쓰지 않아 머리가 그날의 이름과 전례색뿐이고(해와 전야의 이름이 없다), 표를 받지 못했어도
- * 실패가 아니다. 늘 예식문이다.
+ * 낮기도와 밤기도(ADR-071 §1, ADR-068 §1)는 독서 표를 쓰지 않아 머리의 아랫줄이 그날의 이름과 전례색뿐이고(해와 전야의 이름이 없다), 표를
+ * 받지 못했어도 실패가 아니다. 늘 예식문이다.
  * @param {LectionaryModel} day  그날의 기본 독서의 모델(전례일도 독서 세트도 고르지 않은 것)
  * @param {"morning" | "midday" | "evening" | "compline"} tab
  * @param {OfficeDay | null} office  그날의 아침기도와 저녁기도. 성무일과 독서 표를 받지 못했으면 null
@@ -2543,19 +2543,20 @@ function buildColors(m) {
 }
 
 /**
- * 아침기도와 저녁기도 탭의 머리(ADR-057 §3): 그날의 이름, 전례색, 성무일과의 해. 감사성찬례의 해와 본기도, 다른 전례일의 줄은 싣지 않는다.
- * 저녁이 전일이나 전야의 줄이면 그 이름을 한 줄 적는다.
+ * 네 기도 탭의 머리(ADR-057 §3): 제목은 기도의 이름(「아침기도」)이고, 그 아래 줄에 그날의 이름, 전례색, 성무일과의 해를 적는다(사용자 결정
+ * 2026-12-25). 감사성찬례의 해와 본기도, 다른 전례일의 줄은 싣지 않는다. 저녁이 전일이나 전야의 줄이면 그 이름을 한 줄 적는다.
  * @param {OfficeTabModel} o
  * @param {boolean} [marks]  안내(ⓘ)에 기호의 뜻을 적는가. 예식문을 그릴 때만이다(받지 못했으면 화면에 기호가 없다)
  */
 function buildOfficeHeader(o, marks = false) {
   const head = el("header", { className: "lect-head" });
   const row = el("div", { className: "lect-head-row" });
-  row.appendChild(el("h2", { className: "lect-day" }, o.dayName || "—"));
+  row.appendChild(el("h2", { className: "lect-day" }, OFFICE_NAME[o.tab]));
   const info = buildTabInfo(OFFICE_INFO, marks);
   row.appendChild(info.button);
   head.appendChild(row);
   const meta = el("p", { className: "lect-meta" });
+  if (o.dayName) meta.appendChild(el("span", { className: "lect-meta-day" }, o.dayName));
   meta.appendChild(buildColors(o));
   if (o.cycle) meta.appendChild(el("span", { className: "lect-meta-item" }, o.cycle));
   head.appendChild(meta);

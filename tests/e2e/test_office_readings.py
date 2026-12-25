@@ -4,7 +4,7 @@
 어떻게 그리는지 본다. 유닛이 보지 못하는 것들이다.
 
   ① 탭 줄 — 상단 바의 둘째 줄, 고른 탭, 주소, 뒤로 가기, 스크롤해도 보임, 다른 화면에서는 없음
-  ② 탭의 본문 — 아침은 시편과 구약, 저녁은 시편과 서신과 복음. 머리의 해, 전야 이름
+  ② 탭의 본문 — 아침은 시편과 구약, 저녁은 시편과 서신과 복음. 머리의 제목과 그날의 이름, 해, 전야 이름
   ③ 생략할 수 있는 시편과 절, 「또는」의 칩
   ④ 날짜 이동과 「오늘」, 내려오는 달력이 같은 탭으로 간다
   ⑤ 성무일과 독서 표만 받지 못했을 때
@@ -214,11 +214,13 @@ def test_shared_addresses_without_office_still_open_eucharist(desktop_context):
 # ── ② 탭의 본문 ──
 
 def test_office_head_shows_the_day_colour_and_office_year_only(mobile_context):
-    """머리는 그날의 이름, 전례색, 성무일과의 해다. 감사성찬례의 해와 다른 전례일의 줄은 없다(ADR-057 §3)."""
+    """머리의 제목은 기도의 이름이고, 그 아래 줄이 그날의 이름, 전례색, 성무일과의 해다. 감사성찬례의 해와 다른 전례일의 줄은 없다
+    (ADR-057 §3, 사용자 결정 2026-12-25). 문서 제목은 그날의 이름과 기도의 이름이다."""
     page = mobile_context.new_page()
     _open(page, "lectionary/2026-11-26?office=morning")
-    assert page.inner_text(".lect-day") == "연중 34주 목요일"
-    assert _meta(page) == ["녹색", "짝수해"]
+    assert page.inner_text(".lect-day") == "아침기도"
+    assert _meta(page) == ["연중 34주 목요일", "녹색", "짝수해"]
+    assert page.title().split(" — ")[0] == "연중 34주 목요일 아침기도"
     assert page.locator(".lect-choices, .lect-day-saints").count() == 0
     # 2026-11-29(대림 1주일)부터 해 1(홀수해)이다. 감사성찬례 탭은 나해다
     _open(page, "lectionary/2026-11-29?office=evening")
@@ -239,6 +241,8 @@ def test_christmas_eve_morning_has_three_readings_and_evening_is_the_eve(mobile_
     assert page.locator(".lect-day-note").count() == 0
     _open(page, "lectionary/2026-12-24?office=evening")
     assert _sections(page) == [["psalm", "성시", "시편 89:1-18"], ["first", "구약", "이사 59:15-21"], ["second", "서신", "필립 2:5-11"]]
+    assert page.inner_text(".lect-day") == "저녁기도"
+    assert _meta(page)[0] == "성탄 1일 전"
     assert page.inner_text(".lect-day-note") == "성탄 전일"
     assert not any(m.startswith("해 ") for m in _meta(page)), _meta(page)
 
@@ -497,7 +501,8 @@ def test_office_tab_says_so_when_only_its_table_fails(mobile_context):
     page.wait_for_function("() => document.getElementById('a11y-announce').textContent.endsWith('저녁기도 — 성무일과 독서를 불러오지 못했습니다')")
     assert page.inner_text(".state-action button") == "다시 불러오기"
     assert [t[2] for t in _tabs(page)] == [None, None, "page"]
-    assert page.inner_text(".lect-day") == "연중 34주 목요일"
+    assert page.inner_text(".lect-day") == "저녁기도"
+    assert _meta(page)[0] == "연중 34주 목요일"
     assert page.locator(".lect-reading").count() == 0
     press_center(page, "#lect-tabs-slot .lect-tab[href='/lectionary/2026-11-26']")
     page.wait_for_url(f"{BASE}/lectionary/2026-11-26")
@@ -610,6 +615,30 @@ def test_tabs_fit_a_narrow_screen_with_the_largest_text(browser):
                     assert t["left"] >= m["tabs"][i - 1]["right"] - 0.5, (width, font, m)   # 겹치지 않는다
         finally:
             ctx.close()
+
+
+def test_long_day_name_wraps_under_the_office_title(browser):
+    """폭 320px에 글자 24px에서 긴 그날의 이름(괄호 설명이 붙은 축일)은 제목 아래 줄에서 줄을 바꾸고 화면을 넘지 않는다. 제목과 ⓘ 단추는
+    한 줄 그대로다(ADR-057 §3)."""
+    ctx = browser.new_context(viewport={"width": 320, "height": 740}, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE + "try { localStorage.setItem('bible-font-size', '24'); } catch (_) {}")
+    try:
+        page = ctx.new_page()
+        _open(page, "lectionary/2027-10-23?office=morning")
+        m = page.evaluate("""() => {
+          const box = (s) => document.querySelector(s).getBoundingClientRect();
+          const day = box('.lect-meta-day'), title = box('.lect-day'), info = box('.lect-info-btn'), color = box('.lect-colors');
+          return { name: document.querySelector('.lect-meta-day').textContent, title: document.querySelector('.lect-day').textContent,
+            over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            dayRight: day.right, infoTop: info.top, infoBottom: info.bottom,
+            titleTop: title.top, titleBottom: title.bottom, colorTop: color.top, dayBottom: day.bottom };
+        }""")
+        assert m["title"] == "아침기도" and m["name"].startswith("예루살렘의 성 야고보("), m
+        assert m["over"] == 0 and m["dayRight"] <= 320, m
+        assert m["colorTop"] >= m["dayBottom"] - 1, m   # 이름이 두 줄이 되면 전례색은 그 아래 줄이다
+        assert m["infoTop"] < m["titleBottom"] and m["infoBottom"] > m["titleTop"], m   # ⓘ는 제목 줄에 있다
+    finally:
+        ctx.close()
 
 
 @pytest.mark.parametrize("touch", [True, False])

@@ -88,7 +88,9 @@ def test_compline_address_opens_the_fourth_tab_in_the_printed_order(mobile_conte
     ]
     assert "루가 2:29-32" in _section(page, "시므온송가").locator(".rite-head").inner_text()
     assert "밤기도" in page.title()
-    # 머리는 그날의 이름과 색이고, 성무일과의 해와 전야의 이름은 없다. ⓘ 단추는 예식문 탭과 같다
+    # 머리의 제목은 「밤기도」이고 그 아래 줄이 그날의 이름과 색이다. 성무일과의 해와 전야의 이름은 없다. ⓘ 단추는 예식문 탭과 같다(ADR-057 §3)
+    assert page.inner_text(".lect-head .lect-day") == "밤기도"
+    assert page.locator(".lect-head .lect-meta-day").count() == 1
     assert page.locator(".lect-head .lect-meta-item").count() == 0
     assert page.locator(".lect-head .lect-day-note").count() == 0
     assert page.locator(".lect-head .lect-info-btn").count() == 1

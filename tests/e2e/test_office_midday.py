@@ -93,7 +93,9 @@ def test_midday_address_opens_the_third_tab_in_the_printed_order(mobile_context)
     ]
     assert page.locator(".rite-rubric").first.inner_text() == "낮기도는 아침 저녁기도 사이 정오를 전후하여 드리는 기도입니다."
     assert page.title().split(" — ")[0].endswith("낮기도")
-    # 머리는 그날의 이름과 색이고, 성무일과의 해와 전야의 이름은 없다
+    # 머리의 제목은 「낮기도」이고 그 아래 줄이 그날의 이름과 색이다. 성무일과의 해와 전야의 이름은 없다(ADR-057 §3)
+    assert page.inner_text(".lect-head .lect-day") == "낮기도"
+    assert page.locator(".lect-head .lect-meta-day").count() == 1
     assert page.locator(".lect-head .lect-meta-item").count() == 0
     assert page.locator(".lect-head .lect-day-note").count() == 0
 

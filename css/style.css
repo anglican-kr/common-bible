@@ -1310,6 +1310,11 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   font-size: var(--font-sm);
   color: var(--text-secondary);
 }
+/* 기도 탭에서 그날의 이름(ADR-057 §3). 줄의 다른 항목과 같은 글이고, 긴 이름(괄호 설명이 붙은 축일)은 낱말 단위로 줄을 바꾼다 */
+.lect-meta-day {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
 .lect-colors {
   display: inline-flex;
   flex-wrap: wrap;
