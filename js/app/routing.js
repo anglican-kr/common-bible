@@ -719,10 +719,10 @@ function redrawIfSyncedSettingsChanged() {
         || (loadOfficeBody() === "rite" && loadOfficeCanticles() !== _drawnWith.officeCanticles)))
     // 검색 결과는 소속교회의 축성일과 교구 설립일을 찾는다(ADR-044 §3)
     // 전례일 줄의 날짜 링크는 설정 「전례/예식문 보기」의 형식을 싣는다(ADR-086 §1)
-    // 홈은 세례명(인사말), 설정 「전례/예식문 보기」(기도 단추), 읽기 기록(읽던 위치와 이번 주 줄)을 쓴다(ADR-090 §5, §6, ADR-103 §5)
+    // 홈은 세례명(인사말), 설정 「전례/예식문 보기」(기도 단추), 읽기 기록의 이번 주 줄을 쓴다(ADR-090 §5, §6, ADR-103 §5). 읽던 위치와
+    // 최근 북마크는 동기화가 이보다 먼저 부르는 목록의 다시 그리기가 그 묶음만 바꾼다(home.js `refreshHomeLists`, #1223)
     : here.view === "home" ? loadBaptismalSaint() !== _drawnWith.saint || loadOfficeBody() !== _drawnWith.officeBody
       || loadOfficeCanticles() !== _drawnWith.officeCanticles || weekLineStale()
-      || !(window.syncStoreV2?.sameReading({ reading: placeRecord(window.syncStoreV2.loadReading()) }, _drawnWith) ?? true)
     : (here.view === "search" && here.query !== "" && (parishChanged || loadOfficeBody() !== _drawnWith.officeBody))
       || ($app.querySelector(".book-list") !== null && (loadBookOrder() !== _drawnWith.bookOrder
         // 책마다 읽던 장과 절의 링크가 읽기 기록을 따른다(ADR-069 §4)

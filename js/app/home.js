@@ -218,6 +218,21 @@ function bookmarkSnippet(data, verseSpec) {
   return verse.segments.map((/** @type {any} */ s) => (s && typeof s.text === "string" ? s.text : "")).join(" ")
     .replace(/¶/g, "").replace(/\s+/g, " ").trim();
 }
+/**
+ * 읽던 위치의 카드가 보이는 값을 모은 열쇠. 홈을 보는 동안 다시 계산해 같으면 그 묶음을 건드리지 않는다(#1223).
+ * @param {PlaceCard[]} cards @returns {string}
+ */
+function placesKey(cards) {
+  return JSON.stringify(cards.map((c) => [c.book.id, c.chapter, c.href, c.read]));
+}
+
+/**
+ * 최근 북마크의 줄이 보이는 값을 모은 열쇠(#1223). 줄마다 북마크의 id, 이름, 가는 곳, 장, 절의 범위다. 본문 한 줄은 장과 절의 범위가 정한다.
+ * @param {ReadonlyArray<{ bm: BookmarkTreeBookmark, label: string, href: string }>} rows @returns {string}
+ */
+function bookmarksKey(rows) {
+  return JSON.stringify(rows.map((r) => [r.bm.id, r.label, r.href, r.bm.bookId, r.bm.chapter, r.bm.verseSpec ?? null]));
+}
 // ── END HOME_MODEL ──
 
 /** 지금 홈을 보이는 동안 기도 단추를 고치는 타이머. 홈이 아닌 화면을 그리면 다음 틱에서 멈춘다. @type {ReturnType<typeof setInterval> | null} */
@@ -465,14 +480,19 @@ function buildHero(now, heroDay) {
   return hero;
 }
 
+/** @param {BooksData} books @returns {PlaceCard[]} 저장된 읽기 기록과 읽던 곳으로 만든 지금의 카드 */
+function placesNow(books) {
+  return placeCards(books, window.syncStoreV2?.loadReading() ?? {}, loadReadingPosition());
+}
+
 /**
  * 읽던 위치(ADR-090 §5). 휴대폰은 옆으로 넘기는 한 줄이다(CSS).
- * @param {BooksData} books @returns {HTMLElement}
+ * @param {BooksData} books @param {PlaceCard[]} [cards] @returns {HTMLElement}
  */
-function buildPlaces(books) {
+function buildPlaces(books, cards = placesNow(books)) {
   const section = el("section", { className: "home-section home-places", "aria-labelledby": "home-places-title" });
+  section.dataset.key = placesKey(cards);
   section.appendChild(el("h2", { className: "home-section-title", id: "home-places-title" }, "읽던 위치"));
-  const cards = placeCards(books, window.syncStoreV2?.loadReading() ?? {}, loadReadingPosition());
   if (!cards.length) {
     section.appendChild(el("p", { className: "home-empty" }, "성서를 읽으면 책마다 읽던 곳이 여기에 보입니다"));
     return section;
@@ -482,6 +502,7 @@ function buildPlaces(books) {
     const place = c.chapter === "prologue" ? "머리말" : `${c.chapter}${chUnit(c.book.id)}`;
     const percent = Math.round(c.read * 100);
     const a = el("a", { className: "home-place", href: c.href, "aria-label": `${c.book.name_ko} ${place}, 이번 회차 ${percent}% 읽음` });
+    a.dataset.focusKey = c.book.id;
     a.append(
       el("span", { className: "home-place-book", "aria-hidden": "true" }, c.book.name_ko),
       el("span", { className: "home-place-chapter", "aria-hidden": "true" }, place),
@@ -503,33 +524,36 @@ function buildPlaces(books) {
 }
 
 /**
- * 최근 북마크(ADR-090 §5). 본문 한 줄은 장 자료를 받은 뒤 채운다. 「모두 보기」는 다른 화면으로 가지 않고 홈 위에 북마크 목록을 연다
- * (ADR-096 §5). 주소(`/bookmarks`)는 새 탭으로 열 때 쓰인다.
- * @param {BooksData} books @returns {HTMLElement}
+ * 지금 저장된 북마크로 만든 최근 북마크의 줄.
+ * @param {BooksData} books @returns {Array<{ bm: BookmarkTreeBookmark, label: string, href: string }>}
  */
-function buildBookmarks(books) {
+function bookmarkRowsNow(books) {
+  return recentBookmarks(loadBookmarks(), _walkBookmarks, RECENT_BOOKMARKS)
+    .map((bm) => ({ bm, label: bm.label || defaultBookmarkLabel(bm, books), href: _bookmarkHref(bm) }));
+}
+
+/**
+ * 최근 북마크(ADR-090 §5). 본문 한 줄은 장 자료를 받은 뒤 채운다. 「모두 보기」는 다른 화면으로 가지 않고 홈 위에 북마크 목록을 연다
+ * (ADR-096 §5). 주소(`/bookmarks`)는 새 탭으로 열 때 쓰인다. 다시 그릴 때 `all`로 앞의 「모두 보기」를 넘기면 그 단추를 그대로 옮겨 쓴다: 그
+ * 단추에서 연 목록은 닫힐 때 그 단추로 포커스를 돌려주고, 팝오버는 그 단추 아래에 떠 있다(#1223).
+ * @param {BooksData} books @param {ReturnType<typeof bookmarkRowsNow>} [rows] @param {HTMLElement | null} [all]
+ * @returns {HTMLElement}
+ */
+function buildBookmarks(books, rows = bookmarkRowsNow(books), all = null) {
   const section = el("section", { className: "home-section home-bookmarks", "aria-labelledby": "home-bookmarks-title" });
+  section.dataset.key = bookmarksKey(rows);
   const head = el("div", { className: "home-section-head" });
   head.appendChild(el("h2", { className: "home-section-title", id: "home-bookmarks-title" }, "최근 북마크"));
-  const recent = recentBookmarks(loadBookmarks(), _walkBookmarks, RECENT_BOOKMARKS);
-  if (recent.length) {
-    const all = el("a", { className: "home-all", href: "/bookmarks" }, "모두 보기");
-    all.addEventListener("click", (e) => {
-      if (isModifiedClick(e)) return;
-      e.preventDefault();
-      window.openBookmarkDrawer?.(null, null, all);
-    });
-    head.appendChild(all);
-  }
+  if (rows.length) head.appendChild(all ?? buildSeeAll());
   section.appendChild(head);
-  if (!recent.length) {
+  if (!rows.length) {
     section.appendChild(el("p", { className: "home-empty" }, "저장한 북마크가 여기에 보입니다"));
     return section;
   }
   const list = el("ul", { className: "home-bookmark-list", role: "list" });
-  for (const bm of recent) {
-    const label = bm.label || defaultBookmarkLabel(bm, books);
-    const a = el("a", { className: "home-bookmark", href: _bookmarkHref(bm) });
+  for (const { bm, label, href } of rows) {
+    const a = el("a", { className: "home-bookmark", href });
+    a.dataset.focusKey = bm.id;
     const text = el("span", { className: "home-bookmark-text" });
     a.append(el("span", { className: "home-bookmark-ref" }, label), text);
     loadChapter(/** @type {string} */ (bm.bookId), /** @type {number} */ (bm.chapter))
@@ -540,6 +564,89 @@ function buildBookmarks(books) {
   }
   section.appendChild(list);
   return section;
+}
+
+/** 「모두 보기」. @returns {HTMLElement} */
+function buildSeeAll() {
+  const all = el("a", { className: "home-all", href: "/bookmarks" }, "모두 보기");
+  all.addEventListener("click", (e) => {
+    if (isModifiedClick(e)) return;
+    e.preventDefault();
+    window.openBookmarkDrawer?.(null, null, all);
+  });
+  return all;
+}
+
+/**
+ * 홈을 보는 동안 북마크나 읽기 기록이 바뀌면 읽던 위치와 최근 북마크 가운데 보이는 값이 달라진 묶음만 바꾼다(#1223). 홈 전체를 다시 그리지
+ * 않아 스크롤과 히어로가 그대로이고, 달라진 것이 없으면 DOM을 건드리지 않는다(본문 한 줄을 다시 받지 않는다). 목록의 다시 그리기
+ * (bookmark-tree.js `_rerenderActiveBookmarkTree`: 목록에서 한 모든 저장과 동기화의 병합 뒤)와 다른 탭의 저장(storage 이벤트)이 부른다.
+ */
+function refreshHomeLists() {
+  const books = _homeBooks;
+  const home = $app.querySelector(":scope > .home");
+  if (!books || !home) return;
+  const places = /** @type {HTMLElement | null} */ (home.querySelector(".home-places"));
+  if (places) {
+    const cards = placesNow(books);
+    if (places.dataset.key !== placesKey(cards)) swapSection(places, () => buildPlaces(books, cards));
+  }
+  const marks = /** @type {HTMLElement | null} */ (home.querySelector(".home-bookmarks"));
+  if (marks) {
+    const rows = bookmarkRowsNow(books);
+    if (marks.dataset.key !== bookmarksKey(rows)) {
+      const all = /** @type {HTMLElement | null} */ (marks.querySelector(".home-all"));
+      swapSection(marks, () => buildBookmarks(books, rows, rows.length ? all : null));
+    }
+  }
+}
+
+/**
+ * 묶음을 바꾸고, 옆으로 넘긴 자리를 이어 두고, 포커스가 그 안에 있었으면 새 묶음의 같은 줄(없으면 같은 자리의 줄, 「모두 보기」, 묶음의 제목)로 옮긴다. 새 묶음은
+ * 포커스를 읽은 뒤에 만든다: 만들면서 옮겨 오는 「모두 보기」는 그때 포커스를 잃는다.
+ * @param {HTMLElement} old @param {() => HTMLElement} build
+ */
+function swapSection(old, build) {
+  const active = document.activeElement;
+  const had = active instanceof HTMLElement && old.contains(active);
+  /** @type {HTMLElement[]} */
+  const before = had ? Array.from(old.querySelectorAll("[data-focus-key]")) : [];
+  const index = had ? before.findIndex((n) => n.contains(active)) : -1;
+  const key = had ? (/** @type {HTMLElement | null} */ (active.closest("[data-focus-key]"))?.dataset.focusKey ?? null) : null;
+  // The phone's 읽던 위치 is one row scrolled sideways (CSS): the new row starts where the reader left it.
+  const left = old.querySelector("ul")?.scrollLeft ?? 0;
+  const next = build();
+  old.replaceWith(next);
+  const list = next.querySelector("ul");
+  if (list && left) list.scrollLeft = left;
+  if (!had) return;
+  // A moved node loses focus (it left the document for a moment); 「모두 보기」 carried over is focused again.
+  if (next.contains(active)) { active.focus({ preventScroll: true }); return; }
+  /** @type {HTMLElement[]} */
+  const after = Array.from(next.querySelectorAll("[data-focus-key]"));
+  const target = (key && after.find((n) => n.dataset.focusKey === key))
+    || (index >= 0 && after.length ? after[Math.min(index, after.length - 1)] : null)
+    || /** @type {HTMLElement | null} */ (next.querySelector(".home-all"))
+    || focusableTitle(next);
+  target?.focus({ preventScroll: true });
+}
+
+/** 묶음의 제목을 포커스를 받을 수 있게 해 돌려준다. 탭 키의 차례에는 넣지 않는다. @param {Element} section @returns {HTMLElement | null} */
+function focusableTitle(section) {
+  const title = /** @type {HTMLElement | null} */ (section.querySelector(".home-section-title"));
+  if (title) title.tabIndex = -1;
+  return title;
+}
+
+/**
+ * 「모두 보기」에서 연 북마크 목록이 닫힐 때 그 단추가 없어졌으면(모두 지웠으면) 포커스를 받을 곳: 최근 북마크의 제목이다(#1223).
+ * bookmark.js의 `returnFocusFallback`이 부른다. 홈이 아니면 null이다.
+ * @returns {HTMLElement | null}
+ */
+function seeAllFallback() {
+  const section = $app.querySelector(":scope > .home .home-bookmarks");
+  if (!section) return null;
+  return /** @type {HTMLElement | null} */ (section.querySelector(".home-all")) || focusableTitle(section);
 }
 
 /**
@@ -553,6 +660,7 @@ function renderHome(books, deps) {
   window.setTitle("홈");
   hideAudioBar();
   clearNode($app);
+  _homeBooks = books;
   const now = new Date();
   const today = toKey(now.getFullYear(), now.getMonth() + 1, now.getDate());
   // 히어로의 색은 오늘의 절기이고 설정 「절기에 맞춰 바탕색 적용」과 상관없다(ADR-088 §3). 큰 화면에서는 인사말도 그 색 안에 있어 감싸는 칸에 둔다
@@ -603,5 +711,16 @@ function watchPrayers(day) {
 }
 /** The visibility listener of the home screen shown last, removed before the next is added. @type {() => void} */
 let _onShown = () => {};
+/** The book list the home was drawn with, for refreshHomeLists. @type {BooksData | null} */
+let _homeBooks = null;
 
-export { renderHome, greetingOf, josaOf, prayerPath, placeCards, recentBookmarks, bookmarkSnippet };
+// 같은 기기의 다른 탭이 북마크, 읽기 기록(둘 다 동기화 문서 `bible-bookmarks-v2`), 읽던 곳(`bible-last-read`)을 저장했다(#1223). 키가 null이면
+// 저장소를 비운 것이다. 옛 북마크 키(`bible-bookmarks`)는 동기화 문서가 없는 기기의 저장소다
+const HOME_STORAGE_KEYS = new Set(["bible-bookmarks-v2", "bible-bookmarks", "bible-last-read"]);
+window.addEventListener("storage", (e) => {
+  if (e.key === null || HOME_STORAGE_KEYS.has(e.key)) refreshHomeLists();
+});
+
+window.homeScreen = { refresh: refreshHomeLists, seeAllFallback };
+
+export { renderHome, greetingOf, josaOf, prayerPath, placeCards, recentBookmarks, bookmarkSnippet, placesKey, bookmarksKey };
