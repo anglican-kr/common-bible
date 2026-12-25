@@ -139,7 +139,7 @@ function cellPlace(name, chapter, verse) {
   return verse.hasChapter ? `${name} ${verse.num}` : `${name} ${chapter}:${verse.num}`;
 }
 
-/** 누른 칸의 읽은 날, 보는 기기의 날짜(「2026.12.24」, 설계 §13, PM의 기본값 2026-12-25). @param {number} sec UTC 초 @returns {string} */
+/** 누른 칸의 읽은 날, 보는 기기의 날짜(「2026.12.24」, 설계 §13, 사용자 결정 2026-12-25). @param {number} sec UTC 초 @returns {string} */
 function readDateLabel(sec) {
   const d = new Date(sec * 1000);
   return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
