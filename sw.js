@@ -104,6 +104,7 @@ const SHELL_FILES = [
   "/js/app/reading-progress.js",
   "/js/app/office-log.js",
   "/js/app/reading-rounds.js",
+  "/js/app/reading-grid.js",
   "/js/app/bookmark-read.js",
   "/js/app/tabbar.js",
   "/js/drive-sync.js",
@@ -189,6 +190,18 @@ const SIZE_LIST_PATH = "/data/bible-sizes.json";
 // DATA_CACHE like the size list, since an app update deletes the old shell cache and an offline start right after it
 // would have none.
 const DATA_VERSION_PATH = "/data/data-version.json";
+
+// 독서 통계 격자의 장마다 절 항목 수(ADR-102 §3, 설계 reading-grid §3, §8 「앱: 서비스 워커」). data-version.json처럼 네트워크를 먼저
+// 쓰고 사본을 DATA_CACHE에 둔다. 오프라인에서는 사본을 쓰고, 「오프라인 저장」을 끄면 DATA_CACHE와 함께 지워져 다음에 온라인에서 다시 받는다.
+// 셸 캐시로 가면 데이터만 배포해 장의 절 항목 수가 바뀌어도 앱을 업데이트할 때까지 옛 값이 남는다.
+const BIBLE_UNITS_PATH = "/data/bible-units.json";
+
+// 격자의 그림 목록과 그림(ADR-102 §8, 설계 §8): 앱이 받아 사용자 자료 DB에 두므로 서비스 워커는 캐시하지 않고 네트워크로만 보낸다.
+// 아래의 캐시 우선 갈래에 들어가면 셸 캐시에 남아, 데이터에서 그림을 더하거나 빼도 앱을 업데이트할 때까지 처음 받은 목록이 보인다.
+/** @param {string} pathname @returns {boolean} */
+function isArtPath(pathname) {
+  return pathname === "/data/art.json" || pathname.startsWith("/data/art/");
+}
 
 // 「오프라인 저장」이 받는 요청에 붙는 머리글(js/offline-save.js). 페이지가 응답을 받아 직접 저장하고 그
 // 저장을 기다려야 공간 부족을 알 수 있으므로, 여기서는 캐시를 보지도 저장하지도 않고 네트워크로만 보낸다.
@@ -670,6 +683,9 @@ self.addEventListener("fetch", (event) => {
   // 셸 캐시에 남는다.
   if (hostname === "api.github.com") return;
 
+  // 격자의 그림 목록과 그림(설계 reading-grid §8): 네트워크로만 보낸다. 앱이 사용자 자료 DB에 저장한다.
+  if (isArtPath(pathname)) return;
+
   if (event.request.headers.has(OFFLINE_SAVE_HEADER)) {
     event.respondWith(fetch(event.request));
     return;
@@ -686,6 +702,11 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (pathname === DATA_VERSION_PATH) {
+    handleManifest(event, pathname, DATA_CACHE);
+    return;
+  }
+
+  if (pathname === BIBLE_UNITS_PATH) {
     handleManifest(event, pathname, DATA_CACHE);
     return;
   }
