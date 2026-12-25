@@ -112,6 +112,38 @@ test("다크의 떠 있는 층은 절기의 바탕보다 조금 밝고, 그 위�
   assert.equal(color("#tab-search"), "var(--text-secondary)");
 });
 
+test("라이트의 떠 있는 층도 절기의 바탕에서 만들어 바탕보다 조금 밝고, 그 위의 아이콘이 4.5:1 이상이다", () => {
+  // 바탕(--bg)에 흰색을 섞은 색의 반투명(사용자 결정 2026-12-25, 이슈 #1201). 다크와 같은 식이다
+  const [, white, alpha] = LIGHT["--glass-bg"].match(/^color-mix\(in srgb, color-mix\(in srgb, #ffffff (\d+)%, var\(--bg\)\) (\d+)%, transparent\)$/).map(Number);
+  for (const season of [null, ...SEASONS]) {
+    const p = palette(false, season);
+    const shown = mix(mix("#ffffff", hex(p, "--bg"), white / 100), hex(p, "--bg"), alpha / 100);
+    assert.ok(luminance(shown) > luminance(hex(p, "--bg")), `${season}: ${shown}`);
+    for (const text of ["--text", "--text-secondary"]) {
+      const c = contrast(hex(p, text), shown);
+      assert.ok(c >= 4.5, `${text}, ${season ?? "종이"}: ${c.toFixed(2)}`);
+    }
+  }
+});
+
+test("고른 탭의 원은 두 테마가 같은 식(본문 색을 옅게 깐 것)이고, 그 위의 고른 아이콘이 4.5:1 이상이다", () => {
+  // ADR-088 §6: 루브릭이 아니라 본문 색. 유리 위에 깔려 유리의 색조를 물려받는다
+  for (const dark of [false, true]) {
+    const t = dark ? DARK : LIGHT;
+    const share = Number(t["--selected-tint"].match(/^color-mix\(in srgb, var\(--text\) (\d+)%, transparent\)$/)[1]) / 100;
+    const [, white, alpha] = t["--glass-bg"].match(/#ffffff (\d+)%, var\(--bg\)\) (\d+)%/).map(Number);
+    for (const season of [null, ...SEASONS]) {
+      const p = palette(dark, season);
+      const glass = mix(mix("#ffffff", hex(p, "--bg"), white / 100), hex(p, "--bg"), alpha / 100);
+      const circle = mix(hex(p, "--text"), glass, share);
+      const c = contrast(hex(p, "--text"), circle);
+      assert.ok(c >= 4.5, `${dark ? "다크" : "라이트"} ${season ?? "종이"}: ${c.toFixed(2)}`);
+      assert.notEqual(circle, glass);
+    }
+  }
+  assert.equal(LIGHT["--selected-tint"], DARK["--selected-tint"]);
+});
+
 test("검색어 강조 위의 글자도 4.5:1 이상이다", () => {
   const rule = (selector) => {
     const body = [...CSS.matchAll(/(?<=^|[{}])\s*([^{}]+?)\s*\{([^{}]*)\}/g)].find((m) => m[1] === selector)?.[2] ?? "";
