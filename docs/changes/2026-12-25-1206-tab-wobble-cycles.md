@@ -1,4 +1,5 @@
 ---
+pr: 1210
 date: 2026-12-25
 branch: feat/1206-tab-wobble-cycles
 title: "feat: 고른 탭의 원과 아이콘이 세 번 줄어들며 출렁인다"
