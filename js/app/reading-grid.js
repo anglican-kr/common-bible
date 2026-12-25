@@ -385,8 +385,10 @@ function cellReadTimes(layout, entries) {
  * 칸마다 그 회차에 처음 읽은 시각(설계 §13 「누른 칸의 읽은 날」, PM의 기본값 2026-12-25, 사용자 확인 대기). 0은 모른다.
  * - `entries`는 그 회차의 건(reading-rounds.js `roundLogEntries`)이다. 칸을 읽은 가장 이른 건의 시각이다(`cellReadTimes`).
  * - 1회차에는 읽은 때의 기록이 생기기 전(2026-12-05 무렵)에 센 읽기가 들어 있을 수 있다. 그런 읽기는 건이 없고 모든 건보다 이르다.
- *   그래서 1회차에서는 칸의 읽은 횟수(`countsOf`, reading-progress.js `unitReadCounts`)가 모든 건(`allEntries`, 회차를 가리지 않은
- *   건) 가운데 그 칸을 읽은 건의 수보다 크면 처음 읽은 때를 모른다고 본다. 2회차부터는 앞 회차를 마친 시각이 있어야 건을 정하고, 그 시각은
+ *   그래서 1회차에서는 장의 단위 가운데 하나라도 읽은 횟수(`countsOf`, reading-progress.js `unitReadCounts`)가 모든 건(`allEntries`,
+ *   회차를 가리지 않은 건) 가운데 그 칸을 읽은 건의 수보다 크면 그 장의 모든 칸의 처음 읽은 때를 모른다고 본다. 기록 전의 읽기는 장
+ *   횟수로 세어 장의 모든 단위에 들어 있다. 칸마다 보면, 읽다 멈춘 방문 뒤에 그 장을 오디오로 세는 경우처럼 횟수 하나에 건이 둘인
+ *   단위가 기록 전의 읽기를 가려 틀린 날을 보인다(PR 전 리뷰 2026-12-25). 2회차부터는 앞 회차를 마친 시각이 있어야 건을 정하고, 그 시각은
  *   기록이 생긴 뒤의 것이라 건이 없는 읽기는 앞 회차에 든다.
  * @param {{ layout: GridLayout, round: number, entries: Iterable<ReadonlyArray<unknown>>, allEntries?: Iterable<ReadonlyArray<unknown>>,
  *   countsOf?: (bookId: string, chapter: number, n: number) => ReadonlyArray<number> }} a `allEntries`와 `countsOf`는 1회차에만 쓴다.
@@ -403,10 +405,11 @@ function cellFirstReads({ layout, round, entries, allEntries, countsOf }) {
       const n = book.counts[c];
       const base = layout.chapterStarts[k];
       const counts = countsOf ? countsOf(book.id, c + 1, n) : [];
-      for (let u = 0; u < n; u++) {
-        const i = base + u;
-        if (first[i] && !(Array.isArray(counts) && counts.length === n && counts[u] <= logged[i])) first[i] = 0;
-      }
+      // A read before the log counted the whole chapter, so it shows on every unit; but some flows log a unit twice for
+      // one count (a screen read stopped, then the chapter counted by audio logs every unit again). Judge the chapter.
+      let unlogged = !(Array.isArray(counts) && counts.length === n);
+      for (let u = 0; u < n && !unlogged; u++) if (counts[u] > logged[base + u]) unlogged = true;
+      if (unlogged) first.fill(0, base, base + n);
     }
   }
   return first;

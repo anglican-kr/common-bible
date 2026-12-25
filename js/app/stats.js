@@ -139,7 +139,11 @@ function cellPlace(name, chapter, verse) {
   return verse.hasChapter ? `${name} ${verse.num}` : `${name} ${chapter}:${verse.num}`;
 }
 
-/** 누른 칸의 읽은 날, 보는 기기의 날짜(「2026.12.24」, 설계 §13, 사용자 결정 2026-12-25). @param {number} sec UTC 초 @returns {string} */
+/**
+ * 누른 칸의 읽은 날, 보는 기기의 날짜(「2026.12.24」, 설계 §13, 사용자 결정 2026-12-25). 완독한 그림의 기간(art-export.js `shortDate`)과
+ * 같은 표기다. 이 블록은 유닛 시험이 따로 떼어 실행하므로 그 함수를 가져오지 않고 같은 식을 둔다.
+ * @param {number} sec UTC 초 @returns {string}
+ */
 function readDateLabel(sec) {
   const d = new Date(sec * 1000);
   return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
@@ -742,7 +746,7 @@ function showCell(s, say = false) {
   const entry = s.chapters.get(at.chapterIndex);
   const v = entry ? entry.verses[at.unit] : undefined;
   const read = !!s.read?.[s.selected];
-  const date = (s.datesReady && s.readDates?.[s.selected]) || null;
+  const date = s.readDates?.[s.selected] || null;
   const hasChapter = !!v && !!v.chapter_ref && !v.lxx_only;
   s.cellLine.textContent = cellLine(cellPlace(name, at.chapter, entry && v ? { num: entry.labels[at.unit], hasChapter } : null), read, date);
   s.cellLine.hidden = false;
@@ -770,8 +774,9 @@ function settleCell(s) {
 /**
  * The day each cell was first read in the round on display (설계 §13 「누른 칸의 읽은 날」), worked out once when the
  * record changes, not on each press: the read log's entries of that round (reading-rounds.js `roundLogEntries`, the
- * same rule as the finished round's picture) from the user-data DB and the old field. Until it is in, a pressed cell's
- * line has no date and its announcement waits.
+ * same rule as the finished round's picture) from the user-data DB and the old field. While it is worked out again for
+ * the same round the line keeps the dates it had (a merge does not blink them away); a new press's announcement waits
+ * for the new ones. Another round starts with none.
  * @param {StatsScreen} s @param {ReadingRecord} reading @param {number} round the round drawn (the finished one right after finishing)
  * @param {number | null} done that round's finish time; null for the round being read
  */
@@ -780,9 +785,9 @@ function prepareReadDates(s, reading, round, done) {
   if (!layout) return;
   const key = `${round}:${done}:${s.readingKey}`;
   if (key === s.datesKey) return;
+  if (!s.datesKey.startsWith(`${round}:${done}:`)) s.readDates = null;
   s.datesKey = key;
   s.datesReady = false;
-  s.readDates = null;
   const prevDone = round > 1 ? roundDone(reading, round - 1) : null;
   const legacy = Array.isArray(reading.log) ? reading.log : [];
   void storedLogs().then((stored) => {

@@ -578,16 +578,25 @@ test("cellFirstReads: 2회차부터는 그 회차의 건만으로 처음 읽은 
   assert.equal(first[1], 0, "건이 없는 칸은 모른다");
 });
 
-test("cellFirstReads: 1회차에서 읽은 횟수가 건의 수보다 많은 칸은 기록 전에 읽은 것이라 모른다", () => {
+test("cellFirstReads: 1회차에서 읽은 횟수가 건의 수보다 많은 단위가 있는 장은 기록 전에 읽은 것이라 장 전체를 모른다", () => {
   const g = small();
-  // `aa` 1장: 단위 0은 건 하나에 횟수 1, 단위 1은 건 하나에 횟수 2(기록 전에 한 번 더 읽었다), 단위 2는 건 둘에 횟수 1
-  const entries = [[300, "aa", 1, 60, 0, "0-2", 3], [500, "aa", 1, 60, 0, "2", 3]];
-  const countsOf = (id, chapter, n) => (id === "aa" && chapter === 1 ? [1, 2, 1] : new Array(n).fill(0));
+  // `aa` 1장: 모든 단위가 건 하나에 횟수 1. `aa` 2장: 단위 1만 횟수 2(기록 전에 한 번 더 읽었다)
+  const entries = [[300, "aa", 1, 60, 0, "0-2", 3], [400, "aa", 2, 60, 0, "0-3", 4]];
+  const countsOf = (id, chapter, n) => (id === "aa" && chapter === 2 ? [1, 2, 1, 1] : id === "aa" ? [1, 1, 1] : new Array(n).fill(0));
   const first = fns.cellFirstReads({ layout: g, round: 1, entries, countsOf });
-  assert.deepEqual([...first.slice(0, 3)], [300, 0, 300]);
-  // 마친 1회차: 그 회차의 건(시각 300까지)과 회차를 가리지 않은 모든 건으로 본다. 단위 1은 뒤의 건까지 세면 횟수와 같다
-  const done = fns.cellFirstReads({ layout: g, round: 1, entries: [entries[0]], allEntries: [...entries, [700, "aa", 1, 60, 0, "1", 3]], countsOf });
-  assert.deepEqual([...done.slice(0, 3)], [300, 300, 300]);
+  assert.deepEqual([...first.slice(0, 7)], [300, 300, 300, 0, 0, 0, 0], "aa 2장은 장 전체를 모른다");
+  // 마친 1회차: 그 회차의 건(시각 400까지)과 회차를 가리지 않은 모든 건으로 본다. 뒤의 건까지 세면 횟수와 같다
+  const done = fns.cellFirstReads({ layout: g, round: 1, entries, allEntries: [...entries, [700, "aa", 2, 60, 0, "1", 4]], countsOf });
+  assert.deepEqual([...done.slice(3, 7)], [400, 400, 400, 400]);
   const noCounts = fns.cellFirstReads({ layout: g, round: 1, entries });
   assert.equal(noCounts[0], 0, "횟수를 모르면 1회차의 날은 모른다");
+});
+
+test("cellFirstReads: 기록 전에 읽고, 1회차에 읽다 멈춘 뒤 오디오로 센 장은 건이 둘인 단위가 있어도 장 전체를 모른다(PR 전 리뷰)", () => {
+  const g = small();
+  // `aa` 1장: 기록 전에 한 번(건 없음), 화면으로 단위 0-1을 읽다 멈춤(건, 멈춘 기록 +1), 오디오로 장 전체(건, 장 횟수 +1, 멈춘 기록은 뺀다)
+  const entries = [[300, "aa", 1, 60, 0, "0-1", 3], [500, "aa", 1, 400, 1, "0-2", 3]];
+  const countsOf = (id, chapter, n) => (id === "aa" && chapter === 1 ? [2, 2, 2] : new Array(n).fill(0));
+  const first = fns.cellFirstReads({ layout: g, round: 1, entries, countsOf });
+  assert.deepEqual([...first.slice(0, 3)], [0, 0, 0], "단위 0, 1은 횟수와 건이 둘씩이지만 단위 2가 기록 전의 읽기를 드러낸다");
 });
