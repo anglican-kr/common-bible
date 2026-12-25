@@ -327,8 +327,9 @@ const drawerOverlay = createOverlay({
     },
   },
   staysOnNavigate: () => drawerStays(),
-  // Kept open over a redrawn screen, the button it was opened from is gone: the new screen's visible list button.
-  returnFocusFallback: () => visibleListBtn(),
+  // Kept open over a redrawn screen, the button it was opened from is gone: the new screen's visible list button. The
+  // home's 「모두 보기」 goes when the last bookmark is deleted in the list it opened: the 최근 북마크 title then (#1223).
+  returnFocusFallback: () => (_anchor?.classList.contains("home-all") ? window.homeScreen?.seeAllFallback() : null) ?? visibleListBtn(),
   onOpen: () => {
     syncListClasses();
     // The list is open, in any of its forms (bookmark-select.js gives focus back into it when the select mode ends).

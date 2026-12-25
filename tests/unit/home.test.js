@@ -39,7 +39,7 @@ vm.createContext(ctx);
 const TO_KEY = 'function toKey(y, m, d) { return String(y).padStart(4, "0") + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0"); }';
 vm.runInContext(`${extractBlock("READING_CALC", PROGRESS)}\n${walkSource()}\n${extractBlock("OFFICE_LOG", OFFICE_LOG)}\n${TO_KEY}\n${extractBlock("HOME_MODEL", HOME)}
   this.fns = { homeDateLabel, greetingOf, josaOf, saintNameOf, prayerLabel, prayerPath, prayerHref, lastReadTimes, placeCards, recentBookmarks,
-    bookmarkSnippet, _walkBookmarks };`, ctx, { filename: "home.js" });
+    bookmarkSnippet, placesKey, bookmarksKey, _walkBookmarks };`, ctx, { filename: "home.js" });
 const F = ctx.fns;
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
@@ -229,4 +229,26 @@ test("bookmarkSnippet: 첫 절의 글이고 단락 기호는 뺀다. 장 전체�
   assert.equal(F.bookmarkSnippet(data, "all"), "한처음에 하느님께서 하늘과 땅을 지어내셨다.");
   assert.equal(F.bookmarkSnippet(data, "9"), "");
   assert.equal(F.bookmarkSnippet({}, "1"), "");
+});
+
+test("placesKey: 책, 장, 가는 곳, 읽은 비율 가운데 하나라도 다르면 열쇠가 다르다(#1223)", () => {
+  const card = { book: { id: "john", name_ko: "요한의 복음서" }, chapter: 3, href: "/john/3?resume=1", read: 0.5 };
+  const key = F.placesKey([card]);
+  assert.equal(F.placesKey([{ ...card, book: { ...card.book } }]), key);   // 같은 값의 새 객체는 같은 열쇠
+  for (const change of [{ chapter: 4 }, { href: "/john/4" }, { read: 0.6 }, { book: { id: "mark" } }]) {
+    assert.notEqual(F.placesKey([{ ...card, ...change }]), key, JSON.stringify(change));
+  }
+  assert.notEqual(F.placesKey([]), key);
+  assert.notEqual(F.placesKey([card, card]), key);
+});
+
+test("bookmarksKey: 북마크, 이름, 가는 곳, 장, 절의 범위와 차례가 같으면 같은 열쇠(#1223)", () => {
+  const row = (id, label, verseSpec = "1") => ({ bm: { id, bookId: "gen", chapter: 1, verseSpec, createdAt: 5 }, label, href: `/gen/1/${verseSpec}` });
+  const key = F.bookmarksKey([row("a", "창세 1"), row("b", "창세 2")]);
+  assert.equal(F.bookmarksKey([row("a", "창세 1"), row("b", "창세 2")]), key);
+  assert.notEqual(F.bookmarksKey([row("b", "창세 2"), row("a", "창세 1")]), key);   // 차례
+  assert.notEqual(F.bookmarksKey([row("a", "새 이름"), row("b", "창세 2")]), key);   // 이름 바꾸기
+  assert.notEqual(F.bookmarksKey([row("a", "창세 1", "2"), row("b", "창세 2")]), key);   // 범위 바꾸기: 본문 한 줄이 달라진다
+  assert.notEqual(F.bookmarksKey([row("a", "창세 1")]), key);
+  assert.equal(F.bookmarksKey([]), "[]");
 });

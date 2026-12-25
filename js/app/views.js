@@ -3020,6 +3020,8 @@ export {
   renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, findVerseAnchor, renderPrologue,
   renderLoading, renderBibleFailure,
   appendVerses, appendVersesWithAids, RESPONSORY_MARK,
+  // 독서 통계의 격자가 칸의 절 번호와 칸을 누른 한 줄을 장 화면과 같게 쓴다(stats.js, ADR-102 §8)
+  formatVerseNumber, spokenVerseNumber,
   LITURGICAL_VIEWS, THIS_MONTH_LABEL, commitLiturgicalTitle, applyTitleCompactness, buildFitText, renderLiturgicalFailure, renderLiturgicalLoadFailure,
   // 전례독서의 성무일과 탭이 그 탭만 받지 못했을 때 같은 부제와 같은 단추를 쓴다(ADR-060 §1)
   RELOAD_SUBTITLE, buildReloadButton,

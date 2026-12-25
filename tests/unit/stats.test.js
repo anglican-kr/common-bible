@@ -26,7 +26,7 @@ const ctx = vm.createContext({ Object, Array, Number, String, Math, Date });
 vm.runInContext(
   `${extractBlock("STATS_MODEL", SOURCE)}
    this.fns = { STATUS_TEXT, RETRY_TEXT, groupDigits, percentLabel, doneDateLabel, ordinal, finishedLine, canvasLabel, numberRows, bookLines,
-     decideAgain };`,
+     decideAgain, CELL_STATE, ZOOM_TEXT, cellPlace, cellLine, cellSpoken };`,
   ctx,
   { filename: "stats.js" },
 );
@@ -105,4 +105,31 @@ test("decideAgain: 정하는 동안 미룬 다시 그리기는 실패 뒤에는 
   assert.equal(again({ sameScreen: true, kind: "sync-failed", roundHasPicture: true }), true, "다른 기기의 그림이 남았다(설계 §7 경우 2)");
   assert.equal(again({ sameScreen: true, kind: null, roundHasPicture: false }), false, "예외로 끝났다");
   assert.equal(again({ sameScreen: false, kind: "sync-failed", roundHasPicture: false }), true, "그사이 열린 다른 화면");
+});
+
+// ── 칸을 누른 결과(6단계, ADR-102 §8, 설계 §13) ──
+
+test("cellPlace: 장 화면이 찍는 절 번호로 「책 장:절」, 번호가 장을 담으면(옮겨 실린 절) 그대로, 장 파일 전에는 「책 N장」", () => {
+  assert.equal(fns.cellPlace("시편", 97, { num: "8", hasChapter: false }), "시편 97:8");
+  assert.equal(fns.cellPlace("사무엘상", 3, { num: "8ㄱ", hasChapter: false }), "사무엘상 3:8ㄱ", "반절");
+  assert.equal(fns.cellPlace("마카베오하", 1, { num: "8-9", hasChapter: false }), "마카베오하 1:8-9", "병합 절");
+  assert.equal(fns.cellPlace("에스델", 1, { num: "(3)", hasChapter: false }), "에스델 1:(3)", "그리스어 추가 본문");
+  assert.equal(fns.cellPlace("이사야", 40, { num: "41:6", hasChapter: true }), "이사야 41:6", "옮겨 실린 절");
+  assert.equal(fns.cellPlace("시편", 97, null), "시편 97장");
+});
+
+test("cellLine: 「· 읽음」, 「· 아직 읽지 않음」", () => {
+  assert.equal(fns.cellLine("시편 97:8", true), "시편 97:8 · 읽음");
+  assert.equal(fns.cellLine("창세기 1:1", false), "창세기 1:1 · 아직 읽지 않음");
+  assert.deepEqual(plain(fns.CELL_STATE), { read: "읽음", unread: "아직 읽지 않음" });
+});
+
+test("cellSpoken: 스크린 리더에는 쌍점과 괄호를 뜻으로 읽은 같은 내용(spokenVerseNumber의 결과를 받는다)", () => {
+  assert.equal(fns.cellSpoken("시편", 97, { spoken: "8절", hasChapter: false }, true), "시편 97장 8절, 읽음");
+  assert.equal(fns.cellSpoken("이사야", 40, { spoken: "41장 6절", hasChapter: true }, false), "이사야 41장 6절, 아직 읽지 않음");
+  assert.equal(fns.cellSpoken("시편", 97, null, false), "시편 97장, 아직 읽지 않음");
+});
+
+test("ZOOM_TEXT: 확대 단추 셋의 이름", () => {
+  assert.deepEqual(plain(fns.ZOOM_TEXT), { in: "확대", out: "축소", fit: "전체 보기" });
 });
