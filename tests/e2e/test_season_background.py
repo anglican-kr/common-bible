@@ -511,7 +511,7 @@ _UNPINNED = """() => {
 }"""
 
 
-# 두 PNG(base64)를 캔버스로 읽어 같은 화소의 채널 차이 가운데 가장 큰 값을 낸다
+# 두 PNG(base64)를 캔버스로 읽어, 채널 차이가 3을 넘는 화소의 수와 가장 큰 채널 차이를 낸다
 _WORST_CHANNEL_DIFF = """async ([a, b]) => {
   const read = async (png) => {
     const img = new Image();
@@ -525,10 +525,14 @@ _WORST_CHANNEL_DIFF = """async ([a, b]) => {
     return g.getImageData(0, 0, img.width, img.height).data;
   };
   const [x, y] = [await read(a), await read(b)];
-  if (x.length !== y.length) return 255;
-  let worst = 0;
-  for (let i = 0; i < x.length; i++) if (i % 4 !== 3) worst = Math.max(worst, Math.abs(x[i] - y[i]));
-  return worst;
+  if (x.length !== y.length) return { off: Infinity, worst: 255 };
+  let worst = 0, off = 0;
+  for (let p = 0; p < x.length; p += 4) {
+    const d = Math.max(Math.abs(x[p] - y[p]), Math.abs(x[p + 1] - y[p + 1]), Math.abs(x[p + 2] - y[p + 2]));
+    worst = Math.max(worst, d);
+    if (d > 3) off++;
+  }
+  return { off, worst };
 }"""
 
 
@@ -557,9 +561,11 @@ def test_pinned_greeting_row_looks_the_same_at_the_top(browser, scheme, season_b
         assert page.evaluate(_UNPINNED), "고정하기 전의 CSS가 적용되지 않았다"
         page.evaluate(frames)
         before = base64.b64encode(page.screenshot(animations="disabled")).decode()
-        # 그라디언트를 그리는 상자가 달라 디더링으로 채널마다 1-2씩 다를 수 있다. 띠나 자리의 차이는 그보다 훨씬 크다
-        worst = page.evaluate(_WORST_CHANNEL_DIFF, [pinned, before])
-        assert worst <= 3, worst
+        # 그라디언트를 그리는 상자가 달라 디더링으로 채널마다 1-2씩 다를 수 있다. 고정한 줄은 따로 합성되어, 소수 자리에 선 프로필 단추의
+        # 채운 아이콘(Phosphor user, ADR-108) 가장자리 화소 몇 개가 조금 다르게 칠해질 수 있다(글자 24, 폭 390에서 한 화소가 6 차이, 2026-12-25).
+        # 띠나 자리의 차이는 수백 화소가 크게 다르다
+        diff = page.evaluate(_WORST_CHANNEL_DIFF, [pinned, before])
+        assert diff["off"] <= 8 and diff["worst"] <= 24, diff
     finally:
         ctx.close()
 

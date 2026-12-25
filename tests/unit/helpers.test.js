@@ -21,7 +21,7 @@
 //   - setInert (inert + aria-hidden toggle on selector matches)
 //   - trapFocus (Tab / Shift-Tab cycling within a container)
 //   - dragReleaseAction (bottom-sheet drag-resize release thresholds)
-//   - headerIcon · HEADER_ICON_PATHS (page-title icon SVG — one spec and one path per glyph for every header control)
+//   - icon · headerIcon · ICON_PATHS · HEADER_ICON_PATHS (Phosphor SVG — one spec and one path per glyph, ADR-108; index.html's copies)
 //   - isModifiedClick (modifier / non-primary clicks the page leaves to the browser)
 //   - focusSpotOf · restoreFocusSpot (the router puts focus back on the pressed control after a redraw)
 //   - isFormerNorthChurch · parishGroups (the 소속교회 list from the parish table, ADR-041 §6)
@@ -831,61 +831,84 @@ test("emptyState: null icon leaves an empty icon slot (no crash)", () => {
   assert.equal(node._children[0]._children.length, 0);
 });
 
-// ── headerIcon · HEADER_ICON_PATHS (page-title icon glyph — one spec, one path per glyph) ──
+// ── icon · headerIcon · ICON_PATHS · HEADER_ICON_PATHS (Phosphor glyphs — one spec, one path per glyph, ADR-108) ──
 
-test("headerIcon: a 24×24 stroked SVG with the given path — the header icon spec the home button and the lectionary up link share", () => {
+test("icon: a 256-unit SVG filled with the text colour, one path, no size (CSS sizes it in rem)", () => {
   const h = loadHelpers();
   const SVG_NS = "http://www.w3.org/2000/svg";
-  const svg = h.helpers.headerIcon("M15.5 5 8.5 12l7 7");
+  const svg = h.helpers.icon(h.helpers.ICON_PATHS.folder, "bm-x");
   assert.equal(svg.tagName, "SVG");
   assert.equal(svg.namespaceURI, SVG_NS);
-  // No width / height — the .title-back-icon rem rule in style.css sizes it
-  assert.deepEqual({ ...svg._attrs }, { viewBox: "0 0 24 24", "aria-hidden": "true", class: "title-back-icon" });
+  assert.deepEqual({ ...svg._attrs }, { viewBox: "0 0 256 256", fill: "currentColor", "aria-hidden": "true", class: "bm-x" });
   assert.equal(svg._children.length, 1);
   const path = svg._children[0];
   assert.equal(path.tagName, "PATH");
   assert.equal(path.namespaceURI, SVG_NS);
-  assert.deepEqual({ ...path._attrs }, {
-    d: "M15.5 5 8.5 12l7 7",
-    stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", fill: "none",
-  });
+  // The glyph is a filled outline: no stroke, so no CSS stroke width can change it
+  assert.deepEqual({ ...path._attrs }, { d: h.helpers.ICON_PATHS.folder });
+  assert.equal(h.helpers.icon(h.helpers.ICON_PATHS.x).getAttribute("class"), null);
 });
 
-test("HEADER_ICON_PATHS: one frozen path per glyph — every control drawing the chevron or the house passes the same entry", () => {
+test("headerIcon: icon with the title-back-icon class, a fresh node on every call", () => {
   const h = loadHelpers();
   const P = h.helpers.HEADER_ICON_PATHS;
-  // back: the lectionary's up link and the cite sheet's back button (index.html used to hold a static copy)
-  assert.deepEqual({ ...P }, {
-    back: "M15.5 5 8.5 12l7 7",
-    home: "M3 11.5 12 4l9 7.5M5.5 9.8V19a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.8",
-    viewMonth: "M5.5 4.5h13a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1zM4.5 9.5h15M4.5 14.5h15M9.5 4.5v15M14.5 4.5v15",
-    viewList: "M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01",
-    // ‹ › of the small layout's date bar and the date picker — the picker's steps take the bar's place (ADR-062 §3)
-    stepPrev: "m15 18-6-6 6-6",
-    stepNext: "m9 18 6-6-6-6",
-    // the player sheet's previous and next chapter, the timer, and the large layout's headphone button (ADR-100 §2)
-    chapterPrev: "M6 5.5v13M18 5.5v13L8.5 12z",
-    chapterNext: "M18 5.5v13M6 5.5v13L15.5 12z",
-    moon: "M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.6 6.6 0 0 0 9.7 9.7z",
-    headphones: "M4 15.5V12a8 8 0 0 1 16 0v3.5M4 15.5a1.5 1.5 0 0 1 1.5-1.5H7a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5.5A1.5 1.5 0 0 1 4 18.5zM20 15.5a1.5 1.5 0 0 0-1.5-1.5H17a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h1.5a1.5 1.5 0 0 0 1.5-1.5z",
-  });
-  assert.ok(Object.isFrozen(P));
-  assert.equal(h.helpers.headerIcon(P.back)._children[0].getAttribute("d"), P.back);
-});
-
-test("headerIcon: only the path differs between icons, and every call builds a fresh node", () => {
-  const h = loadHelpers();
-  const HOME = "M3 11.5 12 4l9 7.5M5.5 9.8V19a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.8";
-  const a = h.helpers.headerIcon(HOME);
-  const b = h.helpers.headerIcon(HOME);
+  const a = h.helpers.headerIcon(P.back);
+  const b = h.helpers.headerIcon(P.back);
   assert.notEqual(a, b);
   assert.notEqual(a._children[0], b._children[0]);
-  assert.equal(a._children[0].getAttribute("d"), HOME);
-  const back = h.helpers.headerIcon("M15.5 5 8.5 12l7 7");
-  assert.deepEqual({ ...a._attrs }, { ...back._attrs });
-  const { d: _d1, ...homeStroke } = a._children[0]._attrs;
-  const { d: _d2, ...backStroke } = back._children[0]._attrs;
-  assert.deepEqual(homeStroke, backStroke);
+  assert.deepEqual({ ...a._attrs }, { viewBox: "0 0 256 256", fill: "currentColor", "aria-hidden": "true", class: "title-back-icon" });
+  assert.equal(a._children[0].getAttribute("d"), P.back);
+});
+
+test("HEADER_ICON_PATHS: every role draws an ICON_PATHS glyph, and controls of one role share it", () => {
+  const h = loadHelpers();
+  const { HEADER_ICON_PATHS: P, ICON_PATHS: I } = h.helpers;
+  assert.deepEqual({ ...P }, {
+    back: I.caretLeft, home: I.house, viewMonth: I.gridNine, viewList: I.listBullets,
+    // ‹ › of the small layout's date bar, the chapter title and the date picker — the picker's steps take the bar's place
+    stepPrev: I.caretLeft, stepNext: I.caretRight,
+    // the player sheet's previous and next chapter, the timer, and the large layout's headphone button (ADR-100 §2)
+    chapterPrev: I.skipBack, chapterNext: I.skipForward, moon: I.moon, headphones: I.headphones,
+  });
+  assert.ok(Object.isFrozen(P));
+});
+
+test("ICON_PATHS: frozen, one path per glyph on the 256-unit grid; every Fill has its Regular", () => {
+  const h = loadHelpers();
+  const I = h.helpers.ICON_PATHS;
+  assert.ok(Object.isFrozen(I));
+  for (const [name, d] of Object.entries(I)) {
+    assert.match(d, /^M[\d.,\-A-Za-z ]+Z?$/, name);
+    // Phosphor draws inside its 256 box: no coordinate past it
+    for (const n of d.match(/-?\d+(\.\d+)?/g) || []) assert.ok(Math.abs(Number(n)) <= 256, `${name}: ${n}`);
+    if (name.endsWith("Fill")) assert.ok(I[name.slice(0, -4)], `${name} has no Regular`);
+  }
+  assert.equal(new Set(Object.values(I)).size, Object.keys(I).length, "two names for one glyph");
+});
+
+test("index.html: every Phosphor path it carries is an ICON_PATHS glyph, and the tabs' defs hold Regular and Fill", () => {
+  const h = loadHelpers();
+  const I = h.helpers.ICON_PATHS;
+  const html = fs.readFileSync(path.resolve(__dirname, "../../index.html"), "utf8");
+  const glyphs = new Set(Object.values(I));
+  // The 256-unit SVGs and the defs: the launch screen's cross (its own viewBox) and the ribbon (0 0 14 20) are drawn by hand
+  const svgs = [...html.matchAll(/<svg[^>]*viewBox="(?:0 -?\d+ 256 256)"[^>]*>(.*?)<\/svg>/gs)].map((m) => m[1]);
+  const defs = html.match(/<svg class="icon-defs"[^>]*>(.*?)<\/svg>/s);
+  assert.ok(defs, "index.html has the icon defs");
+  let count = 0;
+  for (const body of [...svgs, defs[1]]) {
+    for (const m of body.matchAll(/<path(?: id="([^"]+)")? d="([^"]+)"/g)) {
+      assert.ok(glyphs.has(m[2]), `index.html path ${m[1] || m[2].slice(0, 30)} is not an ICON_PATHS glyph`);
+      count++;
+    }
+  }
+  assert.ok(count >= 15, `only ${count} paths found`);
+  for (const name of ["house", "bookOpen", "calendarBlank", "notepad", "magnifyingGlass"]) {
+    assert.ok(defs[1].includes(`<path id="ph-${name}" d="${I[name]}"/>`), `defs: ${name}`);
+    assert.ok(defs[1].includes(`<path id="ph-${name}-fill" d="${I[`${name}Fill`]}"/>`), `defs: ${name}-fill`);
+  }
+  // Each <use> points at a def that exists
+  for (const m of html.matchAll(/<use[^>]* href="#([^"]+)"/g)) assert.ok(defs[1].includes(`id="${m[1]}"`), `use #${m[1]}`);
 });
 
 // ── isModifiedClick (new-tab clicks the page must not act on, PR #348) ───────

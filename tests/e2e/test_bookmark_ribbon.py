@@ -174,7 +174,7 @@ def test_bookmarks_address_opens_the_list_over_the_book_list(browser):
 _RIBBON_BOXES = """() => {
   const btn = document.getElementById('chapter-ribbon').getBoundingClientRect();
   const svg = document.querySelector('#chapter-ribbon svg').getBoundingClientRect();
-  // The list glyph (Material "bookmarks", filled) ends at x=800 of its 960 viewBox, so its svg box runs past the drawn
+  // The list glyph (Phosphor "bookmarks") ends at x=208 of its 256 viewBox, so its svg box runs past the drawn
   // shape; the path's box is the shape. The ribbon's fill reaches its svg's edges, so its svg box is the shape.
   const list = [...document.querySelectorAll('.title-bookmark-btn svg path')].find((p) => p.getBoundingClientRect().width > 0)
     .getBoundingClientRect();

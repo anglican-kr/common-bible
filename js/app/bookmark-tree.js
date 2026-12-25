@@ -7,12 +7,11 @@
 // gestures/select/menu/modals), and the drawer-body keyboard navigation (roving tabindex +
 // arrow/Home/End/Enter) + swipe-outside pointerdown.
 //
-// The renderers reach back into the drawer/header orchestrator for three things,
+// The renderers reach back into the drawer/header orchestrator for two things,
 // injected via initBookmarkTree() (의존성 주입, like the earlier rounds) so this
 // module never imports bookmark.js back: closeBookmarkDrawer (a bookmark link/
-// folder-read tap dismisses the drawer), refreshBookmarkHeaderBtn (reflect store
-// changes in the reading header), _setBookmarkBtnIcon (the empty-state glyph, shared
-// with the header button). Everything else is a downward import. Deps: appHelpers,
+// folder-read tap dismisses the drawer) and refreshBookmarkHeaderBtn (reflect store
+// changes in the reading header). Everything else is a downward import. Deps: appHelpers,
 // appStorage, bookmark-core, bookmark-gestures, bookmark-select,
 // reading-progress (the 읽던 위치 folder), window.{navigate, getBooksCache, syncStoreV2, divisionOrder,
 // effectiveDivision}.
@@ -23,7 +22,7 @@
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 /** @typedef {import("../types.js").ReadingRecord} ReadingRecord */
 
-const { _$, el, clearNode, emptyState, chUnit } = window.appHelpers;
+const { _$, el, clearNode, emptyState, chUnit, icon, ICON_PATHS } = window.appHelpers;
 const { loadBookmarks } = window.appStorage;
 
 import {
@@ -51,19 +50,15 @@ import { readingPlace, readingHref } from "./reading-progress.js";
 /** Closes the list for a pick that goes to `href` — or keeps the PC's panel beside it (bookmark.js). @param {string} _href */
 let closeBookmarkDrawer = (_href) => {};
 let refreshBookmarkHeaderBtn = () => {};
-/** @param {SVGElement} _svg @param {boolean} _hasBookmark */
-let _setBookmarkBtnIcon = (_svg, _hasBookmark) => {};
 /**
  * @param {{
  *   closeDrawer: (href: string) => void,
  *   refreshHeaderBtn: () => void,
- *   bookmarkBtnIcon: (svg: SVGElement, hasBookmark: boolean) => void,
  * }} deps
  */
 function initBookmarkTree(deps) {
   closeBookmarkDrawer = deps.closeDrawer;
   refreshBookmarkHeaderBtn = deps.refreshHeaderBtn;
-  _setBookmarkBtnIcon = deps.bookmarkBtnIcon;
 }
 
 // Drawer body — the tree's render target (default) + roving-tabindex nav root.
@@ -95,47 +90,22 @@ function _buildSwipeActions(label, editAction, deleteAction) {
   return { del, edit };
 }
 
-// Reorder grab handle (≡) shown at a row's trailing edge ONLY in 직접 정렬
+// Reorder grab handle (≡, Phosphor list) shown at a row's trailing edge ONLY in 직접 정렬
 // (manual) mode — renderBookmarkTree toggles `bm-sortable` on the tree and CSS
 // reveals it. Three stacked lines = iOS's reorder control; it both affords drag
 // and signals "you're in the reorderable mode". aria-hidden: a pointer-only
 // affordance (no keyboard reorder yet), and the row already names itself.
 function _buildDragHandle() {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2");
-  svg.setAttribute("stroke-linecap", "round");
-  for (const y of [8, 12, 16]) {
-    const line = document.createElementNS(ns, "line");
-    line.setAttribute("x1", "5");
-    line.setAttribute("x2", "19");
-    line.setAttribute("y1", String(y));
-    line.setAttribute("y2", String(y));
-    svg.appendChild(line);
-  }
-  return el("span", { className: "bm-drag-handle", "aria-hidden": "true" }, svg);
+  return el("span", { className: "bm-drag-handle", "aria-hidden": "true" }, icon(ICON_PATHS.list));
 }
 
 // Leading selection circle for select mode (ADR-029 개정). Always built into the
 // row; hidden until body.bm-select-active reveals it (slide-in). The checkmark
-// inside only shows on .is-selected / .is-covered rows (CSS). aria-hidden: the
+// inside (Phosphor check, Bold: Regular's line is too thin at the circle's 0.95rem, ADR-108 §2) only shows on
+// .is-selected / .is-covered rows (CSS). aria-hidden: the
 // row's own click toggles it and the count is announced via #bm-select-count.
 function _buildSelectCircle() {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "3");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  const path = document.createElementNS(ns, "path");
-  path.setAttribute("d", "M5 12.5 10 17.5 19 7");
-  svg.appendChild(path);
-  return el("span", { className: "bm-select-circle", "aria-hidden": "true" }, svg);
+  return el("span", { className: "bm-select-circle", "aria-hidden": "true" }, icon(ICON_PATHS.checkBold));
 }
 
 /**
@@ -146,18 +116,7 @@ function _buildSelectCircle() {
  */
 function _buildRowMore(label, row) {
   const btn = el("button", { className: "bm-row-more", type: "button", "aria-label": `${label} 더 보기`, "aria-expanded": "false" });
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "currentColor");
-  svg.setAttribute("aria-hidden", "true");
-  for (const cx of [6, 12, 18]) {
-    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-    dot.setAttribute("cx", String(cx));
-    dot.setAttribute("cy", "12");
-    dot.setAttribute("r", "1.6");
-    svg.appendChild(dot);
-  }
-  btn.appendChild(svg);
+  btn.appendChild(icon(ICON_PATHS.dotsThree));
   btn.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();   // not the row's own tap (a folder opens, a bookmark goes to its chapter)
@@ -193,7 +152,7 @@ function _buildBookmarkItem(bm, depth) {
   // the swipe action reaches the screen edge) — one folder level = --space-8.
   if (depth > 0) content.style.setProperty("--bm-indent", `calc(var(--space-8) * ${depth})`);
   const typeIcon = el("span", { className: "bm-bookmark-type-icon" });
-  typeIcon.appendChild(_buildBookmarkTypeIcon(isActive));
+  typeIcon.appendChild(_buildBookmarkTypeIcon(true));
   const link = el("a", { className: "bm-bookmark-link", href: _bookmarkHref(bm), draggable: "false" });
   link.appendChild(el("span", { className: "bm-bookmark-label" }, bm.label));
   // The reference line is the default name of the bookmark's range, made by the one function the save dialog uses.
@@ -265,48 +224,19 @@ function _buildBookmarkItem(bm, depth) {
 }
 
 /**
- * Material Icons "folder" (24dp) — same contour as the filled symbol, stroked only (hollow).
- * @param {boolean} [active]
- * @param {number} [size]
+ * A bookmark row's leading glyph (Phosphor bookmark-simple). A saved bookmark is Fill (ADR-088 §9, ADR-108 §2); a row of
+ * the 읽던 위치 folder is no saved bookmark, so it is Regular, and Fill on the chapter being read.
+ * @param {boolean} filled
  */
-function _buildBookmarkTypeIcon(active = false, size = 20) {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("width", String(size));
-  svg.setAttribute("height", String(size));
-  svg.setAttribute("fill", "currentColor");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(ns, "path");
-  if (active) {
-    svg.setAttribute("viewBox", "0 0 24 24");
-    path.setAttribute("d", "M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z");
-  } else {
-    svg.setAttribute("viewBox", "0 -960 960 960");
-    path.setAttribute("d", "M200-120v-640q0-33 23.5-56.5T280-840h400q33 0 56.5 23.5T760-760v640L480-240 200-120Zm80-122 200-86 200 86v-518H280v518Zm0-518h400-400Z");
-  }
-  svg.appendChild(path);
-  return svg;
+function _buildBookmarkTypeIcon(filled) {
+  return icon(filled ? ICON_PATHS.bookmarkSimpleFill : ICON_PATHS.bookmarkSimple);
 }
 
 // _buildMaterialFolderIcon moved to bookmark-modals.js with the folder combobox (PR5b).
 
-/** @param {boolean} open @param {number} [size] @returns {SVGSVGElement} */
-function _buildFolderToggleIcon(open, size = 20) {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("width", String(size));
-  svg.setAttribute("height", String(size));
-  svg.setAttribute("viewBox", "0 -960 960 960");
-  svg.setAttribute("fill", "currentColor");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(ns, "path");
-  if (open) {
-    path.setAttribute("d", "M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h240l80 80h320q33 0 56.5 23.5T880-640H447l-80-80H160v480l96-320h684L837-217q-8 26-29.5 41.5T760-160H160Zm84-80h516l72-240H316l-72 240Zm0 0 72-240-72 240Zm-84-400v-80 80Z");
-  } else {
-    path.setAttribute("d", "M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h240l80 80h320q33 0 56.5 23.5T880-640v400q0 33-23.5 56.5T800-160H160Zm0-80h640v-400H447l-80-80H160v480Zm0 0v-480 480Z");
-  }
-  svg.appendChild(path);
-  return svg;
+/** A folder row's leading glyph (Phosphor folder, folder-open while expanded). @param {boolean} open @returns {SVGSVGElement} */
+function _buildFolderToggleIcon(open) {
+  return icon(open ? ICON_PATHS.folderOpen : ICON_PATHS.folder);
 }
 
 // _buildFolderCombobox moved to bookmark-modals.js (PR5b); imported above.
@@ -319,16 +249,9 @@ function _buildFolderToggleIcon(open, size = 20) {
 // never toggles the folder's expand/collapse.
 /** @param {{ id: string, name: string }} folder */
 function _buildFolderReadBtn(folder) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 -960 960 960");
-  svg.setAttribute("fill", "currentColor");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  // Material Symbols "play_lesson" (a book with a play triangle) — frames each
-  // folder's continuous read as "play this lesson," fitting the liturgical
-  // reading unit better than the passive auto_stories book it replaced.
-  path.setAttribute("d", "M452-160q6 20 16.5 41.5T490-80H200q-33 0-56.5-23.5T120-160v-640q0-33 23.5-56.5T200-880h480q33 0 56.5 23.5T760-800v284q-18-2-40-2t-40 2v-284H480v280l-100-60-100 60v-280h-80v640h252Zm126.5 61.5Q520-157 520-240t58.5-141.5Q637-440 720-440t141.5 58.5Q920-323 920-240T861.5-98.5Q803-40 720-40T578.5-98.5ZM670-140l160-100-160-100v200ZM280-800h200-200Zm172 0H200h480-240 12Z");
-  svg.appendChild(path);
+  // Phosphor book-open-text: the folder's passages read as one continuous text (ADR-035, ADR-108). Material's play_lesson
+  // (a book with a play triangle) drew it before; Phosphor has no book with a play mark.
+  const svg = icon(ICON_PATHS.bookOpenText);
   const btn = el("button", {
     className: "bm-folder-read-btn",
     type: "button",
@@ -467,19 +390,14 @@ function _buildFolderItem(folder, depth) {
 
 // Empty-state placeholder for the bookmark list. Beyond the
 // "none yet" line it explains how bookmarks are created, so the screen is
-// actionable rather than a dead end. The icon matches the header add affordance.
+// actionable rather than a dead end. The icon is the list button's (Phosphor bookmarks).
 function _buildEmptyState() {
-  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  icon.setAttribute("viewBox", "0 -960 960 960");
-  icon.setAttribute("fill", "currentColor");
-  icon.setAttribute("aria-hidden", "true");
-  _setBookmarkBtnIcon(/** @type {SVGElement} */ (icon), false);
   // Shared empty-state component (ADR-032 / DESIGN.md §6). Mounted as a
   // presentational <li> since the list is a <ul>.
   return emptyState({
     tag: "li",
     role: "presentation",
-    icon,
+    icon: icon(ICON_PATHS.bookmarks),
     title: "저장된 북마크가 없습니다",
     subtitle: BOOKMARK_ADD_HELP,
   });

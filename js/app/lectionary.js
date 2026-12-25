@@ -75,7 +75,7 @@ import { noteLectionaryDrawn } from "./reading-progress.js";
 import { officeDayOf } from "./office-log.js";
 
 const {
-  _$, el, clearNode, emptyState, isModifiedClick, headerIcon, HEADER_ICON_PATHS, isFormerNorthChurch,
+  _$, el, clearNode, emptyState, isModifiedClick, icon, headerIcon, ICON_PATHS, HEADER_ICON_PATHS, isFormerNorthChurch,
   LARGE_LAYOUT_QUERY, isLargeLayout, datePickerTrigger, calendarDropTrigger, DATE_PICKER_FOCUS_KEY, chapterTitle, holdResponsoryMarks,
   tabUnderlineSpot, slideTabUnderline, revealTopTab, verseRuns, fillMissingQuotes,
 } = window.appHelpers;
@@ -2086,30 +2086,25 @@ function todayIconLabel(now) {
 }
 
 /**
- * 「오늘」 — 탭 바의 캘린더 아이콘과 같은 그림(`#tab-glyph-calendar`)의 머리 줄 아래 네모 안에 오늘의 날을 적는다(ADR-062 §5). 크기와 선 굵기는
- * 옆의 월간 달력 단추와 같다(사용자 결정 2026-11-28). 그 단추처럼 24칸 그림(helpers.js `headerIcon`)에 그려, 네모가 x 4.5-19.5로 같은 폭이다.
- * 선 굵기는 CSS `--bar-stroke`(24칸에서 1.75)가 속성의 2를 덮는다(탭 바 아이콘과 화면에서 같은 굵기, 사용자 결정 2026-11-29). 탭 바는 같은
- * 그림을 18칸에 그려 더 크다. 머리 줄 아래 네모가 y 9.5-20이라 숫자의 가운데를 (12, 15)에 둔다.
+ * 「오늘」 — 탭 바의 캘린더 아이콘과 같은 그림(Phosphor calendar-blank, index.html의 `#ph-calendarBlank`, ADR-108)의 머리 줄 아래 네모 안에 오늘의
+ * 날을 적는다(ADR-062 §5). 크기는 옆의 월간 달력 단추와 같다(`--bar-icon`, 사용자 결정 2026-11-28). 머리 줄 아래 네모가 256칸의 x 48-208,
+ * y 96-208이라 숫자의 가운데를 (128, 152)에 둔다.
  * @param {string} href
  */
 function buildTodayIcon(href) {
   const now = new Date();
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("viewBox", "0 0 256 256");
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("class", "lect-today-icon");
-  const g = document.createElementNS(ns, "g");
-  for (const [k, v] of [["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "2"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"]]) {
-    g.setAttribute(k, v);
-  }
-  const use = document.createElementNS(ns, "use");
-  use.setAttribute("href", "#tab-glyph-calendar");
-  g.appendChild(use);
+  const g = document.createElementNS(ns, "path");
+  g.setAttribute("d", ICON_PATHS.calendarBlank);
+  g.setAttribute("fill", "currentColor");
   const num = document.createElementNS(ns, "text");
   num.setAttribute("class", "lect-today-num");
-  num.setAttribute("x", "12");
-  num.setAttribute("y", "15");
+  num.setAttribute("x", "128");
+  num.setAttribute("y", "152");
   num.setAttribute("text-anchor", "middle");
   num.setAttribute("dominant-baseline", "central");
   num.textContent = String(now.getDate());
@@ -2592,9 +2587,7 @@ function buildTabInfo(info, rite = false, open = false, always = false) {
     className: "lect-info-btn", type: "button", "aria-label": info.label, "aria-expanded": String(open), "aria-controls": panelId,
     "data-focus-key": info.focusKey,
   }));
-  button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.5"></circle>'
-    + '<circle cx="12" cy="8.5" r="0.85" fill="currentColor"></circle>'
-    + '<line x1="12" y1="11.5" x2="12" y2="16.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></line></svg>';
+  button.appendChild(icon(ICON_PATHS.info));
   const panel = el("div", { className: "lect-info", id: panelId });
   panel.hidden = !open;
   const desc = el("p", { className: "lect-info-desc" }, `${always && info.text.always ? info.text.always : loadOfficeBody() === "rite" ? info.text.on : info.text.off} `);

@@ -15,7 +15,7 @@ import { currentView, isConnected, onProfileChange } from "./profile.js";
 // The editor the menu's 「편집」 opens (window.openProfileEdit, window.renderProfileView).
 import "./profile-edit.js";
 
-const { el, clearNode, versionFooter, isSmallLayout, isModifiedClick, headerIcon, HEADER_ICON_PATHS } = window.appHelpers;
+const { el, clearNode, versionFooter, isSmallLayout, isModifiedClick, icon, headerIcon, ICON_PATHS, HEADER_ICON_PATHS } = window.appHelpers;
 
 // ── BEGIN PROFILE_MODEL ──
 // Pure: tests/unit/profile-menu.test.js slices this block.
@@ -59,41 +59,6 @@ function menuRows(connected) {
 }
 // ── END PROFILE_MODEL ──
 
-const SVG_NS = "http://www.w3.org/2000/svg";
-
-/** @param {string[]} paths @param {string} cls @returns {SVGSVGElement} */
-function strokeIcon(paths, cls) {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("class", cls);
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.6");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  for (const d of paths) {
-    const path = document.createElementNS(SVG_NS, "path");
-    path.setAttribute("d", d);
-    svg.appendChild(path);
-  }
-  return svg;
-}
-
-/** 사람: 연결하지 않은 사람의 프로필 단추. */
-const PERSON_PATHS = ["M12 12.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4.5 20c1.2-3.4 4-5 7.5-5s6.3 1.6 7.5 5"];
-/** 톱니: 메뉴의 「설정」. 없앤 설정 탭과 같은 그림이다. */
-const GEAR_PATHS = [
-  "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
-  "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z",
-];
-
-/** 막대 셋: 메뉴의 「독서 통계」(ADR-102 §1). */
-const STATS_PATHS = ["M4 20h16", "M7 16.5v-5", "M12 16.5v-10", "M17 16.5v-7"];
-
-/** 연필: 연결하지 않은 사람의 「프로필 편집」. */
-const PENCIL_PATHS = ["M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z", "M13.5 6.5l4 4"];
-
 /** The connected account's email, or null when not connected (or no sync layer). Connected as the profile reads it
  *  (profile.js `isConnected`, ADR-094 §3): offline with sync on still counts. */
 function connectedEmail() {
@@ -114,7 +79,7 @@ function fillAvatar(circle, view = currentView()) {
   circle.classList.toggle("has-photo", !!view.photo);
   if (view.photo) circle.appendChild(el("img", { className: "profile-photo", src: view.photo, alt: "" }));
   else if (letter) circle.textContent = letter;
-  else circle.appendChild(strokeIcon(PERSON_PATHS, "profile-person"));
+  else circle.appendChild(icon(ICON_PATHS.user, "profile-person"));
 }
 
 /**
@@ -240,15 +205,15 @@ function fillMenu(panel) {
   // 「독서 통계」(ADR-102 §1)는 휴대폰과 큰 화면 모두 화면이다(`wireStats`). 큰 화면의 설정은 메뉴 자리의 팝오버다(ADR-092 §3). 휴대폰은
   // 설정 화면으로 가고, 화면을 옮기는 route()가 메뉴를 닫는다. 메뉴에서 들어왔다는 표시를 방문 기록에 남겨 그 화면의 ‹ 단추가 메뉴가
   // 열린 홈으로 돌아온다(`enterScreen`, #1053)
-  /** @type {Record<string, { icon: string[], wire: (link: HTMLElement) => void }>} */
+  /** @type {Record<string, { d: string, wire: (link: HTMLElement) => void }>} */
   const rowKinds = {
-    "/profile": { icon: PENCIL_PATHS, wire: wireProfileEdit },
-    "/stats": { icon: STATS_PATHS, wire: wireStats },
-    "/settings": { icon: GEAR_PATHS, wire: (link) => wireMenuScreen(link, "/settings", (byKeyboard) => window.openSettings?.(byKeyboard)) },
+    "/profile": { d: ICON_PATHS.pencilSimple, wire: wireProfileEdit },
+    "/stats": { d: ICON_PATHS.chartBar, wire: wireStats },
+    "/settings": { d: ICON_PATHS.gear, wire: (link) => wireMenuScreen(link, "/settings", (byKeyboard) => window.openSettings?.(byKeyboard)) },
   };
   const rows = menuRows(email !== null).map(({ href, label }) => {
     const kind = rowKinds[href];
-    const row = el("a", { className: "profile-menu-item", href }, strokeIcon(kind.icon, "profile-menu-icon"), el("span", { className: "profile-menu-label" }, label));
+    const row = el("a", { className: "profile-menu-item", href }, icon(kind.d, "profile-menu-icon"), el("span", { className: "profile-menu-label" }, label));
     kind.wire(row);
     return row;
   });

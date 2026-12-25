@@ -1,7 +1,7 @@
 # ADR-010: 즐겨찾기(북마크) 기능 설계
 
 - 일시: 2026-04-25
-- 상태: 승인됨 — 구현 완료 (2026-04-25, 모바일 행 제스처는 2026-05-03부터 06-11까지 다듬었다, 절 선택 막대 2026-06-06, 범위 선택 2026-06-13, 주소의 절 범위 검사 2026-10-21 — ADR-040, 절 선택을 줄 키로 2026-10-21, 여러 줄 절은 절 전체로, 반쪽 절은 「ㄱ · ㄴ」 2026-10-22, 옛 버전의 저장값 옮기기와 병합 절의 범위 저장 2026-10-22, 합치기의 제목 규칙 2026-11-07, 저장할 절을 출처와 같은 규칙으로 고르기 2026-11-07, 절 선택 복사와 장 본문 복사의 출처를 같게 2026-11-07, 메모 64자 2026-12-02, 폴더 이름 64자 2026-12-03, 대화상자의 높이를 화면에 맞추기 2026-12-03). 「헤더 북마크」, 「북마크 드로어」의 도구, 「절 선택 모드」의 막대는 ADR-096이 대체했다(2026-12-23, #997)
+- 상태: 승인됨 — 구현 완료 (2026-04-25, 아이콘은 Phosphor로 바꿨다 2026-12-25 — ADR-108, 모바일 행 제스처는 2026-05-03부터 06-11까지 다듬었다, 절 선택 막대 2026-06-06, 범위 선택 2026-06-13, 주소의 절 범위 검사 2026-10-21 — ADR-040, 절 선택을 줄 키로 2026-10-21, 여러 줄 절은 절 전체로, 반쪽 절은 「ㄱ · ㄴ」 2026-10-22, 옛 버전의 저장값 옮기기와 병합 절의 범위 저장 2026-10-22, 합치기의 제목 규칙 2026-11-07, 저장할 절을 출처와 같은 규칙으로 고르기 2026-11-07, 절 선택 복사와 장 본문 복사의 출처를 같게 2026-11-07, 메모 64자 2026-12-02, 폴더 이름 64자 2026-12-03, 대화상자의 높이를 화면에 맞추기 2026-12-03). 「헤더 북마크」, 「북마크 드로어」의 도구, 「절 선택 모드」의 막대는 ADR-096이 대체했다(2026-12-23, #997)
 - 관련: ADR-011(기기 사이 동기화, 내보내기, 가져오기), ADR-022(인용, 산문 절의 분절), ADR-029(하단 탭 바, 북마크 탭, 선택 모드), ADR-030(모핑 탭 바, 글래스), ADR-032(오버레이 컨트롤러), ADR-034(모듈 분할), ADR-035(모아 읽기), ADR-040(가져오기 항목 검사, 절 범위 검사)
 
 ## 결정
@@ -131,8 +131,8 @@ const isHighlightedSpan = hlSegments
 | `_isActiveBookmark(bm)` | `bookmark-core.js` | `window.location.pathname === _bookmarkHref(bm)` |
 | `_hasActiveDescendant(folder)` | `bookmark-core.js` | 활성 북마크를 품고 있는지 재귀로 확인한다 |
 | `generateId()` | `storage.js` | `Date.now().toString(36) + random` |
-| `_buildFolderToggleIcon(open, size)` | `bookmark-tree.js` | Material Icons `folder`/`folder_open` SVG를 돌려준다 |
-| `_buildBookmarkTypeIcon(active, size)` | `bookmark-tree.js` | outlined/filled `bookmark` SVG를 돌려준다 |
+| `_buildFolderToggleIcon(open)` | `bookmark-tree.js` | Phosphor `folder`/`folder-open` SVG를 돌려준다(ADR-108) |
+| `_buildBookmarkTypeIcon(filled)` | `bookmark-tree.js` | Phosphor `bookmark-simple`의 Fill(저장한 북마크)이나 Regular(읽던 위치) SVG를 돌려준다(ADR-088 §9, ADR-108) |
 
 ### 북마크 드로어 (`#bookmark-drawer`)
 
@@ -170,7 +170,7 @@ const isHighlightedSpan = hlSegments
 
 이 절은 ADR-096 §1, §5가 대체했다. `.title-bookmark-btn`은 북마크 목록 단추이고, 장의 저장과 해제는 리본(`#chapter-ribbon`)이 한다. 아래는 대체하기 전의 결정이다.
 
-`buildBookmarkHeaderBtn()`(`bookmark.js`)이 만든다. 아이콘은 Material Icons `bookmarks`다. **책 읽기 화면(장, 머리말) 헤더에서만** 보인다. 성서 목록 화면(`renderBookList`) 헤더에는 없다. 장 맥락이 없어 「이 장 저장」이 의미가 없고, 북마크 전체 관리는 하단 탭 바의 북마크 탭(ADR-029)이 맡기 때문이다.
+`buildBookmarkHeaderBtn()`(`bookmark.js`)이 만든다. 아이콘은 Material Icons `bookmarks`였다(지금의 목록 단추는 Phosphor `bookmarks`, ADR-108). **책 읽기 화면(장, 머리말) 헤더에서만** 보인다. 성서 목록 화면(`renderBookList`) 헤더에는 없다. 장 맥락이 없어 「이 장 저장」이 의미가 없고, 북마크 전체 관리는 하단 탭 바의 북마크 탭(ADR-029)이 맡기 때문이다.
 
 탭 바에 북마크 탭이 있으니 **탐색과 관리는 탭 바로 통일**하고, 헤더는 탭 바가 하지 못하는 **맥락 동작(「지금 이 장 추가」)**만 맡는다.
 

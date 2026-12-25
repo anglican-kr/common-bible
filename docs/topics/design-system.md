@@ -170,6 +170,42 @@
   - 대화상자는 확인 창(로그아웃, 이미 저장된 북마크, 삭제 확인, 가져오기)이 `min(18.1rem, 100vw - 48px)`(ADR-095 §2), 새 폴더가 `min(92vw, 20rem)`, 옮기기가 `min(92vw, 21.1rem)`, 북마크 저장과 설치 안내가 `min(92vw, 23.3rem)`이다. 휴대폰에서는 화면 폭의 92%가 정하는 경우가 많다.
   - px로 남긴 것: 레이아웃 결정 조건의 미디어 쿼리, 테두리, 안전 영역, 누르는 자리 44px, 아이콘, 스위치(51-52px), 시트의 손잡이, 색 견본, 여백(`--space-*`). 쓰이지 않는 예약 토큰 `--sidebar-w`(260px)도 그대로다.
   - 유닛 시험(`helpers.test.js`)이 `css/style.css`에서 100px 이상의 px 폭을 찾아 막는다. e2e `test_rem_widths.py`가 글자 크기 16, 18, 24px에서 본문 칸, 옆 패널 셋, 북마크 저장 대화상자의 폭을 잰다. 가로로 든 iPhone에서는 Chromium의 개발자 프로토콜(`Emulation.setSafeAreaInsetsOverride`)로 좌우 안전 영역을 흉내 내(`conftest.py`의 `emulate_side_safe_areas`), 본문 칸, 헤더, 절 번호, 인용 시트가 그 밖에 있는지 본다. 하단 막대, 알림, 북마크 시트는 `test_safe_area_sides.py`가 본다.
+- **아이콘** (2026-12-25, ADR-108, 이슈 #999).
+  - 모든 아이콘은 Phosphor 2.1.1의 256칸 그림을 `currentColor`로 채운 인라인 SVG다. 경로는 `helpers.js`의 `ICON_PATHS`(이름은 Phosphor 이름의 낙타 표기, Fill은 끝에 `Fill`) 하나이고, `icon(d, className)`이 SVG를 만든다. 제목 줄 단추는 역할(`back`, `stepPrev`, `viewMonth` 등)마다 그릴 아이콘을 정한 `HEADER_ICON_PATHS`를 `headerIcon`에 넘긴다.
+  - `index.html`은 처음 그릴 때 필요한 아이콘의 경로를 가진다. 탭 바와 큰 화면 상단 바의 탭, 검색 창과 검색 원형은 `<svg class="icon-defs">`의 `<defs>`에 Regular와 Fill 경로(`#ph-house`, `#ph-house-fill` 등)를 두고, 아이콘마다 `<use class="icon-regular">`와 `<use class="icon-fill">`을 겹쳐 두어 CSS가 불투명도로 고른 탭에서만 Fill을 보인다(`--duration-base` 동안 넘어가고, 움직임 줄이기에서는 바로). 탭과 검색 원형을 누르면 `.tab-icon-wrap`과 `#tab-search`가 0.92로 줄었다 돌아온다(누를 때 `--duration-fast`, 뗄 때 `--duration-base`). 원이 다른 탭에서 미끄러져 올 때만(`tabbar.js`의 `popTabIcon`) 새로 고른 아이콘에 `.tab-pop`을 붙여 1.06까지 커졌다 돌아오게 한다. 처음 그릴 때, 검색에서 돌아올 때, 리사이즈, 움직임 줄이기에서는 원이 미끄러지지 않으므로 커지지도 않는다. 정적 단추(새 폴더, 선택 바, 절 선택 바, 패널 손잡이, 플레이어의 닫기)는 경로를 그 자리에 가진다. `helpers.test.js`가 이 경로들이 `ICON_PATHS`에 있는지, `<use>`가 있는 경로를 가리키는지 본다.
+  - 크기는 CSS가 rem으로 정한다. 탭 아이콘 `--dock-icon` 1.85rem(탭 아이콘만 viewBox를 글리프 가운데로 옮긴다), 상단 바와 제목 표시줄 `--bar-icon` 1.75rem, 북마크 줄 `--bm-row-icon` 1.6rem, 메뉴 줄 1.3rem이다. 휴대폰의 오른쪽 끝 단추는 그림이 256칸의 어디서 끝나는지로 바깥으로 민다(`--bar-glyph-inset` 24칸, `--bar-glyph-inset-list` 48칸, `topics/routing.md`).
+  - 자리마다 고른 아이콘이다. 이름 옆의 「확인 대기」는 구현하며 고른 이름이라 사용자 확인을 기다린다.
+
+    | 자리 | 전 | Phosphor |
+    | --- | --- | --- |
+    | 탭 바와 큰 화면 상단 바의 탭: 홈, 성서, 캘린더, 숨긴 노트 | 직접 그림 | `house`, `book-open`, `calendar-blank`, `notepad`. 고른 탭은 각각의 Fill |
+    | 검색 원형, 큰 화면 검색 창, 검색 화면의 검색 칸, 바로 가기의 검색 줄, 빈 결과 | 직접 그림 | `magnifying-glass`. 검색 화면의 검색 원형은 Fill |
+    | 제목 줄의 뒤로(설정, 프로필 편집, 인용 시트), ‹ ›(장, 날짜 이동, 날짜 고르기) | 직접 그림 | `caret-left`, `caret-right` |
+    | 장 고르기 판의 닫기 | 직접 그림 | `caret-up` |
+    | 월간 보기, 목록 보기 | 직접 그림 | `grid-nine`, `list-bullets`(확인 대기: 시안은 `grid-four`, `list`) |
+    | 「오늘」 | 직접 그림(탭 바 캘린더) | `calendar-blank`와 날짜 숫자 |
+    | 플레이어의 앞 장, 다음 장, 타이머, 큰 화면의 헤드폰 단추 | 직접 그림 | `skip-back`, `skip-forward`(확인 대기: 시안은 Fill), `moon`, `headphones` |
+    | 플레이어의 닫기, 오디오가 없다는 안내(CSS 마스크) | 직접 그림, Feather | `x`, `headphones` |
+    | 북마크 목록 단추, 빈 목록 | Material `bookmarks` | `bookmarks`(확인 대기: 시안은 `list`) |
+    | 북마크 줄 | Material `bookmark` | `bookmark-simple`. 저장한 북마크는 Fill(ADR-088 §9), 읽던 위치는 Regular이고 지금 장만 Fill |
+    | 폴더 줄, 폴더 고르기, 옮기기의 폴더 | Material `folder`, `folder_open`, 직접 그림 | `folder`, 펼치면 `folder-open` |
+    | 모아 읽기 | Material `play_lesson` | `book-open-text`(확인 대기: 책과 재생을 합친 아이콘이 없다) |
+    | 새 폴더(목록 머리, 옮기기 창) | 직접 그림 | `folder-plus` |
+    | 더 보기(목록 머리, 큰 화면 터치의 줄) | 직접 그림 | `dots-three` |
+    | 정렬 손잡이 | 직접 그림 | `list` |
+    | 더 보기 메뉴: 정렬의 체크, 선택, 절 선택, 내보내기, 가져오기 | 직접 그림 | `check`, `check-circle`, `list-checks`, `upload-simple`, `download-simple`(확인 대기) |
+    | 선택 원의 체크 | 직접 그림 | `check`의 Bold(확인 대기) |
+    | 선택 바: 공유, 이동, 삭제, 취소 | 직접 그림 | `export`, `folder`(확인 대기: 이동을 뜻하는 아이콘이 없다), `trash`, `x` |
+    | 옮기기 창의 최상위 | 직접 그림 | `house` |
+    | 절 선택 바: 손잡이, 북마크에 저장, 복사, 숨긴 노트, 취소 | 직접 그림 | `dots-six-vertical`의 Bold, `bookmark-simple`, `copy`, `note-pencil`, `x` |
+    | 패널과 인용 시트, 플레이어의 손잡이 | 직접 그림 | `dots-six-vertical`의 Bold(확인 대기: Regular는 점이 전보다 옅다) |
+    | 프로필 단추와 편집의 사람, 프로필 편집, 설정, 카메라 표시, 사진 고르기, 사진 찍기 | 직접 그림, Feather의 톱니 | `user`, `pencil-simple`, `gear`, `camera`, `image`, `camera` |
+    | 프로필 메뉴의 「독서 통계」(2026-12-25, ADR-102 §1, 확인 대기) | 없음(새 줄) | `chart-bar` |
+    | 설정과 전례독서의 ⓘ | 직접 그림 | `info` |
+    | 「위치 다시 확인」의 돌기와 끝남 | 직접 그림 | `arrow-clockwise`, `check` |
+    | 검색의 책 고르기, 바로 가기(날, 송가 목록, 책), 최근 검색 | 직접 그림 | `funnel`, `calendar-blank`, `list-bullets`, `book`, `clock-counter-clockwise` |
+
+  - Phosphor로 바꾸지 않은 것은 ADR-108 §3의 표다(리본, 「가」, 비둘기, 덤 표시, 재생과 일시정지, 앱 아이콘과 시작 화면, CSS 기호와 글자 화살표).
 - **바텀 시트의 손잡이와 머리** (2026-12-11).
   - 인용 시트, 플레이어 시트, 책 고르기 시트는 손잡이 막대 위에 12px, 아래에 4px을 두고(북마크 서랍은 위 8px) 그 바로 아래에 시트의 머리가 온다. 인용 시트와 플레이어 시트는 머리의 위 여백도 4px이라, 시트 위 끝에서 제목 글자까지 33-34px로 책 고르기 시트(35px)와 비슷하다(사용자 요청, 전에는 50px).
   - 큰 화면의 옆 패널에는 손잡이가 없어 머리의 위 여백이 12px이다.
@@ -201,6 +237,7 @@
 - ADR-094 「프로필의 이름과 사진은 앱 안에서만 바꾸고, 기기마다의 프로필 파일로 동기화한다」(메뉴의 머리 줄, 프로필 편집, 로그아웃)
 - ADR-097 「큰 화면은 상단 바 아래에 제목 줄을 두고, 패널은 떠 있는 오른쪽 패널 하나로 연다」(떠 있는 오른쪽 패널과 두 열. 상단 바와 제목 줄은 `topics/routing.md`)
 - ADR-101 「화면 글꼴과 본문 글꼴을 따로 고르고, 고른 글꼴만 바깥 CDN에서 받는다」(설정의 두 줄, 글자 단추와 글자 패널, 오프라인의 글꼴)
+- ADR-108 「앱의 아이콘은 Phosphor 한 세트로 그린다」(Regular, 고른 탭과 저장한 북마크는 Fill)
 
 ## 확정 사실
 
@@ -286,7 +323,7 @@ HTML 요소에 `hidden` 속성을 붙이면(`<button hidden>`) 화면에서 숨�
 
 ## 남은 일
 
-- **새 디자인의 구현**(2026-12-22 시작, 버전 3.0). 결정은 ADR-088, 값은 `docs/design/seasonal-visual-system.md`, 화면 구성과 고칠 ADR은 `docs/design/redesign-screens.md`에 있다. 시각 체계(#1008)에서 바탕, 다크 테마, 루브릭 색, 시작 화면을, 시작 페이지(#942)에서 홈의 바탕과 히어로, 탭 바의 여백(ADR-088 §7)을, 프로필의 1부(#939)에서 프로필 단추와 메뉴, 설정의 카드 목록(ADR-092)을, 2부에서 이름과 사진, 프로필 편집, 로그아웃, 드라이브 동기화, 개인정보 처리방침(ADR-094)을 구현했다. 「키보드 단축키」는 #1041에서 구현했다. 글꼴 두 줄과 글자 패널(#1014, ADR-101)도 구현했다. 설정 줄의 아이콘(#999)은 남았다. 화면마다의 이슈는 화면 구성 문서의 제목에 적었다. 디자인 시스템 아티팩트(known-issues §22)는 버전 3.0의 디자인을 마칠 때 사용자의 승인을 받고 맞춘다.
+- **새 디자인의 구현**(2026-12-22 시작, 버전 3.0). 결정은 ADR-088, 값은 `docs/design/seasonal-visual-system.md`, 화면 구성과 고칠 ADR은 `docs/design/redesign-screens.md`에 있다. 시각 체계(#1008)에서 바탕, 다크 테마, 루브릭 색, 시작 화면을, 시작 페이지(#942)에서 홈의 바탕과 히어로, 탭 바의 여백(ADR-088 §7)을, 프로필의 1부(#939)에서 프로필 단추와 메뉴, 설정의 카드 목록(ADR-092)을, 2부에서 이름과 사진, 프로필 편집, 로그아웃, 드라이브 동기화, 개인정보 처리방침(ADR-094)을 구현했다. 「키보드 단축키」는 #1041에서 구현했다. 글꼴 두 줄과 글자 패널(#1014, ADR-101)도 구현했다. 앱의 아이콘은 Phosphor로 바꿨다(#999, ADR-108). 설정 줄의 왼쪽 아이콘(ADR-092 §5)은 그 후속으로 남았다(ADR-108 §6). 플레이어의 재생과 일시정지(CSS로 그린 삼각형과 막대)를 Phosphor의 `play`와 `pause`로 바꿀지도 그때 함께 본다(단추 셋의 크기와 스피너의 자리를 함께 맞춘다). 화면마다의 이슈는 화면 구성 문서의 제목에 적었다. 디자인 시스템 아티팩트(known-issues §22)는 버전 3.0의 디자인을 마칠 때 사용자의 승인을 받고 맞춘다.
 
 - **iOS에서 화면 기준이 어긋난 동안 붙잡지 않는 것: 아래에서 올라오는 시트, 그 뒤의 어두운 막, 가운데 대화상자**(2026-12-11, 사용자 결정). 어긋난다는 제보가 오면 고친다. 그전에는 고치지 않는다.
   - 경위: 상단 바와 하단 막대를 붙잡는 보정은 2026-12-11에 `tabbar.js`에서 `bars.js`로 옮겼다(사용자 결정 2026-12-11, `pending-decisions.md`의 옛 1-1, 원장 `docs/changes/2026-12-11-viewport-shift-to-bars.md`). 같은 길이로 다른 고정 요소도 보정하는 일은 하지 않기로 했다. 이 버그로 보고된 것은 상단 바, 탭 바, 큰 화면의 오디오 바뿐이고(known-issues §88과 known-issues §93), 다른 요소가 어긋났다는 보고는 없다.
