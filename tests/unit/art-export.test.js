@@ -274,5 +274,6 @@ test("십자가의 경로는 시작 화면(index.html #launch-screen)의 SVG와 
   const launch = [...svg.matchAll(/\sd="([^"]+)"/g)].map((m) => m[1]);
   const code = JSON.parse(SOURCE.match(/const CROSS_PATHS = Object\.freeze\((\[[\s\S]*?\])\);/)?.[1] ?? "[]");
   assert.equal(launch.length, 2);
-  assert.deepEqual(code, launch);
+  // 시작 화면의 십자가가 바뀌면 경로를 옮기고 잉크 상자 CROSS_INK도 다시 잰다(「대한성공회」의 폭이 그 폭이다)
+  assert.deepEqual(code, launch, "index.html의 십자가가 바뀌었다: CROSS_PATHS를 옮기고 CROSS_INK를 다시 잰다");
 });

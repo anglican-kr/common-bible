@@ -32,3 +32,11 @@ title: "feat: 저장하는 그림의 오른쪽 아래에 성공회 십자가와 
 - `docs/decisions/102-reading-grid-picture.md`: §11에 「오른쪽 아래의 십자가와 「대한성공회」」
 - `docs/design/reading-grid.md`: §21에 「오른쪽 아래의 십자가와 「대한성공회」」, 「사용자에게 물을 것」에 색과 크기
 - `docs/topics/bookmark.md`: 「완독한 그림의 저장과 공유」에 십자가와 「대한성공회」
+
+## 리뷰 반영
+
+### PR 뒤 리뷰 1회차(`/code-review high --fix --include-pre-existing --include-nits`, 2026-12-25)
+
+- important 지적 없음. 반복을 마친다.
+- 시작 화면의 십자가가 바뀌면 경로 비교 시험이 잉크 상자(`CROSS_INK`)도 다시 재라고 알리지 않았다: 실패 문구에 적었다.
+
