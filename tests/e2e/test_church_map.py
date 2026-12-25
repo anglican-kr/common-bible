@@ -15,6 +15,7 @@ import importlib.util
 import pathlib
 import re
 import threading
+import urllib.parse
 
 import pytest
 
@@ -450,7 +451,9 @@ def test_app_document_csp_blocks_naver_scripts(phone):
       s.src = 'https://oapi.map.naver.com/openapi/v3/maps.js?probe=app';
       document.head.appendChild(s);
     })""")
-    assert blocked.startswith("script-src") and "oapi.map.naver.com" in blocked, blocked
+    directive, _, blocked_uri = blocked.partition(" ")
+    assert directive.startswith("script-src"), blocked
+    assert urllib.parse.urlparse(blocked_uri).hostname == "oapi.map.naver.com", blocked
     page.wait_for_timeout(300)
     assert reached == []
 

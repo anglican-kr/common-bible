@@ -112,14 +112,16 @@ test("지도 문서의 CSP: 기본은 모두 막고, 네이버의 호스트와 s
 });
 
 test("지도 문서에는 인라인 스크립트와 인라인 스타일이 없고, 스크립트는 같은 출처의 일반 스크립트다", () => {
-  const scan = MAP_HTML.replace(/<!--[\s\S]*?-->/g, "");
-  const tags = [...scan.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+  // The map document's comments name no tag, so the whole file is scanned (case-insensitively, as the browser reads tags).
+  const scan = MAP_HTML;
+  const tags = [...scan.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
+  assert.equal(tags.length, (scan.match(/<script\b/gi) ?? []).length, "every <script> is a complete tag");
   assert.deepEqual(tags.map((m) => m[1].match(/src="([^"]+)"/)?.[1]), ["/js/map/church-map-protocol.js", "/js/map/map-frame.js"]);
   for (const m of tags) {
     assert.equal(m[2].trim(), "", "인라인 스크립트");
     assert.ok(!/type="module"/.test(m[1]), "프레임의 출처가 없어 모듈 요청은 CORS로 막힌다");
   }
-  assert.ok(!/<style\b/.test(scan) && !/\sstyle="/.test(scan), "인라인 스타일");
+  assert.ok(!/<style\b/i.test(scan) && !/\sstyle\s*=/i.test(scan), "인라인 스타일");
 });
 
 test("앱의 문서(index.html)의 CSP에는 네이버의 호스트가 없고 같은 출처의 프레임만 연다", () => {
