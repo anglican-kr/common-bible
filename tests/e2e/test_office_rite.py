@@ -511,6 +511,35 @@ def test_eve_evening_prays_the_collect_of_the_next_feast(mobile_context):
     assert "성전에 봉헌되셨나이다" in page.inner_text(".rite-section .lect-collect-text")
 
 
+def test_christmas_offices_pray_the_collect_of_their_eucharist(mobile_context):
+    """12월 25일은 한 축일에 감사성찬례가 셋이라, 기도마다 정한 감사성찬례의 본기도를 쓴다. 아침기도는 성탄 새벽이고, 낮기도의 「오늘」과
+    저녁기도는 성탄 낮이다. 12월 24일 저녁(성탄 전일의 줄)은 다음 날 지정 전례일인 성탄 낮이고 성탄 밤이 아니다(사용자 결정 2026-12-25). 다른 날의 아침기도는 그날 지정 전례일의
+    본기도 그대로다(ADR-059 §4, ADR-083 §4, 사용자 결정 2026-12-25). 본기도의 글은 감사성찬례 탭의 것과 비교한다."""
+    page = mobile_context.new_page()
+
+    def eucharist(path):
+        _open(page, path)
+        page.wait_for_selector(".lect-collect-text", timeout=20_000)
+        return page.inner_text(".lect-collect-text")
+
+    def office(path):
+        _open(page, path)
+        page.wait_for_selector(".rite-section .lect-collect-text", timeout=20_000)
+        return page.inner_text(".rite-section .lect-collect-text")
+
+    dawn = eucharist("lectionary/2026-12-25?obs=d1225-%EC%84%B1%ED%83%84-%EC%83%88%EB%B2%BD")
+    day = eucharist("lectionary/2026-12-25?obs=d1225-%EC%84%B1%ED%83%84-%EB%82%AE")
+    night = eucharist("lectionary/2026-12-25?obs=d1225-%EC%84%B1%ED%83%84-%EB%B0%A4")
+    assert len({dawn, day, night}) == 3
+    assert office("lectionary/2026-12-25?office=morning&rite=1") == dawn
+    assert office("lectionary/2026-12-25?office=evening&rite=1") == day
+    assert office("lectionary/2026-12-25?office=midday&prayer=4") == day
+    assert office("lectionary/2026-12-24?office=evening&rite=1") == day   # 성탄 전일의 저녁은 그대로 성탄 낮이고 성탄 밤이 아니다
+    # 다른 날은 그날 지정 전례일의 본기도다: 평일, 주일
+    for date in ("2026-11-26", "2026-11-29"):
+        assert office(f"lectionary/{date}?office=morning&rite=1") == eucharist(f"lectionary/{date}"), date
+
+
 def test_three_morning_readings_and_collect_alternatives(mobile_context):
     """아침에 독서가 셋인 날(12월 24일)은 구약, 송가, 서신, 송가, 복음이다. 본기도 대체안의 번호는 이 탭의 주소로 간다(ADR-059 §3, §4)."""
     page = mobile_context.new_page()

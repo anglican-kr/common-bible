@@ -643,6 +643,19 @@ test("dayTitleOf, feastEucharistsOf: 12.25 의 그날 이름은 「성탄대축�
   assert.strictEqual(ctx.dayTitleOf(model("2026-04-04", { ...NONE, obs: "t-부활밤" })), "부활밤");
 });
 
+test("officeEucharistOf: 12.25 는 기도마다 정한 감사성찬례의 본기도다. 아침기도는 성탄 새벽, 낮기도와 저녁기도는 성탄 낮이고 다른 날은 없다(ADR-059 §4, ADR-083 §4, 사용자 결정 2026-12-25)", { skip: SKIP }, () => {
+  const at = (d) => ["morning", "midday", "evening"].map((tab) => ctx.officeEucharistOf(resolve(d), tab));
+  same(at("2026-12-25"), ["d1225-성탄-새벽", "d1225-성탄-낮", "d1225-성탄-낮"]);
+  // 2025-2050 모든 해에 12.25 는 같은 표다(세 감사성찬례가 늘 그날의 후보다)
+  for (let y = 2025; y <= 2050; y++) same(at(`${y}-12-25`), ["d1225-성탄-새벽", "d1225-성탄-낮", "d1225-성탄-낮"], y);
+  for (const d of ["2026-12-24", "2026-12-26", "2026-11-26", "2026-11-29", "2026-04-04"]) same(at(d), [null, null, null], d);
+  // 그 감사성찬례를 고른 모델의 본기도가 아침기도의 본기도다. 성탄 새벽은 지정 전례일(성탄 낮)과 본기도가 다르다
+  const dawn = model("2026-12-25", { ...NONE, obs: "d1225-성탄-새벽" });
+  assert.strictEqual(id(dawn.selected), "d1225-성탄-새벽");
+  assert.strictEqual(dawn.collects.length, 1);
+  assert.notDeepStrictEqual(plain(dawn.collects.map((c) => c.id)), plain(model("2026-12-25").collects.map((c) => c.id)));
+});
+
 test("eveningLiturgyId: 해 질 때 먼저 여는 저녁 전례는 성 토요일의 부활밤이다(ADR-074 §5). 12.24 에는 없다(ADR-083)", { skip: SKIP }, () => {
   assert.strictEqual(ctx.eveningLiturgyId(resolve("2026-12-24").candidates), null);
   assert.strictEqual(ctx.eveningLiturgyId(resolve("2027-03-27").candidates), "t-부활밤");
