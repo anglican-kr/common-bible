@@ -68,7 +68,7 @@ PR 뒤 리뷰(`/code-review xhigh --fix --include-pre-existing`) 1회차, import
 
 3회차: important 없음.
 
-리뷰 뒤 `origin/release/3.0`을 머지 커밋으로 합쳤다(#1200, 아이콘을 Phosphor로). 충돌은 `profile-menu.js`의 메뉴 줄 하나였고, 줄의 차례(`menuRows`)는 이 PR대로 두고 아이콘은 #1200의 `icon`과 `ICON_PATHS`로 그린다. 「독서 통계」의 아이콘은 Phosphor 2.1.1의 `chart-bar`(Regular)로 `ICON_PATHS.chartBar`에 더했다(`docs/topics/design-system.md`의 아이콘 표).
+리뷰 뒤 `origin/release/3.0`을 머지 커밋으로 합쳤다(#1200, 아이콘을 Phosphor로). 충돌은 `profile-menu.js`의 메뉴 줄 하나였고, 줄의 차례(`menuRows`)는 이 PR대로 두고 아이콘은 #1200의 `icon`과 `ICON_PATHS`로 그린다. 「독서 통계」의 아이콘은 Phosphor 2.1.1의 `chart-bar`(Regular)로 `ICON_PATHS.chartBar`에 더했다(`docs/topics/design-system.md`의 아이콘 표). 그 뒤 #1202(유리와 `--hover-tint`)를 한 번 더 합쳤고, 「다시 시도」의 누름과 호버는 `--hover-tint`로 맞췄다.
 
 ## 릴리스 노트에 쓸 줄(초안, 고르는 것은 사용자)
 
