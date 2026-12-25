@@ -87,10 +87,13 @@
   /* 채움 단추(오디오 재생 단추, 이어 읽기 배너): 본문 색의 바탕에 종이 색 글자(ADR-088 §6) */
   --solid: #2a2520;
   --on-solid: #faf8f5;
-  /* 고른 탭 뒤의 원과 알약(ADR-088 §6) */
-  --selected-tint: color-mix(in srgb, var(--text) 8%, transparent);
-  /* 떠 있는 층(탭 바, 검색 원형, 오디오 바, 선택 바)의 반투명 유리(ADR-088 §6) */
-  --glass-bg: color-mix(in srgb, #ffffff 80%, transparent);
+  /* 고른 탭 뒤의 원과 알약(ADR-088 §6). 유리가 바탕의 색조를 따르므로 원도 그 색조를 물려받는다. 두 테마가 같은 식이다(사용자 결정 2026-12-25) */
+  --selected-tint: color-mix(in srgb, var(--text) 12%, transparent);
+  /* 마우스를 올리거나 누른 줄과 단추, 고른 칩, 방금 읽던 책의 줄의 옅은 바탕(본문 색 8%). 고른 탭의 원(--selected-tint)과 따로 둔다 */
+  --hover-tint: color-mix(in srgb, var(--text) 8%, transparent);
+  /* 떠 있는 층(탭 바, 검색 원형, 오디오 바, 선택 바)의 반투명 유리(ADR-088 §6). 바탕(--bg)에 흰색 50%를 섞은 색의 85%라 절기 종이의 색조를
+     따르고 바탕보다 조금 밝다(사용자 결정 2026-12-25). 다크도 --bg에서 만든다(아래) */
+  --glass-bg: color-mix(in srgb, color-mix(in srgb, #ffffff 50%, var(--bg)) 85%, transparent);
   /* 파괴적 액션의 색(ADR-028). 채움(--danger)은 흰 글자 대비 때문에 다크에서도 짙은 빨강이고, 표면 위의 글자와 테두리(--danger-text)는
      다크에서 밝은 빨강으로 바뀐다. 되돌리기 어려운 동작의 단추는 --danger-text의 테두리와 글자다(#1072). */
   --danger: #c0392b;
@@ -139,7 +142,9 @@
   --shadow-drawer: 0 8px 24px rgba(0, 0, 0, 0.15); /* 큰 화면의 오른쪽 패널. 떠 있는 패널(ADR-097 §3)이라 사방으로 드리운다 */
   --shadow-4: 0 12px 32px rgba(0, 0, 0, 0.25);  /* 모달 */
 
-  /* ── Liquid-glass 질감(ADR-030). sheen은 background-image로 바탕 위에 겹치고, inset은 box-shadow 뒤에 붙인다 ── */
+  /* ── Liquid-glass 질감(ADR-030). sheen은 background-image로 바탕 위에 겹치고, inset은 box-shadow 뒤에 붙인다 ──
+     떠 있는 유리(탭 바, 검색 원형, 고른 탭의 원, 오디오 바, 선택 바)에는 sheen을 쓰지 않는다. 평평한 바탕색에 inset의 가장자리 빛만 둔다
+     (사용자 결정 2026-12-25, ADR-088 §6, 이슈 #1201). sheen은 「더 보기」 메뉴와 그 팝오버의 바탕에만 남았다 */
   --glass-sheen: linear-gradient(to bottom, color-mix(in srgb, #fff 16%, transparent) 0%, transparent 55%);
   --glass-inset: inset 0 1px 0.5px color-mix(in srgb, #fff 30%, transparent),
                  inset 0 -1px 1px color-mix(in srgb, #000 7%, transparent);
@@ -587,7 +592,7 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   outline-offset: -2px;
 }
 @media (hover: hover) {
-  .profile-btn:hover { background: var(--selected-tint); }
+  .profile-btn:hover { background: var(--hover-tint); }
 }
 
 /* The phone's menu dims the home behind it; the large layout's does not (ADR-092 §2). Above the tab bar (--nav-z), under
@@ -684,7 +689,7 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   outline-offset: 2px;
 }
 @media (hover: hover) {
-  .profile-menu-edit:hover { background: var(--selected-tint); }
+  .profile-menu-edit:hover { background: var(--hover-tint); }
 }
 
 
@@ -747,9 +752,9 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   outline-offset: -2px;
 }
 @media (hover: hover) {
-  .profile-menu-item:hover { background: var(--selected-tint); }
+  .profile-menu-item:hover { background: var(--hover-tint); }
 }
-.profile-menu-item:active { background: var(--selected-tint); }
+.profile-menu-item:active { background: var(--hover-tint); }
 
 .profile-menu-about {
   display: flex;
@@ -2550,7 +2555,7 @@ html.drop-push .drop-backing {
   padding: 0 0.625rem;
   border: none;
   border-radius: var(--radius-md);
-  background: var(--selected-tint);
+  background: var(--hover-tint);
   color: var(--text);
   font: inherit;
   font-variant-numeric: tabular-nums;
@@ -3050,11 +3055,11 @@ html.drop-push .drop-backing {
 }
 .confirm-btn--fill:active { opacity: 0.88; }
 .confirm-btn--outline:active,
-.confirm-btn--text:active { background: var(--selected-tint); }
+.confirm-btn--text:active { background: var(--hover-tint); }
 @media (hover: hover) {
   .confirm-btn--fill:hover { opacity: 0.88; }
   .confirm-btn--outline:hover,
-  .confirm-btn--text:hover { background: var(--selected-tint); }
+  .confirm-btn--text:hover { background: var(--hover-tint); }
 }
 
 .settings-row {
@@ -6351,12 +6356,12 @@ html.home-view #app-header { background: var(--home-top); }
 /* ADR-031: the book we were just reading, marked after pop-to-root. Programmatic focus() doesn't trigger
    :focus-visible, so this gives an explicit highlight. */
 .book-row.is-last-read {
-  background: var(--selected-tint);
+  background: var(--hover-tint);
 }
 
 @media (hover: hover) {
   .book-row:hover {
-    background: var(--selected-tint);
+    background: var(--hover-tint);
   }
 }
 
@@ -7561,7 +7566,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   /* 스크롤로 접혀 성서 탭만 남으면(#tab-dock.collapsed, ADR-090 §1) 정원이 되어 검색 원형과 모양이 같다. */
   border-radius: var(--radius-pill);
   /* 유리 효과, 테두리, 그림자는 오디오 바와 같다(ADR-030). */
-  background: var(--glass-sheen), var(--glass-bg);
+  background: var(--glass-bg);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
@@ -7650,7 +7655,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   width: calc(var(--dock-control) - var(--space-1));
   aspect-ratio: 1 / 1;
   border-radius: var(--radius-pill);
-  background: var(--glass-sheen), var(--selected-tint);
+  background: var(--selected-tint);
   box-shadow: var(--glass-inset);
   opacity: 0;
   transform: translate(0, -50%);
@@ -7685,7 +7690,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   padding: 0;
   border-radius: var(--radius-pill);
   /* 탭 바와 같은 글래스를 요소에 직접 입힌다(ADR-030 §2). */
-  background: var(--glass-sheen), var(--glass-bg);
+  background: var(--glass-bg);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   color: var(--text-secondary);   /* 고르지 않은 탭과 같다(ADR-088 §6) */
@@ -7705,7 +7710,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
 /* 현재 화면이 /search일 때: 원형 버튼이 인디케이터 역할이라 유리 위에 고른 탭과 같은 틴트를 덧입힌다. */
 #tab-search.active {
   color: var(--text);
-  background: var(--glass-sheen), linear-gradient(var(--selected-tint), var(--selected-tint)), var(--glass-bg);
+  background: linear-gradient(var(--selected-tint), var(--selected-tint)), var(--glass-bg);
 }
 /* ── 스크롤 축소 (ADR-030 §5) ─────────────────────────────────────────────
    아래로 스크롤하면 tabbar.js가 `#tab-dock.collapsed`를 켜서 성서가 아닌 탭을 접고(ADR-090 §1)
@@ -7769,7 +7774,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   /* 오디오 바는 탭 바 위에 쌓인다. body 접두와 `:not([hidden])`은 base `#audio-bar`와
      browser-mode 규칙보다 특이도를 높인다(소스 순서와 무관하게 이긴다). */
   body #audio-bar:not([hidden]) {
-    background: var(--glass-sheen), var(--glass-bg);
+    background: var(--glass-bg);
     /* 미니(`.tabbar-collapsed`)와 같은 fixed라야 전환할 때 위치와 padding이 보간된다(ADR-030 §5). */
     position: fixed;
     left: var(--dock-left);
@@ -7880,7 +7885,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   z-index: 10;
   /* 휴대폰의 떠 있는 바는 탭 바와 같은 유리다(위의 `body #audio-bar`, ADR-088 §6). 큰 화면에는 바가 없고 플레이어(#audio-sheet)가
      그 일을 한다(ADR-100 §2). 큰 화면에서 이 띠가 보이는 것은 mp3를 불러오지 못한 안내뿐이다(아래 「큰 화면의 안내」). */
-  background: var(--glass-sheen), color-mix(in srgb, var(--bg) 50%, transparent);
+  background: color-mix(in srgb, var(--bg) 50%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-top: none;
@@ -9345,7 +9350,7 @@ body.verse-select-active .cite-chip {
   white-space: nowrap;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-pill);
-  background: var(--glass-sheen), var(--glass-bg);
+  background: var(--glass-bg);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
@@ -9369,7 +9374,7 @@ body.verse-select-active .cite-chip {
   height: var(--dock-control);
   margin-right: var(--space-2);
   border-radius: var(--radius-pill);
-  background: var(--glass-sheen), var(--glass-bg);
+  background: var(--glass-bg);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
@@ -9410,7 +9415,7 @@ body.verse-select-active .cite-chip {
   height: var(--dock-control);
   padding: 0;
   border-radius: var(--radius-pill);
-  background: var(--glass-sheen), var(--glass-bg);
+  background: var(--glass-bg);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
@@ -9443,7 +9448,7 @@ body.verse-select-active .cite-chip {
   max-width: calc(100vw - 2 * var(--space-4));
   padding: 0 var(--space-1);
   border-radius: var(--radius-pill);
-  background: var(--glass-sheen), var(--glass-bg);
+  background: var(--glass-bg);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
@@ -9495,9 +9500,9 @@ body.verse-select-active .cite-chip {
 #verse-select-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* 투명도 감소 / backdrop-filter 미지원 → 떠 있는 층(--glass-bg를 쓰는 곳 모두)을 불투명하게 그린다. 광택도 없앤다. --glass-inset은 유지한다.
-   특이도가 같은 규칙을 이기도록 그 규칙들(탭 바, 오디오 바, 선택 바)의 뒤에 둔다. 다크는 투명할 때와 같이 그 절기의 바탕보다 조금 밝은 색이다(ADR-088 §4). */
+   특이도가 같은 규칙을 이기도록 그 규칙들(탭 바, 오디오 바, 선택 바)의 뒤에 둔다. 두 테마 모두 투명할 때와 같이 그 절기의 바탕보다 조금 밝은 색이다(ADR-088 §4, §6, 이슈 #1201). */
 @media (prefers-reduced-transparency: reduce) {
-  :root { --glass-sheen: none; --glass-bg: var(--bg-card); }
+  :root { --glass-sheen: none; --glass-bg: color-mix(in srgb, #ffffff 50%, var(--bg)); }
   [data-theme="dark"] { --glass-sheen: none; --glass-bg: color-mix(in srgb, #ffffff 10%, var(--bg)); }
   #tab-bar,
   #tab-search,
@@ -9513,7 +9518,7 @@ body.verse-select-active .cite-chip {
   #audio-bar { background: var(--bg); }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root { --glass-sheen: none; --glass-bg: var(--bg-card); }
+  :root { --glass-sheen: none; --glass-bg: color-mix(in srgb, #ffffff 50%, var(--bg)); }
   [data-theme="dark"] { --glass-sheen: none; --glass-bg: color-mix(in srgb, #ffffff 10%, var(--bg)); }
   #audio-bar { background: var(--bg); }
 }
@@ -11028,7 +11033,7 @@ body.bm-select-active .bm-reading-folder a {
 }
 .profile-photo-menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (hover: hover) {
-  .profile-photo-menu-item:hover { background: var(--selected-tint); }
+  .profile-photo-menu-item:hover { background: var(--hover-tint); }
 }
 
 /* 「이동 및 크기 조절」: 가운데에 뜨는 창이다. 원 밖은 어둡게 덮는다. */
@@ -11651,7 +11656,7 @@ a.title-step:focus-visible { background: var(--bg-card); }
   padding: 0 0.625rem;
   border: none;
   border-radius: var(--radius-md);
-  background: var(--selected-tint);
+  background: var(--hover-tint);
   color: var(--text);
   font: inherit;
   font-weight: 600;
