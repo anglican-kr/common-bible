@@ -1,4 +1,5 @@
 ---
+pr: 1253
 date: 2026-12-26
 branch: fix/1249-calendar-jitter
 title: "fix: 월간 표가 그대로 둔 채 떨리는 문제 수정"
