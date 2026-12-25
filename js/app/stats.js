@@ -4,7 +4,7 @@
 // 독서 통계 화면(`/stats`, 홈 탭, ADR-102 §1, §8, §9, 설계 docs/design/reading-grid.md §12, §13). 프로필 메뉴의 「독서 통계」가 연다.
 // 휴대폰은 설정 화면과 같이 ‹ 단추가 메뉴가 열린 홈으로 돌아가고, 큰 화면도 패널이 아니라 화면이며 ‹ 단추가 들어온 화면으로 돌아간다
 // (ADR-092 §3, profile-menu.js `makeBackButton`). 지금은 「성서 읽기」 한 묶음이다. 「기도와 독서」는 뒤 단계에서 그 위에 같은 카드로 더한다.
-// 「성서 읽기」는 절 격자의 그림, 그 아래의 도구 줄(칸을 누른 결과의 한 줄과 확대 단추 셋), 상태의 한 줄(상태와 「다시 시도」), 완독 직후의
+// 「성서 읽기」는 절 격자의 그림, 그 아래의 도구(확대 단추 셋과 그 아래 칸을 누른 결과의 한 줄), 상태의 한 줄(상태와 「다시 시도」), 완독 직후의
 // 그림 제목과 「그림 저장」 단추(이슈 #1228, art-export.js), 숫자, 스크린 리더에만 읽히는 책마다의 목록이다. 그림을 정하는 차례는 reading-rounds.js `choosePicture`, 격자의 계산과 그리기,
 // 확대와 옮기기는 reading-grid.js가 맡는다(ADR-102 §8). 이 파일은 칸의 절 번호를 그리는 데 필요한 장 파일을 받고 칸을 누른 결과를 쓴다.
 // Cross-module dependencies: window.appHelpers (el, clearNode, _$, icon, ICON_PATHS), window.setTitle, window.hideAudioBar,
@@ -24,9 +24,11 @@ import { loadBooks, loadChapter, loadDataJson } from "./data-fetch.js";
 import { readThroughs, unitReadCounts } from "./reading-progress.js";
 import {
   currentRound, roundPicture, roundDone, parseArtPicture, choosePicture, readStoredPicture, storePicture, dropOtherPictures, PICK_WAIT_MS,
-  SYNC_WAIT_MS,
+  SYNC_WAIT_MS, roundLogEntries,
 } from "./reading-rounds.js";
-import { gridLayout, readCells, readTally, paintCells, coverColor, parseHexColor, allCells, chapterOfCell, mountGridCanvas } from "./reading-grid.js";
+import {
+  gridLayout, readCells, readTally, paintCells, coverColor, parseHexColor, allCells, chapterOfCell, cellFirstReads, mountGridCanvas,
+} from "./reading-grid.js";
 import { formatVerseNumber, spokenVerseNumber } from "./views.js";
 import { makeRoundPng, deliverPng, downloadBlob } from "./art-export.js";
 import { makeBackButton } from "./profile-menu.js";
@@ -137,22 +139,44 @@ function cellPlace(name, chapter, verse) {
   return verse.hasChapter ? `${name} ${verse.num}` : `${name} ${chapter}:${verse.num}`;
 }
 
-/** 칸을 누른 결과의 한 줄: 「시편 97:8 · 읽음」, 「시편 97:8 · 아직 읽지 않음」. @param {string} place @param {boolean} read @returns {string} */
-function cellLine(place, read) {
-  return `${place} · ${read ? CELL_STATE.read : CELL_STATE.unread}`;
+/**
+ * 누른 칸의 읽은 날, 보는 기기의 날짜(「2026.12.24」, 설계 §13, 사용자 결정 2026-12-25). 완독한 그림의 기간(art-export.js `shortDate`)과
+ * 같은 표기다. 이 블록은 유닛 시험이 따로 떼어 실행하므로 그 함수를 가져오지 않고 같은 식을 둔다.
+ * @param {number} sec UTC 초 @returns {string}
+ */
+function readDateLabel(sec) {
+  const d = new Date(sec * 1000);
+  return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
+}
+
+/** 읽은 칸의 상태 글: 읽은 날을 알면 「2026.12.24 읽음」, 모르면 「읽음」. @param {number | null} date UTC 초 @returns {string} */
+function readState(date) {
+  return date ? `${readDateLabel(date)} ${CELL_STATE.read}` : CELL_STATE.read;
+}
+
+/**
+ * 칸을 누른 결과의 한 줄: 「시편 97:8 · 2026.12.24 읽음」, 읽은 날을 모르면 「시편 97:8 · 읽음」, 「시편 97:8 · 아직 읽지 않음」(설계 §13).
+ * @param {string} place @param {boolean} read @param {number | null} [date] 그 회차에 처음 읽은 시각(UTC 초), 모르면 null
+ * @returns {string}
+ */
+function cellLine(place, read, date = null) {
+  return `${place} · ${read ? readState(date) : CELL_STATE.unread}`;
 }
 
 /**
  * 스크린 리더에 알리는 같은 내용(설계 §13). 쌍점과 괄호는 장 화면에서 절을 누를 때처럼 뜻으로 읽는다(views.js `spokenVerseNumber`,
- * 사용자 결정 2026-11-07): 「시편 97장 8절, 읽음」. 장 파일을 받기 전(`spoken`이 null)은 「시편 97장, 읽음」이다.
+ * 사용자 결정 2026-11-07): 「시편 97장 8절, 읽음」. 장 파일을 받기 전(`spoken`이 null)은 「시편 97장, 읽음」이다. 읽은 날은 점으로
+ * 이은 숫자가 아니라 「2026년 12월 24일에 읽음」으로 읽는다(PM의 기본값 2026-12-25).
  * @param {string} name @param {number} chapter
  * @param {{ spoken: string, hasChapter: boolean } | null} verse `spoken`은 `spokenVerseNumber`의 결과
  * @param {boolean} read
+ * @param {number | null} [date] 그 회차에 처음 읽은 시각(UTC 초), 모르면 null
  * @returns {string}
  */
-function cellSpoken(name, chapter, verse, read) {
+function cellSpoken(name, chapter, verse, read, date = null) {
   const place = !verse ? `${name} ${chapter}장` : verse.hasChapter ? `${name} ${verse.spoken}` : `${name} ${chapter}장 ${verse.spoken}`;
-  return `${place}, ${read ? CELL_STATE.read : CELL_STATE.unread}`;
+  const state = !read ? CELL_STATE.unread : date ? `${doneDateLabel(date)}에 ${CELL_STATE.read}` : CELL_STATE.read;
+  return `${place}, ${state}`;
 }
 
 // 정하기가 끝난 결과 가운데 그대로 두는 것: 실패와 기다림 밖의 상태다. 「다시 시도」나 그 뒤의 기록 변경이 다시 정한다.
@@ -202,6 +226,7 @@ const FALLBACK = /** @type {const} */ ({ light: { cover: "#e6e2da", read: "#5a55
  *   marker: unknown, markerTimer: ReturnType<typeof setTimeout> | null, readingKey: string, needDecide: boolean,
  *   cleaned: boolean, teardown: Array<() => void>,
  *   read: Uint8Array | null, selected: number, announceCell: number,
+ *   readDates: Uint32Array | null, datesKey: string, datesReady: boolean,
  *   chapters: Map<number, GridChapter>, chapterQueue: number[], chapterLoading: Set<number>, chapterWanted: Set<number>,
  *   chapterFailedAt: Map<number, number>,
  * }} StatsScreen
@@ -251,7 +276,7 @@ function renderStats() {
   // 포커스를 받아 방향 키로 옮기고 +, -, 0으로 확대, 축소, 전체 보기를 한다(ADR-102 §8, reading-grid.js `mountGridCanvas`)
   const canvas = /** @type {HTMLCanvasElement} */ (el("canvas", { className: "stats-grid", role: "img", "aria-label": "성서 읽기 그림.", tabindex: "0" }));
   const box = el("div", { className: "stats-grid-box" }, canvas);
-  // 그림 아래의 도구 줄: 칸을 누른 결과의 한 줄과 확대 단추 셋(ADR-102 §8, WCAG 2.5.1). 한 줄은 상태의 한 줄과 따로 두고, 스크린 리더에는
+  // 그림 아래의 도구: 확대 단추 셋과 그 아래 칸을 누른 결과의 한 줄(ADR-102 §8, WCAG 2.5.1, 한 줄의 자리는 늘 비워 둔다). 한 줄은 상태의 한 줄과 따로 두고, 스크린 리더에는
   // #a11y-announce로 알린다(이 줄은 라이브 영역이 아니다. 두 번 읽히지 않게)
   const cellLineEl = el("p", { className: "stats-cell-line" });
   cellLineEl.hidden = true;
@@ -260,7 +285,7 @@ function renderStats() {
   const zoomIn = zoomBtn(ZOOM_TEXT.in, ICON_PATHS.magnifyingGlassPlus);
   const zoomOut = zoomBtn(ZOOM_TEXT.out, ICON_PATHS.magnifyingGlassMinus);
   const zoomFit = zoomBtn(ZOOM_TEXT.fit, ICON_PATHS.cornersIn);
-  const tools = el("div", { className: "stats-grid-tools" }, cellLineEl, el("div", { className: "stats-zoom" }, zoomIn, zoomOut, zoomFit));
+  const tools = el("div", { className: "stats-grid-tools" }, el("div", { className: "stats-zoom" }, zoomIn, zoomOut, zoomFit), cellLineEl);
   const statusText = el("span", { className: "stats-status-text" });
   const retry = /** @type {HTMLButtonElement} */ (el("button", { type: "button", className: "stats-retry" }, RETRY_TEXT));
   retry.hidden = true;
@@ -293,7 +318,7 @@ function renderStats() {
     status, statusText, retry, caption, save, saveBtn, saveNote, exportKey: "", exportJob: null, exportReady: false, saving: false, numbers, srList,
     alive: true, attempt: { synced: false }, state: "init", layout: null, books: [], picture: null, finishedRound: 0,
     marker: null, markerTimer: null, readingKey: "", needDecide: false, cleaned: false, teardown: [],
-    read: null, selected: -1, announceCell: -1, chapters: new Map(), chapterQueue: [], chapterLoading: new Set(), chapterWanted: new Set(),
+    read: null, selected: -1, announceCell: -1, readDates: null, datesKey: "", datesReady: false, chapters: new Map(), chapterQueue: [], chapterLoading: new Set(), chapterWanted: new Set(),
     chapterFailedAt: new Map(),
   };
   s.grid = mountGridCanvas(canvas, {
@@ -538,6 +563,7 @@ function paint(s) {
   const finished = s.state === "finished" ? s.finishedRound : 0;
   // 칸을 누른 결과는 그린 칸을 따른다: 완독 직후의 「앞 회차의 그림 전체」에서는 모든 칸이 읽음이다
   s.read = finished ? allCells(layout) : read;
+  prepareReadDates(s, reading, finished || round, finished ? roundDone(reading, finished) : null);
   const rgba = paintCells(layout, s.read, { picture: showing, cover: coverColor(showing, theme, themeCover), readColor });
   s.grid.setBitmap(rgba, layout);
   s.grid.draw(s.box.clientWidth);
@@ -692,10 +718,11 @@ function onCellPress(s, cell) {
   s.grid.select(cell);
   if (cell < 0) { s.announceCell = -1; showCell(s); return; }
   const at = chapterOfCell(s.layout, cell);
-  // The chapter's file is wanted for the verse number: say the line once it is in (or could not be had), not twice.
-  if (at && !s.chapters.has(at.chapterIndex)) {
+  // The chapter's file is wanted for the verse number, and the read dates for the day: say the line once both are in (the
+  // file could also not be had), not twice.
+  if (!cellReady(s)) {
     s.announceCell = cell;
-    if (!s.chapterLoading.has(at.chapterIndex)) {
+    if (at && !s.chapters.has(at.chapterIndex) && !s.chapterLoading.has(at.chapterIndex)) {
       s.chapterQueue = [at.chapterIndex, ...s.chapterQueue.filter((k) => k !== at.chapterIndex)];
       pumpChapters(s);
     }
@@ -719,10 +746,67 @@ function showCell(s, say = false) {
   const entry = s.chapters.get(at.chapterIndex);
   const v = entry ? entry.verses[at.unit] : undefined;
   const read = !!s.read?.[s.selected];
+  const date = s.readDates?.[s.selected] || null;
   const hasChapter = !!v && !!v.chapter_ref && !v.lxx_only;
-  s.cellLine.textContent = cellLine(cellPlace(name, at.chapter, entry && v ? { num: entry.labels[at.unit], hasChapter } : null), read);
+  s.cellLine.textContent = cellLine(cellPlace(name, at.chapter, entry && v ? { num: entry.labels[at.unit], hasChapter } : null), read, date);
   s.cellLine.hidden = false;
-  if (say) window.announce(cellSpoken(name, at.chapter, entry && v ? { spoken: spokenVerseNumber(v, L.books[at.bookIndex].id), hasChapter } : null, read));
+  if (say) window.announce(cellSpoken(name, at.chapter, entry && v ? { spoken: spokenVerseNumber(v, L.books[at.bookIndex].id), hasChapter } : null, read, date));
+}
+
+/**
+ * The pressed cell has all its line needs: the verse number's chapter file (had, or could not be had) and the read dates.
+ * @param {StatsScreen} s @returns {boolean}
+ */
+function cellReady(s) {
+  if (!s.datesReady || !s.layout || s.selected < 0) return false;
+  const at = chapterOfCell(s.layout, s.selected);
+  return !at || s.chapters.has(at.chapterIndex);
+}
+
+/** Write the pressed cell's line again, and say it now if a press waits for it and it is complete. @param {StatsScreen} s */
+function settleCell(s) {
+  if (s.selected < 0) return;
+  const say = s.announceCell === s.selected && cellReady(s);
+  if (say) s.announceCell = -1;
+  showCell(s, say);
+}
+
+/**
+ * The day each cell was first read in the round on display (설계 §13 「누른 칸의 읽은 날」), worked out once when the
+ * record changes, not on each press: the read log's entries of that round (reading-rounds.js `roundLogEntries`, the
+ * same rule as the finished round's picture) from the user-data DB and the old field. While it is worked out again for
+ * the same round the line keeps the dates it had (a merge does not blink them away); a new press's announcement waits
+ * for the new ones. Another round starts with none.
+ * @param {StatsScreen} s @param {ReadingRecord} reading @param {number} round the round drawn (the finished one right after finishing)
+ * @param {number | null} done that round's finish time; null for the round being read
+ */
+function prepareReadDates(s, reading, round, done) {
+  const layout = s.layout;
+  if (!layout) return;
+  const key = `${round}:${done}:${s.readingKey}`;
+  if (key === s.datesKey) return;
+  if (!s.datesKey.startsWith(`${round}:${done}:`)) s.readDates = null;
+  s.datesKey = key;
+  s.datesReady = false;
+  const prevDone = round > 1 ? roundDone(reading, round - 1) : null;
+  const legacy = Array.isArray(reading.log) ? reading.log : [];
+  void storedLogs().then((stored) => {
+    if (!isLive(s) || s.datesKey !== key || s.layout !== layout) return;
+    /** @type {Uint32Array | null} */
+    let dates = null;
+    try {
+      const logs = [...stored, ...legacy];
+      const entries = roundLogEntries({ round, done, prevDone, logs });
+      if (entries) {
+        // The first round's guard needs every entry when the round is finished; the round being read already has them all.
+        const allEntries = round === 1 && done !== null ? roundLogEntries({ round: 1, done: null, prevDone: null, logs }) ?? [] : undefined;
+        dates = cellFirstReads({ layout, round, entries, allEntries, countsOf: (bookId, chapter, n) => unitReadCounts(reading, bookId, chapter, n) });
+      }
+    } catch { dates = null; }
+    s.readDates = dates;
+    s.datesReady = true;
+    settleCell(s);
+  });
 }
 
 /**
@@ -779,11 +863,7 @@ async function fetchGridChapter(s, k) {
   s.chapters.set(k, entry);
   if (entry) { s.chapterFailedAt.delete(k); s.grid.redraw(); }
   else s.chapterFailedAt.set(k, Date.now());
-  if (s.selected >= 0 && chapterOfCell(L, s.selected)?.chapterIndex === k) {
-    const say = s.announceCell === s.selected;
-    s.announceCell = -1;
-    showCell(s, say);
-  }
+  if (s.selected >= 0 && chapterOfCell(L, s.selected)?.chapterIndex === k) settleCell(s);
   pumpChapters(s);
 }
 
@@ -828,5 +908,5 @@ window.readingStats = { refresh: () => refresh() };
 
 export {
   renderStats, decideAgain, STATUS_TEXT, percentLabel, doneDateLabel, finishedLine, canvasLabel, numberRows, bookLines, groupDigits, cellPlace, cellLine,
-  cellSpoken, CELL_STATE, ZOOM_TEXT,
+  cellSpoken, CELL_STATE, ZOOM_TEXT, readDateLabel,
 };

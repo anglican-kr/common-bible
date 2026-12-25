@@ -23,13 +23,13 @@ function extractBlock(name, source) {
   return source.slice(startIdx, endIdx + end.length);
 }
 
-const ctx = vm.createContext({ Object, Array, Number, String, Math, Int32Array, Uint8Array, Uint8ClampedArray, parseInt });
+const ctx = vm.createContext({ Object, Array, Number, String, Math, Map, Int32Array, Uint8Array, Uint8ClampedArray, Uint16Array, Uint32Array, parseInt });
 vm.runInContext(
   `${extractBlock("GRID_CALC", SOURCE)}
    this.fns = { GRID_COLS, UNITS_FORMAT, UNIT_MAX, UNREAD_STYLE, UNREAD_FADE, gridLayout, cellXY, cellIndexAt, chapterOfCell, boundarySegments, bookBoundaries,
      chapterBoundaries, readCells, readTally, parseHexColor, coverColor, paintCells, allCells, gridDrawSize, GRID_MAX_WIDTH,
      GRID_MAX_CELL, GRID_ZOOM_STEP, GRID_TIERS, fitScale, maxScale, fitView, clampView, isZoomed, canZoomIn, zoomAt, panBy, pinchStep, resizeView,
-     visibleCells, cellAtPoint, centerCell, gridTiers, segmentsIn, bookLabelBoxes };`,
+     visibleCells, cellAtPoint, centerCell, gridTiers, segmentsIn, bookLabelBoxes, entryUnits, cellReadTimes, cellFirstReads };`,
   ctx,
   { filename: "reading-grid.js" },
 );
@@ -539,4 +539,64 @@ test("centerCell: 그림 가운데의 칸(키보드로 고를 칸), 격자 밖�
   assert.equal(fns.centerCell({ scale: 40, ox: -100, oy: -60 }, BOX, g), 13, "(150, 90) / 40 → (3, 2)");
   // The empty end of the last row under the middle: (4, 2) has no cell.
   assert.equal(fns.centerCell({ scale: 40, ox: -150, oy: -60 }, BOX, g), -1);
+});
+
+// ── 누른 칸의 읽은 날(이슈 #1235, 설계 §13) ──
+// small(): aa 1장 칸 0-2, aa 2장 칸 3-6, bb 1장 칸 7-8, bb 2장 칸 9-13.
+
+test("entryUnits: 옛 건은 장 전체, 새 건은 그 구간, 단위 수가 다르면 그때의 장 전체를 읽은 건만 지금의 장 전체", () => {
+  assert.deepEqual(plain(fns.entryUnits([100, "aa", 2, 60], 4)), [[0, 3]], "[t, 책, 장, d]");
+  assert.deepEqual(plain(fns.entryUnits([100, "aa", 2, 60, 1], 4)), [[0, 3]], "[t, 책, 장, d, 1] 오디오");
+  assert.deepEqual(plain(fns.entryUnits([100, "aa", 2, 60, 0, "0-1,3", 4], 4)), [[0, 1], [3, 3]]);
+  assert.deepEqual(plain(fns.entryUnits([100, "aa", 2, 60, 3, "2", 4, "2026-12-24"], 4)), [[2, 2]], "전례독서 탭의 여덟째 값(날짜)");
+  assert.deepEqual(plain(fns.entryUnits([100, "aa", 2, 60, 0, "2-9", 4], 4)), [[2, 3]], "n 밖의 번호는 버린다");
+  assert.deepEqual(plain(fns.entryUnits([100, "aa", 2, 60, 0, "0-4", 5], 4)), [[0, 3]], "그때 5단위의 장 전체: 지금의 장 전체");
+  assert.equal(fns.entryUnits([100, "aa", 2, 60, 0, "0-2", 5], 4), null, "그때의 일부만 읽은 건은 다른 칸을 가리킨다");
+  for (const bad of [[100, "aa", 2, 60, 0, "0-", 4], [100, "aa", 2, 60, 0, "3-1", 4], [100, "aa", 2, 60, 0, "", 4],
+    [100, "aa", 2, 60, 0, "0-1", 0], [100, "aa", 2, 60, 0, "0-1"], [100, "aa", 2, 60, 0, 7, 4], [100, "aa", 2, 60, 0, "0-1", 5000]]) {
+    assert.equal(fns.entryUnits(bad, 4), null, JSON.stringify(bad));
+  }
+});
+
+test("cellReadTimes: 칸마다 가장 이른 건의 시각과 그 칸을 읽은 건의 수. 지금 데이터에 없는 책과 장은 버린다", () => {
+  const g = small();
+  const { first, count } = fns.cellReadTimes(g, [
+    [300, "aa", 1, 60],
+    [200, "aa", 1, 60, 0, "1", 3],
+    [400, "bb", 2, 60, 0, "0,0-1", 5],
+    [500, "zz", 1, 60],
+    [600, "bb", 3, 60],
+  ]);
+  assert.deepEqual([...first], [300, 200, 300, 0, 0, 0, 0, 0, 0, 400, 400, 0, 0, 0]);
+  assert.deepEqual([...count], [1, 2, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0], "한 건이 같은 단위를 두 번 적어도 한 번 읽은 것");
+});
+
+test("cellFirstReads: 2회차부터는 그 회차의 건만으로 처음 읽은 때", () => {
+  const g = small();
+  const first = fns.cellFirstReads({ layout: g, round: 2, entries: [[900, "aa", 1, 60, 0, "0", 3]] });
+  assert.equal(first[0], 900);
+  assert.equal(first[1], 0, "건이 없는 칸은 모른다");
+});
+
+test("cellFirstReads: 1회차에서 읽은 횟수가 건의 수보다 많은 단위가 있는 장은 기록 전에 읽은 것이라 장 전체를 모른다", () => {
+  const g = small();
+  // `aa` 1장: 모든 단위가 건 하나에 횟수 1. `aa` 2장: 단위 1만 횟수 2(기록 전에 한 번 더 읽었다)
+  const entries = [[300, "aa", 1, 60, 0, "0-2", 3], [400, "aa", 2, 60, 0, "0-3", 4]];
+  const countsOf = (id, chapter, n) => (id === "aa" && chapter === 2 ? [1, 2, 1, 1] : id === "aa" ? [1, 1, 1] : new Array(n).fill(0));
+  const first = fns.cellFirstReads({ layout: g, round: 1, entries, countsOf });
+  assert.deepEqual([...first.slice(0, 7)], [300, 300, 300, 0, 0, 0, 0], "aa 2장은 장 전체를 모른다");
+  // 마친 1회차: 그 회차의 건(시각 400까지)과 회차를 가리지 않은 모든 건으로 본다. 뒤의 건까지 세면 횟수와 같다
+  const done = fns.cellFirstReads({ layout: g, round: 1, entries, allEntries: [...entries, [700, "aa", 2, 60, 0, "1", 4]], countsOf });
+  assert.deepEqual([...done.slice(3, 7)], [400, 400, 400, 400]);
+  const noCounts = fns.cellFirstReads({ layout: g, round: 1, entries });
+  assert.equal(noCounts[0], 0, "횟수를 모르면 1회차의 날은 모른다");
+});
+
+test("cellFirstReads: 기록 전에 읽고, 1회차에 읽다 멈춘 뒤 오디오로 센 장은 건이 둘인 단위가 있어도 장 전체를 모른다(PR 전 리뷰)", () => {
+  const g = small();
+  // `aa` 1장: 기록 전에 한 번(건 없음), 화면으로 단위 0-1을 읽다 멈춤(건, 멈춘 기록 +1), 오디오로 장 전체(건, 장 횟수 +1, 멈춘 기록은 뺀다)
+  const entries = [[300, "aa", 1, 60, 0, "0-1", 3], [500, "aa", 1, 400, 1, "0-2", 3]];
+  const countsOf = (id, chapter, n) => (id === "aa" && chapter === 1 ? [2, 2, 2] : new Array(n).fill(0));
+  const first = fns.cellFirstReads({ layout: g, round: 1, entries, countsOf });
+  assert.deepEqual([...first.slice(0, 3)], [0, 0, 0], "단위 0, 1은 횟수와 건이 둘씩이지만 단위 2가 기록 전의 읽기를 드러낸다");
 });

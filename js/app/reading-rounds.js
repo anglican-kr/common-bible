@@ -289,6 +289,41 @@ function storedPicture(x) {
   const cover = isPlainRecord(x.cover) ? /** @type {{ light?: string, dark?: string }} */ (x.cover) : null;
   return { width: w, height: h, rgb, title: text(x.title), artist: text(x.artist), year: text(x.year), cover };
 }
+
+/**
+ * 한 회차의 읽은 때의 기록(설계 §21 「세는 규칙」, §13 「누른 칸의 읽은 날」). 완독한 그림의 독서 기간과 읽은 시간(art-export.js
+ * `roundSpan`)과 누른 칸의 읽은 날(reading-grid.js `cellReadTimes`)이 같은 규칙으로 회차의 건을 정한다.
+ * - 그 회차의 읽기는 앞 회차를 마친 시각(`prevDone`)보다 늦고 이 회차를 마친 시각(`done`) 이하에 센 건이다. 건이 어느 회차의 칸을
+ *   칠했는지는 묻지 않는다. 그래서 모든 건이 한 회차에만 들어가고, 앞 회차 동안 더 읽어 둔 장은 앞 회차의 건이다.
+ * - 아직 마치지 않은 회차(`done`이 null)는 끝의 경계가 없다. 1회차는 시작의 경계가 없다.
+ * - 2회차부터 앞 회차를 마친 시각이 없으면(이 기능 전에 마친 회차, 옛 버전 기기가 마치고 아직 적지 않은 회차) 그 회차의 건을 정할 수
+ *   없어 `null`이다.
+ * - 같은 건이 둘(DB와 옛 필드)이면 한 번만 넣는다. 시각, 책, 장, 걸린 시간의 형식이 틀린 건은 건너뛴다.
+ * @param {{ round: number, done: number | null, prevDone: number | null, logs: Iterable<unknown> }} a
+ * @returns {Array<[number, string, number, number, ...unknown[]]> | null} 그 회차의 건, 받은 차례대로
+ */
+function roundLogEntries({ round, done, prevDone, logs }) {
+  if (!Number.isSafeInteger(round) || round < 1) return null;
+  if (done !== null && !isRoundTime(done)) return null;
+  if (round >= 2 && !isRoundTime(prevDone)) return null;
+  const lower = round >= 2 ? /** @type {number} */ (prevDone) : -1;
+  const upper = done === null ? Infinity : done;
+  /** @type {Set<string>} */
+  const seen = new Set();
+  /** @type {Array<[number, string, number, number, ...unknown[]]>} */
+  const out = [];
+  for (const e of logs) {
+    if (!Array.isArray(e) || e.length < 4) continue;
+    const [t, bookId, chapter, d] = e;
+    if (!isRoundTime(t) || typeof bookId !== "string" || bookId === "" || !Number.isSafeInteger(chapter) || chapter < 1 || !isRoundTime(d)) continue;
+    if (t <= lower || t > upper) continue;
+    const key = JSON.stringify(e);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(/** @type {[number, string, number, number, ...unknown[]]} */ (e));
+  }
+  return out;
+}
 // ── END ROUNDS_CALC ──
 
 // ── BEGIN ROUNDS_FLOW ──
@@ -488,5 +523,5 @@ async function dropOtherPictures(keep) {
 export {
   ROUND_KEY_RE, PICTURE_ID_RE, ROUND_DONE_MAX, ART_FORMAT, ART_MAX_CELLS, PICK_WAIT_MS, SYNC_WAIT_MS, currentRound, roundPicture, roundDone,
   roundsToFinish, withRoundDone, pickPicture, parseArtList, parseArtPicture, justFinished, pickMarkerState, storedPicture, choosePicture,
-  readStoredPicture, storePicture, dropOtherPictures,
+  readStoredPicture, storePicture, dropOtherPictures, roundLogEntries,
 };
