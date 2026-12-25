@@ -1654,6 +1654,22 @@ function feastEucharistsOf(m) {
 }
 
 /**
+ * 한 축일에 감사성찬례가 여럿인 날, 기도마다 본기도를 가져오는 감사성찬례(ADR-059 §4, ADR-083 §4, 사용자 결정 2026-12-25). 12월 25일의 아침기도는
+ * 동틀 녘의 성탄 새벽이고, 낮기도의 「오늘」과 저녁기도는 그날의 지정 전례일인 성탄 낮이다. 날짜가 아니라 그날의 후보로 고른다(`officeEucharistOf`).
+ */
+const OFFICE_EUCHARIST = Object.freeze({
+  morning: Object.freeze(["d1225-성탄-새벽"]), midday: Object.freeze(["d1225-성탄-낮"]), evening: Object.freeze(["d1225-성탄-낮"]),
+});
+
+/**
+ * 그 기도가 본기도를 가져올 감사성찬례(`OFFICE_EUCHARIST`)의 식별자. 그날 그 감사성찬례가 후보에 없으면(다른 날) null이라 지정 전례일의 본기도다.
+ * @param {ResolvedDate} resolved @param {"morning" | "midday" | "evening"} tab @returns {string | null}
+ */
+function officeEucharistOf(resolved, tab) {
+  return OFFICE_EUCHARIST[tab].find((id) => resolved.candidates.some((c) => c.observance.id === id)) ?? null;
+}
+
+/**
  * 목록에서 `EUCHARIST_ORDER`에 든 것끼리만 그 차례로 바꿔 놓는다. 다른 것의 자리는 그대로다(성탄 평일 격자는 맨 끝 그대로).
  * @template T @param {T[]} items @param {(x: T) => string} idOf @returns {T[]}
  */
@@ -4404,7 +4420,8 @@ function currentState() {
 
 /**
  * 예식문의 오늘의 본기도(ADR-059 §4). 그날 지정 전례일의 본기도이고 감사성찬례 탭과 같은 조회다. 전일이나 전야의 줄을 쓰는 저녁은 다음 날 지키는
- * 축일의 본기도다(사용자 결정 2026-11-30). 소속교회와 세례명은 넣지 않는다. 대체안 번호는 이 탭의 주소에 `collect`를 붙인 주소로 간다.
+ * 축일의 본기도다(사용자 결정 2026-11-30). 한 축일에 감사성찬례가 여럿인 날(12월 25일)은 기도마다 정한 감사성찬례의 본기도다(`officeEucharistOf`,
+ * 사용자 결정 2026-12-25). 전일의 저녁(12월 24일)은 그 표를 쓰지 않고 다음 날 지정 전례일(성탄 낮)의 본기도다. 소속교회와 세례명은 넣지 않는다. 대체안 번호는 이 탭의 주소에 `collect`를 붙인 주소로 간다.
  * 낮기도 본기도의 「오늘」도 이 조회다(ADR-071 §3). 낮기도는 독서 표를 쓰지 않아 `officeDay`가 없고 그날의 본기도다.
  * @param {ResolvedDate} resolved @param {string} date @param {OfficeDay | null} officeDay @param {"morning" | "midday" | "evening"} tab
  * @param {number | null} collect  주소의 `collect` @param {string} here  이 탭의 주소
@@ -4414,7 +4431,8 @@ function riteCollectsOf(resolved, date, officeDay, tab, collect, here) {
   const eve = tab === "evening" && !!officeDay && !!officeDay.evening.row && officeDay.evening.row.eve;
   const next = eve ? addDays(date, 1) : null;
   const source = next && isComputableDate(next) ? resolveDate(next) : eve ? null : resolved;
-  const m = source ? lectionaryModelOf(source, { obs: null, track: null, set: null, collect }, false) : null;
+  const obs = source && !eve ? officeEucharistOf(source, tab) : null;
+  const m = source ? lectionaryModelOf(source, { obs, track: null, set: null, collect }, false) : null;
   if (!m || !m.collects.length) return null;
   return { ...m, hrefs: { ...m.hrefs, collects: m.collects.map((_, i) => (i === 0 ? here : `${here}&collect=${i + 1}`)) } };
 }
