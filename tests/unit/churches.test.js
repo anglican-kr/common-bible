@@ -222,7 +222,7 @@ test("locationFailNotice: 「위치 다시 찾기」에서 받지 못했으면 �
 test("동의 모달과 단추의 글은 와이어프레임의 것이고, 지도가 없는 화면의 글은 지도의 문장을 뺀 것이다. 장소는 「성당」이다", () => {
   assert.equal(fns.TEXT.consentTitle, "위치 정보 이용 동의");
   assert.equal(fns.TEXT.consentBodyMap, "지금 위치를 네이버 지도에 표시하고 가까운 성당을 찾는 데 씁니다. 지도를 보는 동안 보고 있는 지역이 네이버에 전달됩니다. 앱 운영자는 위치를 받거나 저장하지 않습니다.");
-  assert.equal(fns.TEXT.consentBody, "지금 위치를 가까운 성당을 찾는 데 씁니다. 위치는 이 기기 안에서만 쓰고, 앱 운영자는 위치를 받거나 저장하지 않습니다.");
+  assert.equal(fns.TEXT.consentBody, "지금 위치는 가까운 성당을 찾는 데만 씁니다. 위치는 이 기기 안에서만 쓰고, 앱 운영자는 위치를 받거나 저장하지 않습니다.");
   assert.equal(fns.TEXT.consentOk, "동의하고 찾기");
   assert.equal(fns.TEXT.locate, "위치 찾기");
   assert.equal(fns.TEXT.mapApp, "지도 앱에서 열기");

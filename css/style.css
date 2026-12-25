@@ -1059,7 +1059,7 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
   text-underline-offset: 3px;
   cursor: pointer;
 }
-.church-relocate { flex: 0 0 auto; margin-inline-end: calc(-1 * var(--space-3)); font-size: var(--font-sm); }
+.church-relocate { flex: 0 0 auto; margin-inline-start: auto; margin-inline-end: calc(-1 * var(--space-3)); font-size: var(--font-sm); }
 .church-relocate[aria-disabled="true"] { text-decoration: none; color: var(--text-secondary); cursor: default; }
 
 /* 「위치 찾기」 카드: 안내 두 줄과 폭을 채운 채움 단추 */
@@ -1094,9 +1094,10 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 }
 .church-locate-btn[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 /* 위치를 찾은 뒤의 줄: 핀 아이콘, 「지금 위치에서 가까운 순」, 오른쪽 끝의 「위치 다시 찾기」. 카드가 아니라 목록의 머리다 */
-.church-near-head { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-1) 0 var(--space-4); }
+/* 좁은 화면의 큰 글자에서 둘이 한 줄에 들어가지 않으면 「위치 다시 찾기」가 다음 줄의 오른쪽 끝으로 간다 */
+.church-near-head { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); padding: 0 var(--space-1) 0 var(--space-4); }
 .church-near-icon { width: 1.1rem; height: 1.1rem; flex: 0 0 auto; color: var(--text-secondary); }
-.church-locate-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: var(--font-sm); font-weight: 600; line-height: var(--leading-snug); color: var(--text-secondary); }
+.church-locate-title { flex: 1 1 8em; min-width: 0; margin: 0; font-size: var(--font-sm); font-weight: 600; line-height: var(--leading-snug); color: var(--text-secondary); }
 .church-locate-note { margin: var(--space-1) 0 0; padding: 0 var(--space-4); font-size: var(--font-sm); color: var(--text-secondary); }
 
 /* 지도의 자리(설계 §9.4). 지도 모듈이 알리기 전에는 그리지 않는다(churches.js `setChurchMap`) */
@@ -1212,9 +1213,10 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 .church-facts { list-style: none; margin: 0; padding: 0; }
 .church-facts > li + li { border-top: 1px solid var(--border); }
 /* 줄: 아이콘, 이름(주소, 전화, 홈페이지), 오른쪽 끝의 값 */
+/* 값이 이름 옆에 들어가지 않으면(좁은 화면의 큰 글자, 긴 주소) 다음 줄로 내려가 오른쪽에 붙는다. 낱말 가운데서 끊지 않는다 */
 .church-fact {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   column-gap: var(--space-3);
   min-height: var(--touch-target);
@@ -1225,7 +1227,8 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 .church-fact-icon { width: 1.25rem; height: 1.25rem; color: var(--text-secondary); }
 .church-fact-label { font-weight: 600; white-space: nowrap; }
 .church-fact-value {
-  justify-self: end;
+  margin-inline-start: auto;
+  max-width: 100%;
   min-height: var(--touch-target);
   display: flex;
   flex-direction: column;
