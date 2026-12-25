@@ -34,6 +34,8 @@ title: "fix: 큰 화면 상단 바의 고른 탭 바탕을 쉬는 동안 둥근 
 - e2e `test_tabbar.py`에 하나(배율 셋)를 더했다. 휴대폰 탭 바의 원과 검색 화면의 검색 원형이 화면 배율 1.25, 1.5, 1.75에서 한 가지 색인지 본다.
 - 유닛 3,648개 통과, 타입 검사 통과. e2e `test_top_bar.py`와 `test_tabbar.py`의 104개 가운데 103개가 통과했다. 실패한 하나(`test_header_rect_moves_to_the_new_tab_and_takes_its_width[1280]`, 옮겨 간 뒤 첫 마루에서 아이콘이 튀어 오르는지)는 두 번 모두 그 실행의 첫 시험이었고, 따로나 묶어서 다시 돌리면 열일곱 번 넘게 통과했다. 아이콘 움직임이 중간에 멈춘 것으로 보이는데, 이 변경이 고친 쉬는 동안의 그림과는 다른 갈래다. 처음 띄운 브라우저에서 글꼴이 늦게 와 탭의 폭이 바뀌면 같은 자리로 가는 움직임도 다시 세우며 멈출 수 있다고 추정하지만, 확인하지 못했다.
 
+- PR 뒤 코드 리뷰(`/code-review high --fix --include-pre-existing`) 1회차에 important 지적이 없었다. 변경이 작아 PR 전 superpowers 리뷰는 생략했다(PM이 허용).
+
 ## 갱신한 문서
 
 - `docs/decisions/030-morphing-tab-bar.md` §1 「큰 화면 상단 바의 고른 탭」: 쉬는 동안은 요소 하나로
