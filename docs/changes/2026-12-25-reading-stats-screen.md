@@ -1,4 +1,5 @@
 ---
+pr: 1203
 date: 2026-12-25
 branch: feat/938-stats-screen
 title: "feat: 독서 통계 화면과 회차마다의 그림 (anglican-kr/common-bible#938)"
@@ -63,3 +64,5 @@ PR 전 리뷰(superpowers `requesting-code-review`, 설계 §6, §7, §8, §12, 
 1. 프로필 메뉴의 ‘독서 통계’에서 성서를 읽은 만큼 드러나는 그림을 볼 수 있습니다. 성서를 모두 읽을 때마다 새 그림이 나옵니다.
 2. 성서를 읽으면 한 절씩 그림이 드러나는 ‘독서 통계’를 더했습니다. 처음 그림은 렘브란트의 “돌아온 탕자”입니다.
 3. ‘독서 통계’에서 지금까지 읽은 성서를 그림 한 장으로 보고, 완독 횟수와 최근 완독일을 볼 수 있습니다.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
