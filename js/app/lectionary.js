@@ -3856,7 +3856,7 @@ function propersSheetOverlay() {
     // 큰 화면에서는 왼쪽에도 둘 수 있다(ADR-104 §1). 손잡이는 머리의 맨 앞이다
     sidePanel: { cover: false, dock: { id: "propers", name: "절기에 맞는 다른 글", head: () => document.getElementById("propers-sheet-header") } },
     initialFocus: () => document.getElementById("propers-sheet-close"),
-    // 본문을 따라 다른 부분으로 바뀌었으면 그 부분의 안내 단추로 돌아간다. 화면에 없으면 처음 누른 단추다(이슈 #1234)
+    // 닫을 때 포커스가 갈 곳은 `propersReturnTarget`이 정한다(지금 부분의 창 안의 안내, 없으면 누른 단추, 숨었으면 그 부의 접기 단추). 화면은 옮기지 않는다(이슈 #1234)
     // 오버레이는 `onClose` 뒤에 이것을 묻는다. 보이던 것을 비우기 전에 `onClose`에서 정해 둔다
     returnFocusTo: () => { const t = propersReturn; propersReturn = null; return t; },
     onClose: () => {
@@ -3939,7 +3939,7 @@ function buildPropersEntry(entry, n, label, tag, top = false) {
 
 /**
  * 「절기에 맞는 다른 …」 시트를 연다(ADR-086 §9). 누른 자리의 부분(`part`)만 모으고, 위에 그날의 특정문들(`days`, eucharist-rite.js
- * `eucharistDayPropers`)을 펼쳐 둔다. 포커스는 닫을 때 누른 단추로 돌아간다.
+ * `eucharistDayPropers`)을 펼쳐 둔다. 닫을 때 포커스가 갈 곳은 `propersReturnTarget`이 정한다.
  * @param {import("../types.js").EucharistRiteDoc} doc
  * @param {ReadonlyArray<{ id: import("../types.js").ProperSetId, label: string }>} days
  * @param {import("../types.js").EucharistProperPartId} part @param {HTMLElement} opener

@@ -1022,7 +1022,6 @@ def test_propers_panel_at_the_ends_of_the_rite(browser, size):
     try:
         _open_rite(page, f"{DAY}?rite=1")
         _open_sheet(page, "절기에 따른 특송")
-        seen = []
         page.evaluate("""() => { window.__titles = []; new MutationObserver(() => window.__titles.push(document.getElementById('propers-sheet-title').textContent))
             .observe(document.getElementById('propers-sheet-title'), { childList: true, characterData: true, subtree: true }); }""")
         for _ in range(80):
