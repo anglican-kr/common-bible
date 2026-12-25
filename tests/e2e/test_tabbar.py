@@ -930,7 +930,9 @@ def test_chosen_icon_pops_only_when_the_circle_slides_from_another_tab(mobile_co
     assert page.evaluate("() => window.__moves") == []
     page.click("#tab-bar .tab-item[data-tab='calendar']")
     page.wait_for_selector("#tab-bar .tab-item[data-tab='calendar'][aria-current='page']", timeout=10_000)
-    page.wait_for_timeout(900)
+    # 움직임의 길이(--tab-liquid-travel + --tab-liquid-wobble)에 묶이지 않게, 고정 시간 대신 원의 움직임이 끝나기를 기다린다
+    page.wait_for_function("() => document.querySelector('#tab-bar .tab-indicator').getAnimations().every((a) => a instanceof CSSTransition)",
+                           timeout=5_000)
     # 한 번의 이동에 위치를 두 번 정할 수 있다(같은 프레임이라 한 번의 움직임으로 보인다). 다른 탭은 움직이지 않는다
     assert set(page.evaluate("() => window.__moves")) == {"indicator", "calendar"}
     # 움직임이 끝나면 원은 고른 탭의 원 자리에 있다
