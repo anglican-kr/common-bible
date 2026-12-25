@@ -2900,3 +2900,44 @@ test("syncOnce: 이미 OFFLINE이고 기기도 오프라인이면 바로 false�
   await drain(2);
   assert.equal(settled, false, "한도를 기다리지 않는다");
 });
+
+// ── dev 주소의 시험 기록(ADR-110 §3): 표시가 있는 동안 아무것도 드라이브로 보내지 않는다 ──
+
+test("시험 기록의 표시가 있으면 로그인 정보가 있어도 사이클을 시작하지 않고, 막은 것을 한 번 적는다", async () => {
+  const { machine, drain, cycle, logEntries } = loadMachine({ initialRefreshToken: "rt-x", initialStorage: { "bible-dev-seed": "1" } });
+  machine.enable();
+  await drain(6);
+  assert.equal(machine.getState(), "IDLE");
+  machine.requestSync();
+  machine.requestSync({ pull: true });
+  await drain(6);
+  assert.equal(cycle.calls.length, 0, "사이클을 돌리지 않는다");
+  assert.equal(logEntries.filter((e) => e.event === "SYNC_HELD_DEV_SEED").length, 1);
+  assert.ok(!logEntries.some((e) => e.kind === "TRANSITION" && e.to === "SYNCING"), "SYNCING으로 들어가지도 않는다");
+});
+
+test("시험 기록을 사이클을 요청한 뒤 잠금을 얻기 전에 심으면 그 사이클은 아무것도 하지 않고 끝난다", async () => {
+  const { machine, drain, cycle, localStorage } = loadMachine({ initialRefreshToken: "rt-x", locks: true });
+  machine.enable();
+  await drain(8);
+  assert.equal(machine.getState(), "IDLE", "첫 사이클 끝");
+  const calls = cycle.calls.length;
+  machine.requestSync();
+  assert.equal(machine.getState(), "SYNCING");
+  localStorage.setItem("bible-dev-seed", "1");   // 다른 탭이 심었다
+  await drain(8);
+  assert.equal(cycle.calls.length, calls, "잠금을 얻은 뒤 읽지도 보내지도 않는다");
+  assert.equal(machine.getState(), "IDLE");
+});
+
+test("시험 기록의 표시가 있으면 「파일도 삭제」도 마지막 사이클을 돌리지 않고 확인하지 못한 것으로 끝난다", async () => {
+  const { machine, drain, cycle, localStorage, logEntries } = loadMachine({ initialRefreshToken: "rt-x" });
+  machine.enable();
+  await drain(6);
+  const calls = cycle.calls.length;
+  localStorage.setItem("bible-dev-seed", "1");
+  assert.equal(await machine.deleteRemoteFile(), false);
+  assert.equal(cycle.calls.length, calls);
+  assert.equal(cycle.finishCalls.length, 0);
+  assert.ok(logEntries.some((e) => e.event === "DELETE_UNCONFIRMED" && e.reason === "dev_seed"));
+});

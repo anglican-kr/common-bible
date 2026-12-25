@@ -2140,13 +2140,14 @@ def test_screen_diagnostic_logs_what_lies_at_the_top_of_the_screen(browser):
 def test_debug_switch_shows_its_rows_and_off_clears_the_logs(browser):
     """「디버그 모드」 is the last row of 시스템. On, the hint and the rows 「진단 정보」 and 「재생 기록」 show, and on a dev host
     (localhost is one) 「드라이브 확인」 below them; off hides them, keeps 「0」 (a dev host's default is on) and clears the
-    play and screen logs. On again starts both logs from that moment (ADR-077 §1-§3)."""
+    play and screen logs. On again starts both logs from that moment (ADR-077 §1-§3). The dev host's two rows of the test
+    record (ADR-110) come last and follow the switch too."""
     ctx, page = _debug_page(browser, init_scripts=[DEBUG_LOG_LINE])
     try:
         view = page.locator(".settings-view")
         rows = page.evaluate("""() => [...document.querySelectorAll('.settings-view .settings-section')].at(-1)
           .querySelectorAll(':scope > .settings-card > .settings-row').length""")
-        last_row = view.locator(".settings-section").last.locator(":scope > .settings-card > .settings-row").nth(rows - 4)
+        last_row = view.locator(".settings-section").last.locator(":scope > .settings-card > .settings-row").nth(rows - 6)
         assert "디버그 모드" in last_row.text_content()
         switch = _debug_switch(page)
         assert switch.is_checked()
@@ -2156,12 +2157,14 @@ def test_debug_switch_shows_its_rows_and_off_clears_the_logs(browser):
         assert view.get_by_role("button", name="진단 정보 보내기", exact=True).is_visible()
         assert view.get_by_role("button", name="재생 기록 지우기", exact=True).is_visible()
         assert view.get_by_role("button", name="드라이브 확인 시작", exact=True).is_visible()
+        assert view.get_by_role("button", name="완독 직후 상태로 만들기", exact=True).is_visible()
+        assert view.get_by_role("button", name="원래 기록으로 되돌리기", exact=True).is_visible()
         assert "앞 페이지의 줄" in page.evaluate("() => window.audioLog.report()")
 
         switch.click()
         assert not switch.is_checked()
         assert not hint.is_visible()
-        for name in ("진단 정보 보내기", "재생 기록 지우기", "드라이브 확인 시작"):
+        for name in ("진단 정보 보내기", "재생 기록 지우기", "드라이브 확인 시작", "완독 직후 상태로 만들기", "원래 기록으로 되돌리기"):
             button = view.locator(f'button[aria-label="{name}"]')
             assert button.count() == 1 and not button.is_visible(), name
         assert _ls(page, "bible-debug") == "0"

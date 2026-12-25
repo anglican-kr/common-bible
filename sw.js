@@ -134,6 +134,8 @@ const SHELL_FILES = [
   "/js/app/diagnostics.js",
   // dev 호스트의 설정 「디버그 모드」에서 「드라이브 확인」이 import()로 불러오는 모듈. 운영에서는 불러오지 않지만 닫힘 검사가 따라간다.
   "/js/app/drive-check.js",
+  // dev 호스트의 설정 「디버그 모드」에서 시험 기록의 단추가 import()로 불러오는 모듈(ADR-110). 운영에서는 불러오지 않지만 닫힘 검사가 따라간다.
+  "/js/app/dev-seed.js",
   "/js/search-worker.js",
   "/css/style.css",
   "/version.json",

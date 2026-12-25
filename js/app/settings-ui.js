@@ -1388,6 +1388,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     clearRow.appendChild(clearBtn);
 
     const checkRow = isDevHost(location.hostname) ? makeDriveCheckRow() : null;
+    // dev 주소에서만: 완독 직후의 시험 기록(ADR-110). 운영에서는 줄을 만들지 않고 dev-seed.js도 불러오지 않는다
+    const seedRows = isDevHost(location.hostname) ? makeDevSeedRows() : [];
 
     const render = () => {
       hint.hidden = !input.checked;
@@ -1398,6 +1400,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       sendRow.hidden = !input.checked;
       clearRow.hidden = !input.checked;
       if (checkRow) checkRow.hidden = !input.checked;
+      for (const r of seedRows) r.hidden = !input.checked;
     };
     input.checked = loadDebug();
     render();
@@ -1415,7 +1418,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       }
     });
 
-    return checkRow ? [row, infoRow, sendRow, clearRow, checkRow] : [row, infoRow, sendRow, clearRow];
+    return checkRow ? [row, infoRow, sendRow, clearRow, checkRow, ...seedRows] : [row, infoRow, sendRow, clearRow];
   }
 
   // ── 드라이브 확인 (dev 호스트만) ──
@@ -1440,6 +1443,74 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         cap.hidden = cap.textContent === "";
       }
     }
+  }
+
+  // ── 시험 기록(dev 주소만, ADR-110, js/app/dev-seed.js) ──
+  // 「완독 직후 상태로 만들기」와 「원래 기록으로 되돌리기」. 심은 동안 `bible-dev-seed`가 남고, 줄 아래에 「시험 기록」이라고 알린다.
+  const DEV_SEED_KEY = "bible-dev-seed";
+  const devSeed = { busy: false, note: "" };
+
+  function devSeeded() {
+    try { return localStorage.getItem(DEV_SEED_KEY) !== null; } catch { return false; }
+  }
+
+  function renderDevSeed() {
+    const seeded = devSeeded();
+    document.documentElement.toggleAttribute("data-dev-seed", seeded);
+    for (const node of document.querySelectorAll("[data-dev-seed-row]")) {
+      for (const btn of node.querySelectorAll("button")) /** @type {HTMLButtonElement} */ (btn).disabled = devSeed.busy;
+      const cap = /** @type {HTMLElement | null} */ (node.querySelector(".dev-seed-caption"));
+      if (!cap) continue;
+      cap.textContent = devSeed.note || (seeded ? "지금은 시험 기록입니다. 계정을 연결하기 전에 되돌려 주세요." : "");
+      cap.hidden = cap.textContent === "";
+    }
+  }
+
+  /** @param {"plant" | "restore"} what */
+  async function runDevSeed(what) {
+    if (devSeed.busy) return;
+    devSeed.busy = true;
+    devSeed.note = "";
+    renderDevSeed();
+    try {
+      const mod = await import("./dev-seed.js");
+      const env = mod.seedEnv();
+      if (what === "plant") {
+        const refusal = await mod.plantSeed(env);
+        devSeed.note = refusal ?? "완독 직후 상태로 만들었습니다. 프로필 메뉴의 ‘독서 통계’에서 확인해 주세요.";
+      } else {
+        const r = await mod.restoreSeed(env);
+        devSeed.note = r === "restored" ? "원래 기록으로 되돌렸습니다." : r === "none" ? "되돌릴 기록이 없습니다." : r;
+      }
+    } catch {
+      // 표시를 남긴 뒤 멈췄으면 기록이 반쯤 바뀌었고 연결과 동기화가 막혀 있다: 되돌리게 한다
+      devSeed.note = what === "restore" ? "되돌리지 못했습니다. 다시 눌러 주세요."
+        : devSeeded() ? "만들다가 멈췄습니다. ‘되돌리기’를 눌러 주세요." : "만들지 못했습니다. 인터넷 연결을 확인해 주세요.";
+    } finally {
+      devSeed.busy = false;
+      renderDevSeed();
+      announce(devSeed.note);
+    }
+  }
+
+  /** @returns {HTMLElement[]} */
+  function makeDevSeedRows() {
+    /** @param {string} label @param {string} text @param {"plant" | "restore"} what */
+    const make = (label, text, what) => {
+      const row = el("div", { className: "settings-row dev-seed-row" });
+      row.dataset.devSeedRow = "";
+      row.appendChild(el("span", { className: "settings-label" }, label));
+      const btn = el("button", { className: "settings-action-btn", type: "button", "aria-label": label }, text);
+      btn.dataset.devSeed = what;
+      btn.addEventListener("click", () => { void runDevSeed(what); });
+      row.appendChild(btn);
+      return row;
+    };
+    const plant = make("완독 직후 상태로 만들기", "만들기", "plant");
+    const restore = make("원래 기록으로 되돌리기", "되돌리기", "restore");
+    restore.appendChild(el("span", { className: "settings-toggle-caption dev-seed-caption", role: "status" }));
+    queueMicrotask(renderDevSeed);
+    return [plant, restore];
   }
 
   /** @returns {HTMLElement} */
