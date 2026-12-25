@@ -1,6 +1,7 @@
 ---
 date: 2026-12-26
 branch: feat/960-church-map
+pr: 1248
 title: "feat: 가까운 성당 찾기의 지도 문서와 넣는 모듈"
 ---
 
