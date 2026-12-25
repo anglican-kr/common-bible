@@ -909,7 +909,6 @@ const moveOverlay = createOverlay({
   onClose: () => { $bmMoveCancel.onclick = null; $bmMoveNewFolder.onclick = null; },
 });
 
-
 // One destination row: leading glyph + label, indented by depth. 최상위(root)
 // gets a home glyph; folders get a folder glyph. (새 폴더 is a dedicated button
 // below the list, not a row.)

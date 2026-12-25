@@ -2508,7 +2508,6 @@ function bookTitle(id) {
   return _bookTitles.get(id) || bookName(id);
 }
 
-
 // ── Search fields and the panel under them (ADR-091 §1) ─────────────────────
 // Two search fields: the top bar's (#search-bar, the large layout) and the mobile in-page bar (#search-inpage-bar,
 // drawn again with each search view). Each has a panel under it: a popover under the top bar's field, opened while

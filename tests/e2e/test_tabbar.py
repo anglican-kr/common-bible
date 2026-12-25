@@ -842,3 +842,59 @@ def test_tab_bar_moves_up_while_the_fixed_rectangle_is_taller_than_the_window(mo
     during = page.evaluate(state)
     assert during["inner"] == before["inner"] - surplus
     assert {**during, "inner": before["inner"]} == before, during
+
+
+# 탭 아이콘마다 Regular와 Fill 두 그림의 불투명도(ADR-108 §2). 바뀌는 동안이 아니라 다 바뀐 뒤를 읽는다
+ICON_FILLS = """(sel) => [...document.querySelectorAll(sel)].map((svg) => ({
+  regular: getComputedStyle(svg.querySelector('.icon-regular')).opacity,
+  fill: getComputedStyle(svg.querySelector('.icon-fill')).opacity }))"""
+
+
+def test_chosen_tab_draws_the_fill_icon_and_the_others_regular(mobile_context):
+    """고른 탭은 Phosphor의 Fill, 나머지 탭은 Regular다. 검색 화면에서는 검색 원형이 Fill이다(ADR-088 §6, ADR-108 §2)."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE_URL}/gen/1")
+    wait_app_ready(page)
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='bible'][aria-current='page']", timeout=10_000)
+    page.wait_for_timeout(400)
+    tabs = page.evaluate(ICON_FILLS, "#tab-bar .tab-item:not([hidden]) .tab-icon")
+    assert tabs == [{"regular": "1", "fill": "0"}, {"regular": "0", "fill": "1"}, {"regular": "1", "fill": "0"}], tabs
+    assert page.evaluate(ICON_FILLS, "#tab-search .tab-search-icon") == [{"regular": "1", "fill": "0"}]
+    page.goto(f"{BASE_URL}/search?q=%EC%82%AC%EB%9E%91")
+    page.wait_for_selector("#tab-search.active", timeout=10_000)
+    page.wait_for_timeout(400)
+    assert page.evaluate(ICON_FILLS, "#tab-search .tab-search-icon") == [{"regular": "0", "fill": "1"}]
+    assert all(t == {"regular": "1", "fill": "0"} for t in page.evaluate(ICON_FILLS, "#tab-bar .tab-item:not([hidden]) .tab-icon"))
+
+
+def test_large_top_bar_tab_draws_the_fill_icon(desktop_context):
+    """큰 화면 상단 바의 고른 탭도 Fill이다(ADR-088 §6, ADR-108 §2)."""
+    page = desktop_context.new_page()
+    page.set_viewport_size({"width": 1280, "height": 860})
+    page.goto(f"{BASE_URL}/calendar")
+    wait_app_ready(page)
+    page.wait_for_selector("#header-calendar[aria-current='page']", timeout=10_000)
+    page.wait_for_timeout(400)
+    links = page.evaluate(ICON_FILLS, "#header-nav .header-nav-link svg")
+    assert links == [{"regular": "1", "fill": "0"}, {"regular": "1", "fill": "0"}, {"regular": "0", "fill": "1"}], links
+
+
+def test_tab_press_and_fill_change_move_unless_motion_is_reduced(browser):
+    """탭과 검색 원형의 눌림, Regular와 Fill의 바뀜은 전환으로 움직이고, 움직임 줄이기에서는 전환이 없다(ADR-108 §2)."""
+    for reduce in (False, True):
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True,
+                                  reduced_motion="reduce" if reduce else "no-preference")
+        ctx.add_init_script(CLEAR_APP_STORAGE)
+        page = ctx.new_page()
+        page.goto(f"{BASE_URL}/gen/1")
+        wait_app_ready(page)
+        page.wait_for_selector("#tab-bar .tab-item[aria-current='page']", timeout=10_000)
+        props = page.evaluate("""() => {
+            const t = (sel) => { const s = getComputedStyle(document.querySelector(sel));
+              return s.transitionProperty.split(', ').filter((p, i) => parseFloat(s.transitionDuration.split(', ')[i] || s.transitionDuration) > 0); };
+            return { wrap: t('#tab-bar .tab-icon-wrap'), fill: t('#tab-bar .icon-fill'), search: t('#tab-search') }; }""")
+        if reduce:
+            assert props == {"wrap": [], "fill": [], "search": []}, props
+        else:
+            assert "transform" in props["wrap"] and "opacity" in props["fill"] and "transform" in props["search"], props
+        ctx.close()

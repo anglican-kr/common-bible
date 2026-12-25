@@ -1714,11 +1714,11 @@ export interface AppHelpers {
     tag?: keyof HTMLElementTagNameMap;
     role?: string;
   }) => HTMLElement;
-  /** 헤더 아이콘의 SVG — path `d` 만 받는다(규격은 helpers.js 한 곳). 단추 · 링크와 그 동작은 호출 쪽 몫. */
   /** 아이콘 하나(`ICON_PATHS`의 경로)를 인라인 SVG로 그린다. 256칸, `currentColor`로 채움, 크기는 CSS가 rem으로 정한다(ADR-108). */
   icon: (d: string, className?: string) => SVGSVGElement;
+  /** 헤더 아이콘의 SVG — path `d` 만 받는다(`icon`에 `title-back-icon` 클래스). 단추 · 링크와 그 동작은 호출 쪽 몫. */
   headerIcon: (d: string) => SVGSVGElement;
-  /** 앱의 아이콘 경로 — Phosphor 2.1.1, 글리프마다 하나. `Fill`로 끝나는 이름만 채운 모양이다(ADR-108). */
+  /** 앱의 아이콘 경로 — Phosphor 2.1.1, 글리프마다 하나. `Fill`로 끝나는 이름은 채운 모양, `Bold`로 끝나는 이름은 굵은 모양이다(ADR-108). */
   ICON_PATHS: Readonly<Record<IconName, string>>;
   /** 헤더 아이콘의 역할마다 그리는 글리프(`ICON_PATHS`의 항목. `back` 왼쪽 꺾쇠 · `home` 집 · `viewMonth` 칸 아홉 개 · `viewList` 점과 줄 · `stepPrev` `stepNext` 날짜 이동 줄과 날짜 고르기 판의 ‹ › · `chapterPrev` `chapterNext` 플레이어 시트의 앞 장과 다음 장 · `moon` 타이머 · `headphones` 큰 화면 제목 줄의 플레이어 단추). 같은 역할의 단추는 모두 이것을 `headerIcon` 에 넘긴다. */
   HEADER_ICON_PATHS: Readonly<{ back: string; home: string; viewMonth: string; viewList: string; stepPrev: string; stepNext: string; chapterPrev: string; chapterNext: string; moon: string; headphones: string }>;

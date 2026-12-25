@@ -579,13 +579,36 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   /**
-   * Path data of the app's icons, one entry per glyph: Phosphor Icons (`@phosphor-icons/core` 2.1.1, Copyright (c) 2023
-   * Phosphor Icons, MIT License — THIRD-PARTY-NOTICES.md)
+   * Path data of the app's icons, one entry per glyph: Phosphor Icons (`@phosphor-icons/core` 2.1.1, the notice below and
+   * THIRD-PARTY-NOTICES.md)
    * on its 256-unit grid (ADR-108). Regular, except the keys ending in `Fill` (the chosen tab of the tab bar and the top bar,
    * ADR-088 §6, and the saved bookmark's row, ADR-088 §9) and in `Bold` (the selection circle's check, the handles' dots).
    * Every glyph is one filled path, so a control colours it with `color` alone and no stroke width applies. `icon` draws one. index.html's tab bar, top bar and static buttons carry
    * copies of some of these (helpers.test.js holds them equal); the chapter ribbon, the letter button's 「가」 and the doves
    * are drawn by hand and are not here (ADR-108 §3).
+   */
+  /*
+   * MIT License
+   *
+   * Copyright (c) 2023 Phosphor Icons
+   *
+   * Permission is hereby granted, free of charge, to any person obtaining a copy
+   * of this software and associated documentation files (the "Software"), to deal
+   * in the Software without restriction, including without limitation the rights
+   * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   * copies of the Software, and to permit persons to whom the Software is
+   * furnished to do so, subject to the following conditions:
+   *
+   * The above copyright notice and this permission notice shall be included in all
+   * copies or substantial portions of the Software.
+   *
+   * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   * SOFTWARE.
    */
   const ICON_PATHS = Object.freeze({
     house: "M219.31,108.68l-80-80a16,16,0,0,0-22.62,0l-80,80A15.87,15.87,0,0,0,32,120v96a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V160h32v56a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V120A15.87,15.87,0,0,0,219.31,108.68ZM208,208H160V152a8,8,0,0,0-8-8H104a8,8,0,0,0-8,8v56H48V120l80-80,80,80Z",

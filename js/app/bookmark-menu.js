@@ -28,7 +28,6 @@ function initBookmarkMenu(deps) {
   _rerenderTree = deps.rerenderTree;
 }
 
-
 // Build the list header's 「더 보기」 cluster (ADR-096 §5). Following Apple Music's pattern, every management action
 // lives inside the "⋯" popup menu (선택 / 절 선택 / 내보내기 / 가져오기) above the sort groups; 「새 폴더」 is its own
 // button beside it (index.html). Each menu row carries an SF-style glyph (HIG). Returns a DocumentFragment with the
