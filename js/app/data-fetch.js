@@ -153,7 +153,6 @@ async function loadPrologue(bookId) {
 }
 // ── END DATA_FETCHING ──
 
-/** @returns {BooksData | null} */
 /**
  * A JSON file of the data under `/data/` (`bible-units.json`, `art.json`, `art/<id>.json`, 설계 reading-grid §8): the parsed
  * value, or a rejection when the request fails or the answer is not ok or not JSON. Not cached here: the service worker
@@ -167,6 +166,7 @@ async function loadDataJson(name) {
   return res.json();
 }
 
+/** @returns {BooksData | null} */
 function getBooksCache() { return booksCache; }
 
 // ── Window facade ──

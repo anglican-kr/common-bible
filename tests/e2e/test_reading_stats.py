@@ -449,3 +449,37 @@ def test_scrolled_to_the_end_the_last_card_clears_the_tab_bar(browser):
             assert got["cardBottom"] <= got["barTop"], (size, font, got)
         finally:
             ctx.close()
+
+
+def test_a_merge_while_the_picture_is_fetched_shows_the_merged_picture(browser):
+    """그림을 받는 동안 동기화가 이번 회차에 다른 기기의 그림을 남기면(설계 §7 경우 2, 4), 받기가 끝난 뒤 정하기를 다시 해 남은 그림을
+    보인다. 받는 중에 들어온 다시 그리기를 버리지 않는다."""
+    held = []
+    ctx, art = _context(browser, reading={"counts": {"dev": {"gen": [1] * 50}}})
+
+    def hold_first(route):
+        if route.request.url.endswith(f"/data/art/{FIRST}.json") and not held:
+            held.append(route)   # 대답하지 않고 둔다
+            return
+        route.fallback()
+    ctx.route(re.compile(r".*/data/art/.*\.json$"), hold_first)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        _enter_stats(page)
+        page.wait_for_function("() => document.querySelector('.stats-status-text')?.textContent === '그림을 받고 있습니다.'")
+        for _ in range(50):
+            if held:
+                break
+            page.wait_for_timeout(100)
+        assert held, "처음 그림의 요청을 붙잡았다"
+        # 동기화가 합친 기록: 같은 회차에 연결한 채 정한 다른 그림(c가 있는 쪽이 남는다)
+        page.evaluate(f"""() => {{ const r = window.syncStoreV2.loadReading();
+            r.rounds = {{ "1": {{ p: "{SECOND}", t: 5, c: 1 }} }}; window.syncStoreV2.saveReading(r); window.readingStats.refresh(); }}""")
+        held[0].fulfill(status=200, content_type="application/json", body=(ART_DIR / f"{FIRST}.json").read_text())
+        gen1 = _cell_of("gen", 1)
+        page.wait_for_function(PIXEL.replace("(i) =>", "() => ((i) =>", 1) + f")({gen1}).join() === '{','.join(map(str, _picture_color(SECOND, gen1)))}'",
+                               timeout=10_000)
+        assert _rounds(page)["1"]["p"] == SECOND
+    finally:
+        ctx.close()

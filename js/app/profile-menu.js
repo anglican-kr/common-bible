@@ -177,7 +177,9 @@ function wireMenuScreen(link, path, openPanel) {
  * @param {HTMLElement} link
  */
 function wireStats(link) {
-  wireMenuScreen(link, "/stats", () => enterScreen("/stats", false));
+  // On the large layout the top bar's button is there on the statistics screen too: choosing it there only closes the
+  // menu, so ‹ does not first go back to the same screen.
+  wireMenuScreen(link, "/stats", () => { if (location.pathname !== "/stats") enterScreen("/stats", false); });
 }
 
 /**

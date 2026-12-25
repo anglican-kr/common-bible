@@ -823,8 +823,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     _cyclePull = pull;
     _cycleSaveFailed = false;
     const seq = pull ? 0 : ++_fullCycleSeq;
-    /** @type {{ ok: boolean }} */
-    const result = { ok: false };
+    /** @type {{ ok: boolean, rerun: boolean }} */
+    const result = { ok: false, rerun: false };
     if (!pull) _lastFullSyncStartAt = Date.now();
     try {
       if (!_token) throw new Error("no_token");
@@ -854,14 +854,20 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       _lastSyncEndAt = Date.now();
       if (!pull) {
         _lastFullSyncEndAt = _lastSyncEndAt;
-        _settleWaiters((w) => w.after < seq, result.ok);
+        // A cycle that made a new device id uploaded nothing; the one it asks for at once uploads everything (2단계 계획
+        // 해석 6). The waiters wait for that one, as a pick it confirmed would not be on Drive yet.
+        if (!result.rerun) _settleWaiters((w) => w.after < seq, result.ok);
       }
     }
   }
 
   // Inside the lock: this page may still write (checked once, on entering), the token's account is settled, then one
   // cycle of cycle.js runs and its outcome becomes an event.
-  /** @param {boolean} pull @param {{ ok: boolean }} [result] set true when the cycle ends done with its merged doc saved */
+  /**
+   * @param {boolean} pull
+   * @param {{ ok: boolean, rerun: boolean }} [result] `ok` set when the cycle ends done with its merged doc saved, `rerun` when
+   *   it made a new device id and uploaded nothing
+   */
   async function _lockedCycle(pull, result) {
     // Logged once it holds the lock: a pull another tab's cycle skipped (SYNC_SKIPPED) did not run.
     if (pull) L.log({ kind: "ACTION", event: "PULL" });
@@ -886,7 +892,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     if (outcome.type === "ended") return;   // stopped (sign-out) or the page reloads: nothing to settle
     if (outcome.type === "done") {
       // A new device id was made: the next cycle uploads everything under it, now (2단계 계획 해석 6).
-      if (outcome.rerun) _resyncRequested = true;
+      if (outcome.rerun) { _resyncRequested = true; if (result) result.rerun = true; }
       if (!pull) { _bookFullNoticed = false; _okFullSyncStartAt = _lastFullSyncStartAt; }
       if (result && !_cycleSaveFailed) result.ok = true;
       dispatch({ type: "SYNC_DONE" });
@@ -1190,7 +1196,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
    * One full sync and its result (설계 reading-grid §6 「동기화를 기다리는 함수」): asks for a full cycle (requestSync) and
    * resolves true when the next full cycle to start ends done with its merged doc saved on this device, false when it
    * fails (SYNC_FAIL with or without a retry waiting, an exception, OFFLINE, ERROR, NEEDS_CONSENT, sign-out, the merged
-   * doc refused) or none has ended within `timeoutMs`. A cycle running when it is asked has read local state already, so
+   * doc refused) or none has ended within `timeoutMs`. A done cycle that made a new device id uploaded nothing: the
+   * waiter waits for the cycle after it. A cycle running when it is asked has read local state already, so
    * it waits for the one after (requestSync keeps the request, `_resyncRequested`). Receive-only pulls do not count: one
    * may not list the files (ADR-081 §2). False at once while sync is held for this page, when sync is off, and when
    * Google's consent is needed. While sync is turning on (the saved sign-in is being renewed) it waits for its first cycle.
@@ -1199,7 +1206,9 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
    */
   function syncOnce(timeoutMs = 20_000) {
     const starting = _state === S.DISABLED && localStorage.getItem(SYNC_ENABLED_KEY) === "1";
-    if (_session.held || _state === S.ERROR || _state === S.NEEDS_CONSENT || (_state === S.DISABLED && !starting)) {
+    // OFFLINE with the device offline: requestSync waits for the `online` event, so no cycle comes within the limit.
+    if (_session.held || _state === S.ERROR || _state === S.NEEDS_CONSENT || (_state === S.DISABLED && !starting)
+      || (_state === S.OFFLINE && !navigator.onLine)) {
       return Promise.resolve(false);
     }
     return new Promise((resolve) => {

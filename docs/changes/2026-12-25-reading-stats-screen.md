@@ -28,8 +28,8 @@ title: "feat: 독서 통계 화면과 회차마다의 그림 (anglican-kr/common
 ## 검증
 
 - `npm run typecheck` 통과.
-- `node --test tests/unit/*.test.js` 전부 통과. 더한 시험: `stats.test.js`(새 파일, 숫자와 글), `reading-rounds.test.js`(그림 파일의 형식 검사, 완독 직후, 고르기 표시, `choosePicture`의 경우마다), `state-machine.test.js`(`syncOnce`의 성공, 도는 사이클의 다음 번, 실패, 병합 저장 실패, 꺼짐과 동의 필요, 켜지는 중, 한도, 연결 해제, 첫 사이클 전의 `dropStalePick`, 병합 뒤 `readingStats.refresh`), `store-v2.test.js`(표시와 `withdrawPick`, `dropStalePick`), `reading-grid.test.js`(`allCells`, `gridDrawSize`), `profile-menu.test.js`(`menuRows`).
-- e2e(`pyenv exec python -m pytest`, 작업 폴더 서버 8093): 새 파일 `test_reading_stats.py` 14개 통과(끝까지 스크롤하면 마지막 카드가 탭 바 위로 다 올라옴(390px와 320px의 가장 큰 글자, 완독 직후), 메뉴로 들어가고 돌아오기 휴대폰과 큰 화면, 주소로 바로 연 경우, 처음 연 사람의 `first`(통독 횟수 2인 기록), 읽은 칸은 그림의 색이고 읽지 않은 칸은 가림 색(`canvas`의 픽셀), 사용자 자료 DB의 저장, 다시 열기와 오프라인의 저장한 그림, 목록과 그림 받기 실패와 「다시 시도」, 오프라인에서 처음 연 상태, 완독 직후, 다음 회차의 다른 그림, 다크의 가림 색, 같은 기기의 두 탭). `test_profile_menu.py` 31개(연결하지 않은 사람의 메뉴의 줄을 고침. 사진 메뉴 시험 하나가 파일 전체를 돌릴 때 한 번 실패했고 혼자 두 번 돌려 통과), `test_settings_popover.py` 23개 통과.
+- `node --test tests/unit/*.test.js` 전부 통과. 더한 시험: `stats.test.js`(새 파일, 숫자와 글), `reading-rounds.test.js`(그림 파일의 형식 검사, 완독 직후, 고르기 표시, `choosePicture`의 경우마다), `state-machine.test.js`(`syncOnce`의 성공, 도는 사이클의 다음 번, 새 기기 식별자를 만든 사이클의 다음 번, 실패, 이미 오프라인, 병합 저장 실패, 꺼짐과 동의 필요, 켜지는 중, 한도, 연결 해제, 첫 사이클 전의 `dropStalePick`, 병합 뒤 `readingStats.refresh`), `store-v2.test.js`(표시와 `withdrawPick`, `dropStalePick`), `reading-grid.test.js`(`allCells`, `gridDrawSize`), `profile-menu.test.js`(`menuRows`).
+- e2e(`pyenv exec python -m pytest`, 작업 폴더 서버 8093): 새 파일 `test_reading_stats.py` 15개 통과(받는 중에 들어온 병합, 끝까지 스크롤하면 마지막 카드가 탭 바 위로 다 올라옴(390px와 320px의 가장 큰 글자, 완독 직후), 메뉴로 들어가고 돌아오기 휴대폰과 큰 화면, 주소로 바로 연 경우, 처음 연 사람의 `first`(통독 횟수 2인 기록), 읽은 칸은 그림의 색이고 읽지 않은 칸은 가림 색(`canvas`의 픽셀), 사용자 자료 DB의 저장, 다시 열기와 오프라인의 저장한 그림, 목록과 그림 받기 실패와 「다시 시도」, 오프라인에서 처음 연 상태, 완독 직후, 다음 회차의 다른 그림, 다크의 가림 색, 같은 기기의 두 탭). `test_profile_menu.py` 31개(연결하지 않은 사람의 메뉴의 줄을 고침. 사진 메뉴 시험 하나가 파일 전체를 돌릴 때 한 번 실패했고 혼자 두 번 돌려 통과), `test_settings_popover.py` 23개 통과.
 - 화면 그림: `/home/joshua/projects/common-bible-newdesign/stats-screen.png`(합성 그림, 상태와 크기마다), `stats-screen-prodigal.png`(로컬 데이터의 「돌아온 탕자」). 저장소에 넣지 않았다.
 
 ## 갱신한 문서
@@ -45,6 +45,16 @@ title: "feat: 독서 통계 화면과 회차마다의 그림 (anglican-kr/common
 - `docs/design/seasonal-visual-system.md`: 가림 색과 두 가지 색 격자의 토큰.
 - `docs/design/redesign-screens.md`: 상태 줄.
 - `docs/roadmap.md`: #938의 진행.
+
+## 리뷰 반영
+
+PR 전 리뷰(superpowers `requesting-code-review`, 설계 §6, §7, §8, §12, §13, §15와 대조). 치명 0, 중요 1, 사소 7.
+
+- 중요: 정하기와 그림 받기가 도는 동안 동기화가 합친 기록으로 다시 그리면 그리기만 하고 정하기를 다시 하지 않아, 같은 회차에 남은 다른 기기의 그림이나 마친 회차를 화면이 놓쳤다. 도는 정하기가 끝나면 한 번 더 정하게 고쳤다. e2e `test_a_merge_while_the_picture_is_fetched_shows_the_merged_picture`(고치기 전 코드에서 실패를 확인).
+- `syncOnce`가 새 기기 식별자를 만든 사이클을 올린 것으로 셌다. 그다음 사이클을 기다리게 고쳤다(유닛 시험).
+- 이미 오프라인 상태이고 기기도 오프라인이면 `syncOnce`가 20초를 기다렸다. 바로 실패로 고쳤다(유닛 시험).
+- 기다리는 한도가 올리기 도중에 지나 거둔 기록이 되찾아지지 않는 경로를 설계 §19에 적었다(고치지 않음, 까닭과 재검토 조건도 적음).
+- `data-fetch.js`의 자리를 잃은 타입 주석, 화면을 떠난 뒤 남는 관찰자, 큰 화면에서 통계 화면에 있을 때 메뉴의 「독서 통계」가 같은 화면을 한 번 더 쌓던 일, 인터넷이 돌아올 때 제목을 다시 알리던 일을 고쳤다.
 
 ## 릴리스 노트에 쓸 줄(초안, 고르는 것은 사용자)
 

@@ -199,10 +199,17 @@ function renderStats() {
   };
   _screen = s;
   retry.addEventListener("click", () => onRetry(s));
-  const ro = new ResizeObserver(() => { if (isLive(s)) s.grid.draw(s.box.clientWidth); });
+  // The route to another screen empties #app; the first callback after that lets go of the screen (and the observers).
+  const ro = new ResizeObserver(() => {
+    if (isLive(s)) s.grid.draw(s.box.clientWidth);
+    else closeScreen(s);
+  });
   ro.observe(box);
   // The theme (the setting, or the system's when it follows it) changes the cover colour: paint again.
-  const mo = new MutationObserver(() => { if (isLive(s) && s.layout) paint(s); });
+  const mo = new MutationObserver(() => {
+    if (!isLive(s)) closeScreen(s);
+    else if (s.layout) paint(s);
+  });
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   s.teardown.push(() => ro.disconnect(), () => mo.disconnect());
   void start(s);
@@ -222,6 +229,19 @@ async function start(s) {
   s.layout = layout;
   paint(s);
   void decide(s);
+}
+
+/**
+ * Back online after `bible-units.json` could not be had: the same screen tries again, without drawing the title anew
+ * (a screen reader would hear it again).
+ * @param {StatsScreen} s
+ */
+async function restart(s) {
+  s.card.replaceChildren(s.box, s.status, s.caption);
+  s.state = "init";
+  s.statusText.textContent = "";
+  s.status.hidden = true;
+  await start(s);
 }
 
 /**
@@ -437,7 +457,9 @@ function refresh(force = false) {
   if (!isLive(s)) { closeScreen(s); return; }
   if (!s.layout) return;
   if (!force && readingKey() === s.readingKey) return;
-  if (_picking) { paint(s); return; }
+  // A pick runs: draw the record now, and run the pick again once it ends. A merge meanwhile may have kept another
+  // device's picture for this round or finished the round, which the running pick read before (설계 §7 경우 2, 4).
+  if (_picking) { s.needDecide = true; paint(s); return; }
   void decide(s);
 }
 
@@ -453,7 +475,7 @@ window.addEventListener("storage", (e) => {
 window.addEventListener("online", () => {
   const s = _screen;
   if (!s || !isLive(s)) return;
-  if (s.state === "units-failed") { renderStats(); return; }
+  if (s.state === "units-failed") { void restart(s); return; }
   if (s.state === "offline") { s.attempt = { synced: false }; void decide(s); }
 });
 

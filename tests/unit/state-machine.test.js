@@ -2866,3 +2866,37 @@ test("병합한 결과를 저장한 뒤 통계 화면을 다시 그린다(readin
   await h.drain(8);
   assert.deepEqual(order.slice(0, 2), ["cheer", "stats"]);
 });
+
+test("syncOnce: 새 기기 식별자를 만든 사이클(rerun)은 올린 것이 없어 그다음 사이클의 결과를 기다린다", async () => {
+  const third = heldCycle();
+  const { machine, drain, cycle } = loadMachine({ initialRefreshToken: "rt-x", cycle: [DONE, { ...DONE, rerun: true }, third.outcome] });
+  machine.enable();
+  await drain(8);
+  let settled = null;
+  const ok = machine.syncOnce().then((v) => { settled = v; return v; });
+  await third.reached;
+  assert.equal(settled, null, "rerun 사이클로는 끝나지 않는다");
+  third.release(FAIL("http_500"));
+  await drain(8);
+  assert.equal(await ok, false, "올린 사이클이 실패하면 false");
+  assert.equal(cycle.calls.length, 3);
+});
+
+test("syncOnce: 이미 OFFLINE이고 기기도 오프라인이면 바로 false다", async () => {
+  const { machine, drain, ctx } = loadMachine({ initialRefreshToken: "rt-x", cycle: [DONE] });
+  machine.enable();
+  await drain(8);
+  ctx.navigator.onLine = false;
+  // 받기만 하는 동기화가 기기가 오프라인일 때 실패하면 OFFLINE이다(PULL_FAIL)
+  const held = heldCycle();
+  ctx.syncCycle.run = held.outcome;
+  machine.requestSync({ pull: true });
+  await held.reached;
+  held.release(FAIL("net"));
+  await drain(8);
+  assert.equal(machine.getState(), "OFFLINE");
+  let settled = null;
+  machine.syncOnce(60_000).then((v) => { settled = v; });
+  await drain(2);
+  assert.equal(settled, false, "한도를 기다리지 않는다");
+});
