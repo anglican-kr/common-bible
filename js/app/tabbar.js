@@ -64,8 +64,13 @@ $searchBtn?.addEventListener("click", (e) => {
 /** @param {MouseEvent} e */
 function enterHomeTab(e) {
   if (isModifiedClick(e)) return;
-  if (location.pathname !== "/") return;   // 전역 <a> 인터셉터가 href="/"로 간다
+  if (location.pathname !== "/") {
+    // 전역 <a> 인터셉터가 href="/"로 간다. 홈 탭 안의 화면(설정, 프로필, 통계)이면 고른 탭을 다시 누른 것이라 눌렸다 부푼다(이슈 #1206)
+    if (W.tabHistory?.tabOf(location.pathname) === "home") repressTab("home", "press");
+    return;
+  }
   e.preventDefault();
+  repressTab("home", window.scrollY > SCROLL_TOP_EPS ? "hop" : "half");
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 $home?.addEventListener("click", enterHomeTab);
@@ -113,12 +118,17 @@ function enterBibleTab(e) {
   const book = bookId && W.getBooksCache?.()?.find((b) => b.id === bookId);
   if (book) {
     e.preventDefault();
+    repressTab("bible", "press");
     W.setPendingBookFocus?.(book.id);
     W.navigate(W.bookListPath(book));
   } else if (p?.view === "division") {
     // 성서 목록에서 누르면 그 구분의 맨 위로 — 다른 구분으로 옮기지 않는다
     e.preventDefault();
+    repressTab("bible", window.scrollY > SCROLL_TOP_EPS ? "hop" : "half");
     window.scrollTo({ top: 0, behavior: "smooth" });
+  } else {
+    // 그 밖의 성서 화면(북마크 목록의 주소 등)은 기본 href(성서 목록의 첫 구분)로 간다. 화면이 바뀌니 눌렸다 부풀기만
+    repressTab("bible", "press");
   }
 }
 
@@ -143,6 +153,9 @@ function enterCalendarTab(e) {
   // 캘린더 탭 안에서 누르면 복원하지 않는다. 오늘 줄이나 이번 달, 독서의 날로 가는 것이라 뷰가 정한 자리에서 시작한다. 갈 곳처럼 지금 보이는
   // 화면으로 가린다(다음 화면을 받는 동안에는 주소가 먼저 바뀐다)
   if (th.tabOf(th.shownPath()) !== "calendar") th.requestRestore();
+  // 캘린더 탭 안에서 다시 누름(이슈 #1206): 전례독서에서 캘린더로 가면 화면이 바뀌니 눌렸다 부풀기만, 목록과 월간에서는 오늘 줄(이번 달)이 위에
+  // 있으면 위로 올라가니 아이콘이 위로 튀고, 이미 그 자리면 절반 세기다(calendarRepressKind)
+  else repressTab("calendar", /^\/lectionary(?:[/?#]|$)/.test(th.shownPath()) || dest !== here ? "press" : calendarRepressKind());
   // 이미 그 주소면 다시 그리기만 한다 — 같은 주소가 방문 기록에 쌓이면 뒤로 가기가 같은 화면을 되풀이한다(routing.js의 링크 처리와 같다).
   if (dest === here) W.route?.();
   else W.navigate(dest);
@@ -215,6 +228,7 @@ const $tabBar = document.getElementById("tab-bar");
  * 「성서」다. 검색 화면에서는 어느 탭도 표시하지 않는다: 검색은 성서 본문, 성시, 전례일을 함께 찾고, 상단 바 가운데의 검색 창이 그 화면이다
  * (ADR-097 §1). 북마크는 탭이 아니라 성서 탭의 목록이다(ADR-096 §6).
  * @param {string} active  syncTabBarActive 가 정한 탭 바의 탭
+ * @returns {string | null} 표시한 탭(검색 화면에서는 null)
  */
 function syncHeaderNav(active) {
   const current = active === "home" || active === "calendar" ? active : active === "search" ? null : "bible";
@@ -222,6 +236,7 @@ function syncHeaderNav(active) {
     if (a.getAttribute("data-nav") === current) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
+  return current;
 }
 // ── END HEADER_NAV ──
 
@@ -235,7 +250,8 @@ function syncTabBarActive() {
     if (on) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
-  syncHeaderNav(active);
+  _headCurrent = syncHeaderNav(active);
+  positionHeaderIndicator(_headCurrent);
   if ($searchBtn) {
     const on = active === "search";
     $searchBtn.classList.toggle("active", on);
@@ -256,11 +272,18 @@ function syncTabBarActive() {
 /** @type {string | null} */
 let _prevTabIndic = null;   // 인디케이터가 현재 떠 있는 탭(없으면 null) — 슬라이드 판정
 let _curTabActive = "home"; // 리사이즈 재배치용 현재 활성 탭
-/** @type {Animation | null} */
-let _indicMove = null;   // 고른 탭의 원이 옮겨 가는 움직임(빠르게 이어 누르면 그 자리에서 이어받는다)
-let _indicTarget = NaN;  // 그 움직임이 가는 자리
-/** @type {Animation[]} */
-let _iconMoves = [];
+/** @type {string | null} */
+let _placedFor = null;      // 원의 자리를 마지막으로 정한 곳(탭 이름이나 "search", 아직 없으면 null). 검색에서 오고 가는 움직임의 판정
+/**
+ * 고른 탭의 표시(탭 바의 원, 큰 화면 상단 바의 둥근 직사각형)가 지금 하는 움직임. `move`는 표시의 움직임(빠르게 이어 누르면 그 자리에서
+ * 이어받는다), `target`은 그 움직임이 가는 자리, `icons`는 함께 도는 움직임(새로 고른 탭의 아이콘, 직사각형의 조각)이다. `size`는
+ * 이어받기를 판정할 때 쓰는 폭이다(상단 바의 직사각형은 탭마다 폭이 다르다).
+ * @typedef {{ move: Animation | null, target: number, size: number, icons: Animation[] }} MoveState
+ */
+/** @type {MoveState} */
+const TAB = { move: null, target: NaN, size: NaN, icons: [] };
+/** @type {MoveState} */
+const HEAD = { move: null, target: NaN, size: NaN, icons: [] };
 // 출렁임의 주기마다의 진폭(첫 주기가 세기 1에서 지나침 7px), 골의 넘어감(마루의 비율), 새 아이콘의 마루와 골의 크기(이슈 #1206. PM의 기본값,
 // 사용자 확인 대기). 주기의 수는 이 배열의 길이다
 const WOBBLE_DECAY = [1, 0.55, 0.3];
@@ -302,24 +325,41 @@ function positionTabIndicator(active) {
   const activeEl = active && active !== "search"
     ? $tabBar.querySelector(`.tab-item[data-tab="${active}"]:not([aria-disabled="true"])`)
     : null;
-  if (!(activeEl instanceof HTMLElement)) {
-    ind.classList.remove("is-shown");
-    _prevTabIndic = null; // 다음 표시는 스냅(검색 등에서 돌아올 때 stale 위치서 미끄러짐 방지)
-    return;
-  }
+  // Read now: syncTabBarActive's resetTabCollapse unfolds the bar in an earlier frame callback than `apply`
+  const wasCollapsed = !!$dock?.classList.contains("collapsed");
   const apply = () => {
+    const from = _placedFor;
+    _placedFor = active;
+    const motion = !(_tabIndicMQL && _tabIndicMQL.matches);
+    if (!(activeEl instanceof HTMLElement)) {
+      // 검색(탭이 아닌 곳): 원은 사라진다. 탭에서 검색으로 오면 원이 검색 쪽으로 쏠리며 줄어들어 사라지고, 같은 박자에 검색 원형이
+      // 출렁인다(이슈 #1206). 접힌 탭 바에서는 원이 숨어 있어 사라지는 움직임이 없다
+      const fromTab = from !== null && from !== "search" && from !== active;
+      if (motion && fromTab && !wasCollapsed && _prevTabIndic !== null && tabIndicatorStyled(ind)) leaveIndicator(ind);
+      else if (from !== active) stopIndicator(ind);
+      ind.classList.remove("is-shown");
+      _prevTabIndic = null; // 다음 표시는 미끄러지지 않는다(검색 등에서 돌아올 때 옛 자리에서 미끄러지지 않게)
+      if (motion && active === "search" && from !== null && from !== "search") wobbleSearch();
+      return;
+    }
     if (!tabIndicatorStyled(ind)) return;   // CSS 전의 배치로 위치를 정하지 않는다. `load` 이벤트에서 다시 정한다.
     const left = activeEl.offsetLeft + (activeEl.offsetWidth - ind.offsetWidth) / 2;
-    const slide = _prevTabIndic !== null && _prevTabIndic !== active && !(_tabIndicMQL && _tabIndicMQL.matches);
+    const slide = _prevTabIndic !== null && _prevTabIndic !== active && motion;
+    // 검색에서 탭으로 돌아오면 원이 그 탭 자리에 작게 나타나 부풀며 출렁인다(이슈 #1206). 탭 바가 이미 접혀 있으면 원은 숨어 있어야
+    // 하므로 자리만 잡는다. 원의 불투명도를 Web Animations로 그리면 CSS의 숨김(`#tab-dock.collapsed .tab-indicator`)보다 앞서 그려져
+    // 접힌 캡슐 안에 원이 하나 더 보인다. 나타나기 시작한 뒤에 접히면 `reposition`(`window.syncTabIndicator`)이 멈춘다
+    const folded = !!$dock?.classList.contains("collapsed");
+    const appear = !slide && motion && from === "search" && !folded;
+    if (from === "search") settleSearch();
     if (slide) {
-      moveIndicator(ind, left, activeEl);
+      moveIndicator(ind, left, activeEl, folded);
+    } else if (appear) {
+      appearIndicator(ind, left, activeEl);
     } else {
-      // 스냅: 움직임 없이 자리만 잡는다(처음 그릴 때, 검색에서 돌아올 때, 리사이즈, 움직임 줄이기). 나타나는 것은 opacity의 전환이다.
+      // 스냅: 움직임 없이 자리만 잡는다(처음 그릴 때, 리사이즈, 움직임 줄이기). 나타나는 것은 opacity의 전환이다.
       // 한 번의 이동에 위치를 두 번 정하는 일이 있어(같은 프레임의 syncTabBarActive 둘), 같은 곳으로 가는 움직임은 끊지 않는다
-      if (!(_indicMove && Math.abs(_indicTarget - left) < 1)) {
-        _indicMove?.cancel();
-        for (const a of _iconMoves) a.cancel();
-        _iconMoves = [];
+      if (!(TAB.move && Math.abs(TAB.target - left) < 1)) {
+        stopIndicator(ind);
         ind.style.transform = `translate(${left}px, -50%)`;
       }
     }
@@ -328,6 +368,284 @@ function positionTabIndicator(active) {
   };
   if (typeof requestAnimationFrame === "function") requestAnimationFrame(apply);
   else apply();
+}
+
+/**
+ * 원과 그 탭의 아이콘 움직임을 그만둔다. 원의 opacity를 Web Animations로 그리는 동안 꺼 둔 CSS 전환도 되살린다.
+ * @param {HTMLElement} ind @param {MoveState} [st]
+ */
+function stopIndicator(ind, st = TAB) {
+  st.move?.cancel();
+  st.move = null;
+  for (const a of st.icons) a.cancel();
+  st.icons = [];
+  ind.style.removeProperty("transition");
+}
+
+/**
+ * 원의 움직임을 맡긴다. CSS의 전환은 Web Animations보다 앞서 그려지므로(cascade의 transition origin) 원의 opacity 전환(나타나고
+ * 사라지는 것)을 그동안 끄고, 이 움직임이 끝나면 되살린다.
+ * @param {HTMLElement} ind @param {Animation} main @param {Animation[]} rest @param {MoveState} [st]
+ */
+function trackIndicator(ind, main, rest, st = TAB) {
+  ind.style.transition = "none";
+  // 하나의 시간선: 같은 프레임에 만들어 함께 시작하고, 시작한 뒤에도 시작 시각을 원의 것에 맞춘다
+  main.ready.then(() => { for (const a of rest) if (a.playState !== "idle") a.startTime = main.startTime; }, () => {});
+  st.move = main;
+  st.icons = rest;
+  main.finished.then(() => {
+    if (st.move !== main) return;
+    st.move = null;
+    ind.style.removeProperty("transition");
+  }, () => {});
+}
+
+/**
+ * 지금 그려진 원의 자리, 크기, 불투명도(돌고 있는 움직임이 있으면 그 순간의 값). translate 뒤의 scale이라 m41이 가로 자리다.
+ * @param {HTMLElement} ind
+ */
+function indicatorNow(ind) {
+  const cs = getComputedStyle(ind);
+  const now = new DOMMatrixReadOnly(cs.transform);
+  return { x: now.m41, sx: Math.hypot(now.a, now.b) || 1, sy: Math.hypot(now.c, now.d) || 1, op: parseFloat(cs.opacity) };
+}
+
+/**
+ * 출렁임의 마루와 골(이슈 #1206). 같은 길이의 주기 WOBBLE_DECAY.length번이고, 주기마다 마루가 먼저 오고 골이 뒤에 온다. 첫 마루는 닿을 때의
+ * 눌림이 들어가게 주기의 0.35에, 그 뒤의 마루는 0.25에, 골은 0.75에 둔다. `f`는 출렁임 단계 안의 비율(0-1)이고 `d`는 그 주기의 진폭이다.
+ * @returns {Array<{ f: number, kind: "crest" | "trough", c: number, d: number }>}
+ */
+function wobbleBeats() {
+  const n = WOBBLE_DECAY.length;
+  /** @type {Array<{ f: number, kind: "crest" | "trough", c: number, d: number }>} */
+  const beats = [];
+  for (let c = 0; c < n; c++) {
+    beats.push({ f: (c + (c === 0 ? 0.35 : 0.25)) / n, kind: "crest", c, d: WOBBLE_DECAY[c] });
+    beats.push({ f: (c + 0.75) / n, kind: "trough", c, d: WOBBLE_DECAY[c] });
+  }
+  return beats;
+}
+
+// 마루와 골은 움직임이 멈추는 때라 그 사이를 사인 곡선처럼 잇는다(ease-in-out)
+const SINE = "cubic-bezier(0.37, 0, 0.63, 1)";
+
+/**
+ * 새로 고른 아이콘(`glyph`, 탭의 `.tab-icon`이나 검색 원형의 `.tab-search-icon`)의 움직임: 이동 단계(`p`까지)에는 그대로이고, 닿으면 조금
+ * 눌렸다가 원의 마루마다 커지고 골마다 작아지며 주기마다 줄어들고, 원과 함께 멈춘다. Fill은 출렁임이 시작될 때 들어오기 시작해 첫 마루(아이콘이
+ * 가장 클 때)에 다 들어온다(CSS의 전환보다 앞서 그린다). `tilt`를 주면 마루마다 왼쪽으로 그만큼(도) 기울고 골마다 반대쪽으로 조금 돌아온다.
+ * @param {Element} glyph @param {number} total @param {number} p @param {number} k @param {number} [tilt]
+ * @returns {Animation[]}
+ */
+function animateGlyph(glyph, total, p, k, tilt = 0) {
+  const beats = wobbleBeats();
+  const n = WOBBLE_DECAY.length;
+  /** @param {number} f */
+  const W = (f) => p + (1 - p) * f;
+  /** @param {number} v @param {number} offset @param {number} [deg] */
+  const sc = (v, offset, deg = 0) => ({ transform: `scale(${1 + (v - 1) * k})${deg ? ` rotate(${deg * k}deg)` : ""}`, offset, easing: SINE });
+  const beatsIcon = beats.map(({ f, kind, c, d }) => kind === "crest"
+    ? sc(ICON_CREST[c], W(f), -tilt * d)
+    : sc(ICON_TROUGH[c], W(f), tilt * WOBBLE_BACK * 0.7 * d));
+  /** @type {Animation[]} */
+  const moves = [glyph.animate([sc(1, 0), sc(1, p), sc(0.88, W(0.12 / n)), ...beatsIcon, sc(1, 1)], { duration: total })];
+  const crest0 = W(beats[0].f);
+  for (const [cls, from, to] of /** @type {const} */ ([[".icon-fill", 0, 1], [".icon-regular", 1, 0]])) {
+    const use = glyph.querySelector(cls);
+    if (use) moves.push(use.animate([{ opacity: from, offset: 0 }, { opacity: from, offset: p }, { opacity: to, offset: crest0 }, { opacity: to, offset: 1 }], { duration: total }));
+  }
+  return moves;
+}
+
+/**
+ * 표시의 한 키프레임(이슈 #1206). 휴대폰 탭 바의 원과 큰 화면 상단 바의 둥근 직사각형이 같은 키프레임으로 움직이고, 그리는 방법만 다르다
+ * (`circleKeyframes`, `drawRect`). `c`는 가운데의 가로 자리, `w`는 바탕의 폭(원은 늘 같고 직사각형은 옛 탭에서 새 탭의 폭으로 바뀐다),
+ * `sx`, `sy`는 그 폭과 높이에 곱하는 늘어남이다.
+ * @typedef {{ c: number, w: number, sx: number, sy: number, op?: number, offset: number, easing?: string }} LiquidFrame
+ */
+
+/**
+ * 옮겨 가는 움직임의 키프레임(이동과 세 주기의 출렁임). 원은 `ax`, `ay`가 1이고, 직사각형은 원보다 길어 같은 비율이면 과하므로 줄여 잡는다.
+ * @param {{ c0: number, c1: number, w0: number, w1: number, sx0: number, sy0: number, op0: number, fade: boolean, k: number,
+ *   p: number, o: number, ax: number, ay: number }} a
+ * @returns {LiquidFrame[]}
+ */
+function moveFrames({ c0, c1, w0, w1, sx0, sy0, op0, fade, k, p, o, ax, ay }) {
+  const dir = Math.sign(c1 - c0);
+  const s = 0.28 * k;
+  /** 출렁임 단계 안의 비율 `f`(0-1)를 전체 시간선의 오프셋으로 @param {number} f */
+  const W = (f) => p + (1 - p) * f;
+  const ease = "cubic-bezier(0.33, 0, 0.3, 1)";
+  /** @param {number} c @param {number} w @param {number} sx @param {number} sy @param {number} offset @param {string} easing @param {number} [op] */
+  const at = (c, w, sx, sy, offset, easing, op = 1) => ({ c, w, sx: 1 + (sx - 1) * ax, sy: 1 + (sy - 1) * ay, offset, easing, ...(fade ? { op } : {}) });
+  /** @type {LiquidFrame[]} */
+  const frames = [
+    { c: c0, w: w0, sx: sx0, sy: sy0, offset: 0, easing: ease, ...(fade ? { op: op0 } : {}) },
+    at(c0 + (c1 - c0) * 0.7, w0 + (w1 - w0) * 0.7, 1 + s, 1 - 0.3 * s, p * 0.6, ease),
+    at(c1, w1, 1, 1, p, SINE),
+  ];
+  // 출렁임: 주기마다 가는 쪽으로 지나쳤다가(마루) 반대쪽으로 그 WOBBLE_BACK만큼 넘어가고(골), 진폭이 주기마다 줄어든다(wobbleBeats)
+  for (const { f, kind, d } of wobbleBeats()) {
+    frames.push(kind === "crest"
+      ? at(c1 + dir * o * d, w1, 1 - 0.45 * s * d, 1 + 0.22 * s * d, W(f), SINE)
+      : at(c1 - dir * WOBBLE_BACK * o * d, w1, 1 + 0.22 * s * d, 1 - 0.1 * s * d, W(f), SINE));
+  }
+  frames.push(at(c1, w1, 1, 1, 1, ease));
+  return frames;
+}
+
+/**
+ * 탭이 아닌 화면(검색)으로 갈 때 사라지는 움직임의 키프레임: 검색 쪽(오른쪽)으로 `shift`만큼 쏠리며 가운데 키프레임에서 가로로 늘어났다가
+ * 절반 크기로 줄어들며 옅어진다. 쏠림과 늘어남의 한계는 그리는 쪽이 정한다.
+ * @param {{ c0: number, w: number, sx0: number, sy0: number, op0: number, k: number, shift: number, midShift: number, stretch: number, ay: number }} a
+ * @returns {LiquidFrame[]}
+ */
+function leaveFrames({ c0, w, sx0, sy0, op0, k, shift, midShift, stretch, ay }) {
+  return [
+    { c: c0, w, sx: sx0, sy: sy0, op: op0, offset: 0 },
+    { c: c0 + midShift, w, sx: stretch, sy: 1 - 0.06 * k * ay, op: op0, offset: 0.35, easing: "cubic-bezier(0.4, 0, 0.8, 1)" },
+    { c: c0 + shift, w, sx: 0.5, sy: 0.5, op: 0, offset: 1 },
+  ];
+}
+
+/**
+ * 탭이 아닌 화면(검색)에서 돌아올 때 나타나는 움직임의 키프레임: 이동 단계 동안 `start`(작고 옅은 표시, 또는 사라지던 그 순간의 표시)에서
+ * 그 탭의 표시가 되고, 출렁임 단계에 세 주기 동안 가로 `gx`, 세로 `gy`만큼 부풀었다 줄었다 하며 진폭을 줄인다.
+ * @param {{ start: { c: number, w: number, sx: number, sy: number, op: number }, c1: number, w1: number, p: number, gx: number, gy: number }} a
+ * @returns {LiquidFrame[]}
+ */
+function appearFrames({ start, c1, w1, p, gx, gy }) {
+  /** @param {number} f */
+  const W = (f) => p + (1 - p) * f;
+  return [
+    { ...start, offset: 0, easing: "cubic-bezier(0.33, 0, 0.3, 1)" },
+    { c: c1, w: w1, sx: 1, sy: 1, op: 1, offset: p, easing: SINE },
+    ...wobbleBeats().map(({ f, kind, d }) => kind === "crest"
+      ? { c: c1, w: w1, sx: 1 + gx * d, sy: 1 + gy * d, op: 1, offset: W(f), easing: SINE }
+      : { c: c1, w: w1, sx: 1 - 0.5 * gx * d, sy: 1 - 0.5 * gy * d, op: 1, offset: W(f), easing: SINE }),
+    { c: c1, w: w1, sx: 1, sy: 1, op: 1, offset: 1 },
+  ];
+}
+
+/**
+ * 원(탭 바의 `.tab-indicator`)의 Web Animations 키프레임. 원은 가운데를 기준으로 `scale`로 늘어나고, 세로로는 탭 바의 안쪽 높이(`tall`)를
+ * 넘지 않는다.
+ * @param {LiquidFrame[]} frames @param {number} tall
+ */
+function circleKeyframes(frames, tall = Infinity) {
+  return frames.map(({ c, w, sx, sy, op, offset, easing }) => ({
+    transform: `translate(${c - w / 2}px, -50%) scale(${sx}, ${Math.min(sy, tall)})`,
+    ...(op === undefined ? {} : { opacity: op }), offset, ...(easing ? { easing } : {}),
+  }));
+}
+
+/**
+ * 탭에서 검색으로 갈 때 원이 사라지는 움직임(이슈 #1206): 검색 쪽(오른쪽)으로 조금 쏠려 가로로 늘어났다가 줄어들며 옅어진다. 길이는 이동
+ * 단계(`--tab-liquid-travel`)라, 원이 사라질 때 검색 원형의 출렁임이 시작된다. 끝 탭에서도 탭 바의 안쪽을 넘지 않는다. 원의 틈을 건너가는
+ * 움직임은 없다.
+ * @param {HTMLElement} ind
+ */
+function leaveIndicator(ind) {
+  const { strength: k, travel } = liquidParams();
+  const { x: x0, sx: sx0, sy: sy0, op: op0 } = indicatorNow(ind);
+  stopIndicator(ind);
+  if (typeof ind.animate !== "function" || op0 < 0.05) return;
+  const w = ind.offsetWidth;
+  const box = ind.offsetParent instanceof HTMLElement ? ind.offsetParent : null;
+  const right = box ? box.clientWidth - 2 : Infinity;
+  // 쏠린 자리에서 원의 오른쪽 끝이 탭 바의 안쪽(반원의 끝에서 2px 안)을 넘지 않게. 가로로 늘어나는 것도 그 안에서다
+  const shift = Math.max(0, Math.min(10 * k, right - x0 - w * 1.5 / 2));
+  // 가운데 키프레임에서는 원이 아직 다 크다(가로 1 이상). 끝 탭에서는 그 크기로 쏠리면 오른쪽 끝을 넘으므로, 남은 자리만큼만 쏠린다
+  const midShift = Math.min(shift * 0.4, Math.max(0, right - x0 - w));
+  const stretch = Math.max(1, Math.min(1 + 0.1 * k, (2 * (right - x0 - midShift)) / w - 1));
+  const frames = leaveFrames({ c0: x0 + w / 2, w, sx0, sy0, op0, k, shift, midShift, stretch, ay: 1 });
+  const main = ind.animate(circleKeyframes(frames), { duration: travel, easing: "cubic-bezier(0.3, 0, 0.6, 1)" });
+  trackIndicator(ind, main, []);
+}
+
+/**
+ * 검색에서 탭으로 돌아올 때 원이 그 탭 자리에 나타나는 움직임(이슈 #1206): 이동 단계 동안 작은 원이 부풀어 그 탭의 원이 되고, 닿은 순간부터
+ * 탭 사이를 옮길 때와 같은 세 주기로 부풀었다 줄었다 하며 진폭을 줄이고, 그 탭의 아이콘도 탭 사이를 옮길 때와 같게 움직인다. 같은 시간선이다.
+ * 사라지는 움직임이 돌고 있었으면 그 순간의 자리와 크기에서 이어받는다. 끝 탭에서도 탭 바의 안쪽을 넘지 않는다.
+ * @param {HTMLElement} ind @param {number} x1 @param {HTMLElement} tab
+ */
+function appearIndicator(ind, x1, tab) {
+  const { strength: k, travel, wobble } = liquidParams();
+  const cur = indicatorNow(ind);
+  const w = ind.offsetWidth;
+  const start = cur.op < 0.05
+    ? { c: x1 + w / 2, w, sx: 0.5, sy: 0.5, op: 0 }
+    : { c: cur.x + w / 2, w, sx: cur.sx, sy: cur.sy, op: cur.op };
+  stopIndicator(ind);
+  ind.style.transform = `translate(${x1}px, -50%)`;
+  TAB.target = x1;
+  if (typeof ind.animate !== "function") return;
+  const box = ind.offsetParent instanceof HTMLElement ? ind.offsetParent : null;
+  // 가로로 부풀 때 탭 바의 안쪽(반원의 끝에서 1px 안)을 넘지 않고, 세로로는 탭 바의 안쪽 높이를 넘지 않는다(원은 탭 바보다 4px 작다)
+  const room = box ? Math.min(x1, box.clientWidth - (x1 + w)) : Infinity;
+  const gx = w > 0 ? Math.max(0, Math.min(0.08 * k, (2 * (room - 1)) / w)) : 0;
+  const tall = box && w > 0 ? box.clientHeight / w : Infinity;
+  const gy = Math.max(0, Math.min(0.05 * k, tall - 1));
+  const total = travel + wobble;
+  const p = travel / total;
+  const main = ind.animate(circleKeyframes(appearFrames({ start, c1: x1 + w / 2, w1: w, p, gx, gy })), { duration: total });
+  const glyph = tab.querySelector(".tab-icon");
+  trackIndicator(ind, main, glyph ? animateGlyph(glyph, total, p, k) : []);
+}
+
+/** @type {Animation[]} */
+let _searchMoves = [];
+// 검색 원형의 출렁임(이슈 #1206). 유리와 그림자가 함께 움직이므로 탭의 원보다 작게 움직인다(마루에서 가로 6%, 세로 3.5%)
+const SEARCH_CREST = [0.06, 0.035];
+const SEARCH_TROUGH = [-0.03, -0.015];
+const SEARCH_TILT = 12;   // 돋보기가 첫 마루에서 왼쪽으로 기우는 각도(도)
+
+/**
+ * 탭에서 검색으로 갈 때 검색 원형과 돋보기의 움직임(이슈 #1206). 원이 사라지는 이동 단계 동안 검색 원형이 조금 눌렸다가, 그 뒤 탭과 같은
+ * 세 주기로 부풀었다 줄었다 하며 진폭을 줄인다. 돋보기는 같은 박자로 커졌다 돌아오며 왼쪽으로 기울었다 흔들리며 서고, Fill은 탭과 같은 때
+ * 들어온다. 원이 사라지는 움직임과 같은 프레임에 시작하고 같은 길이다. 누를 때의 눌림(CSS `transform`의 전환)과 겹치지 않게 검색 원형은
+ * 따로 떨어진 `scale` 속성으로 움직인다.
+ */
+function wobbleSearch() {
+  if (!$searchBtn || typeof $searchBtn.animate !== "function") return;
+  for (const a of _searchMoves) a.cancel();
+  const { strength: k, travel, wobble } = liquidParams();
+  const total = travel + wobble;
+  const p = travel / total;
+  const n = WOBBLE_DECAY.length;
+  /** @param {number} f */
+  const W = (f) => p + (1 - p) * f;
+  /** @param {number} x @param {number} y @param {number} offset */
+  const sc = (x, y, offset) => ({ scale: `${1 + x * k} ${1 + y * k}`, offset, easing: SINE });
+  const beats = wobbleBeats().map(({ f, kind, d }) => {
+    const [x, y] = kind === "crest" ? SEARCH_CREST : SEARCH_TROUGH;
+    return sc(x * d, y * d, W(f));
+  });
+  const moves = [$searchBtn.animate([sc(0, 0, 0), sc(-0.03, -0.03, p), sc(-0.05, -0.05, W(0.12 / n)), ...beats, sc(0, 0, 1)], { duration: total })];
+  const glyph = $searchBtn.querySelector(".tab-search-icon");
+  if (glyph) moves.push(...animateGlyph(glyph, total, p, k, SEARCH_TILT));
+  const [main, ...rest] = moves;
+  main.ready.then(() => { for (const a of rest) if (a.playState !== "idle") a.startTime = main.startTime; }, () => {});
+  _searchMoves = moves;
+}
+
+/**
+ * 검색에서 탭으로 돌아올 때 검색 원형이 아직 출렁이고 있으면(빠르게 이어 누름) 그 순간의 크기와 기울기에서 짧게 제자리로 돌아온다. 그만두기만
+ * 하면 그 자리로 튄다. Fill은 CSS의 전환으로 빠진다.
+ */
+function settleSearch() {
+  const running = _searchMoves.filter((a) => a.playState === "running");
+  _searchMoves = [];
+  if (!running.length || !$searchBtn) {
+    for (const a of running) a.cancel();
+    return;
+  }
+  const glyph = $searchBtn.querySelector(".tab-search-icon");
+  const btnScale = getComputedStyle($searchBtn).scale;
+  const glyphTransform = glyph ? getComputedStyle(glyph).transform : "none";
+  for (const a of running) a.cancel();
+  const opts = { duration: 180, easing: "cubic-bezier(0.33, 0, 0.3, 1)" };
+  if (btnScale && btnScale !== "none") _searchMoves.push($searchBtn.animate([{ scale: btnScale }, { scale: "1 1" }], opts));
+  if (glyph && glyphTransform !== "none") _searchMoves.push(glyph.animate([{ transform: glyphTransform }, { transform: "none" }], opts));
 }
 
 /** @param {string} raw @param {number} fallback @returns {number} a CSS time in ms */
@@ -363,81 +681,364 @@ function liquidParams() {
  * 키프레임이 출발점과 도착점에 따라 달라 Web Animations로 그린다. 앞의 움직임이 아직 돌고 있으면 원은 그 순간의 자리와 크기에서 이어받고,
  * 앞 탭의 아이콘 움직임은 그만둔다(마지막으로 고른 탭만 출렁인다). 끝 탭에서는 지나침이 탭 바의 반원 안에 남게 줄이고, 세로로 늘어날
  * 때도 탭 바의 안쪽 높이를 넘지 않는다. `transform`과 `opacity`만 움직인다.
- * @param {HTMLElement} ind @param {number} x1 @param {HTMLElement} tab
+ * @param {HTMLElement} ind @param {number} x1 @param {HTMLElement} tab @param {boolean} [folded] 탭 바가 접혀 있다(불투명도는 그리지 않는다)
  */
-function moveIndicator(ind, x1, tab) {
+function moveIndicator(ind, x1, tab, folded = false) {
   const { strength: k, travel, wobble } = liquidParams();
-  // 지금 그려진 자리와 크기(돌고 있는 움직임이 있으면 그 순간의 값). translate 뒤의 scale이라 m41이 가로 자리다
-  const now = new DOMMatrixReadOnly(getComputedStyle(ind).transform);
-  const x0 = now.m41;
-  const [sx0, sy0] = [Math.hypot(now.a, now.b) || 1, Math.hypot(now.c, now.d) || 1];
-  _indicMove?.cancel();
-  // 앞 탭의 아이콘 움직임(크기, Regular와 Fill)을 그만둔다
-  for (const a of _iconMoves) a.cancel();
-  _iconMoves = [];
+  // 지금 그려진 자리, 크기, 불투명도(돌고 있는 움직임이 있으면 그 순간의 값. 나타나는 중이었으면 옅을 수 있다)
+  const { x: x0, sx: sx0, sy: sy0, op: op0 } = indicatorNow(ind);
+  // 앞의 움직임과 앞 탭의 아이콘 움직임(크기, Regular와 Fill)을 그만둔다
+  stopIndicator(ind);
   ind.style.transform = `translate(${x1}px, -50%)`;
-  _indicTarget = x1;
+  TAB.target = x1;
   if (Math.abs(x1 - x0) < 0.5 || typeof ind.animate !== "function") return;
   const dir = Math.sign(x1 - x0);
-  const s = 0.28 * k;
   const w = ind.offsetWidth;
   const box = ind.offsetParent instanceof HTMLElement ? ind.offsetParent : null;
   const room = dir > 0 ? (box ? box.clientWidth : Infinity) - (x1 + w) : x1;
   // 끝 탭에서는 탭 바의 반원 안에 남게, 원이 좁아진 폭의 절반만큼만 더 간다
-  const o = Math.max(0, Math.min(7 * k, room - 2 + w * 0.45 * s / 4));
+  const o = Math.max(0, Math.min(7 * k, room - 2 + w * 0.45 * 0.28 * k / 4));
   // 세로로 늘어날 때도 탭 바의 안쪽 높이를 넘지 않는다(원은 탭 바보다 4px 작다)
   const tall = box && w > 0 ? box.clientHeight / w : Infinity;
   const total = travel + wobble;
   const p = travel / total;
-  /** 출렁임 단계 안의 비율 `f`(0-1)를 전체 시간선의 오프셋으로 @param {number} f */
-  const W = (f) => p + (1 - p) * f;
-  const ease = "cubic-bezier(0.33, 0, 0.3, 1)";
-  /** @param {number} x @param {number} sx @param {number} sy @param {number} offset */
-  const at = (x, sx, sy, offset) => ({ transform: `translate(${x}px, -50%) scale(${sx}, ${Math.min(sy, tall)})`, offset, easing: ease });
-  // 출렁임: 같은 길이의 주기 WOBBLE_DECAY.length번. 주기마다 가는 쪽으로 지나쳤다가(마루) 반대쪽으로 그 WOBBLE_BACK만큼 넘어가고(골), 진폭이
-  // 주기마다 줄어든다. 마루와 골은 위치가 멈추는 때라 그 사이를 사인 곡선처럼 잇는다(ease-in-out). 첫 마루는 닿을 때의 눌림이 들어가게 주기의
-  // 0.35에, 그 뒤의 마루는 0.25에, 골은 0.75에 둔다
-  const sine = "cubic-bezier(0.37, 0, 0.63, 1)";
-  const n = WOBBLE_DECAY.length;
-  /** @type {Array<{ f: number, kind: "crest" | "trough", c: number }>} */
-  const beats = [];
-  for (let c = 0; c < n; c++) {
-    beats.push({ f: (c + (c === 0 ? 0.35 : 0.25)) / n, kind: "crest", c });
-    beats.push({ f: (c + 0.75) / n, kind: "trough", c });
-  }
-  const crestOf = (/** @type {number} */ c) => W(beats[c * 2].f);
-  const ring = beats.map(({ f, kind, c }) => {
-    const d = WOBBLE_DECAY[c];
-    return kind === "crest"
-      ? { ...at(x1 + dir * o * d, 1 - 0.45 * s * d, 1 + 0.22 * s * d, W(f)), easing: sine }
-      : { ...at(x1 - dir * WOBBLE_BACK * o * d, 1 + 0.22 * s * d, 1 - 0.1 * s * d, W(f)), easing: sine };
-  });
-  const moves = [ind.animate([
-    at(x0, sx0, sy0, 0),
-    at(x0 + (x1 - x0) * 0.7, 1 + s, 1 - 0.3 * s, p * 0.6),
-    { ...at(x1, 1, 1, p), easing: sine },
-    ...ring,
-    at(x1, 1, 1, 1),
-  ], { duration: total })];
-  // 새 아이콘: 이동하는 동안 그대로, 닿으면 조금 눌렸다가 원의 마루마다 커지고 골마다 작아지며 주기마다 줄어들고, 원과 함께 멈춘다
+  // 나타나는 중에 다른 탭을 누르면 옅은 원이 진해지며 간다. 접힌 탭 바에서는 원이 CSS로 숨어 있어야 하므로 불투명도는 그리지 않는다
+  const fade = op0 < 0.99 && !folded;
+  const frames = moveFrames({ c0: x0 + w / 2, c1: x1 + w / 2, w0: w, w1: w, sx0, sy0, op0, fade, k, p, o, ax: 1, ay: 1 });
+  const main = ind.animate(circleKeyframes(frames, tall), { duration: total });
+  // 새 아이콘은 이동하는 동안 그대로이고, 닿으면 원의 마루와 골에 맞춰 움직인다(animateGlyph)
   const glyph = tab.querySelector(".tab-icon");
-  if (glyph) {
-    /** @param {number} v @param {number} offset */
-    const sc = (v, offset) => ({ transform: `scale(${1 + (v - 1) * k})`, offset, easing: sine });
-    const beatsIcon = beats.map(({ f, kind, c }) => sc(kind === "crest" ? ICON_CREST[c] : ICON_TROUGH[c], W(f)));
-    moves.push(glyph.animate([sc(1, 0), sc(1, p), sc(0.88, W(0.12 / n)), ...beatsIcon, sc(1, 1)], { duration: total }));
-    // 새 탭의 Fill은 출렁임이 시작될 때 들어오기 시작해 원의 첫 마루(아이콘이 가장 클 때)에 다 들어온다(CSS의 전환보다 앞서 그린다)
-    for (const [cls, from, to] of /** @type {const} */ ([[".icon-fill", 0, 1], [".icon-regular", 1, 0]])) {
-      const use = glyph.querySelector(cls);
-      if (use) moves.push(use.animate([{ opacity: from, offset: 0 }, { opacity: from, offset: p }, { opacity: to, offset: crestOf(0) }, { opacity: to, offset: 1 }], { duration: total }));
+  trackIndicator(ind, main, glyph ? animateGlyph(glyph, total, p, k) : []);
+}
+
+// ── 큰 화면 상단 바의 고른 탭(이슈 #1206, 사용자 결정 2026-12-25) ──
+// 고른 탭 뒤의 둥근 직사각형 하나가 탭 바의 원과 같은 키프레임(moveFrames, leaveFrames, appearFrames)과 같은 아이콘 움직임(animateGlyph)으로
+// 옮겨 다닌다. 다른 것은 그리는 방법이다. 탭마다 폭이 달라 이동하는 동안 폭이 옛 탭에서 새 탭의 폭으로 바뀌고, scale로 가로세로 비를 바꾸면
+// 모서리의 반경도 일그러지므로 세 조각으로 그린다(drawRect). 아이콘만 움직이고 이름의 글자는 움직이지 않는다(글자가 커졌다 줄면 읽기 어렵다).
+const $headNav = document.getElementById("header-nav");
+/** @type {HTMLElement | null} */
+const $headInd = $headNav?.querySelector(".header-nav-indicator") ?? null;
+/** @type {HTMLElement | null} */
+const $hniM = $headInd?.querySelector(".hni-m") ?? null;
+/** @type {HTMLElement | null} */
+const $hniR = $headInd?.querySelector(".hni-r") ?? null;
+/** @type {string | null} */
+let _headCurrent = null;    // 상단 바에서 고른 탭(검색 화면에서는 null)
+/** @type {string | null} */
+let _headPlacedFor = null;  // 직사각형의 자리를 마지막으로 정한 곳(탭 이름이나 "none", 아직 없으면 null)
+/** @type {string | null} */
+let _headShownOn = null;    // 직사각형이 지금 서 있는 탭(없으면 null). 옮겨 가는 움직임의 판정
+// 직사각형은 원보다 길어 원과 같은 비율로 늘이면 과하다. 가로로 늘어나는 길이는 같은 높이의 원의 절반쯤이 되게, 세로는 원의 30%로 줄인다
+// (PM의 권고, 값은 세션이 정함). 세로의 늘어남은 모서리도 같은 비율로 줄이는 균일한 scale이라 모서리가 둥근 채로 남는다
+const RECT_AY = 0.3;
+
+/**
+ * 상단 바의 탭 `link`의 자리와 크기(#header-nav의 안쪽 기준). offsetLeft와 offsetWidth는 정수로 반올림되어 직사각형이 탭에서 반 픽셀
+ * 어긋나므로 소수까지 잰다.
+ * @param {HTMLElement} link
+ */
+function tabBox(link) {
+  const r = link.getBoundingClientRect();
+  const nav = /** @type {HTMLElement} */ ($headNav).getBoundingClientRect();
+  return { x: r.left - nav.left - /** @type {HTMLElement} */ ($headNav).clientLeft, w: r.width, h: r.height };
+}
+
+/** 모서리 조각의 폭(= 반경, --radius-lg) */
+function rectRadius() {
+  return $headInd?.querySelector(".hni-l") instanceof HTMLElement ? /** @type {HTMLElement} */ ($headInd.querySelector(".hni-l")).offsetWidth : 12;
+}
+
+/**
+ * 키프레임 하나를 세 조각의 transform으로 바꾼다. 바깥(.header-nav-indicator)은 왼쪽 가운데를 기준으로 가로세로 같은 비율(`sy`)로 줄이고 늘인다.
+ * 그 안의 폭(`iw`)은 보이는 폭을 그 비율로 나눈 값이라, 모서리 조각은 반경이 그대로인 채 옮겨지고 가운데 조각만 가로로 늘어난다.
+ * 가운데 조각은 이음매가 비지 않게 모서리와 1px씩 겹친다(겹쳐도 묶음의 불투명도라 진해지지 않는다).
+ * @param {Pick<LiquidFrame, "c" | "w" | "sx" | "sy">} f @param {number} R
+ */
+function rectParts({ c, w, sx, sy }, R) {
+  const shown = w * sx;
+  const iw = shown / sy;
+  return {
+    box: `translate(${c - shown / 2}px, -50%) scale(${sy})`,
+    mid: `translateX(${R - 1}px) scaleX(${Math.max(0, iw - 2 * R + 2)})`,
+    right: `translateX(${iw - R}px)`,
+  };
+}
+
+/**
+ * 직사각형을 움직임 없이 `x`에서 폭 `w`, 높이 `h`로 세운다.
+ * @param {number} x @param {number} w @param {number} h
+ */
+function placeRect(x, w, h) {
+  if (!$headInd || !$hniM || !$hniR) return;
+  const parts = rectParts({ c: x + w / 2, w, sx: 1, sy: 1 }, rectRadius());
+  $headInd.style.height = `${h}px`;
+  $headInd.style.transform = parts.box;
+  $hniM.style.transform = parts.mid;
+  $hniR.style.transform = parts.right;
+  HEAD.target = x;
+  HEAD.size = w;
+}
+
+/**
+ * 지금 그려진 직사각형(돌고 있는 움직임이 있으면 그 순간의 값)을 키프레임의 값으로: 가운데, 안의 폭, 비율, 불투명도.
+ * @returns {{ c: number, w: number, sx: number, sy: number, op: number }}
+ */
+function rectNow() {
+  if (!$headInd || !$hniR) return { c: 0, w: 0, sx: 1, sy: 1, op: 0 };
+  const cs = getComputedStyle($headInd);
+  const box = new DOMMatrixReadOnly(cs.transform);
+  const u = Math.hypot(box.a, box.b) || 1;
+  const iw = new DOMMatrixReadOnly(getComputedStyle($hniR).transform).m41 + rectRadius();
+  return { c: box.m41 + (u * iw) / 2, w: iw, sx: u, sy: u, op: parseFloat(cs.opacity) };
+}
+
+/**
+ * 키프레임을 세 조각의 움직임으로 그린다. 세 움직임은 같은 길이와 같은 오프셋 틀이라 하나의 시간선이다.
+ * @param {LiquidFrame[]} frames @param {KeyframeAnimationOptions} opts
+ * @returns {Animation[]} 바깥, 가운데, 오른쪽 모서리의 움직임
+ */
+function drawRect(frames, opts) {
+  if (!$headInd || !$hniM || !$hniR) return [];
+  const R = rectRadius();
+  const parts = frames.map((f) => ({ f, p: rectParts(f, R) }));
+  /** @param {(x: { f: LiquidFrame, p: ReturnType<typeof rectParts> }) => Keyframe} pick */
+  const kf = (pick) => parts.map((x) => ({ ...pick(x), offset: x.f.offset, ...(x.f.easing ? { easing: x.f.easing } : {}) }));
+  return [
+    $headInd.animate(kf(({ f, p }) => ({ transform: p.box, ...(f.op === undefined ? {} : { opacity: f.op }) })), opts),
+    $hniM.animate(kf(({ p }) => ({ transform: p.mid })), opts),
+    $hniR.animate(kf(({ p }) => ({ transform: p.right })), opts),
+  ];
+}
+
+/**
+ * 상단 바의 고른 탭을 정한다(탭 바의 positionTabIndicator와 같은 규칙). 다른 탭으로 옮기면 옮겨 가고, 검색 화면으로 가면 사라지고, 검색에서
+ * 돌아오면 그 탭에 나타난다. 처음 그릴 때, 창 크기가 바뀔 때, 움직임 줄이기에서는 움직임 없이 선다. 휴대폰처럼 상단 바가 숨은 배치에서는
+ * 자리만 기억하고, 큰 화면이 되면 `reposition`이 세운다.
+ * @param {string | null} current
+ */
+function positionHeaderIndicator(current) {
+  if (!$headNav || !$headInd) return;
+  const link = current ? $headNav.querySelector(`.header-nav-link[data-nav="${current}"]`) : null;
+  const apply = () => {
+    if (!$headInd) return;
+    const from = _headPlacedFor;
+    const here = current ?? "none";
+    _headPlacedFor = here;
+    const motion = !(_tabIndicMQL && _tabIndicMQL.matches);
+    const laidOut = $headNav.offsetWidth > 0 && tabIndicatorStyled($headInd);
+    if (!(link instanceof HTMLElement)) {
+      if (motion && laidOut && _headShownOn !== null && from !== here) leaveRect();
+      else if (from !== here) stopIndicator($headInd, HEAD);
+      $headInd.classList.remove("is-shown");
+      _headShownOn = null;
+      return;
+    }
+    if (!laidOut) {
+      stopIndicator($headInd, HEAD);
+      $headInd.classList.add("is-shown");
+      _headShownOn = current;
+      return;
+    }
+    const { x: x1, w: w1, h } = tabBox(link);
+    const slide = motion && _headShownOn !== null && _headShownOn !== current;
+    const appear = motion && !slide && from === "none";
+    if (slide) moveRect(link);
+    else if (appear) appearRect(link);
+    else if (!(HEAD.move && Math.abs(HEAD.target - x1) < 1 && Math.abs(HEAD.size - w1) < 1)) {
+      stopIndicator($headInd, HEAD);
+      placeRect(x1, w1, h);
+    }
+    $headInd.classList.add("is-shown");
+    _headShownOn = current;
+  };
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(apply);
+  else apply();
+}
+
+/**
+ * 직사각형을 `link`로 옮긴다(이동과 세 주기의 출렁임, 탭 바의 원과 같은 키프레임). 이동하는 동안 폭이 옛 탭의 폭에서 새 탭의 폭으로 바뀐다.
+ * 새 탭의 아이콘은 탭 바와 같이 움직이고 이름의 글자는 그대로다.
+ * @param {HTMLElement} link
+ */
+function moveRect(link) {
+  if (!$headInd) return;
+  const { strength: k, travel, wobble } = liquidParams();
+  const cur = rectNow();
+  stopIndicator($headInd, HEAD);
+  const { x: x1, w: w1, h } = tabBox(link);
+  placeRect(x1, w1, h);
+  const c1 = x1 + w1 / 2;
+  if ((Math.abs(c1 - cur.c) < 0.5 && Math.abs(w1 - cur.w * cur.sx) < 0.5) || typeof $headInd.animate !== "function") return;
+  const total = travel + wobble;
+  const p = travel / total;
+  // 가로로 늘어나는 길이가 같은 높이의 원의 절반쯤이 되게
+  const ax = w1 > 0 ? (0.5 * h) / w1 : 0;
+  const frames = moveFrames({ c0: cur.c, c1, w0: cur.w, w1, sx0: cur.sx, sy0: cur.sy, op0: cur.op, fade: cur.op < 0.99, k, p, o: 7 * k, ax, ay: RECT_AY });
+  const [main, ...rest] = drawRect(frames, { duration: total });
+  if (!main) return;
+  const glyph = link.querySelector("svg");
+  trackIndicator($headInd, main, [...rest, ...(glyph ? animateGlyph(glyph, total, p, k) : [])], HEAD);
+}
+
+/** 검색 화면으로 갈 때 직사각형이 검색 창 쪽(오른쪽)으로 쏠리며 절반 크기로 줄어들어 사라진다(탭 바의 원과 같다). */
+function leaveRect() {
+  if (!$headInd) return;
+  const { strength: k, travel } = liquidParams();
+  const cur = rectNow();
+  stopIndicator($headInd, HEAD);
+  if (typeof $headInd.animate !== "function" || cur.op < 0.05 || cur.w <= 0) return;
+  const ax = (0.5 * $headInd.offsetHeight) / cur.w;
+  const frames = leaveFrames({ c0: cur.c, w: cur.w, sx0: cur.sx, sy0: cur.sy, op0: cur.op, k, shift: 10 * k, midShift: 4 * k, stretch: 1 + 0.1 * k * ax, ay: RECT_AY });
+  const [main, ...rest] = drawRect(frames, { duration: travel, easing: "cubic-bezier(0.3, 0, 0.6, 1)" });
+  if (main) trackIndicator($headInd, main, rest, HEAD);
+}
+
+/**
+ * 검색에서 돌아올 때 직사각형이 `link` 자리에 절반 크기로 옅게 나타나 부풀며 세 주기로 출렁인다(탭 바의 원과 같다). 사라지는 움직임이
+ * 돌고 있었으면 그 순간의 자리와 크기에서 이어받는다.
+ * @param {HTMLElement} link
+ */
+function appearRect(link) {
+  if (!$headInd) return;
+  const { strength: k, travel, wobble } = liquidParams();
+  const cur = rectNow();
+  stopIndicator($headInd, HEAD);
+  const { x: x1, w: w1, h } = tabBox(link);
+  placeRect(x1, w1, h);
+  if (typeof $headInd.animate !== "function" || w1 <= 0) return;
+  const c1 = x1 + w1 / 2;
+  const start = cur.op < 0.05 ? { c: c1, w: w1, sx: 0.5, sy: 0.5, op: 0 } : cur;
+  const total = travel + wobble;
+  const p = travel / total;
+  const ax = (0.5 * h) / w1;
+  const frames = appearFrames({ start, c1, w1, p, gx: 0.08 * k * ax, gy: 0.05 * k * RECT_AY });
+  const [main, ...rest] = drawRect(frames, { duration: total });
+  if (!main) return;
+  const glyph = link.querySelector("svg");
+  trackIndicator($headInd, main, [...rest, ...(glyph ? animateGlyph(glyph, total, p, k) : [])], HEAD);
+}
+
+// 글자 크기를 바꾸거나 상단 바가 좁아져(.tight, 이름을 숨기고 아이콘만) 탭의 폭이 바뀌면 창 크기는 그대로라 resize가 오지 않는다. 탭의 크기를
+// 지켜보다가 바뀌면 직사각형을 움직임 없이 다시 세운다. 옮겨 가는 중이면 그 움직임이 새 자리로 끝나므로 건드리지 않는다
+if (typeof ResizeObserver === "function" && $headNav) {
+  const watchTabs = new ResizeObserver(() => {
+    if (HEAD.move || !_headShownOn || !$headNav.offsetWidth) return;
+    const link = $headNav.querySelector(`.header-nav-link[data-nav="${_headShownOn}"]`);
+    if (!(link instanceof HTMLElement)) return;
+    const { x, w, h } = tabBox(link);
+    placeRect(x, w, h);
+  });
+  for (const a of $headNav.querySelectorAll(".header-nav-link")) watchTabs.observe(a);
+}
+
+// ── 고른 탭을 다시 누를 때(이슈 #1206, 사용자 결정 2026-12-25) ──
+// 고른 탭을 다시 누르면 그 탭의 표시(탭 바의 원, 큰 화면 상단 바의 둥근 직사각형)가 제자리에서 손가락에 눌린 것처럼 납작해졌다가(세로로 줄고
+// 가로로 조금 퍼짐) 부풀며 돌아오고(작은 되튐 하나), 아이콘도 같은 박자로 살짝 눌렸다 돌아온다. 좌우로는 움직이지 않아 탭을 옮길 때의 출렁임과
+// 구별된다. 맨 위로 올라가는 경우에는 아이콘이 위로 살짝 튀었다 내려앉고("hop"), 할 일이 없으면(이미 맨 위) 같은 움직임을 절반 세기로("half")
+// 한다. 화면이 바뀌는 경우는 눌렸다 부풀기만이다("press"). 값은 PM의 기본값이다(사용자 확인 대기)
+const REPRESS_MS = 320;
+const REPRESS_HOP_PX = 3.5;   // 아이콘이 위로 튀는 높이
+/** @type {WeakSet<Animation>} */
+const _repressAnims = new WeakSet();
+
+/**
+ * 다시 누를 때의 키프레임: 납작해졌다(가로 +6%, 세로 -12%) 조금 되튀고(가로 -2%, 세로 +4%) 돌아온다. 가운데와 폭은 그대로다.
+ * @param {number} c @param {number} w @param {number} g 세기(--tab-liquid-strength, 절반이면 그 반)
+ * @param {number} ax @param {number} ay
+ * @returns {LiquidFrame[]}
+ */
+function repressFrames(c, w, g, ax, ay) {
+  /** @param {number} sx @param {number} sy @param {number} offset @param {string} [easing] */
+  const at = (sx, sy, offset, easing) => ({ c, w, sx: 1 + (sx - 1) * ax, sy: 1 + (sy - 1) * ay, offset, ...(easing ? { easing } : {}) });
+  return [
+    at(1, 1, 0, "cubic-bezier(0.2, 0, 0.4, 1)"),
+    at(1 + 0.06 * g, 1 - 0.12 * g, 0.3, SINE),
+    at(1 - 0.02 * g, 1 + 0.04 * g, 0.65, SINE),
+    at(1, 1, 1),
+  ];
+}
+
+/**
+ * 다시 누를 때의 아이콘: 표시와 같은 박자로 살짝 눌렸다 돌아오고, `hop`이면 위로 튀었다 내려앉는다.
+ * @param {Element} glyph @param {number} g @param {boolean} hop
+ * @returns {Animation}
+ */
+function repressGlyph(glyph, g, hop) {
+  /** @param {number} y @param {number} s @param {number} offset */
+  const at = (y, s, offset) => ({ transform: `translateY(${y * g}px) scale(${1 + (s - 1) * g})`, offset, easing: SINE });
+  return glyph.animate(hop
+    ? [at(0, 1, 0), at(0, 0.9, 0.25), at(-REPRESS_HOP_PX, 1.03, 0.55), at(0.6, 0.99, 0.82), at(0, 1, 1)]
+    : [at(0, 1, 0), at(0, 0.9, 0.3), at(0, 1.03, 0.65), at(0, 1, 1)], { duration: REPRESS_MS });
+}
+
+/**
+ * 고른 탭 `tab`을 다시 누른 움직임을 탭 바의 원과 상단 바의 직사각형 가운데 보이는 쪽에 그린다. 탭을 옮기는 움직임이 아직 돌고 있으면 끊지 않고
+ * 그대로 둔다. 다시 누르는 움직임이 돌고 있으면 처음부터 다시 한다. 움직임 줄이기에서는 없다.
+ * @param {string} tab @param {"press" | "hop" | "half"} kind
+ */
+function repressTab(tab, kind) {
+  if (_tabIndicMQL && _tabIndicMQL.matches) return;
+  const { strength: k } = liquidParams();
+  const g = k * (kind === "half" ? 0.5 : 1);
+  const hop = kind !== "press";
+  // 탭 바의 원: 그 탭에 서 있고(접힌 탭 바가 아니고) 옮겨 가는 중이 아닐 때
+  const ind = $tabBar?.querySelector(".tab-indicator");
+  const item = $tabBar?.querySelector(`.tab-item[data-tab="${tab}"]`);
+  if (ind instanceof HTMLElement && item && _prevTabIndic === tab && ind.classList.contains("is-shown") && !collapsed
+      && (!TAB.move || _repressAnims.has(TAB.move)) && typeof ind.animate === "function" && ind.offsetWidth > 0) {
+    // 원은 쉬고 있으므로(옮겨 가는 중이 아니다) 지금 그려진 가로 자리가 그 탭의 자리다
+    const { x } = indicatorNow(ind);
+    stopIndicator(ind);
+    ind.style.transform = `translate(${x}px, -50%)`;
+    // 화면이 바뀌는 경우(장에서 목록으로 등) 곧이어 위치를 다시 정하는데, 같은 자리로 가는 움직임은 끊지 않으므로(positionTabIndicator) 자리를 적어 둔다
+    TAB.target = x;
+    const w = ind.offsetWidth;
+    const box = ind.offsetParent instanceof HTMLElement ? ind.offsetParent : null;
+    const tall = box && w > 0 ? box.clientHeight / w : Infinity;
+    const c = x + w / 2;
+    const main = ind.animate(circleKeyframes(repressFrames(c, w, g, 1, 1), tall), { duration: REPRESS_MS });
+    _repressAnims.add(main);
+    const glyph = item.querySelector(".tab-icon");
+    trackIndicator(ind, main, glyph ? [repressGlyph(glyph, g, hop)] : []);
+  }
+  // 큰 화면 상단 바의 직사각형
+  const link = $headNav?.querySelector(`.header-nav-link[data-nav="${tab}"]`);
+  if ($headInd && link instanceof HTMLElement && _headShownOn === tab && $headNav && $headNav.offsetWidth > 0
+      && (!HEAD.move || _repressAnims.has(HEAD.move)) && typeof $headInd.animate === "function") {
+    stopIndicator($headInd, HEAD);
+    const { x, w, h } = tabBox(link);
+    placeRect(x, w, h);
+    // 직사각형은 원보다 길어 가로의 퍼짐을 줄이고, 세로의 눌림은 가로세로 같은 비율로 줄여 모서리가 둥근 채로 납작해진다
+    const anims = drawRect(repressFrames(x + w / 2, w, g, w > 0 ? (0.5 * h) / w : 0, 0.5), { duration: REPRESS_MS });
+    const [main, ...rest] = anims;
+    if (main) {
+      _repressAnims.add(main);
+      const glyph = link.querySelector("svg");
+      trackIndicator($headInd, main, [...rest, ...(glyph ? [repressGlyph(glyph, g, hop)] : [])], HEAD);
     }
   }
-  // 하나의 시간선: 같은 프레임에 만들어 함께 시작하고, 시작한 뒤에도 시작 시각을 원의 것에 맞춘다
-  const [main, ...rest] = moves;
-  main.ready.then(() => { for (const a of rest) if (a.playState !== "idle") a.startTime = main.startTime; }, () => {});
-  _indicMove = main;
-  _iconMoves = rest;
-  main.finished.then(() => { if (_indicMove === main) _indicMove = null; }, () => {});
+}
+
+/**
+ * 캘린더의 목록과 월간에서 다시 누를 때 어느 움직임인가. 목록은 오늘 줄로, 큰 화면의 월간은 이번 달의 첫 주로 돌아간다(calendarTabDest). 그 줄이
+ * 지금 맨 위 줄(상단 바 바로 아래)보다 위에 있으면 위로 올라가므로 "hop", 이미 그 줄이면 할 일이 없어 "half", 아래에 있거나(아래로 내려간다) 그려져
+ * 있지 않으면 "press"다.
+ * @returns {"press" | "hop" | "half"}
+ */
+function calendarRepressKind() {
+  const now = new Date();
+  const today = `${String(now.getFullYear()).padStart(4, "0")}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const rows = /** @type {HTMLElement[]} */ ([...document.querySelectorAll("#app li[data-date]")]);
+  if (!rows.length) return "press";
+  const line = document.getElementById("sticky-group")?.getBoundingClientRect().bottom ?? 0;
+  const under = rows.find((li) => li.getBoundingClientRect().bottom > line + 1);
+  const month = rows.some((li) => li.classList.contains("cal-week-row"));
+  const target = month
+    ? rows.find((li) => li.querySelector(`[data-date="${today.slice(0, 8)}01"]`))
+    : rows.find((li) => li.dataset.date === today);
+  if (!under || !target) return "press";
+  if (target === under) return "half";
+  return (target.dataset.date ?? "") < (under.dataset.date ?? "") ? "hop" : "press";
 }
 
 // space-between 슬롯 위치는 폭 의존 → 리사이즈/회전 시 재배치(스냅, 디바운스).
@@ -446,9 +1047,15 @@ if (typeof window !== "undefined" && window.addEventListener) {
   /** @type {ReturnType<typeof setTimeout> | null} */
   let _tabIndicTimer = null;
   const reposition = () => {
+    // 접힌 탭 바에서는 원이 CSS로 숨는다. 원의 불투명도를 그리는 움직임(검색에서 돌아올 때 나타나는 원)이 돌고 있으면 그 숨김보다 앞서
+    // 그려지므로 여기서 멈춘다. 검색에서 돌아온 장이 읽던 위치에서 열리면 원이 나타나기 시작한 뒤에 접힌다
+    const ind = $tabBar?.querySelector(".tab-indicator");
+    if ($dock?.classList.contains("collapsed") && ind instanceof HTMLElement) stopIndicator(ind);
     _prevTabIndic = _curTabActive; // 같은 탭 → 슬라이드 없이 스냅
     sizeTabIndicator();
     positionTabIndicator(_curTabActive);
+    _headShownOn = _headCurrent;   // 상단 바도 같은 탭이라 움직임 없이 다시 선다(배치가 바뀌어 탭의 폭이 달라졌을 수 있다)
+    positionHeaderIndicator(_headCurrent);
   };
   window.addEventListener("resize", () => {
     if (_tabIndicTimer) clearTimeout(_tabIndicTimer);
