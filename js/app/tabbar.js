@@ -64,8 +64,13 @@ $searchBtn?.addEventListener("click", (e) => {
 /** @param {MouseEvent} e */
 function enterHomeTab(e) {
   if (isModifiedClick(e)) return;
-  if (location.pathname !== "/") return;   // 전역 <a> 인터셉터가 href="/"로 간다
+  if (location.pathname !== "/") {
+    // 전역 <a> 인터셉터가 href="/"로 간다. 홈 탭 안의 화면(설정, 프로필, 통계)이면 고른 탭을 다시 누른 것이라 눌렸다 부푼다(이슈 #1206)
+    if (W.tabHistory?.tabOf(location.pathname) === "home") repressTab("home", "press");
+    return;
+  }
   e.preventDefault();
+  repressTab("home", window.scrollY > SCROLL_TOP_EPS ? "hop" : "half");
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 $home?.addEventListener("click", enterHomeTab);
@@ -113,12 +118,17 @@ function enterBibleTab(e) {
   const book = bookId && W.getBooksCache?.()?.find((b) => b.id === bookId);
   if (book) {
     e.preventDefault();
+    repressTab("bible", "press");
     W.setPendingBookFocus?.(book.id);
     W.navigate(W.bookListPath(book));
   } else if (p?.view === "division") {
     // 성서 목록에서 누르면 그 구분의 맨 위로 — 다른 구분으로 옮기지 않는다
     e.preventDefault();
+    repressTab("bible", window.scrollY > SCROLL_TOP_EPS ? "hop" : "half");
     window.scrollTo({ top: 0, behavior: "smooth" });
+  } else {
+    // 그 밖의 성서 화면(북마크 목록의 주소 등)은 기본 href(성서 목록의 첫 구분)로 간다. 화면이 바뀌니 눌렸다 부풀기만
+    repressTab("bible", "press");
   }
 }
 
@@ -143,6 +153,9 @@ function enterCalendarTab(e) {
   // 캘린더 탭 안에서 누르면 복원하지 않는다. 오늘 줄이나 이번 달, 독서의 날로 가는 것이라 뷰가 정한 자리에서 시작한다. 갈 곳처럼 지금 보이는
   // 화면으로 가린다(다음 화면을 받는 동안에는 주소가 먼저 바뀐다)
   if (th.tabOf(th.shownPath()) !== "calendar") th.requestRestore();
+  // 캘린더 탭 안에서 다시 누름(이슈 #1206): 전례독서에서 캘린더로 가면 화면이 바뀌니 눌렸다 부풀기만, 목록과 월간에서는 오늘 줄(이번 달)이 위에
+  // 있으면 위로 올라가니 아이콘이 위로 튀고, 이미 그 자리면 절반 세기다(calendarRepressKind)
+  else repressTab("calendar", /^\/lectionary(?:[/?#]|$)/.test(th.shownPath()) || dest !== here ? "press" : calendarRepressKind());
   // 이미 그 주소면 다시 그리기만 한다 — 같은 주소가 방문 기록에 쌓이면 뒤로 가기가 같은 화면을 되풀이한다(routing.js의 링크 처리와 같다).
   if (dest === here) W.route?.();
   else W.navigate(dest);
@@ -916,6 +929,116 @@ if (typeof ResizeObserver === "function" && $headNav) {
     placeRect(x, w, h);
   });
   for (const a of $headNav.querySelectorAll(".header-nav-link")) watchTabs.observe(a);
+}
+
+// ── 고른 탭을 다시 누를 때(이슈 #1206, 사용자 결정 2026-12-25) ──
+// 고른 탭을 다시 누르면 그 탭의 표시(탭 바의 원, 큰 화면 상단 바의 둥근 직사각형)가 제자리에서 손가락에 눌린 것처럼 납작해졌다가(세로로 줄고
+// 가로로 조금 퍼짐) 부풀며 돌아오고(작은 되튐 하나), 아이콘도 같은 박자로 살짝 눌렸다 돌아온다. 좌우로는 움직이지 않아 탭을 옮길 때의 출렁임과
+// 구별된다. 맨 위로 올라가는 경우에는 아이콘이 위로 살짝 튀었다 내려앉고("hop"), 할 일이 없으면(이미 맨 위) 같은 움직임을 절반 세기로("half")
+// 한다. 화면이 바뀌는 경우는 눌렸다 부풀기만이다("press"). 값은 PM의 기본값이다(사용자 확인 대기)
+const REPRESS_MS = 320;
+const REPRESS_HOP_PX = 3.5;   // 아이콘이 위로 튀는 높이
+/** @type {WeakSet<Animation>} */
+const _repressAnims = new WeakSet();
+
+/**
+ * 다시 누를 때의 키프레임: 납작해졌다(가로 +6%, 세로 -12%) 조금 되튀고(가로 -2%, 세로 +4%) 돌아온다. 가운데와 폭은 그대로다.
+ * @param {number} c @param {number} w @param {number} g 세기(--tab-liquid-strength, 절반이면 그 반)
+ * @param {number} ax @param {number} ay
+ * @returns {LiquidFrame[]}
+ */
+function repressFrames(c, w, g, ax, ay) {
+  /** @param {number} sx @param {number} sy @param {number} offset @param {string} [easing] */
+  const at = (sx, sy, offset, easing) => ({ c, w, sx: 1 + (sx - 1) * ax, sy: 1 + (sy - 1) * ay, offset, ...(easing ? { easing } : {}) });
+  return [
+    at(1, 1, 0, "cubic-bezier(0.2, 0, 0.4, 1)"),
+    at(1 + 0.06 * g, 1 - 0.12 * g, 0.3, SINE),
+    at(1 - 0.02 * g, 1 + 0.04 * g, 0.65, SINE),
+    at(1, 1, 1),
+  ];
+}
+
+/**
+ * 다시 누를 때의 아이콘: 표시와 같은 박자로 살짝 눌렸다 돌아오고, `hop`이면 위로 튀었다 내려앉는다.
+ * @param {Element} glyph @param {number} g @param {boolean} hop
+ * @returns {Animation}
+ */
+function repressGlyph(glyph, g, hop) {
+  /** @param {number} y @param {number} s @param {number} offset */
+  const at = (y, s, offset) => ({ transform: `translateY(${y * g}px) scale(${1 + (s - 1) * g})`, offset, easing: SINE });
+  return glyph.animate(hop
+    ? [at(0, 1, 0), at(0, 0.9, 0.25), at(-REPRESS_HOP_PX, 1.03, 0.55), at(0.6, 0.99, 0.82), at(0, 1, 1)]
+    : [at(0, 1, 0), at(0, 0.9, 0.3), at(0, 1.03, 0.65), at(0, 1, 1)], { duration: REPRESS_MS });
+}
+
+/**
+ * 고른 탭 `tab`을 다시 누른 움직임을 탭 바의 원과 상단 바의 직사각형 가운데 보이는 쪽에 그린다. 탭을 옮기는 움직임이 아직 돌고 있으면 끊지 않고
+ * 그대로 둔다. 다시 누르는 움직임이 돌고 있으면 처음부터 다시 한다. 움직임 줄이기에서는 없다.
+ * @param {string} tab @param {"press" | "hop" | "half"} kind
+ */
+function repressTab(tab, kind) {
+  if (_tabIndicMQL && _tabIndicMQL.matches) return;
+  const { strength: k } = liquidParams();
+  const g = k * (kind === "half" ? 0.5 : 1);
+  const hop = kind !== "press";
+  // 탭 바의 원: 그 탭에 서 있고(접힌 탭 바가 아니고) 옮겨 가는 중이 아닐 때
+  const ind = $tabBar?.querySelector(".tab-indicator");
+  const item = $tabBar?.querySelector(`.tab-item[data-tab="${tab}"]`);
+  if (ind instanceof HTMLElement && item && _prevTabIndic === tab && ind.classList.contains("is-shown") && !collapsed
+      && (!TAB.move || _repressAnims.has(TAB.move)) && typeof ind.animate === "function" && ind.offsetWidth > 0) {
+    // 원은 쉬고 있으므로(옮겨 가는 중이 아니다) 지금 그려진 가로 자리가 그 탭의 자리다
+    const { x } = indicatorNow(ind);
+    stopIndicator(ind);
+    ind.style.transform = `translate(${x}px, -50%)`;
+    // 화면이 바뀌는 경우(장에서 목록으로 등) 곧이어 위치를 다시 정하는데, 같은 자리로 가는 움직임은 끊지 않으므로(positionTabIndicator) 자리를 적어 둔다
+    TAB.target = x;
+    const w = ind.offsetWidth;
+    const box = ind.offsetParent instanceof HTMLElement ? ind.offsetParent : null;
+    const tall = box && w > 0 ? box.clientHeight / w : Infinity;
+    const c = x + w / 2;
+    const main = ind.animate(circleKeyframes(repressFrames(c, w, g, 1, 1), tall), { duration: REPRESS_MS });
+    _repressAnims.add(main);
+    const glyph = item.querySelector(".tab-icon");
+    trackIndicator(ind, main, glyph ? [repressGlyph(glyph, g, hop)] : []);
+  }
+  // 큰 화면 상단 바의 직사각형
+  const link = $headNav?.querySelector(`.header-nav-link[data-nav="${tab}"]`);
+  if ($headInd && link instanceof HTMLElement && _headShownOn === tab && $headNav && $headNav.offsetWidth > 0
+      && (!HEAD.move || _repressAnims.has(HEAD.move)) && typeof $headInd.animate === "function") {
+    stopIndicator($headInd, HEAD);
+    const { x, w, h } = tabBox(link);
+    placeRect(x, w, h);
+    // 직사각형은 원보다 길어 가로의 퍼짐을 줄이고, 세로의 눌림은 가로세로 같은 비율로 줄여 모서리가 둥근 채로 납작해진다
+    const anims = drawRect(repressFrames(x + w / 2, w, g, w > 0 ? (0.5 * h) / w : 0, 0.5), { duration: REPRESS_MS });
+    const [main, ...rest] = anims;
+    if (main) {
+      _repressAnims.add(main);
+      const glyph = link.querySelector("svg");
+      trackIndicator($headInd, main, [...rest, ...(glyph ? [repressGlyph(glyph, g, hop)] : [])], HEAD);
+    }
+  }
+}
+
+/**
+ * 캘린더의 목록과 월간에서 다시 누를 때 어느 움직임인가. 목록은 오늘 줄로, 큰 화면의 월간은 이번 달의 첫 주로 돌아간다(calendarTabDest). 그 줄이
+ * 지금 맨 위 줄(상단 바 바로 아래)보다 위에 있으면 위로 올라가므로 "hop", 이미 그 줄이면 할 일이 없어 "half", 아래에 있거나(아래로 내려간다) 그려져
+ * 있지 않으면 "press"다.
+ * @returns {"press" | "hop" | "half"}
+ */
+function calendarRepressKind() {
+  const now = new Date();
+  const today = `${String(now.getFullYear()).padStart(4, "0")}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const rows = /** @type {HTMLElement[]} */ ([...document.querySelectorAll("#app li[data-date]")]);
+  if (!rows.length) return "press";
+  const line = document.getElementById("sticky-group")?.getBoundingClientRect().bottom ?? 0;
+  const under = rows.find((li) => li.getBoundingClientRect().bottom > line + 1);
+  const month = rows.some((li) => li.classList.contains("cal-week-row"));
+  const target = month
+    ? rows.find((li) => li.querySelector(`[data-date="${today.slice(0, 8)}01"]`))
+    : rows.find((li) => li.dataset.date === today);
+  if (!under || !target) return "press";
+  if (target === under) return "half";
+  return (target.dataset.date ?? "") < (under.dataset.date ?? "") ? "hop" : "press";
 }
 
 // space-between 슬롯 위치는 폭 의존 → 리사이즈/회전 시 재배치(스냅, 디바운스).

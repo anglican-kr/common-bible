@@ -716,3 +716,28 @@ def test_header_rect_does_not_move_when_motion_is_reduced(browser):
         assert all(abs(a - b) <= 0.6 for a, b in zip(st["rect"], st["tab"])), st
     finally:
         ctx.close()
+
+
+def test_header_rect_squashes_in_place_when_the_chosen_tab_is_pressed_again(desktop_context):
+    """큰 화면 상단 바에서 고른 탭을 다시 누르면 직사각형이 옮겨 가지 않고 제자리에서 납작해졌다 돌아오며, 모서리는 둥근 채다(이슈 #1206)."""
+    page = desktop_context.new_page()
+    page.goto(f"{BASE}/")
+    page.wait_for_selector("#header-home[aria-current='page']", timeout=20_000)
+    page.wait_for_timeout(500)
+    rest = page.evaluate(_RECT)
+    page.click("#header-home")
+    page.wait_for_function("() => document.querySelector('.header-nav-indicator').getAnimations().some((a) => !(a instanceof CSSTransition))")
+    samples = []
+    for t in range(0, 320, 20):
+        page.evaluate(_PAUSE_HEADER, t)
+        samples.append(page.evaluate(_RECT))
+    centres = [(s["rect"][0] + s["rect"][1]) / 2 for s in samples]
+    heights = [s["rect"][3] - s["rect"][2] for s in samples]
+    ratios = [w / h for w, h in (s["cap"] for s in samples)]
+    rest_h = rest["rect"][3] - rest["rect"][2]
+    assert max(abs(c - centres[0]) for c in centres) < 0.6, centres
+    assert min(heights) < rest_h * 0.98, heights
+    assert max(ratios) - min(ratios) < 0.01, ratios
+    page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
+    st = page.evaluate(_RECT)
+    assert all(abs(a - b) <= 0.6 for a, b in zip(st["rect"], st["tab"])), st
