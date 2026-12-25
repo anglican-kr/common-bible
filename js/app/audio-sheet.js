@@ -713,8 +713,9 @@ function _pressMove() {
 }
 
 /**
- * The side a drag let go at the window's edge docks the PC's player on (ADR-100 §5, §6): the left only where it may stand
- * there now.
+ * The side a drag let go at the window's edge docks the PC's player on (ADR-100 §5, §6), on a window without cells: one
+ * under two columns, where the docked player stands at the right edge. The left only where it may stand there now.
+ * Where there are cells (ADR-107 §5) the same edge band picks one of them by the pointer's height instead.
  * @param {number} x @returns {"left" | "right" | null}
  */
 function _dockZone(x) {
@@ -724,59 +725,147 @@ function _dockZone(x) {
   return null;
 }
 
+/** The sides' and cells' words for the announcement of a drop (overlay.js `PLACE_WORDS`). */
+const _CELL_WORDS = /** @type {Record<string, string>} */ ({ left: "왼쪽", right: "오른쪽", "left-top": "왼쪽 위", "left-bottom": "왼쪽 아래", "right-top": "오른쪽 위", "right-bottom": "오른쪽 아래" });
+
 /**
- * Drag the move handle (ADR-100 §5): the floating bar follows the pointer, the docked player comes off as a floating bar
- * under it, and on the PC a release at the window's left or right edge docks it there. A press without a drag is `_pressMove`.
+ * Dock the floating bar on the side or in the cell it was let go in (ADR-107 §5): that is remembered (a side alone: the
+ * side only), and docking is opening in the cells (ADR-106 §4), so in a full column the panel in that cell closes.
+ * @param {string} place
+ */
+function _dockAt(place) {
+  window.appOverlay.setDockPlace("player", /** @type {import("../types.js").PanelPlace} */ (place));
+  _prefs.docked = true;
+  _savePrefs();
+  _sheetEl().classList.remove("audio-sheet-still");
+  _applyPlace();
+  announce(`플레이어를 ${_CELL_WORDS[place] ?? ""}에 붙였습니다.`);
+}
+
+/**
+ * The docked player let go outside the cells (ADR-107 §5, ADR-100 §5): it comes off as the floating bar there, its handle
+ * where the pointer was, and shows its coming in at the new place (ADR-100 §9).
+ * @param {HTMLElement} move @param {number} x @param {number} y
+ */
+function _floatAt(move, x, y) {
+  const sheet = _sheetEl();
+  _prefs.docked = false;
+  _applyPlace();
+  const bar = sheet.getBoundingClientRect();
+  const handle = move.getBoundingClientRect();
+  const offX = handle.left - bar.left + handle.width / 2;
+  _prefs.at = _setFreeAt(x - offX + bar.width / 2, y);
+  _savePrefs();
+  _applyPlace();
+  announce("플레이어를 패널에서 분리했습니다.");
+}
+
+/**
+ * Drag the move handle (ADR-100 §5, ADR-107 §5). The docked player is dragged as a panel is (overlay.js `dockDrag`): it
+ * stays docked, dimmed, until it is let go, in a cell (as its menu's row) or anywhere else (off as the floating bar
+ * there). The floating bar follows the pointer; on the PC the cells it can dock in show. Either way a cell is picked in
+ * the window's left or right edge band, by the pointer's height: elsewhere the player floats, so the cells do not take
+ * the page from it (on a window without cells, the edge docks it on that side). A press without a drag is `_pressMove`.
  * @param {HTMLElement} move
  */
 function _attachMoveDrag(move) {
   move.addEventListener("pointerdown", (e) => {
     if (!_placeNow() || e.button !== 0) return;
-    _afterDrag.down();
     const sheet = _sheetEl();
+    if (_placeNow() === "dock") {
+      window.appOverlay.dockDrag(move, e, {
+        name: "플레이어", element: sheet, guard: _afterDrag,
+        // Never none: outside the cells it comes off as the floating bar. The player may float, so its cells are picked at
+        // the window's edges only (ADR-107 §5). A release at an edge with no cell there (its own column, alone in it; a
+        // window under two columns, which has none) leaves it docked where it stands, as a release there did before.
+        // A dialog over the panels: the drag does nothing (ADR-107 §1).
+        zones: () => (window.appOverlay.dockDialogOpen() ? null : window.appOverlay.dropZonesFor("player", { band: DOCK_ZONE_PX }) ?? []),
+        drop: (zone, ev) => {
+          if (zone) { window.appOverlay.moveToPlace("player", "플레이어", zone.place); return; }
+          if (_dockZone(ev.clientX)) return;
+          _floatAt(move, ev.clientX, ev.clientY);
+        },
+      });
+      return;
+    }
+    _afterDrag.down();
     const startX = e.clientX;
     const startY = e.clientY;
     const start = sheet.getBoundingClientRect();
+    const root = document.documentElement;
     let dragging = false;
-    let offX = startX - start.left;
-    let offY = startY - start.top;
+    const offX = startX - start.left;
+    const offY = startY - start.top;
+    /** @type {import("../types.js").DropZone[] | null} */
+    let zones = null;
+    /** @type {import("../types.js").DropZone | null} */
+    let over = null;
+    /** @type {(() => void) | null} */
+    let release = null;
     move.setPointerCapture?.(e.pointerId);
     /** @param {PointerEvent} ev */
     const onMove = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
       const dx = ev.clientX - startX;
       const dy = ev.clientY - startY;
       if (!dragging) {
         if (dx * dx + dy * dy < 64) return;   // a press drifts a few pixels
         dragging = true;
         window.appOverlay.closeSideMenu(sheet);
-        // The player follows the pointer without its coming in, now (undocking changes its place) and after the release.
+        // The player follows the pointer without its coming in, now and after the release.
         sheet.classList.add("audio-sheet-dragging", "audio-sheet-still");
-        if (_placeNow() === "dock") {
-          // Off the edge: the floating bar takes over under the pointer, held by its handle.
-          _prefs.docked = false;
-          _applyPlace();
-          const bar = sheet.getBoundingClientRect();
-          const handle = move.getBoundingClientRect();
-          offX = handle.left - bar.left + handle.width / 2;
-          offY = bar.height / 2;
+        zones = _canDock() ? window.appOverlay.dropZonesFor("player", { band: DOCK_ZONE_PX }) : null;
+        if (zones) {
+          window.appOverlay.showDropZones(zones);
+          root.classList.add("dock-dragging");
         }
+        // Escape gives the drag up (not the player: its own Escape hides it), and so do the window's changes.
+        window.addEventListener("keydown", onKey, true);
+        release = window.appOverlay.holdDrag(sheet, () => end(null, true));
       }
       const { width, height } = sheet.getBoundingClientRect();
       _setFreeAt(ev.clientX - offX + width / 2, ev.clientY - offY + height / 2);
-      sheet.classList.toggle("audio-sheet-dock-hint", !!_dockZone(ev.clientX));
+      const z = zones ? window.appOverlay.dockDropAt(zones, ev.clientX, ev.clientY) : null;
+      if (z !== over) { over = z; window.appOverlay.markDropZone(z); }
+      sheet.classList.toggle("audio-sheet-dock-hint", zones ? !!z : !!_dockZone(ev.clientX));
     };
-    /** @param {PointerEvent} ev */
-    const onEnd = (ev) => {
+    /** @param {KeyboardEvent} ev */
+    const onKey = (ev) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      end(null, true);
+    };
+    /**
+     * The drag ends: let go (`ev`), or given up (Escape, the window changed, the capture lost) with the bar back where it
+     * was. @param {PointerEvent | null} ev @param {boolean} [early]  given up with the pointer still down
+     */
+    const end = (ev, early = false) => {
       move.removeEventListener("pointermove", onMove);
-      move.removeEventListener("pointerup", onEnd);
-      move.removeEventListener("pointercancel", onEnd);
+      move.removeEventListener("pointerup", onUp);
+      move.removeEventListener("pointercancel", onLost);
+      move.removeEventListener("lostpointercapture", onLost);
+      window.removeEventListener("keydown", onKey, true);
+      release?.();
       if (!dragging) return;
+      dragging = false;
       sheet.classList.remove("audio-sheet-dragging", "audio-sheet-dock-hint");
-      // The click this pointerup fires is not a press.
+      if (zones) {
+        window.appOverlay.hideDropZones();
+        root.classList.remove("dock-dragging");
+      }
+      // The click this pointerup fires is not a press; given up early, nor is the release still to come.
       _afterDrag.dragged();
-      const zone = ev.type === "pointerup" ? _dockZone(ev.clientX) : null;
-      if (zone) {
-        _dockOn(zone);   // the dock shows its coming in
+      if (early) window.appOverlay.guardLateRelease(e.pointerId, _afterDrag);
+      if (!ev) {
+        _applyPlace();   // back where it was: its remembered place was not changed
+        return;
+      }
+      const cell = zones ? window.appOverlay.dockDropAt(zones, ev.clientX, ev.clientY) : null;
+      if (cell) { _dockAt(cell.place); return; }   // the dock shows its coming in
+      const edge = !zones ? _dockZone(ev.clientX) : null;
+      if (edge) {
+        _dockOn(edge);
         return;
       }
       const r = sheet.getBoundingClientRect();
@@ -784,9 +873,14 @@ function _attachMoveDrag(move) {
       _savePrefs();
       _applyPlace();
     };
+    /** @param {PointerEvent} ev */
+    const onUp = (ev) => { if (ev.pointerId === e.pointerId) end(ev); };
+    /** @param {PointerEvent} ev */
+    const onLost = (ev) => { if (ev.pointerId === e.pointerId) end(null); };
     move.addEventListener("pointermove", onMove);
-    move.addEventListener("pointerup", onEnd);
-    move.addEventListener("pointercancel", onEnd);
+    move.addEventListener("pointerup", onUp);
+    move.addEventListener("pointercancel", onLost);
+    move.addEventListener("lostpointercapture", onLost);
   });
   // The arrow keys move the floating bar a step that way (ADR-100 §5); Enter and Space press it as a button does.
   move.addEventListener("keydown", (e) => {

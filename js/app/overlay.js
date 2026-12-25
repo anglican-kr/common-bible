@@ -463,6 +463,83 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     return rows;
   }
 
+  /**
+   * The side menu's rows and the drop's cells, by side (ADR-107 §2, user's direction 2026-12-25): a side the panel would
+   * stand alone on is one row (「왼쪽으로 이동」, the whole column; only the side is remembered); a side it would share
+   * with another is that side's two cells (「왼쪽 위로 이동」, 「왼쪽 아래로 이동」), and a full side's two cells swap
+   * places. Built from the four rows (`dockMenuRows`, the four-row menu ADR-106 §6 had): to go back to it, use those.
+   * @param {DockState} state  (its event is ignored) @param {string} id
+   * @returns {{ place: string, side: DockSide, pos: DockPos | null, disabled: boolean }[]}
+   */
+  function dockMoveRows(state, id) {
+    const four = dockMenuRows(state, id);
+    const me = state.items.find((it) => it.id === id);
+    /** @type {{ place: string, side: DockSide, pos: DockPos | null, disabled: boolean }[]} */
+    const out = [];
+    for (const side of /** @type {DockSide[]} */ (["left", "right"])) {
+      const pair = four.filter((r) => r.side === side);
+      // On a window of one column the whole column goes with it, so it shares that side with all the others.
+      const others = state.items.filter((it) => it !== me && (state.columns === 1 || it.side === side));
+      if (others.length) out.push(...pair);
+      else out.push({ place: side, side, pos: null, disabled: pair.every((r) => r.disabled) });
+    }
+    return out;
+  }
+
+  /**
+   * @typedef {Object} DropZone  A cell a dragged handle can be let go in (ADR-107 §2, design §16.4).
+   * @property {string} place  the menu row's place ("left-top" …)
+   * @property {DockSide} side
+   * @property {DockPos | null} pos  null: the whole column (a side it would stand alone on)
+   * @property {{ left: number, top: number, right: number, bottom: number }} hit  where the pointer picks it (window px)
+   * @property {{ left: number, top: number, right: number, bottom: number }} box  the box drawn for it
+   */
+  /**
+   * The cells a handle can be let go in (ADR-107 §2, design §16.4): one for each menu row that can be pressed (`dockMoveRows`:
+   * a row without a cell is the whole column, top to bottom). Each stands
+   * in the column where the panel would stand after the drop: on a window that holds both sides, the two still columns;
+   * on one that holds one, that side alone (the other side's column falls over the reading column now, where it would
+   * stand once the column crossed). A cell is picked from the column's inner edge out to the window's edge, and from under
+   * the top bar down; the top and the bottom part at the column's middle height.
+   * The player, which may also float, picks a cell only in the window's edge band (`band` px, where a release docked it
+   * before cells, ADR-100 §5), from the window's top: anywhere else it floats (ADR-107 §5).
+   * @param {{ rows: { place: string, side: DockSide, pos: DockPos | null, disabled: boolean }[], columns: number,
+   *   metrics: { vw: number, vh: number, width: number, panelW: number, edge: number, gap: number, topBar: number }, band?: number }} o
+   * @returns {DropZone[]}
+   */
+  function dockDropZones({ rows, columns, metrics, band }) {
+    const { vw, vh, width, panelW, edge, gap, topBar } = metrics;
+    const both = columns === 2 ? twoColumnPlaces({ vw, width, panelW, edge, gap, left: true, right: true }) : null;
+    const top = topBar + edge;
+    const bottom = vh - edge;
+    const mid = (top + bottom) / 2;
+    /** @type {DropZone[]} */
+    const zones = [];
+    for (const row of rows) {
+      if (row.disabled) continue;
+      const p = both ?? twoColumnPlaces({ vw, width, panelW, edge, gap, left: row.side === "left", right: row.side === "right" });
+      const off = p ? (row.side === "left" ? p.leftPanel : p.rightPanel) : null;
+      if (off === null) continue;
+      const left = row.side === "left" ? off : vw - off - panelW;
+      const right = left + panelW;
+      const upper = row.pos !== "bottom";
+      const lower = row.pos !== "top";
+      const inner = band ? (row.side === "left" ? band : vw - band) : row.side === "left" ? right : left;
+      zones.push({
+        place: row.place, side: row.side, pos: row.pos,
+        hit: { left: row.side === "left" ? 0 : inner, right: row.side === "left" ? inner : vw,
+          top: upper ? (band ? 0 : topBar) : mid, bottom: lower ? vh : mid },
+        box: { left, right, top: upper ? top : mid + edge / 2, bottom: lower ? bottom : mid - edge / 2 },
+      });
+    }
+    return zones;
+  }
+
+  /** The cell the pointer is in, or null outside them all. @param {DropZone[]} zones @param {number} x @param {number} y */
+  function dockDropAt(zones, x, y) {
+    return zones.find((z) => x >= z.hit.left && x < z.hit.right && y >= z.hit.top && y < z.hit.bottom) ?? null;
+  }
+
   // ── Panels on the left and the right (ADR-104), two a side (ADR-106) ──
   // A panel registered with `sidePanel.dock` stands where the reader put it, a side or a cell of it, on a window two
   // columns wide; where it stands among the others `arrangeDock` decides. The place is kept on the device.
@@ -735,6 +812,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
   /** Set every open panel's mode again, arrange them for the window (ADR-106 §5), and place the columns. */
   function refit(animate = false) {
+    // The cells a drag shows were measured for the old window (ADR-107 §4).
+    cancelDockDrag();
     const active = document.activeElement;
     const wasBlocking = new Set(_overlayRegistry.filter((e) => e.relayout && e.controller.isOpen && e.blocking()));
     for (const entry of [..._overlayRegistry]) if (entry.relayout && entry.controller.isOpen && entry.panel.isConnected) entry.relayout();
@@ -874,9 +953,34 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     btn.setAttribute("aria-haspopup", "menu");
     btn.setAttribute("aria-expanded", "false");
     btn.hidden = true;
-    // The large player's handle (index.html #audio-sheet-move): six dots. Dragging it comes in stage 3.
+    // The large player's handle (index.html #audio-sheet-move): six dots.
+    btn.appendChild(dotsIcon());
+    const guard = window.appHelpers?.dragClickGuard?.() ?? { down() {}, dragged() {}, afterDrag: () => false };
+    btn.addEventListener("click", () => {
+      // The click a drag ends with (or a touch fires late after it) is not a press (#1191).
+      if (guard.afterDrag()) return;
+      const panel = btn.closest?.(".side-panel");
+      if (!(panel instanceof HTMLElement)) return;
+      if (_menuFor?.handle === btn) closeDockMenu({ focusHandle: true });
+      else openDockMenu(btn, panel, d);
+    });
+    // Dragged, it moves the panel to the cell it is let go in (ADR-107).
+    btn.addEventListener("pointerdown", (e) => {
+      const panel = btn.closest?.(".side-panel");
+      if (!(panel instanceof HTMLElement)) return;
+      dockDrag(btn, e, {
+        name: d.name, element: panel, guard,
+        zones: () => dropZonesFor(d.id),
+        drop: (zone) => { if (zone) moveToPlace(d.id, d.name, zone.place); },
+      });
+    });
+    return btn;
+  }
+
+  /** The handles' six dots (the large player's handle, index.html #audio-sheet-move). @returns {SVGSVGElement} */
+  function dotsIcon() {
     const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
+    const svg = /** @type {SVGSVGElement} */ (document.createElementNS(ns, "svg"));
     svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("aria-hidden", "true");
     const path = document.createElementNS(ns, "path");
@@ -886,14 +990,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     path.setAttribute("stroke-linecap", "round");
     path.setAttribute("fill", "none");
     svg.appendChild(path);
-    btn.appendChild(svg);
-    btn.addEventListener("click", () => {
-      const panel = btn.closest?.(".side-panel");
-      if (!(panel instanceof HTMLElement)) return;
-      if (_menuFor?.handle === btn) closeDockMenu({ focusHandle: true });
-      else openDockMenu(btn, panel, d);
-    });
-    return btn;
+    return svg;
   }
 
   /** The one side menu, made the first time; its rows are made at each open (`fillSideMenu`). */
@@ -1000,13 +1097,19 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     else openSideMenu(handle, panel, label, rows);
   }
 
-  /** The four rows' words, in their fixed order (ADR-106 §6). */
-  const PLACE_WORDS = { "left-top": "왼쪽 위", "left-bottom": "왼쪽 아래", "right-top": "오른쪽 위", "right-bottom": "오른쪽 아래" };
+  /** The rows' words: a side, or a cell of it (ADR-107 §2). */
+  const PLACE_WORDS = { left: "왼쪽", right: "오른쪽", "left-top": "왼쪽 위", "left-bottom": "왼쪽 아래", "right-top": "오른쪽 위", "right-bottom": "오른쪽 아래" };
+  /** 「왼쪽으로」, 「왼쪽 위로」: 받침이 있는 말(쪽) 뒤에는 「으로」. @param {string} place */
+  const toPlace = (place) => {
+    const word = PLACE_WORDS[/** @type {keyof typeof PLACE_WORDS} */ (place)] ?? "";
+    return `${word}${parsePlace(place).pos ? "로" : "으로"}`;
+  };
 
   /**
-   * The side menu's four rows for a registered panel or the docked player (ADR-106 §6): a row that would change nothing seen,
-   * or cannot be done now, is dimmed. A panel shown as the tablet's popover stands in no column: its rows move its side
-   * (and its button), the rows of the side it is on dimmed (ADR-104 §4).
+   * The side menu's rows for a registered panel or the docked player (ADR-107 §2, `dockMoveRows`): a side it would stand
+   * alone on is one row, a side it would share is that side's two cells. A row that would change nothing seen, or cannot be
+   * done now, is dimmed. A panel shown as the tablet's popover stands in no column: its rows move its side (and its
+   * button), the row of the side it is on dimmed (ADR-104 §4).
    * @param {string} id  `dock.id`, or "player" @param {string} name  for the announcement @param {() => void} [before]
    * @returns {import("../types.js").SideMenuRow[]}
    */
@@ -1014,24 +1117,265 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     const entry = id === "player" ? null : _overlayRegistry.find((e) => e.dock?.id === id && e.panel.isConnected && e.controller.isOpen);
     const key = id === "player" ? "player" : entry?.key ?? id;
     const inColumn = id === "player" ? _player.docked && !!_player.cell : !!entry?.cell();
-    const rows = inColumn ? dockMenuRows({ items: dockItems(), columns: columnsNow(), event: { type: "refit" } }, key)
-      : /** @type {const} */ (["left-top", "left-bottom", "right-top", "right-bottom"]).map((place) => {
-        const side = /** @type {DockSide} */ (parsePlace(place).side);
-        return { place, side, pos: /** @type {DockPos} */ (parsePlace(place).pos), disabled: side === sideOf(id) || !isTwoColumn() };
-      });
+    const rows = inColumn ? dockMoveRows({ items: dockItems(), columns: columnsNow(), event: { type: "refit" } }, key)
+      : /** @type {DockSide[]} */ (["left", "right"]).map((side) => ({ place: side, side, pos: null, disabled: side === sideOf(id) || !isTwoColumn() }));
     return rows.map((row) => ({
-      label: `${PLACE_WORDS[/** @type {keyof typeof PLACE_WORDS} */ (row.place)]}로 이동`,
+      label: `${toPlace(row.place)} 이동`,
       side: row.side, id: row.place, disabled: row.disabled,
       run: () => {
         before?.();
-        const r = setDockPlace(id, row.place);
-        const swapped = r ? Object.keys(r.places).find((k) => k !== key) : null;
-        const other = swapped ? (swapped === "player" ? "플레이어" : `${_overlayRegistry.find((e) => e.key === swapped)?.dock?.name ?? ""} 패널`) : null;
-        const me = id === "player" ? "플레이어" : `${name} 패널`;
-        window.announce?.(other ? `${me}${id === "player" ? "와" : "과"} ${other}의 자리를 바꿨습니다`
-          : `${me}${id === "player" ? "를" : "을"} ${PLACE_WORDS[/** @type {keyof typeof PLACE_WORDS} */ (row.place)]}로 옮겼습니다`);
+        moveAndAnnounce(id, name, key, row.place);
       },
     }));
+  }
+
+  /**
+   * A drop in a cell (ADR-107 §2): as the menu's row for that cell. @param {string} id  `dock.id`, or "player"
+   * @param {string} name @param {string} place
+   */
+  function moveToPlace(id, name, place) {
+    const key = id === "player" ? "player" : _overlayRegistry.find((e) => e.dock?.id === id && e.panel.isConnected && e.controller.isOpen)?.key ?? id;
+    moveAndAnnounce(id, name, key, place);
+  }
+
+  /**
+   * Put a panel or the docked player in a cell and say so once (the menu's row, a drop, ADR-106 §6, ADR-107 §2): 「북마크
+   * 패널을 왼쪽 위로 옮겼습니다」, or the two that swapped places.
+   * @param {string} id  `dock.id`, or "player" @param {string} name @param {string} key  its key in `arrangeDock` @param {string} place
+   */
+  function moveAndAnnounce(id, name, key, place) {
+    const r = setDockPlace(id, /** @type {import("../types.js").PanelPlace} */ (place));
+    const swapped = r ? Object.keys(r.places).find((k) => k !== key) : null;
+    const other = swapped ? (swapped === "player" ? "플레이어" : `${_overlayRegistry.find((e) => e.key === swapped)?.dock?.name ?? ""} 패널`) : null;
+    const me = id === "player" ? "플레이어" : `${name} 패널`;
+    window.announce?.(other ? `${me}${id === "player" ? "와" : "과"} ${other}의 자리를 바꿨습니다`
+      : `${me}${id === "player" ? "를" : "을"} ${toPlace(place)} 옮겼습니다`);
+  }
+
+  // ── Dragging a handle to a cell (ADR-107) ──
+  // A press of the handle that moves past 8px is a drag: the panel stays where it stands, dimmed, a small label with its
+  // name follows the pointer, and each cell it can be let go in shows a box (the one under the pointer filled). Let go in
+  // a cell, it moves there as the menu's row would; anywhere else, or on Escape, nothing changes.
+
+  /** The pointer moves this far (squared, px) before a press is a drag: as the large player's handle (audio-sheet.js). */
+  const DRAG_START_SQ = 64;
+  /** The drag going on now, if any. @type {{ element: HTMLElement, cancel: () => void } | null} */
+  let _drag = null;
+  /** @type {HTMLElement | null} */
+  let _zoneLayer = null;
+
+  /** Stop the drag going on (the window or the font changed, its panel closed): nothing moves. */
+  function cancelDockDrag() {
+    _drag?.cancel();
+  }
+
+  /**
+   * A drag given up before its release (Escape, the window changed): the pointer is still down and captured, and its
+   * release, however late, then fires a click on the handle. That click is not a press either (`guard`).
+   * @param {number} pointerId @param {{ dragged: () => void }} guard
+   */
+  function guardLateRelease(pointerId, guard) {
+    /** @param {PointerEvent} ev */
+    const late = (ev) => {
+      if (ev.pointerId !== pointerId) return;
+      guard.dragged();
+      window.removeEventListener("pointerup", late, true);
+      window.removeEventListener("pointercancel", late, true);
+    };
+    window.addEventListener("pointerup", late, true);
+    window.addEventListener("pointercancel", late, true);
+  }
+
+  /**
+   * A drag run by another module (the floating player bar, audio-sheet.js) that the window's changes give up as this
+   * module's own drags: `cancel` is called on them. Returns what ends the hold.
+   * @param {HTMLElement} element @param {() => void} cancel @returns {() => void}
+   */
+  function holdDrag(element, cancel) {
+    _drag?.cancel();
+    const api = { element, cancel };
+    _drag = api;
+    return () => { if (_drag === api) _drag = null; };
+  }
+
+  /**
+   * The cells a handle can be let go in now (ADR-107 §2), or null where it cannot be dragged: under two columns, a panel
+   * that stands in no column (the bookmark popover), or a dialog over the panels. The floating player bar's cells are the
+   * cells of the sides it may dock on (`playerCanLeft`), top and bottom.
+   * @param {string} id  `dock.id`, or "player" @param {{ band?: number }} [opts]  band: the player's edge band (`dockDropZones`)
+   * @returns {DropZone[] | null}
+   */
+  function dropZonesFor(id, { band } = {}) {
+    const columns = columnsNow();
+    if (!columns || dialogOpen()) return null;
+    const metrics = dropMetrics();
+    if (!metrics) return null;
+    /** @type {{ place: string, side: DockSide, pos: DockPos | null, disabled: boolean }[]} */
+    let rows;
+    if (id === "player" && !_player.docked) {
+      // Docking is opening (ADR-106 §4): on a side with nothing it takes the whole column, else a cell of it.
+      const items = dockItems();
+      const sidesNow = /** @type {DockSide[]} */ (playerCanLeft() ? ["left", "right"] : ["right"]);
+      rows = [];
+      for (const side of sidesNow) {
+        if (!items.some((it) => columns === 1 || it.side === side)) rows.push({ place: side, side, pos: null, disabled: false });
+        else for (const pos of /** @type {DockPos[]} */ (["top", "bottom"])) rows.push({ place: `${side}-${pos}`, side, pos, disabled: false });
+      }
+    } else {
+      const entry = id === "player" ? null : _overlayRegistry.find((e) => e.dock?.id === id && e.panel.isConnected && e.controller.isOpen);
+      const standing = id === "player" ? !!_player.cell : !!entry?.cell();
+      if (!standing) return null;
+      rows = dockMoveRows({ items: dockItems(), columns, event: { type: "refit" } }, id === "player" ? "player" : /** @type {NonNullable<typeof entry>} */ (entry).key);
+    }
+    return dockDropZones({ rows, columns, metrics, band });
+  }
+
+  /** The window's measures `dockDropZones` reads, from the same values the columns are placed from. */
+  function dropMetrics() {
+    const m = columnMetrics();
+    if (!m) return null;
+    const root = document.documentElement;
+    const topBar = parseFloat(getComputedStyle(root).getPropertyValue("--top-bar-h")) || 0;
+    return { ...m, gap: TWO_COLUMN_GAP, topBar, vh: root.clientHeight || window.innerHeight };
+  }
+
+  /**
+   * Draw the cells' boxes over the page while a handle is dragged (hidden from screen readers; the drop is announced).
+   * @param {DropZone[]} zones
+   */
+  function showDropZones(zones) {
+    hideDropZones();
+    const layer = document.createElement("div");
+    layer.className = "dock-drop-zones";
+    layer.setAttribute("aria-hidden", "true");
+    for (const z of zones) {
+      const box = document.createElement("div");
+      box.className = "dock-drop-zone";
+      box.dataset.place = z.place;
+      box.style.left = `${z.box.left}px`;
+      box.style.top = `${z.box.top}px`;
+      box.style.width = `${z.box.right - z.box.left}px`;
+      box.style.height = `${z.box.bottom - z.box.top}px`;
+      layer.appendChild(box);
+    }
+    document.body.appendChild(layer);
+    _zoneLayer = layer;
+  }
+  /** Fill the box of the cell under the pointer (`data-over`), or none. @param {DropZone | null} zone */
+  function markDropZone(zone) {
+    if (!_zoneLayer) return;
+    for (const box of /** @type {HTMLElement[]} */ ([..._zoneLayer.children])) {
+      if (zone && box.dataset.place === zone.place) box.dataset.over = "";
+      else delete box.dataset.over;
+    }
+  }
+  function hideDropZones() {
+    _zoneLayer?.remove();
+    _zoneLayer = null;
+  }
+
+  /** The label that follows the pointer: the handle's six dots and the panel's name (hidden from screen readers). @param {string} name */
+  function dragGhost(name) {
+    const ghost = document.createElement("div");
+    ghost.className = "dock-drag-ghost";
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.appendChild(dotsIcon());
+    const label = document.createElement("span");
+    label.textContent = name;
+    ghost.appendChild(label);
+    document.body.appendChild(ghost);
+    return ghost;
+  }
+
+  /**
+   * Follow one press of a handle (its `pointerdown`) and make it a drag once it moves past 8px (ADR-107 §1, design §16.3).
+   * Nothing is drawn before then: a press let go sooner is the handle's click (its menu). After a drag the click that
+   * follows is not a press (`guard`).
+   * @param {HTMLElement} handle @param {PointerEvent} e
+   * @param {{ name: string, element: HTMLElement, zones: () => DropZone[] | null,
+   *   drop: (zone: DropZone | null, ev: PointerEvent) => void,
+   *   guard: { down: () => void, dragged: () => void } }} o  zones: null where it cannot be dragged now (the drag does
+   *   nothing); drop: the cell let go in, or null outside them all
+   */
+  function dockDrag(handle, e, { name, element, zones, drop, guard }) {
+    if (e.button !== 0 || e.isPrimary === false) return;
+    guard.down();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const root = document.documentElement;
+    /** @type {DropZone[] | null} */
+    let list = null;
+    /** @type {DropZone | null} */
+    let over = null;
+    /** @type {HTMLElement | null} */
+    let ghost = null;
+    let started = false;
+    let dead = false;
+    handle.setPointerCapture?.(e.pointerId);
+    const api = { element, cancel: () => finish(null, false, true) };
+    /** @param {number} x @param {number} y */
+    const follow = (x, y) => {
+      // The six dots under the pointer, where the handle was held (44px label, its dots 22px in).
+      if (ghost) ghost.style.transform = `translate(${Math.round(x - 22)}px, ${Math.round(y - 22)}px)`;
+      const z = list ? dockDropAt(list, x, y) : null;
+      if (z !== over) { over = z; markDropZone(z); }
+    };
+    /** @param {PointerEvent} ev */
+    const onMove = (ev) => {
+      if (ev.pointerId !== e.pointerId || dead) return;
+      if (!started) {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        if (dx * dx + dy * dy < DRAG_START_SQ) return;
+        list = zones();
+        // It cannot be dragged now: the drag does nothing, and its click does not open the menu either.
+        if (!list) { dead = true; return; }
+        started = true;
+        _drag?.cancel();
+        _drag = api;
+        closeDockMenu();
+        showDropZones(list);
+        element.dataset.dockDragging = "";
+        root.classList.add("dock-dragging");
+        ghost = dragGhost(name);
+        window.addEventListener("keydown", onKey, true);
+      }
+      follow(ev.clientX, ev.clientY);
+    };
+    /** @param {KeyboardEvent} ev  Escape gives the drag up; the panels' own Escape does not close one (window capture). */
+    const onKey = (ev) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      finish(null, false, true);
+    };
+    /** @param {PointerEvent | null} ev @param {boolean} commit @param {boolean} [early]  given up with the pointer still down */
+    function finish(ev, commit, early = false) {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", onUp);
+      handle.removeEventListener("pointercancel", onCancel);
+      handle.removeEventListener("lostpointercapture", onCancel);
+      window.removeEventListener("keydown", onKey, true);
+      if (_drag === api) _drag = null;
+      if (dead || started) guard.dragged();
+      if (!started) return;
+      started = false;
+      if (early) guardLateRelease(e.pointerId, guard);
+      hideDropZones();
+      ghost?.remove();
+      ghost = null;
+      delete element.dataset.dockDragging;
+      root.classList.remove("dock-dragging");
+      if (commit && ev && list) drop(dockDropAt(list, ev.clientX, ev.clientY), ev);
+    }
+    /** @param {PointerEvent} ev */
+    function onUp(ev) { if (ev.pointerId === e.pointerId) finish(ev, true); }
+    /** @param {PointerEvent} ev */
+    function onCancel(ev) { if (ev.pointerId === e.pointerId) finish(null, false); }
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onUp);
+    handle.addEventListener("pointercancel", onCancel);
+    handle.addEventListener("lostpointercapture", onCancel);
   }
 
   /** @param {HTMLButtonElement} handle @param {HTMLElement} panel @param {import("../types.js").SidePanelDock} d */
@@ -1263,6 +1607,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       }
       const can = _open && (_sideMode === "dock" || _sideMode === "popover") && isTwoColumn();
       _handle.hidden = !can;
+      if (!can && _drag?.element === panel) cancelDockDrag();
       if (!can && _menuFor?.handle === _handle) {
         // Focus in the menu would fall to the page as the handle goes: it goes into the panel instead.
         const hadFocus = !!_menu && _menu.contains(document.activeElement);
@@ -1578,6 +1923,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     function close({ fromOutside = false, keepFocus = false } = {}) {
       if (!_open) return;
       _open = false;
+      if (_drag?.element === panel) cancelDockDrag();
       const mySeq = ++_seq;
       // The large layout's right panel slides out (ADR-097 §11): it takes no press or focus while it does.
       const leavingSide = !!sidePanel && !!_sideMode;
@@ -2003,6 +2349,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     /** The columns shown at the last change, read at the first (a page's helpers may come after this module). @type {number | null} */
     let _columnsSeen = null;
     const replace = () => {
+      // The cells a drag shows were measured for the old window, font or screen (ADR-107 §4).
+      cancelDockDrag();
       const classes = document.documentElement.classList;
       const columns = columnsNow();
       if (_columnsSeen === null) _columnsSeen = columns;
@@ -2232,6 +2580,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     createOverlay, closeAllOverlays, whenNoOverlayOpen, anyOverlayOpen, anyOverlayShown, attachSheetDrag, attachSheetResize, setPlayerDocked,
     playerSide, playerCell, playerCanLeft, setPlayerSide, toggleSideMenu, closeSideMenu, placeMenuRows,
     dockSide: sideOf, setDockPlace, dockButtons, escClaims, twoColumnPlaces, arrangeDock, dockMenuRows,
+    dockMoveRows, dockDropZones, dockDropAt, dropZonesFor, holdDrag, guardLateRelease, dockDialogOpen: dialogOpen, dockDrag, moveToPlace, showDropZones, markDropZone, hideDropZones, cancelDockDrag,
   };
 })();
 

@@ -2002,6 +2002,51 @@ export interface AppOverlay {
   // 칸을 정하는 순수 함수와 메뉴의 줄(ADR-106 §12, 설계 §15.7). 유닛 시험이 읽는다.
   arrangeDock: (state: DockState) => DockResult;
   dockMenuRows: (state: DockState, id: string) => { place: string; side: "left" | "right"; pos: "top" | "bottom"; disabled: boolean }[];
+  // 쪽 단위의 메뉴 줄(ADR-107 §2): 혼자 설 쪽은 한 줄(쪽), 함께 설 쪽은 그 쪽의 두 칸. 유닛 시험이 읽는다.
+  dockMoveRows: (state: DockState, id: string) => { place: string; side: "left" | "right"; pos: "top" | "bottom" | null; disabled: boolean }[];
+  // 끌어서 놓을 칸(ADR-107 §2, 설계 §16.4): 메뉴의 누를 수 있는 줄마다 하나. 유닛 시험이 읽는다.
+  dockDropZones: (o: {
+    rows: { place: string; side: "left" | "right"; pos: "top" | "bottom" | null; disabled: boolean }[];
+    columns: number;
+    metrics: { vw: number; vh: number; width: number; panelW: number; edge: number; gap: number; topBar: number };
+    band?: number;
+  }) => DropZone[];
+  // 포인터가 든 칸, 없으면 null.
+  dockDropAt: (zones: DropZone[], x: number, y: number) => DropZone | null;
+  // 지금 그 패널(`dock.id`)이나 플레이어("player")를 놓을 수 있는 칸. 끌 수 없으면 null이다.
+  // band: 플레이어의 칸은 창의 좌우 끝 그 폭(px)에서만 고른다(ADR-107 §5).
+  dropZonesFor: (id: string, opts?: { band?: number }) => DropZone[] | null;
+  // 손잡이의 누름 하나를 따라가 8px을 넘으면 끌기로 바꾼다(ADR-107 §1). zones가 null이면 끌기는 아무것도 하지 않는다.
+  dockDrag: (handle: HTMLElement, e: PointerEvent, o: {
+    name: string;
+    element: HTMLElement;
+    zones: () => DropZone[] | null;
+    drop: (zone: DropZone | null, ev: PointerEvent) => void;
+    guard: { down: () => void; dragged: () => void };
+  }) => void;
+  // 칸에 놓은 것을 메뉴의 줄처럼 옮기고 알린다.
+  moveToPlace: (id: string, name: string, place: string) => void;
+  // 끄는 동안의 칸 상자(떠 있는 플레이어 바가 쓴다).
+  showDropZones: (zones: DropZone[]) => void;
+  markDropZone: (zone: DropZone | null) => void;
+  hideDropZones: () => void;
+  // 하던 끌기를 그만둔다(아무것도 옮기지 않는다).
+  cancelDockDrag: () => void;
+  // 다른 모듈의 끌기(떠 있는 플레이어 바)를 창의 변화가 그만두게 맡긴다. 돌려주는 함수가 맡긴 것을 거둔다.
+  holdDrag: (element: HTMLElement, cancel: () => void) => () => void;
+  // 놓기 전에 그만둔 끌기의 늦은 놓기가 보내는 click을 누름으로 세지 않는다.
+  guardLateRelease: (pointerId: number, guard: { dragged: () => void }) => void;
+  // 패널 위에 막는 대화상자가 열려 있는가(그동안 끌기는 아무것도 하지 않는다).
+  dockDialogOpen: () => boolean;
+}
+
+// 끌어서 놓을 칸 하나(ADR-107 §2). hit은 포인터가 그 칸을 고르는 범위, box는 그리는 상자다(창의 px).
+export interface DropZone {
+  place: string;
+  side: "left" | "right";
+  pos: "top" | "bottom" | null;
+  hit: { left: number; top: number; right: number; bottom: number };
+  box: { left: number; top: number; right: number; bottom: number };
 }
 
 // 칸에 선 것 하나(ADR-106, overlay.js `arrangeDock`).

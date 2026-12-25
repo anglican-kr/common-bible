@@ -209,6 +209,9 @@ function makeEnv() {
     escClaims: ctx.appOverlay.escClaims,
     arrangeDock: ctx.appOverlay.arrangeDock,
     dockMenuRows: ctx.appOverlay.dockMenuRows,
+    dockMoveRows: ctx.appOverlay.dockMoveRows,
+    dockDropZones: ctx.appOverlay.dockDropZones,
+    dockDropAt: ctx.appOverlay.dockDropAt,
     document,
     StubEl,
     setActive: (el) => { activeElement = el; },
@@ -1769,4 +1772,118 @@ test("dockMenuRows: which of the four rows can be pressed (design §15.5)", () =
   assert.equal(rows(1, [D("플", "right", 1, "right", "top", PLAYER), D("북", "left", 2, "right", "bottom")], "플"), "++-+", "the player's own menu moves the column, or swaps within it");
   assert.equal(rows(2, [D("북", "left", 1, "left", "full"), D("플", "right", 2, "right", "top", PLAYER), D("책", "right", 3, "right", "bottom", BOOK)], "북"), "--+-",
     "32: the book choice's cell cannot be swapped to the left");
+});
+
+// ── Dragging a handle to a cell (ADR-107, design §16.4) ──
+/** The window's measures at the default font size (18px), the chapter screen's top bar 113px. */
+const DROP_METRICS = (vw, vh) => ({ vw, vh, width: 792, panelW: 400.5, edge: 12, gap: 16, topBar: 113 });
+/** The cells a drag shows for one item, by side (`dockMoveRows`). */
+function dropZones(env, columns, items, id, vw, vh) {
+  const rows = env.dockMoveRows({ items, columns, event: { type: "refit" } }, id);
+  return env.dockDropZones({ rows, columns, metrics: DROP_METRICS(vw, vh) });
+}
+const across = (zones) => zones.map((z) => `${z.place} ${z.hit.left}-${z.hit.right}`).join(", ");
+
+test("dockMoveRows: a side it would stand alone on is one row, a side it would share is its two cells (ADR-107 §2)", () => {
+  const env = makeEnv();
+  const rows = (columns, items, id) => env.dockMoveRows({ items, columns, event: { type: "refit" } }, id)
+    .map((r) => `${r.place}${r.disabled ? "-" : "+"}`).join(" ");
+  assert.equal(rows(2, [D("북", "right", 1, "right", "full")], "북"), "left+ right-", "alone on the right: 「왼쪽으로 이동」, 「오른쪽으로 이동」 dimmed");
+  assert.equal(rows(2, [D("북", "right", 1, "right", "top"), D("인", "right", 2, "right", "bottom")], "북"), "left+ right-top- right-bottom+", "sharing the right");
+  assert.equal(rows(2, [D("북", "left", 1, "left", "full"), D("인", "right", 2, "right", "full")], "북"), "left- right-top+ right-bottom+", "another alone on the right");
+  assert.equal(rows(2, [D("북", "left", 1, "left", "full"), D("플", "right", 2, "right", "top", PLAYER), D("인", "right", 3, "right", "bottom")], "북"),
+    "left- right-top+ right-bottom+", "a full right column: the cells swap");
+  assert.equal(rows(1, [D("북", "left", 1, "left", "full")], "북"), "left- right+", "one column, alone");
+  assert.equal(rows(1, [D("북", "left", 1, "left", "top"), D("인", "right", 2, "left", "bottom")], "인"), "left-top+ left-bottom- right-top+ right-bottom+",
+    "one column of two: the column goes with it, so the other side has two cells too");
+  assert.equal(rows(1, [D("플", "right", 1, "right", "top", PLAYER), D("북", "left", 2, "right", "bottom")], "북"), "left-top- left-bottom- right-top+ right-bottom-", "under the player");
+});
+
+test("dockDropZones: the cells of design §16.4's table, one for each row that can be pressed", () => {
+  const env = makeEnv();
+  // 1920 × 1080, both sides: the still columns 147.5-548 and 1372-1772.5, picked out to the window's edge.
+  let z = dropZones(env, 2, [D("북", "right", 1, "right", "full")], "북", 1920, 1080);
+  assert.equal(across(z), "left 0-548", "alone on the right: the empty left column is one cell");
+  assert.deepEqual([z[0].hit.top, z[0].hit.bottom], [113, 1080], "the whole column, from under the top bar");
+  assert.deepEqual({ ...z[0].box }, { left: 147.5, right: 548, top: 125, bottom: 1068 }, "the box: the whole column");
+  z = dropZones(env, 2, [D("북", "right", 1, "right", "top"), D("인", "right", 2, "right", "bottom")], "북", 1920, 1080);
+  assert.equal(across(z), "left 0-548, right-bottom 1372-1920", "right top, another below");
+  assert.deepEqual([z[1].hit.top, z[1].hit.bottom], [596.5, 1080], "split at the column's middle height");
+  assert.deepEqual({ ...z[1].box }, { left: 1372, right: 1772.5, top: 602.5, bottom: 1068 }, "the bottom box: 6px under the middle to the column's bottom");
+  z = dropZones(env, 2, [D("북", "left", 1, "left", "full"), D("플", "right", 2, "right", "top", PLAYER), D("인", "right", 3, "right", "bottom")], "북", 1920, 1080);
+  assert.equal(across(z), "right-top 1372-1920, right-bottom 1372-1920", "alone on the left beside a full right column");
+  assert.deepEqual({ ...z[0].box }, { left: 1372, right: 1772.5, top: 125, bottom: 590.5 }, "the top box: the column's top to 6px over the middle");
+  z = dropZones(env, 2, [D("북", "left", 1, "left", "full"), D("인", "right", 2, "right", "full")], "북", 1920, 1080);
+  assert.equal(across(z), "right-top 1372-1920, right-bottom 1372-1920", "another alone on the right: its top half or bottom half");
+  // 1440 × 900, one column: the other side's cells stand where the column would go (115.75-516.25), over the reading column.
+  z = dropZones(env, 1, [D("북", "right", 1, "right", "full")], "북", 1440, 900);
+  assert.equal(across(z), "left 0-516.25", "one column, alone on the right");
+  z = dropZones(env, 1, [D("북", "right", 1, "right", "top"), D("인", "right", 2, "right", "bottom")], "북", 1440, 900);
+  assert.equal(across(z), "left-top 0-516.25, left-bottom 0-516.25, right-bottom 923.75-1440", "one column of two");
+  assert.deepEqual([z[0].hit.bottom, z[1].hit.top], [506.5, 506.5]);
+  z = dropZones(env, 1, [D("플", "right", 1, "right", "top", PLAYER), D("북", "left", 2, "right", "bottom")], "북", 1440, 900);
+  assert.equal(across(z), "right-top 923.75-1440", "under the player: the left rows are dimmed, no cell there");
+  // 1180 × 820, the iPad held sideways: the panel 12px from the window's edge.
+  z = dropZones(env, 1, [D("인", "right", 1, "right", "full")], "인", 1180, 820);
+  assert.equal(across(z), "left 0-412.5");
+});
+
+test("dockDropAt: the cell the pointer is in, none between the columns or over the top bar", () => {
+  const env = makeEnv();
+  const zones = dropZones(env, 2, [D("북", "right", 1, "right", "top"), D("인", "right", 2, "right", "bottom")], "북", 1920, 1080);
+  const at = (x, y) => env.dockDropAt(zones, x, y)?.place ?? null;
+  assert.equal(at(0, 113), "left", "the window's left edge, just under the top bar");
+  assert.equal(at(547.9, 1079), "left");
+  assert.equal(at(548, 300), null, "the column's inner edge is outside");
+  assert.equal(at(1919, 1079), "right-bottom", "out to the window's corner");
+  assert.equal(at(1600, 596.4), null, "the dragged panel's own cell (its row dimmed)");
+  assert.equal(at(1600, 596.5), "right-bottom", "the middle height is the bottom cell's");
+  assert.equal(at(960, 500), null, "over the reading column");
+  assert.equal(at(300, 112), null, "over the top bar");
+});
+
+test("dockDropZones: a drop in a cell gives what that menu row gives (ADR-107 §2, design §15.4 rows 25-38)", () => {
+  const env = makeEnv();
+  const cases = [
+    [2, [D("북", "right", 1, "right", "full")], "북"],
+    [2, [D("북", "right", 1, "right", "top"), D("인", "right", 2, "right", "bottom")], "북"],
+    [2, [D("북", "right", 1, "right", "top"), D("인", "right", 2, "right", "bottom")], "인"],
+    [2, [D("북", "left", 1, "left", "full"), D("인", "right", 2, "right", "full")], "인"],
+    [2, [D("북", "left", 1, "left", "full"), D("플", "right", 2, "right", "top", PLAYER), D("인", "right", 3, "right", "bottom")], "북"],
+    [2, [D("북", "left", 1, "left", "full"), D("플", "right", 2, "right", "top", PLAYER), D("책", "right", 3, "right", "bottom", BOOK)], "북"],
+    [1, [D("북", "left", 1, "left", "full")], "북"],
+    [1, [D("북", "left", 1, "left", "top"), D("인", "right", 2, "left", "bottom")], "인"],
+    [1, [D("플", "right", 1, "right", "top", PLAYER), D("북", "left", 2, "right", "bottom")], "북"],
+    [1, [D("플", "right", 1, "right", "top", PLAYER), D("북", "left", 2, "right", "bottom")], "플"],
+  ];
+  for (const [columns, items, id] of cases) {
+    const rows = env.dockMoveRows({ items, columns, event: { type: "refit" } }, id);
+    const zones = dropZones(env, columns, items, id, columns === 2 ? 1920 : 1440, 900);
+    assert.deepEqual(zones.map((z) => z.place), rows.filter((r) => !r.disabled).map((r) => r.place), `${id}: the cells are the rows that can be pressed`);
+    for (const zone of zones) {
+      // Let go in the middle of the cell's box: the same arrangement as the menu's row for it.
+      const hit = env.dockDropAt(zones, (zone.box.left + zone.box.right) / 2, (zone.box.top + zone.box.bottom) / 2);
+      assert.equal(hit?.place, zone.place);
+      const byDrop = env.arrangeDock({ items, columns, event: { type: "move", id, to: hit.place } });
+      const byMenu = env.arrangeDock({ items, columns, event: { type: "move", id, to: zone.place } });
+      assert.equal(`${layout(byDrop)} ${JSON.stringify(byDrop.places)}`, `${layout(byMenu)} ${JSON.stringify(byMenu.places)}`);
+      if (!zone.pos) {
+        // A side alone stands as the four-row menu's 「~ 위로 이동」 did (the whole column), remembering the side only.
+        const top = env.arrangeDock({ items, columns, event: { type: "move", id, to: `${zone.side}-top` } });
+        assert.equal(layout(byDrop), layout(top));
+        assert.equal(byDrop.places[id], zone.side);
+      }
+    }
+  }
+});
+
+test("dockDropZones: the player picks a cell only in the window's edge band, from the window's top (ADR-107 §5)", () => {
+  const env = makeEnv();
+  const rows = env.dockMoveRows({ items: [D("플", "right", 1, "right", "top", PLAYER), D("북", "right", 2, "right", "bottom")], columns: 2, event: { type: "refit" } }, "플");
+  const zones = env.dockDropZones({ rows, columns: 2, metrics: DROP_METRICS(1920, 1080), band: 64 });
+  assert.equal(zones.map((z) => `${z.place} ${z.hit.left}-${z.hit.right} ${z.hit.top}-${z.hit.bottom}`).join(", "),
+    "left 0-64 0-1080, right-bottom 1856-1920 596.5-1080");
+  assert.deepEqual({ ...zones[1].box }, { left: 1372, right: 1772.5, top: 602.5, bottom: 1068 }, "the box still stands where the column is");
+  assert.equal(env.dockDropAt(zones, 300, 300), null, "over the left margin it floats");
+  assert.equal(env.dockDropAt(zones, 10, 5)?.place, "left", "the edge over the top bar docks, as the edge did before");
 });
