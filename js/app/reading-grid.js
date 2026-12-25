@@ -345,7 +345,7 @@ function entryUnits(e, n) {
 
 /**
  * 칸마다 주어진 건 가운데 그 칸을 읽은 가장 이른 시각과 그 칸을 읽은 건의 수(설계 §13 「누른 칸의 읽은 날」). `entries`는
- * reading-rounds.js `roundLogEntries`가 가른 한 회차의 건(같은 건은 이미 하나)이다. 지금 데이터에 없는 책과 장의 건은 버린다.
+ * reading-rounds.js `roundLogEntries`가 정한 한 회차의 건(같은 건은 이미 하나)이다. 지금 데이터에 없는 책과 장의 건은 버린다.
  * 통계 화면을 열 때와 기록이 바뀔 때 한 번 계산하고, 칸을 누를 때는 이 배열을 읽기만 한다.
  * @param {GridLayout} layout @param {Iterable<ReadonlyArray<unknown>>} entries 앞의 넷이 형식에 맞는 건(시각, 책, 장, 걸린 시간)
  * @returns {{ first: Uint32Array, count: Uint16Array }} `first`는 UTC 초(0은 건이 없다), `count`는 65,535에서 멈춘다
@@ -386,7 +386,7 @@ function cellReadTimes(layout, entries) {
  * - `entries`는 그 회차의 건(reading-rounds.js `roundLogEntries`)이다. 칸을 읽은 가장 이른 건의 시각이다(`cellReadTimes`).
  * - 1회차에는 읽은 때의 기록이 생기기 전(2026-12-05 무렵)에 센 읽기가 들어 있을 수 있다. 그런 읽기는 건이 없고 모든 건보다 이르다.
  *   그래서 1회차에서는 칸의 읽은 횟수(`countsOf`, reading-progress.js `unitReadCounts`)가 모든 건(`allEntries`, 회차를 가리지 않은
- *   건) 가운데 그 칸을 읽은 건의 수보다 크면 처음 읽은 때를 모른다고 본다. 2회차부터는 앞 회차를 마친 시각이 있어야 건을 가르고, 그 시각은
+ *   건) 가운데 그 칸을 읽은 건의 수보다 크면 처음 읽은 때를 모른다고 본다. 2회차부터는 앞 회차를 마친 시각이 있어야 건을 정하고, 그 시각은
  *   기록이 생긴 뒤의 것이라 건이 없는 읽기는 앞 회차에 든다.
  * @param {{ layout: GridLayout, round: number, entries: Iterable<ReadonlyArray<unknown>>, allEntries?: Iterable<ReadonlyArray<unknown>>,
  *   countsOf?: (bookId: string, chapter: number, n: number) => ReadonlyArray<number> }} a `allEntries`와 `countsOf`는 1회차에만 쓴다.

@@ -468,7 +468,7 @@ test("roundLogEntries: 앞 회차를 마친 시각보다 늦고 이 회차를 �
   assert.deepEqual(keys(fns.roundLogEntries({ round: 2, done: null, prevDone: 100, logs })), [200, 300, 400], "아직 마치지 않은 회차는 끝이 없다");
   assert.deepEqual(keys(fns.roundLogEntries({ round: 1, done: 200, prevDone: null, logs })), [100, 200], "1회차는 시작이 없다");
   assert.deepEqual(keys(fns.roundLogEntries({ round: 1, done: null, prevDone: null, logs })), [100, 200, 300, 400]);
-  assert.equal(fns.roundLogEntries({ round: 2, done: null, prevDone: null, logs }), null, "앞 회차를 마친 시각이 없으면 가를 수 없다");
+  assert.equal(fns.roundLogEntries({ round: 2, done: null, prevDone: null, logs }), null, "앞 회차를 마친 시각이 없으면 정할 수 없다");
   assert.equal(fns.roundLogEntries({ round: 0, done: null, prevDone: null, logs }), null);
   assert.equal(fns.roundLogEntries({ round: 1, done: -5, prevDone: null, logs }), null);
 });
