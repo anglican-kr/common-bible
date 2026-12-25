@@ -276,7 +276,7 @@ def test_the_epigraph_sits_between_the_heading_and_the_picture_and_fits_320px(br
                      wrap: getComputedStyle(p).textWrapStyle,
                      overflow: p.scrollWidth > p.clientWidth,
                      pageOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth }; }""")
-        assert got["tag"] == "P" and got["text"] == "성서 읽기는 하느님 앞에 선 우리를 드러내는 여정입니다.", got
+        assert got["tag"] == "P" and got["text"] == "성서 읽기는 하느님 앞에 우리를 드러내는 여정입니다.", got
         assert got["prev"] == "stats-heading" and "stats-grid-card" in got["next"], got
         assert got["lines"] >= 2, got   # 가장 큰 글자의 320px에서는 접힌다: 접힌 채 넘치지 않음을 본다
         assert got["wrap"] == "pretty", got   # 끝 낱말 하나만 다음 줄에 남지 않게 나눈다
