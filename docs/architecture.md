@@ -440,6 +440,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `localStorage` | `bible-drive-sync` | 켬 표지("0", "1"). 다른 탭은 이 키의 `storage` 이벤트로 로그아웃을 안다 | (메타) |
 | `localStorage` | `bible-drive-sync-email` | 마지막 인증 이메일 (OAuth `login_hint`) | (메타) |
 | `localStorage` | `bible-drive-redirect-attempts` | 끝없는 리디렉션을 막는 카운터(상한 3) | (메타) |
+| `localStorage` | `bible-round-pick-pending` | 올리지 않은 고르기 `{R, p, t, at}`. 연결한 기기가 독서 통계의 그림을 정해 저장하기 전에 남기고, 동기화로 올린 것을 확인하면 지운다. 확인하지 못하거나 30초가 지난 채 남아 있으면 그 기록을 거둔다([ADR-102](decisions/102-reading-grid-picture.md) §4, 설계 `docs/design/reading-grid.md` §6) | 로컬 전용 |
 | `localStorage` | `bible-drive-delete-pending` | 끝나지 않은 「파일도 삭제」. 설정에 남는 안내이며 다시 연결하면 지운다 | 로컬 전용 |
 | `localStorage` | `bible-drive-token-generation` | 지움 표시. 연결을 해제할 때마다 새 임의 값(16자리 16진수)을 쓴다(구글이 거절한 토큰을 지울 때는 쓰지 않는다). IndexedDB의 갱신 토큰은 저장할 때 본 값과 함께 두고, 지금 값과 같을 때만 쓴다. 지우지 않는다 | 로컬 전용 |
 | `localStorage` | `bible-audio-pos` | 오디오 재생 위치 | 로컬 전용 |
@@ -467,7 +468,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `IndexedDB` | `bible-drive-sync` (`keys`, `tokens`) | AES-GCM으로 암호화한 갱신 토큰(암호화 키는 꺼낼 수 없는 상태로 저장한다. `extractable: false`) | 로컬 전용 |
 | `IndexedDB` | `bible-audio-cache` / `entries` | 오디오 LRU 기록([ADR-016](decisions/016-audio-cache-lru.md)) | 로컬 전용 |
 | `IndexedDB` | `bible-manifest-sync` / `snapshots` | 직전 매니페스트 스냅샷(비교 기준) | 로컬 전용 |
-| `IndexedDB` | `bible-user-data` / `reading-log`, `meta`, `uploaded` | 사용자 자료 DB. `reading-log`는 읽은 때의 기록(한 건이 레코드 하나, 키는 건의 JSON 문자열), `meta`는 키 `"db"`에 이 DB의 식별자와 키 `"google-profile"`에 연결한 계정의 이름, 사진 주소, 받아 둔 사진(계정 해시와 함께. 로그아웃하면 지운다, [ADR-094](decisions/094-profile-name-photo-and-sync.md) §2), `uploaded`는 비어 있다(드라이브 동기화 재설계의 3단계가 쓴다). 읽은 때의 기록은 계정마다 나누지 않고 연결을 해제해도 지우지 않는다([ADR-078](decisions/078-verse-reading-progress.md) §4, [ADR-015](decisions/015-storage-strategy.md) D3, `js/sync/reading-log.js`) | ✅(`reading-log` 파일로) |
+| `IndexedDB` | `bible-user-data` / `reading-log`, `meta`, `uploaded` | 사용자 자료 DB. `reading-log`는 읽은 때의 기록(한 건이 레코드 하나, 키는 건의 JSON 문자열), `meta`는 키 `"db"`에 이 DB의 식별자와 키 `"google-profile"`에 연결한 계정의 이름, 사진 주소, 받아 둔 사진(계정 해시와 함께. 로그아웃하면 지운다, [ADR-094](decisions/094-profile-name-photo-and-sync.md) §2), 키 `"art:<식별자>"`에 독서 통계의 받은 그림(지금 회차와 바로 앞 회차의 것만 남긴다. 로그아웃해도 지우지 않는다, [ADR-102](decisions/102-reading-grid-picture.md) §6), `uploaded`는 비어 있다(드라이브 동기화 재설계의 3단계가 쓴다). 읽은 때의 기록은 계정마다 나누지 않고 연결을 해제해도 지우지 않는다([ADR-078](decisions/078-verse-reading-progress.md) §4, [ADR-015](decisions/015-storage-strategy.md) D3, `js/sync/reading-log.js`) | ✅(`reading-log` 파일로) |
 | Cache Storage | `shell-X.Y.Z` (SHELL_CACHE) | 앱 셸, `books.json`, `search-meta.json`. 항목마다 내용 해시 머리글 | (배포물) |
 | Cache Storage | `manifests` (MANIFEST_CACHE) | 매니페스트 2종의 오프라인 사본 | (마지막으로 받은 것) |
 | Cache Storage | `data` (DATA_CACHE) | 본문 장 JSON(전례시편과 송가 포함), 검색 청크 넷, 교회력 표와 전례독서 표, 크기 목록, 데이터 버전 | (누적. 오프라인 저장을 켜면 모두) |

@@ -111,6 +111,21 @@ function numberRows({ throughs, done, read, total }) {
 function bookLines(books, nameOf) {
   return books.map((b) => `${nameOf(b.id)} ${percentLabel(b.read, b.total)}`);
 }
+
+// 정하기가 끝난 결과 가운데 그대로 두는 것: 실패와 기다림 밖의 상태다. 「다시 시도」나 그 뒤의 기록 변경이 다시 정한다.
+const SETTLED_FAILURES = /** @type {const} */ (["sync-failed", "fetch-failed", "no-pictures", "offline", "stale"]);
+
+/**
+ * 정하는 동안 동기화가 기록을 합쳐 다시 그리기를 미뤘을 때(`needDecide`), 끝난 뒤 한 번 더 정할지. 그사이 열린 다른 화면은 늘 정한다.
+ * 같은 화면이면 결과가 실패가 아닐 때와, 실패여도 이번 회차에 그림 기록이 생겼을 때(합친 기록이 다른 기기의 그림을 남겼다, 설계 §7
+ * 경우 2, 4)만이다. 실패 뒤에 늘 다시 정하면, 다른 기기의 파일이 바뀌는 동안 올리기가 실패할 때 사이클마다 정하고 거두기를 되풀이한다.
+ * @param {{ sameScreen: boolean, kind: string | null, roundHasPicture: boolean }} s `kind`는 끝난 정하기의 결과(예외로 끝났으면 null)
+ * @returns {boolean}
+ */
+function decideAgain({ sameScreen, kind, roundHasPicture }) {
+  if (!sameScreen || roundHasPicture) return true;
+  return kind !== null && !(/** @type {readonly string[]} */ (SETTLED_FAILURES)).includes(kind);
+}
 // ── END STATS_MODEL ──
 
 const store = () => window.syncStoreV2;
@@ -253,15 +268,20 @@ async function decide(s) {
   if (!isLive(s) || !s.layout) return;
   if (_picking) { s.needDecide = true; return; }
   _picking = true;
+  /** @type {string | null} */
+  let kind = null;
   try {
     const outcome = await choosePicture(pickDeps(s), s.attempt);
+    kind = outcome.kind;
     if (isLive(s)) await applyOutcome(s, outcome);
   } finally {
     _picking = false;
     const next = _screen;
     if (next && next.needDecide && isLive(next)) {
       next.needDecide = false;
-      void decide(next);
+      const reading = store()?.loadReading() ?? {};
+      const roundHasPicture = !!roundPicture(reading, currentRound(readThroughs(reading, next.books)));
+      if (decideAgain({ sameScreen: next === s, kind, roundHasPicture })) void decide(next);
     }
   }
 }
@@ -448,7 +468,7 @@ function paint(s) {
 /**
  * The reading record changed while the screen is shown (a merge of another device's record, another tab's edit, 설계
  * §12): draw it again, and run the pick again (another device may have picked this round's picture). While a pick runs
- * the grid is only drawn again; that pick reads the record afresh before it writes.
+ * the grid is drawn now and the pick runs again once that one ends, unless it ended in a failure (`decideAgain`).
  * @param {boolean} [force] also when the record is the same (the pick marker changed)
  */
 function refresh(force = false) {
@@ -481,4 +501,4 @@ window.addEventListener("online", () => {
 
 window.readingStats = { refresh: () => refresh() };
 
-export { renderStats, STATUS_TEXT, percentLabel, doneDateLabel, finishedLine, canvasLabel, numberRows, bookLines, groupDigits };
+export { renderStats, decideAgain, STATUS_TEXT, percentLabel, doneDateLabel, finishedLine, canvasLabel, numberRows, bookLines, groupDigits };

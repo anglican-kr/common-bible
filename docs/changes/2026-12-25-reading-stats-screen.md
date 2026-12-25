@@ -41,7 +41,7 @@ title: "feat: 독서 통계 화면과 회차마다의 그림 (anglican-kr/common
 - `docs/topics/bookmark.md`: 「독서 통계 화면」, 격자의 그리기, 소유 코드에 `stats.js`.
 - `docs/topics/routing.md`: `/stats`와 ‹ 단추.
 - `docs/topics/cache-release.md`: 그림의 저장 자리.
-- `docs/architecture.md`: 모듈 지도의 `stats.js`, 불러오는 차례, 프로필 메뉴의 줄, ADR-102의 상태.
+- `docs/architecture.md`: 모듈 지도의 `stats.js`, 불러오는 차례, 프로필 메뉴의 줄, 영속 데이터의 `bible-round-pick-pending`과 `meta`의 `art:<식별자>`, ADR-102의 상태.
 - `DESIGN.md`: 토큰 `--grid-cover`, `--grid-read`, `--grid-line`, `--grid-label`과 「독서 통계」 부품.
 - `docs/design/seasonal-visual-system.md`: 가림 색과 두 가지 색 격자의 토큰.
 - `docs/design/redesign-screens.md`: 상태 줄.
@@ -56,6 +56,11 @@ PR 전 리뷰(superpowers `requesting-code-review`, 설계 §6, §7, §8, §12, 
 - 이미 오프라인 상태이고 기기도 오프라인이면 `syncOnce`가 20초를 기다렸다. 바로 실패로 고쳤다(유닛 시험).
 - 기다리는 한도가 올리기 도중에 지나 거둔 기록이 되찾아지지 않는 경로를 설계 §19에 적었다(고치지 않음, 까닭과 재검토 조건도 적음).
 - `data-fetch.js`의 자리를 잃은 타입 주석, 화면을 떠난 뒤 남는 관찰자, 큰 화면에서 통계 화면에 있을 때 메뉴의 「독서 통계」가 같은 화면을 한 번 더 쌓던 일, 인터넷이 돌아올 때 제목을 다시 알리던 일을 고쳤다.
+
+PR 뒤 리뷰(`/code-review xhigh --fix --include-pre-existing`) 1회차, important 1.
+
+- 위의 고침(정하는 동안 미룬 다시 그리기를 끝난 뒤 한 번 더 정하기)이 실패 뒤에도 다시 정해, 다른 기기의 파일이 바뀌는 동안 올리기가 계속 실패하면 사이클마다 정하고 거두기를 백오프 없이 되풀이할 수 있었다. 실패로 끝났으면 이번 회차에 그림 기록이 생겼을 때만 다시 정하게 고쳤다(`decideAgain`, 유닛 시험).
+- 그 회차에 영속 데이터 표(`docs/architecture.md` §5)에 새 키와 `meta`의 `art:<식별자>`가 없던 것도 더했다.
 
 ## 릴리스 노트에 쓸 줄(초안, 고르는 것은 사용자)
 

@@ -25,7 +25,8 @@ function extractBlock(name, source) {
 const ctx = vm.createContext({ Object, Array, Number, String, Math, Date });
 vm.runInContext(
   `${extractBlock("STATS_MODEL", SOURCE)}
-   this.fns = { STATUS_TEXT, RETRY_TEXT, groupDigits, percentLabel, doneDateLabel, ordinal, finishedLine, canvasLabel, numberRows, bookLines };`,
+   this.fns = { STATUS_TEXT, RETRY_TEXT, groupDigits, percentLabel, doneDateLabel, ordinal, finishedLine, canvasLabel, numberRows, bookLines,
+     decideAgain };`,
   ctx,
   { filename: "stats.js" },
 );
@@ -91,4 +92,17 @@ test("STATUS_TEXT: 설계 §12 「상태마다 보이는 것」의 글", () => {
   assert.equal(fns.STATUS_TEXT["units-failed"], "통계를 불러오지 못했습니다.");
   assert.equal(fns.STATUS_TEXT.empty, "성서를 읽으면 그림이 드러납니다.");
   assert.equal(fns.RETRY_TEXT, "다시 시도");
+});
+
+test("decideAgain: 정하는 동안 미룬 다시 그리기는 실패 뒤에는 되풀이하지 않고, 그림 기록이 생겼거나 다른 화면이면 다시 정한다", () => {
+  const again = (o) => fns.decideAgain(o);
+  assert.equal(again({ sameScreen: true, kind: "picture", roundHasPicture: true }), true);
+  assert.equal(again({ sameScreen: true, kind: "finished", roundHasPicture: false }), true, "합친 기록이 회차를 마쳤을 수 있다");
+  assert.equal(again({ sameScreen: true, kind: "waiting", roundHasPicture: true }), true);
+  for (const kind of ["sync-failed", "fetch-failed", "no-pictures", "offline", "stale"]) {
+    assert.equal(again({ sameScreen: true, kind, roundHasPicture: false }), false, kind);
+  }
+  assert.equal(again({ sameScreen: true, kind: "sync-failed", roundHasPicture: true }), true, "다른 기기의 그림이 남았다(설계 §7 경우 2)");
+  assert.equal(again({ sameScreen: true, kind: null, roundHasPicture: false }), false, "예외로 끝났다");
+  assert.equal(again({ sameScreen: false, kind: "sync-failed", roundHasPicture: false }), true, "그사이 열린 다른 화면");
 });
