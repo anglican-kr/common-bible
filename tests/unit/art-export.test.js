@@ -29,7 +29,8 @@ const ctx = vm.createContext({ Object, Array, Number, String, Math, Map, Set, Da
 vm.runInContext(
   `${extractBlock("ROUNDS_CALC", ROUNDS_SOURCE)}
    ${extractBlock("EXPORT_CALC", SOURCE)}
-   this.fns = { LOG_ENTRY_MAX_SEC, EXPORT_SCALE, roundSpan, periodLabel, durationLabel, exportTexts, exportLayout, exportFileName, deliverPng };`,
+   this.fns = { LOG_ENTRY_MAX_SEC, EXPORT_SCALE, roundSpan, periodLabel, durationLabel, exportTexts, exportLayout, exportFileName, deliverPng,
+     EMBLEM_TEXT, EMBLEM_TEXT_SIZE, CROSS_INK, justifyPositions };`,
   ctx,
   { filename: "art-export.js" },
 );
@@ -217,4 +218,61 @@ test("deliverPng: 큰 화면(터치 기기가 아님)이나 공유 창이 없으
   const { log, env: e } = env();
   assert.equal(await fns.deliverPng("png", "a.png", { ...e, File: undefined }), "downloaded", "File이 없는 브라우저");
   assert.deepEqual(plain(log.shared), []);
+});
+
+// ── 오른쪽 아래의 십자가와 「대한성공회」(사용자 결정 2026-12-25) ──
+
+const FULL = { title: "돌아온 탕자", by: "렘브란트, 1668년경", round: "첫 번째 완독", period: "2026.3.1 – 2026.12.25 · 300일", time: "읽은 시간 약 80시간" };
+
+test("exportLayout: 십자가의 폭은 「대한성공회」의 폭이고, 높이는 잉크의 비율이며, 오른쪽 끝은 그림의 오른쪽 끝이다", () => {
+  const L = fns.exportLayout(157, 226, FULL);
+  const E = L.emblem;
+  assert.ok(E);
+  assert.equal(E.right, L.margin + L.picWidth);
+  assert.equal(E.textSize, 46);
+  assert.ok(Math.abs(E.crossH / E.crossW - fns.CROSS_INK.h / fns.CROSS_INK.w) < 0.01);
+  // 한 장을 390px로 줄여도 「대한성공회」가 11px 이상이다
+  assert.ok((E.textSize * 390) / L.width >= 11, `${((E.textSize * 390) / L.width).toFixed(1)}px`);
+  // 「대한성공회」의 아랫줄은 마지막 줄(읽은 시간)의 아랫줄이다
+  assert.equal(E.textBaseline, L.lines.at(-1).y);
+  // 십자가는 글 띠 안에 있고, 글자와 겹치지 않는다
+  assert.ok(E.crossTop > L.bandTop);
+  assert.ok(E.crossTop + E.crossH < E.textBaseline - E.textSize * 0.82);
+  // 왼쪽의 글은 십자가 앞에서 끝난다
+  assert.ok(L.margin + L.textMax < E.right - E.crossW);
+  // 자리를 더해도 한 장의 크기는 그대로다
+  assert.deepEqual([L.width, L.height], [1448, 2524]);
+  assert.ok([E.right, E.crossW, E.crossH, E.crossTop, E.textSize, E.textBaseline, L.textMax].every(Number.isInteger));
+});
+
+test("exportLayout: 줄이 적어 십자가가 그림에 닿으면 글 띠를 늘리고, 십자가가 없으면 글은 그림의 폭까지다", () => {
+  const short = fns.exportLayout(157, 226, { ...FULL, by: "", time: "" });
+  const E = short.emblem;
+  assert.ok(E.crossTop >= short.bandTop + 48);
+  assert.ok(E.textBaseline > short.lines.at(-1).y, "마지막 줄보다 아래로 내려간다");
+  assert.equal(short.height, E.textBaseline + 112);
+  const none = fns.exportLayout(157, 226, FULL, 8, 0);
+  assert.equal(none.emblem, null);
+  assert.equal(none.textMax, none.picWidth);
+  assert.ok(none.height <= fns.exportLayout(157, 226, FULL).height);
+});
+
+test("justifyPositions: 글자 사이를 고르게 띄워 마지막 글자의 끝이 정한 폭이다. 글자가 더 넓으면 사이를 두지 않는다", () => {
+  assert.deepEqual(plain(fns.justifyPositions([10, 10, 10], 50)), [0, 20, 40]);
+  const ws = [40, 38, 41, 39, 42];
+  const xs = fns.justifyPositions(ws, 258);
+  assert.equal(xs[0], 0);
+  assert.ok(Math.abs(xs.at(-1) + ws.at(-1) - 258) < 1e-9);
+  assert.deepEqual(plain(fns.justifyPositions([100, 100], 150)), [0, 100]);
+  assert.deepEqual(plain(fns.justifyPositions([30], 100)), [0]);
+  assert.equal(fns.EMBLEM_TEXT, "대한성공회");
+});
+
+test("십자가의 경로는 시작 화면(index.html #launch-screen)의 SVG와 같다", () => {
+  const html = fs.readFileSync(path.resolve(__dirname, "../../index.html"), "utf8");
+  const svg = html.match(/<div id="launch-screen"[^>]*>\s*(<svg\b[\s\S]*?<\/svg>)/)?.[1] ?? "";
+  const launch = [...svg.matchAll(/\sd="([^"]+)"/g)].map((m) => m[1]);
+  const code = JSON.parse(SOURCE.match(/const CROSS_PATHS = Object\.freeze\((\[[\s\S]*?\])\);/)?.[1] ?? "[]");
+  assert.equal(launch.length, 2);
+  assert.deepEqual(code, launch);
 });

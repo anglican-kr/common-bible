@@ -27,7 +27,8 @@ import { roundLogEntries } from "./reading-rounds.js";
 /**
  * 그림 한 장의 배치(px). 그림은 (`margin`, `margin`)에서 `picWidth × picHeight`, 글 띠는 그 아래 `bandTop`부터다.
  * @typedef {{ scale: number, margin: number, picWidth: number, picHeight: number, bandTop: number, width: number, height: number,
- *   lines: Array<{ key: keyof ExportTexts, y: number, size: number }> }} ExportLayout
+ *   lines: Array<{ key: keyof ExportTexts, y: number, size: number }>, textMax: number,
+ *   emblem: { right: number, crossW: number, crossH: number, crossTop: number, textSize: number, textBaseline: number } | null }} ExportLayout
  */
 
 // ── BEGIN EXPORT_CALC ──
@@ -37,6 +38,14 @@ import { roundLogEntries } from "./reading-rounds.js";
 const LOG_ENTRY_MAX_SEC = 3600;
 // 칸 하나를 키우는 배수(PM의 기본값 2026-12-25): 157×226칸이 1256×1808px. 보간 없이 칸이 또렷하다.
 const EXPORT_SCALE = 8;
+// 오른쪽 아래의 「대한성공회」(사용자 결정 2026-12-25). 글자 크기는 기간과 시간의 줄과 같다: 한 장을 390px로 줄여도 11px 이상이다.
+const EMBLEM_TEXT = "대한성공회";
+const EMBLEM_TEXT_SIZE = 46;
+// 십자가(=「대한성공회」)의 너비, 글자 크기의 배수: 다섯 글자에 글자 사이 0.15em씩.
+const EMBLEM_WIDTH_EM = 5.6;
+// 시작 화면의 십자가(index.html `#launch-screen`의 SVG, scripts/generate_splash.py가 시작 그림에 그리는 것)의 잉크 상자. 494×671의
+// 좌표에서 (30, 30)부터 (465, 642)까지다(Chromium에서 그려 잰 값, 2026-12-25). 폭이 「대한성공회」의 폭이다.
+const CROSS_INK = Object.freeze({ x: 30, y: 30, w: 435, h: 612 });
 
 /** @param {unknown} x @returns {x is number} */
 function isSpanTime(x) { return typeof x === "number" && Number.isSafeInteger(x) && x >= 0; }
@@ -143,7 +152,7 @@ function exportTexts({ span, title, artist, year }) {
  * @param {number} cols @param {number} rows @param {ExportTexts} texts @param {number} [scale]
  * @returns {ExportLayout}
  */
-function exportLayout(cols, rows, texts, scale = EXPORT_SCALE) {
+function exportLayout(cols, rows, texts, scale = EXPORT_SCALE, emblemSize = EMBLEM_TEXT_SIZE) {
   const picWidth = cols * scale, picHeight = rows * scale;
   // 여백과 글의 크기는 그림의 폭에 비례한다(폭 1256px에서 여백 96px, 제목 92px). 저장한 그림은 대개 사진 앱이나 메신저에서 휴대폰 화면의
   // 폭으로 줄여 보므로, 한 장 전체(1448px)를 390px로 줄였을 때 가장 작은 줄(46px)이 12px 남짓으로 읽히게 정했다(PM 지적 2026-12-25,
@@ -167,8 +176,39 @@ function exportLayout(cols, rows, texts, scale = EXPORT_SCALE) {
     y += Math.round(p.gap * unit);
     lines.push({ key: p.key, y, size: Math.round(p.size * unit) });
   }
-  const height = y + Math.round(112 * unit);
-  return { scale, margin, picWidth, picHeight, bandTop, width: picWidth + 2 * margin, height, lines };
+  // 오른쪽 아래의 성공회 십자가와 「대한성공회」(사용자 결정 2026-12-25). 오른쪽 끝은 그림의 오른쪽 끝, 「대한성공회」의 아랫줄은 마지막
+  // 줄의 아랫줄이다(PM의 기본값). 글자의 너비가 십자가의 잉크 너비와 같다: 글자 크기에서 너비를 정하고(다섯 글자와 자간) 십자가는 잉크의
+  // 비율을 따른다. 줄이 적어 그 자리가 그림에 닿으면 글 띠를 늘린다. 왼쪽의 글은 십자가 앞에서 끝난다(`textMax`).
+  let emblem = null;
+  let bottom = y;
+  let textMax = picWidth;
+  if (emblemSize > 0) {
+    const textSize = Math.round(emblemSize * unit);
+    const crossW = Math.round(textSize * EMBLEM_WIDTH_EM);
+    const crossH = Math.round((crossW * CROSS_INK.h) / CROSS_INK.w);
+    const gap = Math.round(textSize * 0.55);
+    const ascent = Math.round(textSize * 0.82);
+    const textBaseline = Math.max(y, bandTop + Math.round(48 * unit) + crossH + gap + ascent);
+    emblem = { right: margin + picWidth, crossW, crossH, crossTop: textBaseline - ascent - gap - crossH, textSize, textBaseline };
+    bottom = textBaseline;
+    textMax = picWidth - crossW - Math.round(64 * unit);
+  }
+  const height = bottom + Math.round(112 * unit);
+  return { scale, margin, picWidth, picHeight, bandTop, width: picWidth + 2 * margin, height, lines, textMax, emblem };
+}
+
+/**
+ * 글자 하나하나의 너비로 「대한성공회」를 정한 너비에 맞추는 자리(글자 사이를 고르게 띄운다, 가로로 늘이지 않는다). 첫 글자는 0, 마지막
+ * 글자의 끝은 `total`이다. 글자가 `total`보다 넓으면 사이를 0으로 둔다(그리는 쪽이 글자를 줄인다).
+ * @param {ReadonlyArray<number>} widths @param {number} total @returns {number[]} 글자마다 왼쪽 끝
+ */
+function justifyPositions(widths, total) {
+  const sum = widths.reduce((a, w) => a + w, 0);
+  const gap = widths.length > 1 ? Math.max(0, (total - sum) / (widths.length - 1)) : 0;
+  const out = [];
+  let x = 0;
+  for (const w of widths) { out.push(x); x += w + gap; }
+  return out;
 }
 
 /** 저장하는 파일의 이름(PM의 기본값 2026-12-25). 개인정보 없이, 회차 번호만. @param {number} round @returns {string} */
@@ -215,6 +255,10 @@ async function deliverPng(blob, name, env) {
 
 // ── END EXPORT_CALC ──
 
+// 시작 화면의 십자가 경로(index.html `#launch-screen`의 두 `path`의 `d`와 같다. art-export.test.js가 비교한다). 파일을 받지 않고 코드에 두어
+// 오프라인에서도 그리고, CSP의 `img-src`를 거치지 않는다.
+const CROSS_PATHS = Object.freeze(["M197 30c4.07.73 7.92 1.88 11.88 3.06 13.35 3.7 26.07 2.29 39.12-2.06q3.69.87 7.31 1.94c12.84 3.43 26 3.26 38.37-2.1C296 30 296 30 299 31l-.52 1.68-2.36 7.7-.81 2.63A102 102 0 0 0 290.62 74v3.68c.17 12.67 2.07 24.89 4.38 37.32l1.3 7.29.39 2.15.37 2.08c4.45 25.17 4.63 60.1-7.06 83.48l1.64-.5c12.38-3.76 24.54-6.76 37.36-8.5l2.67-.4c5.5-.7 11.04-.73 16.58-.79l2.27-.04c12.34-.01 23.93 2.66 35.67 6.23 25.5 7.69 46 6.6 70.9-2.32q3.94-1.38 7.91-2.68l-.59 2.09q-1.22 4.45-2.41 8.91l-.64 2.2c-2.94 11.04-1.9 21.86 1.67 32.58 1.89 6.26 2.26 10.57.1 16.78-4.2 12.22-4.37 23.33-.1 35.57A57 57 0 0 1 465 307l-2-.61c-30.5-9.27-53.77-9.38-84.48-2.1l-2.66.62-2.33.57c-8.36 1.73-16.66 1.76-25.15 1.77h-2.24c-19.47-.03-37.36-3.2-56.14-8.25a738 738 0 0 0 2.57 40.23l1.22 14.08c5.4 61.63 3.44 120.28-4 181.68l-.28 2.2-1.25 10.27a317 317 0 0 0-2.57 37.73l-.01 2.25c0 17.22 1.84 34.07 7.68 50.36.64 2.2.64 2.2-.36 4.2l-2.23-.84-2.96-1.1-2.92-1.09c-5.55-1.87-10.76-2.23-16.58-2.28l-2.43-.03c-5.64.06-9.63 1.14-14.7 3.64-4.1 1.31-7.44-.63-11.18-2.3-11.48-3.28-23.32-1.27-34.16 3l-2.84 1-2-1 .73-1.82c2.65-7.16 4.16-14.29 5.46-21.8l.5-2.93c5.03-30.26.38-60.2-3.22-90.37l-.4-3.35-1.96-16.2c-3-24.52-4.57-48.95-4.61-73.65l-.01-3.92c-.05-31.14 2.68-62.03 5.6-93.01A2156 2156 0 0 0 206 299l-2.29.57-12.72 3.2c-13.87 3.4-27.6 4.67-41.87 4.67H147c-14.08 0-27.3-2.2-40.99-5.44q-4.1-.89-8.19-1.75l-2.98-.67c-22.54-4.6-43.3.89-64.83 7.42l4.19-12.56c2.52-10.87 1.01-21.56-2.22-32.04-1.65-5.76-2.66-10.02-.1-15.59 5.93-13.15 4-27.62-.87-40.78-1-3.03-1-3.03 0-5.03l3.45 1.4c26.87 10.52 48.96 11.32 76.61 3.04 8.66-2.58 16.88-4.88 25.94-5.44l2.09-.13c20.53-1.07 47.22.78 65.91 10.13l-.73-2.18c-11.16-35.75-8.67-71.42-1.45-107.58a117 117 0 0 0-2.19-55.98c-.89-3.17-1.66-6.37-2.44-9.57zm41.57 8.22c-4.76 1.04-9.34 1.1-14.2 1.1h-2.63A80 80 0 0 1 204 37l.8 3.23c6.8 28.2 4.35 53.3-1.08 81.47-5.91 30.89-3.2 63.6 7.28 93.3-5.5-.66-10.67-1.9-16-3.37-24.75-6.68-52.83-11.17-77.85-3.3-3.48 1.08-6.99 2.06-10.5 3.05l-5.52 1.6c-21.26 6.26-42.5 3.17-63.13-3.98l.44 2.64c1.98 12.73 3.54 26.58-2.55 38.55-2.44 4.98 1.13 12.91 2.41 17.95 2.62 10.71 1.53 20.14-.3 30.86l1.63-.33q2.58-.53 5.18-1.03 3.28-.66 6.54-1.44c20.3-4.5 39.82-2.46 59.89 2.17A181 181 0 0 0 210 293c.27 10.25-.59 20.32-1.5 30.51l-.46 5.34q-.6 7-1.23 14l-2.63 30.03c-1.22 13.85-2.3 27.71-2.38 41.62l-.02 2.75c-.27 44.54 4.54 88.15 9.96 132.3 3.28 26.76 3.07 51.88-1.74 78.45l-1 6 2.46-.44c13.25-2.22 23.74-1.83 36.54 2.44 1.83-.52 1.83-.52 3.81-1.37 11.07-4.39 22.76-2.9 34.19-.63a299 299 0 0 0-2.5-18.31c-4.7-29.26-1.09-57.94 2.47-87.15 1.26-10.4 2.45-20.82 3.65-31.23l.7-6.11c5.66-48.62 3.08-97.52-1.64-146.1-1-10.25-1.86-20.52-2.73-30.78l-1.25-14.37-.22-2.47L284 292l2.93 1.02c7.33 2.52 14.54 4.81 22.2 6.17l2.65.48c25.38 4.45 49.5 3.98 74.55-1.81 22.21-5.06 42.5-5.5 64.67.14q3 .54 6 1l-.48-3.47c-1.5-12.14-.9-23.28 2.7-34.98 1.21-5.51.07-9.96-1.78-15.18-3.17-11.11-2.08-24.04-.44-35.37l-3.87.75-2.8.54c-2.44.52-4.82 1.1-7.23 1.73-18.08 4.68-35.25 4.24-53.1-1.02l-5.5-1.57q-4.2-1.18-8.37-2.41l-2.55-.75-2.24-.67c-28.55-7.33-60 1.57-87.34 9.4l1.17-3.75c9.67-31.74 12.42-64.13 5.36-96.7-.88-4.25-1.55-8.52-2.22-12.8l-.37-2.4A167 167 0 0 1 286 83l-.23-3.79c-.44-10.69 1.2-20.54 3.54-30.97l.7-3.11q.3-1.37.64-2.78C291 40 291 40 290 37l-3.33.98c-5.13 1.27-10.1 1.36-15.36 1.33h-2.94c-5.42-.06-10.24-.52-15.5-2-5.57-1.55-8.86-.77-14.3.9", "M256.31 43c9.86 2.67 18.73 1.6 28.69 0 1.53 3.07.4 5.33-.37 8.63-5.6 24.13-1.54 48 3.01 71.96 5.39 28.37 1.95 55.58-5.34 83.18-1.04 4.09-2.02 8.02-2.3 12.23l2 2c1.78-.14 1.78-.14 3.95-.7l2.45-.6 2.6-.7 2.57-.69q2.7-.72 5.38-1.47c28.76-7.83 58.18-10.71 87.05-1.84l4.18 1.19q3.45.98 6.91 2.01c17.94 4.91 37.41 1.88 54.91-3.2l-.22 1.7c-1.46 12.63-1.2 23.27 3.22 35.3 1.26 3.79.48 5.1-.87 8.81-3.77 10.38-3.76 20.37-2.13 31.19-3.3 1.65-6.63 0-10.06-.87-5.98-1.47-11.77-2.88-17.94-3.13l-3.09-.16c-9.29-.25-17.89 1.22-26.91 3.16l-10.98 2.3-7.64 1.63c-28.52 6.03-59.53 2.85-87.12-6.36A22 22 0 0 0 281 288l-1 1c.01 2.5.1 4.95.25 7.44l.14 2.5c.73 12.04 1.86 24.05 2.93 36.07 4.02 45.13 4.02 45.13 5.06 63.93l.21 3.8c.95 19.02.44 38-.78 57.01l-.2 3.12a1359 1359 0 0 1-4.11 49.82l-.33 3.28c-.98 9.86-2 19.72-3.16 29.57-2.82 24.48-4.77 50.94.33 75.25.66 3.21.66 3.21.66 7.21l-3-.32c-10.38-.97-19.12-.22-29.14 3-2.4.41-3.68-.14-5.92-1.05-7.57-2.7-14.85-2.81-22.8-2.15l-3.5.3-2.64.22.37-2.07c5.31-30.62 3.14-59.24-.06-89.9-3.81-36.86-7.44-73.44-7.56-110.53l-.02-2.98c-.12-30.45 2.8-60.74 5.6-91.04l1.8-19.57c.7-7.61 1.36-15.27.87-22.91l-1-1c-5.8.48-11.1 1.77-16.69 3.38-21.17 5.82-44.55 8.55-66.37 5.5l-2.8-.39c-9.98-1.46-19.75-3.8-29.54-6.19-18.6-4.45-36.28-1.53-54.6 2.7l.06-1.78c.35-11.3.35-21.45-3.28-32.22-1.2-4.6.23-8.13 1.77-12.5 1.9-6.2 1.78-12.18 1.64-18.62l-.04-3.48L44 216l1.8.37 5.29 1.05 5.6 1.14a101 101 0 0 0 20.44 1.81h3.3A92 92 0 0 0 107 216l3.54-1.09q3.08-.96 6.14-1.98c9.75-2.73 19.15-3.29 29.26-3.24H148c18.07.1 34.5 3.13 51.9 7.9l2.61.73 4.87 1.34c5.4 1.45 5.4 1.45 7.62.34.44-4.68-.27-8.17-1.75-12.62-9.22-28.54-10.3-59.09-4.78-88.4 4.32-23.1 7.27-45.52 2.19-68.85C210 47 210 47 210 43l2.43.48c4.27.62 8.44.75 12.76.77l2.55.01a51 51 0 0 0 16.04-2.65c4.45-1.22 8.25.1 12.53 1.39M247 191c-1.96 9.15-2.31 18-2.26 27.31q.01 3.48-.01 6.96c-.01 7.75.22 15.2 2.27 22.73h2c.88-4.7 1.3-9.36 1.56-14.12l.13-2.28c1.54-29.49 1.54-29.49-2.69-40.6zm-60 63 1 2c1.83.41 1.83.41 4.23.63l2.66.26 2.86.24 2.92.25c14.02 1.15 27.39.18 41.33-1.38l-1-3a118 118 0 0 0-16.56-1.17h-2.39l-4.97-.02-7.53-.03-4.86-.01-2.23-.02c-5.37.02-10.27.91-15.46 2.25m66 0 1 2c1.74.41 1.74.41 4.02.63l2.52.26 2.71.24 2.78.25c14.2 1.22 27.84.13 41.97-1.38l-1-3a118 118 0 0 0-16.56-1.17h-2.39l-4.97-.02-7.53-.03-4.86-.01-2.23-.02c-5.37.02-10.27.91-15.46 2.25m-6 7c-2.18 8.58-2.3 16.8-2.26 25.59q.01 3.6-.01 7.22c-.01 8 .29 15.39 2.27 23.19h2c2.15-19.06 1.95-36.92 0-56z"]);
+
 // ── 그리기(설계 §21 「그림」) ──
 
 // 바탕과 글의 색은 테마와 상관없이 하나다(PM의 기본값 2026-12-25). 밝은 종이색.
@@ -249,15 +293,22 @@ async function loadFonts(specs) {
 /**
  * 그림 한 장을 `canvas`에 그린다.
  * @param {{ rgba: Uint8ClampedArray, cols: number, rows: number, texts: ExportTexts, fonts?: { title: string, ui: string },
- *   scale?: number, align?: "left" | "center", colors?: { paper: string, text: string, muted: string, rule: string } }} a
- *   `rgba`는 `cols × rows`칸의 RGBA(reading-grid.js `paintCells`). `align`과 `colors`는 시안을 비교할 때만 바꾼다
+ *   scale?: number, align?: "left" | "center", colors?: { paper: string, text: string, muted: string, rule: string },
+ *   emblemSize?: number, emblemColor?: "text" | "muted" }} a
+ *   `rgba`는 `cols × rows`칸의 RGBA(reading-grid.js `paintCells`). `align`, `colors`, `emblemSize`(0이면 십자가 없음), `emblemColor`는
+ *   시안을 비교할 때만 바꾼다
  * @returns {Promise<HTMLCanvasElement>}
  */
-async function drawExport({ rgba, cols, rows, texts, fonts = appFonts(), scale = EXPORT_SCALE, align = "left", colors = EXPORT_COLORS }) {
-  const L = exportLayout(cols, rows, texts, scale);
+async function drawExport({ rgba, cols, rows, texts, fonts = appFonts(), scale = EXPORT_SCALE, align = "left", colors = EXPORT_COLORS,
+  emblemSize = EMBLEM_TEXT_SIZE, emblemColor = "muted" }) {
+  const L = exportLayout(cols, rows, texts, scale, align === "center" ? 0 : emblemSize);
   const fontOf = (/** @type {keyof ExportTexts} */ key, /** @type {number} */ size) =>
     key === "title" ? `600 ${size}px ${fonts.title}` : `${key === "round" ? 600 : 400} ${size}px ${fonts.ui}`;
-  await loadFonts(L.lines.map((l) => [fontOf(l.key, l.size), texts[l.key]]));
+  const emblemFont = (/** @type {number} */ size) => `600 ${size}px ${fonts.ui}`;
+  /** @type {Array<[string, string]>} */
+  const specs = L.lines.map((l) => [fontOf(l.key, l.size), texts[l.key]]);
+  if (L.emblem) specs.push([emblemFont(L.emblem.textSize), EMBLEM_TEXT]);
+  await loadFonts(specs);
 
   const canvas = document.createElement("canvas");
   canvas.width = L.width;
@@ -289,13 +340,51 @@ async function drawExport({ rgba, cols, rows, texts, fonts = appFonts(), scale =
   }
   for (const line of L.lines) {
     ctx.font = fontOf(line.key, line.size);
-    // 그림의 폭보다 긴 글은 가로로 눌리지 않게 글자를 줄여 맞춘다(제목 92px는 한글 13자 남짓)
+    // 쓸 수 있는 폭(십자가가 있으면 그 앞까지)보다 긴 글은 가로로 눌리지 않게 글자를 줄여 맞춘다(제목 92px는 한글 10자 남짓)
+    const room = L.emblem ? L.textMax : L.picWidth;
     const wide = ctx.measureText(texts[line.key]).width;
-    if (wide > L.picWidth) ctx.font = fontOf(line.key, Math.max(1, Math.floor((line.size * L.picWidth) / wide)));
+    if (wide > room) ctx.font = fontOf(line.key, Math.max(1, Math.floor((line.size * room) / wide)));
     ctx.fillStyle = line.key === "title" || line.key === "round" ? colors.text : colors.muted;
-    ctx.fillText(texts[line.key], x, line.y, L.picWidth);
+    ctx.fillText(texts[line.key], x, line.y, room);
   }
+  drawEmblem(ctx, L, emblemFont, emblemColor === "text" ? colors.text : colors.muted);
   return canvas;
+}
+
+/**
+ * 오른쪽 아래의 십자가와 「대한성공회」(사용자 결정 2026-12-25). 십자가는 잉크의 왼쪽 위가 자리의 왼쪽 위에 오고 잉크의 폭이 `crossW`가 되게
+ * 그린다. 글자는 글자 하나하나를 재어 같은 폭에 고르게 놓는다(글꼴이 달라도 폭이 같다). 다섯 글자가 그 폭보다 넓으면 글자를 줄인다.
+ * `Path2D`가 없는 브라우저에서는 그리지 않고 저장한다.
+ * @param {CanvasRenderingContext2D} ctx @param {ExportLayout} L @param {(size: number) => string} font @param {string} color
+ */
+function drawEmblem(ctx, L, font, color) {
+  const E = L.emblem;
+  if (!E || typeof Path2D !== "function") return;
+  try {
+    const left = E.right - E.crossW;
+    const k = E.crossW / CROSS_INK.w;
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.translate(left - CROSS_INK.x * k, E.crossTop - CROSS_INK.y * k);
+    ctx.scale(k, k);
+    for (const d of CROSS_PATHS) ctx.fill(new Path2D(d));
+    ctx.restore();
+    let size = E.textSize;
+    ctx.font = font(size);
+    const chars = [...EMBLEM_TEXT];
+    let widths = chars.map((c) => ctx.measureText(c).width);
+    const sum = widths.reduce((a, w) => a + w, 0);
+    if (sum > E.crossW) {
+      size = Math.max(1, Math.floor((size * E.crossW) / sum));
+      ctx.font = font(size);
+      widths = chars.map((c) => ctx.measureText(c).width);
+    }
+    const xs = justifyPositions(widths, E.crossW);
+    ctx.fillStyle = color;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    chars.forEach((c, i) => ctx.fillText(c, left + xs[i], E.textBaseline));
+  } catch { /* drawn without the emblem */ }
 }
 
 /** `canvas`를 PNG로. @param {HTMLCanvasElement} canvas @returns {Promise<Blob>} */
@@ -340,6 +429,6 @@ async function makeRoundPng(a) {
 }
 
 export {
-  LOG_ENTRY_MAX_SEC, EXPORT_SCALE, EXPORT_COLORS, roundSpan, periodLabel, durationLabel, exportTexts, exportLayout, exportFileName, drawExport,
+  LOG_ENTRY_MAX_SEC, EXPORT_SCALE, EXPORT_COLORS, EMBLEM_TEXT, EMBLEM_TEXT_SIZE, CROSS_INK, CROSS_PATHS, justifyPositions, roundSpan, periodLabel, durationLabel, exportTexts, exportLayout, exportFileName, drawExport,
   canvasPng, deliverPng, downloadBlob, makeRoundPng,
 };

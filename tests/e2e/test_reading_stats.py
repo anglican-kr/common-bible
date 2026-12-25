@@ -1170,7 +1170,10 @@ Object.defineProperty(navigator, 'share', { configurable: true, value: async (d)
   const bmp = await createImageBitmap(f);
   const c = new OffscreenCanvas(bmp.width, bmp.height); const x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
   const px = [...x.getImageData(100, 100, 1, 1).data].slice(0, 3);
-  window.__shared.push({ name: f.name, type: f.type, size: f.size, w: bmp.width, h: bmp.height, px });
+  // 오른쪽 아래의 십자가: 세로 기둥의 위쪽(art-export.js exportLayout: 오른쪽 끝 1352, 폭 258, 위 1986, 높이 363)과 그 왼쪽의 빈 자리
+  const cross = [...x.getImageData(1352 - 129, 1986 + 60, 1, 1).data].slice(0, 3);
+  const beside = [...x.getImageData(1352 - 258 - 20, 1986 + 60, 1, 1).data].slice(0, 3);
+  window.__shared.push({ name: f.name, type: f.type, size: f.size, w: bmp.width, h: bmp.height, px, cross, beside });
   if (window.__shared.length === 1) throw new DOMException('closed', 'AbortError');
 } });
 """
@@ -1201,7 +1204,7 @@ def _png_size(data):
 
 def test_just_finished_save_opens_the_share_sheet_with_the_png(browser):
     """완독 직후의 「그림 저장」은 공유 창에 PNG 파일 하나를 넘긴다. 그림은 칸 하나를 8배로 키운 1448px 폭이고, 독서 기간과 읽은 시간의 줄이
-    있어 2524px 높이다. 왼쪽 위 칸은 그림의 첫 칸 색이다. 공유 창을 닫은 것은 알리지 않고 내려받지도 않는다."""
+    있어 2524px 높이다. 왼쪽 위 칸은 그림의 첫 칸 색이고, 오른쪽 아래에 십자가가 있다. 공유 창을 닫은 것은 알리지 않고 내려받지도 않는다."""
     done = int(time.time()) - 3600
     ctx, _ = _context(browser, reading=_finished_reading(done), extra=SHARE_STUB)
     try:
@@ -1225,6 +1228,9 @@ def test_just_finished_save_opens_the_share_sheet_with_the_png(browser):
             assert f["name"] == "via-media-round-1.png" and f["type"] == "image/png" and f["size"] > 10_000
             assert (f["w"], f["h"]) == (1448, 2524)
             assert _close(tuple(f["px"]), first)
+            paper = (0xF6, 0xF2, 0xE9)
+            assert _close(tuple(f["beside"]), paper), "십자가 옆은 종이색"
+            assert not _close(tuple(f["cross"]), paper, tol=20), "십자가 자리에 십자가가 그려진다"
         page.wait_for_timeout(300)
         assert downloads == []
     finally:
@@ -1233,7 +1239,7 @@ def test_just_finished_save_opens_the_share_sheet_with_the_png(browser):
 
 def test_a_large_screen_downloads_the_png_without_the_share_sheet(browser):
     """큰 화면(터치 기기가 아님)은 공유 창이 있어도 열지 않고 내려받는다. 큰 화면의 공유 창에는 파일로 저장하는 항목이 없다. 읽은 기록이
-    없으면(읽은 기록이 생기기 전에 읽은 회차) 기간은 마친 날만이고 읽은 시간의 줄이 없어 그림이 그만큼 낮다. 스크린 리더에 내려받았다고
+    없으면(읽은 기록이 생기기 전에 읽은 회차) 기간은 마친 날만이고 읽은 시간의 줄이 없어 그림이 낮다(십자가와 「대한성공회」의 자리만큼은 남는다). 스크린 리더에 내려받았다고
     알린다."""
     done = int(time.time()) - 3600
     ctx, _ = _context(browser, reading=_finished_reading(done, logs=False), extra=SHARE_STUB, phone=False)
@@ -1247,7 +1253,7 @@ def test_a_large_screen_downloads_the_png_without_the_share_sheet(browser):
         d = info.value
         assert d.suggested_filename == "via-media-round-1.png"
         data = pathlib.Path(d.path()).read_bytes()
-        assert _png_size(data) == (1448, 2452)
+        assert _png_size(data) == (1448, 2490)   # 줄이 적어 십자가와 「대한성공회」의 자리만큼 글 띠가 늘었다
         page.wait_for_function("() => (document.getElementById('a11y-announce')?.textContent || '').includes('그림을 내려받았습니다.')")
         assert page.evaluate("() => window.__shared.length") == 0
     finally:
