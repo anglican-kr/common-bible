@@ -7791,7 +7791,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   box-shadow: var(--glass-inset);
   opacity: 0;
   transform: translate(0, -50%);
-  /* 옮겨 가는 움직임은 tabbar.js가 Web Animations로 그린다(출렁임의 키프레임이 출발점과 도착점에 따라 달라서). 여기에는 나타나고 사라지는 것만 */
+  /* 옮겨 가는 움직임과 검색을 오갈 때 사라지고 나타나는 움직임은 tabbar.js가 Web Animations로 그린다(키프레임이 출발점과 도착점에 따라
+     달라서). 그동안은 tabbar.js가 이 전환을 끈다. 여기에는 처음 그릴 때와 움직임 줄이기의 나타나고 사라지는 것만 */
   transition: opacity var(--duration-fast) ease;
   pointer-events: none;
 }
@@ -7830,7 +7831,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   box-shadow: var(--shadow-2), var(--glass-inset);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  /* 탭의 눌림과 같다: 누를 때 --duration-fast, 풀릴 때 --duration-base */
+  /* 탭의 눌림과 같다: 누를 때 --duration-fast, 풀릴 때 --duration-base. 검색을 고를 때의 출렁임은 tabbar.js가 이 전환과 겹치지 않는
+     `scale` 속성으로 그린다(이슈 #1206) */
   transition: transform var(--duration-base) var(--ease-standard),
               background var(--duration-fast) var(--ease-standard);
 }
