@@ -576,3 +576,143 @@ def test_date_row_title_is_not_fitted_like_a_chapter_title(browser, path, ready)
         assert state["rects"] == 1 and state["right"] <= state["cell"] + 0.5, state
     finally:
         ctx.close()
+
+
+# ── 고른 탭 뒤의 둥근 직사각형과 그 움직임(이슈 #1206, 사용자 결정 2026-12-25) ─────────────────────────────
+# 직사각형(.header-nav-indicator)의 보이는 상자는 세 조각(.hni-l, .hni-m, .hni-r)을 합친 상자다(바깥 요소는 폭이 0이다)
+_RECT = """() => { const nav = document.querySelector('#header-nav').getBoundingClientRect();
+  const parts = [...document.querySelectorAll('.header-nav-indicator .hni-l, .header-nav-indicator .hni-m, .header-nav-indicator .hni-r')].map((e) => e.getBoundingClientRect());
+  const cur = document.querySelector('.header-nav-link[aria-current="page"]');
+  const c = cur && cur.getBoundingClientRect(); const l = parts[0];
+  const ind = document.querySelector('.header-nav-indicator');
+  return { rect: [Math.min(...parts.map((r) => r.left)) - nav.left, Math.max(...parts.map((r) => r.right)) - nav.left, l.top, l.bottom],
+           tab: c ? [c.left - nav.left, c.right - nav.left, c.top, c.bottom] : null, cap: [l.width, l.height],
+           op: +getComputedStyle(ind).opacity, moving: ind.getAnimations().filter((a) => !(a instanceof CSSTransition)).length }; }"""
+
+_PAUSE_HEADER = """(t) => { for (const a of document.getAnimations()) if (!(a instanceof CSSTransition)) { a.pause(); a.currentTime = t; } }"""
+
+
+def _liquid(page):
+    return page.evaluate("""() => { const cs = getComputedStyle(document.documentElement);
+        return ['--tab-liquid-travel', '--tab-liquid-wobble'].map((n) => parseFloat(cs.getPropertyValue(n))); }""")
+
+
+def _settled(page):
+    page.wait_for_function("() => document.getAnimations().every((a) => a instanceof CSSTransition)", timeout=5_000)
+
+
+@pytest.mark.parametrize("width", [1280, 1180])
+def test_header_rect_moves_to_the_new_tab_and_takes_its_width(browser, width):
+    """큰 화면 상단 바의 고른 탭 뒤는 둥근 직사각형(--radius-lg) 하나이고, 탭을 옮기면 탭 바의 원과 같은 하나의 시간선으로 옮겨 가 새 탭에
+    그 탭과 같은 폭으로 선다. 이동 단계에는 새 탭의 아이콘이 그대로이고, 출렁이는 동안 모서리 조각은 일그러지지 않는다(가로세로 비가 그대로).
+    PC 폭과 아이패드 가로 폭에서 같다(이슈 #1206)."""
+    ctx = browser.new_context(viewport={"width": width, "height": 820})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/")
+        page.wait_for_selector("#header-home[aria-current='page']", timeout=20_000)
+        page.wait_for_timeout(500)
+        st = page.evaluate(_RECT)
+        assert all(abs(a - b) <= 0.6 for a, b in zip(st["rect"], st["tab"])), st
+        radius = page.evaluate("""() => [getComputedStyle(document.querySelector('.header-nav-indicator .hni-l')).borderTopLeftRadius,
+            getComputedStyle(document.querySelector('#header-bible')).borderTopLeftRadius,
+            getComputedStyle(document.documentElement).getPropertyValue('--radius-lg').trim()]""")
+        assert radius[0] == radius[1] == radius[2], radius
+        travel, wobble = _liquid(page)
+        page.click("#header-calendar")
+        page.wait_for_function("() => document.querySelector('.header-nav-indicator').getAnimations().some((a) => !(a instanceof CSSTransition))")
+        page.evaluate("() => Promise.all(document.getAnimations().filter((a) => !(a instanceof CSSTransition)).map((a) => a.ready))")
+        timing = page.evaluate("""() => ['.header-nav-indicator', '.hni-m', '.hni-r', '#header-calendar svg', '#header-calendar .icon-fill'].map((sel) => {
+            const a = document.querySelector(sel).getAnimations().find((x) => !(x instanceof CSSTransition));
+            return a ? [a.startTime, a.effect.getComputedTiming().endTime] : null; })""")
+        assert all(t is not None for t in timing), timing
+        assert len({round(t[0], 3) for t in timing}) == 1 and all(abs(t[1] - (travel + wobble)) < 1 for t in timing), timing
+        icon = """() => new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#header-calendar svg')).transform).a"""
+        label = """() => getComputedStyle(document.querySelector('#header-calendar .header-nav-label')).transform"""
+        for t in range(0, int(travel), 20):
+            page.evaluate(_PAUSE_HEADER, t)
+            assert abs(page.evaluate(icon) - 1) < 1e-3, t
+        caps = []
+        for t in range(int(travel), int(travel + wobble), 20):
+            page.evaluate(_PAUSE_HEADER, t)
+            caps.append(page.evaluate(_RECT)["cap"])
+            assert page.evaluate(label) == "none", "이름의 글자는 움직이지 않는다"
+        ratios = [w / h for w, h in caps]
+        assert max(ratios) - min(ratios) < 0.01, ratios
+        page.evaluate(_PAUSE_HEADER, travel + 0.35 * wobble / 3)
+        assert page.evaluate(icon) > 1.1, "닿은 뒤 아이콘이 튀어 오른다"
+        page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
+        st = page.evaluate(_RECT)
+        assert st["moving"] == 0 and all(abs(a - b) <= 0.6 for a, b in zip(st["rect"], st["tab"])), st
+        # 빠르게 이어 누르면 마지막 탭에 선다
+        page.click("#header-bible")
+        page.wait_for_timeout(100)
+        page.click("#header-home")
+        page.wait_for_selector("#header-home[aria-current='page']", timeout=10_000)
+        _settled(page)
+        st = page.evaluate(_RECT)
+        assert all(abs(a - b) <= 0.6 for a, b in zip(st["rect"], st["tab"])), st
+    finally:
+        ctx.close()
+
+
+def test_header_rect_leaves_for_search_and_comes_back_and_keyboard_moves_it(desktop_context):
+    """검색 화면(고른 탭이 없다)으로 가면 직사각형이 줄어들며 사라지고, 탭으로 돌아오면 그 탭에 작게 나타나 부풀며 선다. 키보드로 탭을 골라도
+    같은 움직임이다. 탭은 직사각형 위에 있어 포커스 표시가 가리지 않는다(이슈 #1206)."""
+    page = desktop_context.new_page()
+    page.goto(f"{BASE}/gen/1")
+    page.wait_for_selector("#header-bible[aria-current='page']", timeout=20_000)
+    page.wait_for_timeout(500)
+    page.evaluate("() => window.navigate('/search?q=%EC%82%AC%EB%9E%91')")
+    page.wait_for_function("() => !document.querySelector('#header-nav [aria-current]')", timeout=10_000)
+    page.wait_for_function("() => document.querySelector('.header-nav-indicator').getAnimations().some((a) => !(a instanceof CSSTransition))")
+    travel, wobble = _liquid(page)
+    page.evaluate(_PAUSE_HEADER, travel - 1)
+    st = page.evaluate(_RECT)
+    assert st["op"] < 0.05, st
+    page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
+    assert page.evaluate(_RECT)["op"] < 0.01
+    page.click("#header-home")
+    page.wait_for_selector("#header-home[aria-current='page']", timeout=10_000)
+    page.wait_for_function("() => document.querySelector('.header-nav-indicator').getAnimations().some((a) => !(a instanceof CSSTransition))")
+    page.evaluate(_PAUSE_HEADER, 0)
+    start = page.evaluate(_RECT)
+    assert start["op"] < 0.05 and (start["rect"][1] - start["rect"][0]) < (start["tab"][1] - start["tab"][0]) * 0.6, start
+    page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
+    st = page.evaluate(_RECT)
+    assert st["op"] > 0.99 and all(abs(a - b) <= 0.6 for a, b in zip(st["rect"], st["tab"])), st
+    # 키보드: 캘린더 탭에 포커스를 두고 Enter
+    page.focus("#header-calendar")
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#header-calendar[aria-current='page']", timeout=10_000)
+    page.wait_for_function("() => document.querySelector('.header-nav-indicator').getAnimations().some((a) => !(a instanceof CSSTransition))")
+    stack = page.evaluate("""() => [getComputedStyle(document.querySelector('#header-calendar')).zIndex, getComputedStyle(document.querySelector('.header-nav-indicator')).zIndex]""")
+    assert int(stack[0]) > int(stack[1]), stack
+    _settled(page)
+    st = page.evaluate(_RECT)
+    assert all(abs(a - b) <= 0.6 for a, b in zip(st["rect"], st["tab"])), st
+
+
+def test_header_rect_does_not_move_when_motion_is_reduced(browser):
+    """움직임 줄이기에서는 직사각형과 아이콘이 움직이지 않고 바로 새 탭에 선다. 검색 화면을 오가도 같다(이슈 #1206)."""
+    ctx = browser.new_context(reduced_motion="reduce")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script("""window.__moves = 0; const orig = Element.prototype.animate;
+      Element.prototype.animate = function (...a) { if (this.closest('#header-nav')) window.__moves++; return orig.apply(this, a); };""")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/")
+        page.wait_for_selector("#header-home[aria-current='page']", timeout=20_000)
+        page.click("#header-calendar")
+        page.wait_for_selector("#header-calendar[aria-current='page']", timeout=10_000)
+        page.evaluate("() => window.navigate('/search?q=%EC%82%AC%EB%9E%91')")
+        page.wait_for_function("() => !document.querySelector('#header-nav [aria-current]')", timeout=10_000)
+        page.click("#header-bible")
+        page.wait_for_selector("#header-bible[aria-current='page']", timeout=10_000)
+        page.wait_for_timeout(150)
+        assert page.evaluate("() => window.__moves") == 0
+        st = page.evaluate(_RECT)
+        assert all(abs(a - b) <= 0.6 for a, b in zip(st["rect"], st["tab"])), st
+    finally:
+        ctx.close()
