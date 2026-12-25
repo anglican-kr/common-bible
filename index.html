@@ -139,7 +139,9 @@
            내비게이션 영역 밖이라 묶는 칸을 따로 둔다. 휴대폰에서는 칸이 없는 것처럼 보인다(display: contents) -->
       <div id="header-start">
         <nav id="header-nav" aria-label="주 내비게이션">
-          <!-- ADR-090 §1, ADR-096 §6: 홈, 성서, 캘린더 -->
+          <!-- ADR-090 §1, ADR-096 §6: 홈, 성서, 캘린더. 고른 탭 뒤의 둥근 직사각형 하나가 탭 사이를 옮겨 다닌다(tabbar.js, 이슈 #1206).
+               모서리가 일그러지지 않게 왼쪽 모서리, 가운데, 오른쪽 모서리의 세 조각으로 그린다 -->
+          <span class="header-nav-indicator" aria-hidden="true"><span class="hni-tint"><span class="hni-l"></span><span class="hni-m"></span><span class="hni-r"></span></span></span>
           <a id="header-home" class="header-nav-link" href="/" data-nav="home">
             <svg viewBox="0 -4 256 256" fill="currentColor" aria-hidden="true"><use class="icon-regular" href="#ph-house"/><use class="icon-fill" href="#ph-house-fill"/></svg>
             <span class="header-nav-label">홈</span>

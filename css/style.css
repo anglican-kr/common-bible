@@ -819,6 +819,8 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   display: flex;
   align-items: center;
   gap: var(--space-1);
+  /* 고른 탭 뒤의 둥근 직사각형(.header-nav-indicator, absolute)의 기준 */
+  position: relative;
 }
 /* The nav and, after it outside its landmark, the book list's bookmark list button when the list stands left (ADR-104 §5).
    A box only on the large layout's top bar. */
@@ -830,8 +832,12 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   gap: var(--space-2);
   min-height: var(--touch-target);
   padding: 0 var(--space-3);
-  border-radius: var(--radius-pill);
+  /* 고른 탭과 마우스를 올린 탭의 바탕, 포커스 표시가 같은 둥근 직사각형이다(사용자 결정 2026-12-25, 반경은 PM의 기본값 --radius-lg, 사용자 확인 대기) */
+  border-radius: var(--radius-lg);
   font-size: var(--font-base);
+  /* 옮겨 다니는 바탕(z-index 0) 위에 그린다 */
+  position: relative;
+  z-index: 1;
   font-weight: 500;
   line-height: 1;
   color: var(--text-secondary);
@@ -848,15 +854,46 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   height: 1.35rem;
   flex: none;
 }
-/* 고른 탭은 본문 색 8%의 알약이다(ADR-088 §6) */
-.header-nav-link[aria-current="page"] {
-  background: var(--selected-tint);
-}
+/* 고른 탭의 바탕은 탭마다 칠하지 않고, 탭 사이를 옮겨 다니는 둥근 직사각형 하나(.header-nav-indicator)가 그린다(이슈 #1206). 마우스를 올린
+   다른 탭은 같은 색(--selected-tint)과 같은 반경의 바탕이다 */
 @media (hover: hover) {
-  .header-nav-link:hover {
+  .header-nav-link:not([aria-current="page"]):hover {
     background: var(--selected-tint);
   }
 }
+/* 고른 탭 뒤의 둥근 직사각형(ADR-088 §6, 사용자 결정 2026-12-25). tabbar.js가 자리와 폭을 정하고, 탭을 옮기면 탭 바의 원과 같은 이동과 세 주기의
+   출렁임으로 옮겨 간다. 움직임이 모서리를 일그러뜨리지 않게 세 조각으로 그린다: 모서리 둘(.hni-l, .hni-r, 폭과 모양이 그대로)은 옮기기만 하고
+   가운데(.hni-m, 폭 1px)만 가로로 늘인다. 모두 transform이라 레이아웃을 건드리지 않는다. 조각이 겹치는 곳이 진해지지 않게 조각은 본문 색으로
+   칠하고, 묶음(.hni-tint)의 불투명도를 --selected-tint의 농도(12%)로 둔다 */
+.header-nav-indicator {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  z-index: 0;
+  height: var(--touch-target);
+  opacity: 0;
+  transform: translate(0, -50%);
+  /* 크기를 바꿀 때(검색에서 오고 갈 때, 출렁일 때 세로) 왼쪽 가운데를 기준으로 가로세로 같은 비율로 줄여 모서리가 둥근 채로 남는다 */
+  transform-origin: 0 50%;
+  transition: opacity var(--duration-fast) ease;
+  pointer-events: none;
+}
+.header-nav-indicator.is-shown { opacity: 1; }
+.hni-tint { position: absolute; inset: 0; opacity: 0.12; }
+.hni-l,
+.hni-m,
+.hni-r {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--text);
+}
+.hni-l,
+.hni-r { width: var(--radius-lg); }
+.hni-l { border-radius: var(--radius-lg) 0 0 var(--radius-lg); }
+.hni-r { border-radius: 0 var(--radius-lg) var(--radius-lg) 0; }
+.hni-m { width: 1px; transform-origin: 0 0; }
 .header-nav-link[aria-current="page"] {
   color: var(--text);
   font-weight: 700;
@@ -7921,6 +7958,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   .tab-item:active .tab-icon-wrap { transform: none; }
   .tab-item,
   .tab-indicator,
+  .header-nav-indicator,
   #tab-bar,
   #tab-search,
   #tab-search:active,
