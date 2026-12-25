@@ -150,7 +150,10 @@ test("exportLayout: 칸 하나를 8배로, 빈 글의 줄은 두지 않는다", 
   assert.deepEqual([L.picWidth, L.picHeight, L.margin, L.width, L.bandTop], [1256, 1808, 96, 1448, 1904]);
   assert.deepEqual(plain(L.lines.map((l) => l.key)), ["title", "by", "round", "period", "time"]);
   for (let i = 1; i < L.lines.length; i++) assert.ok(L.lines[i].y > L.lines[i - 1].y);
-  assert.ok(L.height > L.lines.at(-1).y && L.height < 2400);
+  assert.ok(L.height > L.lines.at(-1).y && L.height < 2900);
+  // 한 장 전체를 휴대폰 화면의 폭(390px)으로 줄여 보아도 가장 작은 줄이 11px 이상이다(PM 지적 2026-12-25)
+  const smallest = Math.min(...L.lines.map((l) => l.size));
+  assert.ok((smallest * 390) / L.width >= 11, `가장 작은 줄 ${smallest}px → ${((smallest * 390) / L.width).toFixed(1)}px`);
   // iOS의 canvas 넓이 한도(16,777,216px)보다 훨씬 작다
   assert.ok(L.width * L.height < 4_000_000);
   const short = fns.exportLayout(157, 226, { ...full, by: "", time: "" });

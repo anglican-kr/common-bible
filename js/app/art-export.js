@@ -153,17 +153,19 @@ function exportTexts({ span, title, artist, year }) {
  */
 function exportLayout(cols, rows, texts, scale = EXPORT_SCALE) {
   const picWidth = cols * scale, picHeight = rows * scale;
-  // 여백과 글의 크기는 그림의 폭에 비례한다(폭 1256px에서 여백 96px, 제목 60px).
+  // 여백과 글의 크기는 그림의 폭에 비례한다(폭 1256px에서 여백 96px, 제목 92px). 저장한 그림은 대개 사진 앱이나 메신저에서 휴대폰 화면의
+  // 폭으로 줄여 보므로, 한 장 전체(1448px)를 390px로 줄였을 때 가장 작은 줄(46px)이 12px 남짓으로 읽히게 정했다(PM 지적 2026-12-25,
+  // 기준 11px 이상).
   const unit = picWidth / 1256;
   const margin = Math.round(96 * unit);
   const bandTop = margin + picHeight;
   /** @type {Array<{ key: keyof ExportTexts, size: number, gap: number }>} */
   const plan = [
-    { key: "title", size: 60, gap: 88 },
-    { key: "by", size: 36, gap: 60 },
-    { key: "round", size: 38, gap: 104 },
-    { key: "period", size: 36, gap: 58 },
-    { key: "time", size: 36, gap: 58 },
+    { key: "title", size: 92, gap: 132 },
+    { key: "by", size: 48, gap: 78 },
+    { key: "round", size: 54, gap: 150 },
+    { key: "period", size: 46, gap: 76 },
+    { key: "time", size: 46, gap: 72 },
   ];
   /** @type {ExportLayout["lines"]} */
   const lines = [];
@@ -173,7 +175,7 @@ function exportLayout(cols, rows, texts, scale = EXPORT_SCALE) {
     y += Math.round(p.gap * unit);
     lines.push({ key: p.key, y, size: Math.round(p.size * unit) });
   }
-  const height = y + Math.round(84 * unit);
+  const height = y + Math.round(112 * unit);
   return { scale, margin, picWidth, picHeight, bandTop, width: picWidth + 2 * margin, height, lines };
 }
 
