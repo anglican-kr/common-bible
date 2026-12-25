@@ -2,6 +2,7 @@
 date: 2026-12-26
 branch: feat/960-church-list
 title: "feat: 가까운 성당 찾기의 목록과 성당 화면"
+pr: 1246
 ---
 
 ## 요약
