@@ -43,3 +43,7 @@ ADR-059 §4(그 전에는 「그날 지정 전례일의 본기도다」와 전�
 - `docs/architecture.md` 부록 A의 ADR-083 줄
 - `docs/design/daily-office.md` 예식문 표의 오늘의 본기도
 - `docs/topics/liturgical.md`: 아침기도와 저녁기도 예식문의 본기도, 낮기도의 「오늘」
+
+## 리뷰 반영
+
+- `/code-review high --fix --include-pre-existing` 1회차: important와 이전부터 있던 문제는 없었다.
