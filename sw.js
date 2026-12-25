@@ -106,6 +106,7 @@ const SHELL_FILES = [
   "/js/app/reading-rounds.js",
   "/js/app/reading-grid.js",
   "/js/app/stats.js",
+  "/js/app/churches.js",
   "/js/app/art-export.js",
   "/js/app/bookmark-read.js",
   "/js/app/tabbar.js",

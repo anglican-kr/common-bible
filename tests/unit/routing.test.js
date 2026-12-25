@@ -93,6 +93,16 @@ test("parsePath: /settings → settings 뷰", () => {
   assert.deepEqual(parse("/settings"), { view: "settings" });
 });
 
+test("parsePath: /churches는 찾기 화면, /churches/<식별자>는 성당 화면이다(ADR-111 §8)", () => {
+  assert.deepEqual(parse("/churches"), { view: "churches", churchId: null });
+  assert.deepEqual(parse("/churches/aaaaaa"), { view: "churches", churchId: "aaaaaa" });
+  assert.deepEqual(parse("/churches/a%20b"), { view: "churches", churchId: "a b" });
+  // 식별자 뒤에 경로가 더 있거나 비었으면 찾기 화면이다. 깨진 이스케이프는 원문이다
+  assert.deepEqual(parse("/churches/aaaaaa/x"), { view: "churches", churchId: null });
+  assert.deepEqual(parse("/churches/"), { view: "churches", churchId: null });
+  assert.deepEqual(parse("/churches/%E0"), { view: "churches", churchId: "%E0" });
+});
+
 // ── search route ──
 
 test("parsePath: /search 빈 쿼리는 기본값(page 1, filterBooks [], group null, book null)", () => {
