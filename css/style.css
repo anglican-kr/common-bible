@@ -9035,6 +9035,106 @@ body.cites-shown .note-anchor--variant:focus-visible {
   vertical-align: -0.15em;
 }
 
+/* ── 가까운 성당 찾기의 지도 자리(ADR-111 §4, js/app/church-map.js) ──
+   「지도 보기」 전의 안내, 불러오는 동안과 받지 못했을 때의 안내, 지도 문서의 프레임이 한 자리를 번갈아 쓴다. 휴대폰에서는 화면의 절반을
+   넘지 않아 아래의 목록으로 내려갈 수 있다(설계 church-finder.md §4.8). 큰 화면의 배치는 찾기 화면이 이 자리의 높이를 정한다. */
+.church-map {
+  position: relative;
+  box-sizing: border-box;
+  height: clamp(240px, 45dvh, 480px);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  overflow: hidden;
+}
+.church-map-gate,
+.church-map-status {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  text-align: center;
+}
+.church-map-gate[hidden],
+.church-map-status[hidden],
+.church-map-retry[hidden] { display: none; }
+.church-map-note,
+.church-map-status-text {
+  margin: 0;
+  max-width: 28rem;
+  color: var(--text-secondary);
+  font-size: var(--font-sm);
+  line-height: var(--leading-normal);
+  word-break: keep-all;
+}
+.church-map .confirm-btn {
+  width: auto;
+  min-width: 9rem;
+}
+/* 지도가 그려지기 전과 그리지 못했을 때는 크기를 지킨 채 보이지 않게 둔다(display: none이면 지도가 크기 0으로 그려진다). */
+.church-map-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.church-map:not([data-state="ready"]) .church-map-frame { visibility: hidden; }
+/* 지도 위의 둥근 「위치 찾기」(오른쪽 아래. 네이버의 로고와 저작권 표시는 왼쪽 아래라 가리지 않는다)와 「이 지도에서 다시 찾기」(위 가운데). 지도가
+   보일 때만 나온다. */
+.church-map-locate,
+.church-map-search-here {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  font-family: inherit;
+  cursor: pointer;
+}
+.church-map-locate {
+  right: var(--space-3);
+  bottom: var(--space-3);
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.church-map-locate svg {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+}
+.church-map-search-here {
+  top: var(--space-3);
+  left: 50%;
+  transform: translateX(-50%);
+  min-height: 40px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: 999px;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.church-map:not([data-state="ready"]) :is(.church-map-locate, .church-map-search-here),
+.church-map-locate[hidden],
+.church-map-search-here[hidden] { display: none; }
+.church-map-locate:active,
+.church-map-search-here:active { background: color-mix(in srgb, var(--text) 8%, var(--bg-card)); }
+@media (hover: hover) {
+  .church-map-locate:hover,
+  .church-map-search-here:hover { background: color-mix(in srgb, var(--text) 8%, var(--bg-card)); }
+}
+
 /* ── Loading ── */
 .loading {
   font-family: var(--font-ui);

@@ -1,0 +1,42 @@
+/* 가까운 성당 찾기의 지도 문서(js/map/map.html). 색은 css/style.css의 토큰과 같은 값이다(이 문서는 앱의 스타일을 읽지 않는다). */
+html, body, #map {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+}
+body {
+  background: #e9e6df;
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
+
+/* 성당의 점. 네이버의 HtmlIcon이 이 요소를 점의 자리에 둔다(anchor는 가운데). */
+.church-dot {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  background: #3a3a42;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.church-dot.is-selected {
+  width: 26px;
+  height: 26px;
+  border-width: 3px;
+  background: #b23a3a;
+}
+
+/* 내 위치(앱이 좌표를 넘겼을 때만). 누름을 받지 않는다: 가까운 성당의 점을 덮어도 그 점을 누를 수 있게. 네이버의 표시는 이 요소를
+   상자에 넣으므로 그 직속 부모도 막는다. */
+div:has(> .me-dot) { pointer-events: none; }
+.me-dot {
+  pointer-events: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 3px solid #ffffff;
+  background: #2f6fde;
+  box-shadow: 0 0 0 6px rgba(47, 111, 222, 0.25);
+}

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <!-- 가까운 성당 찾기의 지도 문서(ADR-111 §4, 설계 church-finder.md §4.4, §4.5). 앱이 sandbox를 준 프레임으로 넣는다.
+       네이버 지도의 호스트와 style 속성의 허용(네이버의 스크립트가 로고와 컨트롤을 style 속성으로 그린다)은 이 문서의 CSP에만 있다.
+       connect-src 'none': 스크립트가 오류와 지도 종류를 보내는 로그(kr-col-ext.nelo.navercorp.com)는 막는다.
+       이 문서의 주소는 네이버의 인증 요청에 실리므로 쿼리와 조각을 붙이지 않는다. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://oapi.map.naver.com https://nrbe.pstatic.net; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: https://nrbe.pstatic.net https://ssl.pstatic.net https://map.pstatic.net https://simg.pstatic.net; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>성당 위치 지도</title>
+  <link rel="stylesheet" href="/js/map/map.css">
+</head>
+<body>
+  <div id="map"></div>
+  <script src="/js/map/church-map-protocol.js"></script>
+  <script src="/js/map/map-frame.js"></script>
+</body>
+</html>

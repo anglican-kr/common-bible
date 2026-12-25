@@ -22,6 +22,7 @@
 import { loadDataJson } from "./data-fetch.js";
 import { enterScreen, backMark } from "./profile-menu.js";
 import { LOCATION_DENIED_HOW } from "./sunset.js";
+import { mountChurchMap } from "./church-map.js";
 
 const { el, clearNode, _$, icon, ICON_PATHS, isLargeLayout, LARGE_LAYOUT_QUERY, isModifiedClick, headerIcon, HEADER_ICON_PATHS, APP_NAME } = window.appHelpers;
 
@@ -348,6 +349,9 @@ let _mount = null;
 function setChurchMap(mount) {
   _mount = mount;
 }
+
+// 지도 PR #1248이 목록 PR #1246 뒤에 머지되어 여기서 잇는다(설계 §4.5).
+setChurchMap(mountChurchMap);
 
 // ── The screen ──
 

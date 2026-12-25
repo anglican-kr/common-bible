@@ -308,14 +308,16 @@ def test_inaccurate_position_and_device_without_location(browser):
     ctx.close()
 
 
-def test_map_slot_appears_only_after_the_map_module_is_handed_in(browser):
-    """지도의 자리는 지도 모듈의 `mountChurchMap`을 `setChurchMap`으로 받기 전에는 없다. 받으면 그 자리에 지도를 넣고, 지도의 눌림(「지도 보기」,
-    둥근 「위치 찾기」, 점, 「이 지도에서 다시 찾기」)을 찾기 화면이 처리한다(설계 §4.5 「앱 쪽 모듈」). 지도 모듈 대신 그 눌림을 부르는 가짜다."""
+def test_map_slot_hands_the_map_presses_to_the_finder(browser):
+    """찾기 화면은 지도 모듈(`church-map.js`의 `mountChurchMap`)을 `setChurchMap`으로 받아 그 자리에 지도를 넣고(지도 PR #1248이 잇는다), 지도의
+    눌림(「지도 보기」, 둥근 「위치 찾기」, 점, 「이 지도에서 다시 찾기」)을 찾기 화면이 처리한다(설계 §4.5 「앱 쪽 모듈」). 지도 모듈 대신 그 눌림을
+    부르는 가짜로 바꿔 본다. 진짜 지도 모듈과 이은 모습은 `test_church_map.py`가 본다."""
     ctx = _context(browser)
     page = ctx.new_page()
     _open(page)
     page.wait_for_selector(".church-locate-btn")
-    assert page.locator(".church-map-slot").count() == 0
+    # 진짜 지도 모듈이 이어져 있어, 처음 여는 기기에는 지도 자리에 「지도 보기」의 안내가 있다
+    page.wait_for_selector(".church-map-slot .church-map-gate")
     page.evaluate("""() => import('/js/app/churches.js').then((m) => m.setChurchMap((slot, options) => {
       window.__map = { options, calls: [] };
       const btn = Object.assign(document.createElement('button'), { className: 'fake-locate', textContent: '지도의 위치 단추' });
