@@ -74,8 +74,9 @@ def _context(browser, *, reading=None, phone=True, theme=None, art=None, extra="
     init = f"localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))});"
     if theme:
         init += f"localStorage.setItem('bible-theme', '{theme}');"
-    # 한 번만 채운다: 다시 연 페이지(서비스 워커가 다시 불러온 페이지, 같은 문맥의 둘째 탭)는 저장한 것을 그대로 둔다
-    ctx.add_init_script(f"if (!sessionStorage.getItem('e2e-seeded')) {{ {CLEAR_APP_STORAGE} {init} sessionStorage.setItem('e2e-seeded', '1'); }} {extra}")
+    # 한 번만 채운다: 다시 연 페이지(서비스 워커가 다시 불러온 페이지, 같은 문맥의 둘째 탭)는 저장한 것을 그대로 둔다. 표시는 문맥의 탭이
+    # 함께 쓰는 localStorage에 둔다(sessionStorage는 탭마다 따로라 둘째 탭이 다시 채웠다)
+    ctx.add_init_script(f"if (!localStorage.getItem('e2e-seeded')) {{ {CLEAR_APP_STORAGE} {init} localStorage.setItem('e2e-seeded', '1'); }} {extra}")
     state = art if art is not None else {}
     _route_art(ctx, state)
     return ctx, state
@@ -405,11 +406,12 @@ def test_two_tabs_of_one_device_show_one_picture_and_follow_each_other(browser):
         _open_home(a)
         _enter_stats(a)
         _wait_picture(a)
+        picked = _rounds(a)
         b = ctx.new_page()
         _open_home(b)
         _enter_stats(b)
         _wait_picture(b)
-        assert _rounds(a) == _rounds(b) and list(_rounds(a)) == ["1"]
+        assert _rounds(b) == picked and list(picked) == ["1"], "둘째 탭은 첫 탭이 정한 기록을 그대로 쓴다"
         gen50 = _cell_of("gen", 50)
         assert _close(_pixel(a, gen50), COVER_LIGHT)
         b.evaluate("() => { const r = window.syncStoreV2.loadReading(); r.counts.dev.gen.push(1); window.syncStoreV2.saveReading(r); }")
