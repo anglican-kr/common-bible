@@ -152,11 +152,16 @@ def test_lectionary_added_quote_is_muted(page):
 
 
 def test_lectionary_opener_after_pilcrow(page):
-    """¶로 시작하는 절은 ¶ 뒤에 넣는다."""
+    """¶로 시작하는 절은 ¶ 뒤에 넣는다. 덧붙인 여는 따옴표는 첫 글자와 한 묶음(`.quote-run`)이라 줄 끝에 혼자 남지 않는다(#1221)."""
     _open(page, "lectionary/2026-12-26")
     assert page.evaluate(_ADDED, "second") == ["“"]
-    assert page.evaluate("""() => document.querySelector(".lect-reading[data-slot='second'] .quote-added")
-      .previousElementSibling?.className""") == "pilcrow"
+    at = page.evaluate("""() => {
+      const q = document.querySelector(".lect-reading[data-slot='second'] .quote-added");
+      const run = q.parentElement.closest('.quote-run');
+      return { run: run ? run.textContent : null, before: (run || q).previousElementSibling?.className };
+    }""")
+    assert at["before"] == "pilcrow"
+    assert at["run"] and at["run"].startswith("“") and len(at["run"]) == 2
 
 
 def test_lectionary_poetry_closer_stays_with_the_quote_before_it(page):

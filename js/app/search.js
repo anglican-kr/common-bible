@@ -23,7 +23,7 @@ import { chapterOrder } from "./audio-engine.js";
 
 const {
   _$, el, clearNode, chUnit, chapterTitle, missingChapterText, emptyState, churchName, SHEET_INERT_SELECTORS, isSmallLayout,
-  LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline, icon, ICON_PATHS,
+  LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline, icon, ICON_PATHS, wrapQuoteRuns,
 } = window.appHelpers;
 const { barBottom } = window.appBars;
 const {
@@ -447,6 +447,7 @@ function buildSnippet(text, query) {
   if (prefix) span.appendChild(document.createTextNode(prefix));
   appendTextWithHighlight(span, displayText, query);
   if (suffix) span.appendChild(document.createTextNode(suffix));
+  wrapQuoteRuns(span, ".search-result-text");   // a quote stays on the line of the letters beside it, across a highlight (ADR-053 §2)
   frag.appendChild(span);
   return frag;
 }
@@ -1107,6 +1108,7 @@ function fillLectRow(li, row) {
     const line = el("span", { className: "cal-row-line lect-row-found" });
     line.appendChild(el("span", { className: "lect-row-slot" }, row.found.slot));
     line.appendChild(document.createTextNode(row.found.text));
+    wrapQuoteRuns(line, ".lect-row-found");
     body.appendChild(line);
   }
   if (row.colors.length || row.meta.length) {

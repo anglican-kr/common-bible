@@ -6871,9 +6871,16 @@ html.home-view #app-header { background: var(--home-top); }
   text-indent: 0;
 }
 
-/* A quote stays on the line of the letters beside it (helpers.js wrapQuoteRuns, ADR-053 §2). */
-.verse.verse-poetry .quote-run {
+/* A quote stays on the line of the letters beside it, in every text that draws quotes (helpers.js wrapQuoteRuns,
+   ADR-053 §2, #1221). The box holds a quote and the letters right beside it (a word of up to two letters whole), so a
+   long word or quotation still breaks outside it. */
+.quote-run {
   white-space: nowrap;
+}
+/* A note anchor in a run goes in whole (it is one button) but still wraps inside: only the quote and the anchor's
+   first or last letter are held together, as the two letters' nearest common ancestor is the run (CSS Text 3). */
+.quote-run .note-anchor {
+  white-space: normal;
 }
 
 .verse.verse-poetry .verse-num {

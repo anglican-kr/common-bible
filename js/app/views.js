@@ -2373,7 +2373,10 @@ function renderChapter(data, book, opts) {
   const superscription = data.superscription
     ? el("p", { className: "psalm-superscription", lang: "ko" }, data.superscription)
     : null;
-  if (superscription) $app.appendChild(superscription);
+  if (superscription) {
+    wrapQuoteRuns(superscription, ".psalm-superscription");   // a quote stays on the line of the letters beside it (ADR-053 §2)
+    $app.appendChild(superscription);
+  }
 
   // 송가의 출처(기도서가 제목 옆에 인쇄한 「루가 1:46-55」)는 제목 아래, 1절 위의 작은 글이다(사용자 결정 2026-12-24, ADR-047 §6).
   // 표제처럼 장 본문(article) 밖이라 절 고르기, 복사한 글과 출처, 읽은 위치에서 빠진다. 성서의 장으로 가는 링크는 두지 않는다

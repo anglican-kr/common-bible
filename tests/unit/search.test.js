@@ -253,6 +253,8 @@ function loadPureHelpers() {
     encodeURIComponent, Date, isNaN,
     // SCOPE_HELPERS의 bookName(책의 짧은 이름) — 전례일 줄의 숫자 표기가 쓴다
     bookName: (id) => ({ john: "요한", ps: "시편", luke: "루가" })[id] || id,
+    // helpers.js의 따옴표 묶음 — 이 가짜 DOM에는 Range가 없다. 묶음은 e2e가 본다(test_quote_break.py, #1221)
+    wrapQuoteRuns: () => {},
   };
   vm.createContext(ctx);
   vm.runInContext(extractBlock("VERSE_SPEC", VERSE_SPEC_SOURCE), ctx, { filename: "verse-spec.js" });
