@@ -880,7 +880,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     svg.setAttribute("viewBox", "0 0 256 256");
     svg.setAttribute("aria-hidden", "true");
     const path = document.createElementNS(ns, "path");
-    path.setAttribute("d", window.appHelpers.ICON_PATHS.dotsSixVertical);
+    path.setAttribute("d", window.appHelpers.ICON_PATHS.dotsSixVerticalBold);
     path.setAttribute("fill", "currentColor");
     svg.appendChild(path);
     btn.appendChild(svg);

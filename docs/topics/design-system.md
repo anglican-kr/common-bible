@@ -196,8 +196,8 @@
     | 선택 원의 체크 | 직접 그림 | `check`의 Bold(확인 대기) |
     | 선택 바: 공유, 이동, 삭제, 취소 | 직접 그림 | `export`, `folder`(확인 대기: 이동을 뜻하는 아이콘이 없다), `trash`, `x` |
     | 옮기기 창의 최상위 | 직접 그림 | `house` |
-    | 절 선택 바: 손잡이, 북마크에 저장, 복사, 숨긴 노트, 취소 | 직접 그림 | `dots-six-vertical`, `bookmark-simple`, `copy`, `note-pencil`, `x` |
-    | 패널과 인용 시트, 플레이어의 손잡이 | 직접 그림 | `dots-six-vertical`(확인 대기: 점이 전보다 작다) |
+    | 절 선택 바: 손잡이, 북마크에 저장, 복사, 숨긴 노트, 취소 | 직접 그림 | `dots-six-vertical`의 Bold, `bookmark-simple`, `copy`, `note-pencil`, `x` |
+    | 패널과 인용 시트, 플레이어의 손잡이 | 직접 그림 | `dots-six-vertical`의 Bold(확인 대기: Regular는 점이 전보다 옅다) |
     | 프로필 단추와 편집의 사람, 프로필 편집, 설정, 카메라 표시, 사진 고르기, 사진 찍기 | 직접 그림, Feather의 톱니 | `user`, `pencil-simple`, `gear`, `camera`, `image`, `camera` |
     | 설정과 전례독서의 ⓘ | 직접 그림 | `info` |
     | 「위치 다시 확인」의 돌기와 끝남 | 직접 그림 | `arrow-clockwise`, `check` |

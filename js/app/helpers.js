@@ -581,9 +581,9 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   /**
    * Path data of the app's icons, one entry per glyph: Phosphor Icons (`@phosphor-icons/core` 2.1.1, Copyright (c) 2023
    * Phosphor Icons, MIT License — THIRD-PARTY-NOTICES.md)
-   * on its 256-unit grid (ADR-108). Regular, except the keys ending in `Fill`: the chosen tab of the tab bar and the top bar
-   * (ADR-088 §6) and the bookmark row of the chapter being read. Every glyph is one filled path, so a control colours it with
-   * `color` alone and no stroke width applies. `icon` draws one. index.html's tab bar, top bar and static buttons carry
+   * on its 256-unit grid (ADR-108). Regular, except the keys ending in `Fill` (the chosen tab of the tab bar and the top bar,
+   * ADR-088 §6, and the saved bookmark's row, ADR-088 §9) and in `Bold` (the selection circle's check, the handles' dots).
+   * Every glyph is one filled path, so a control colours it with `color` alone and no stroke width applies. `icon` draws one. index.html's tab bar, top bar and static buttons carry
    * copies of some of these (helpers.test.js holds them equal); the chapter ribbon, the letter button's 「가」 and the doves
    * are drawn by hand and are not here (ADR-108 §3).
    */
@@ -619,7 +619,9 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     bookOpenText: "M232,48H160a40,40,0,0,0-32,16A40,40,0,0,0,96,48H24a8,8,0,0,0-8,8V200a8,8,0,0,0,8,8H96a24,24,0,0,1,24,24,8,8,0,0,0,16,0,24,24,0,0,1,24-24h72a8,8,0,0,0,8-8V56A8,8,0,0,0,232,48ZM96,192H32V64H96a24,24,0,0,1,24,24V200A39.81,39.81,0,0,0,96,192Zm128,0H160a39.81,39.81,0,0,0-24,8V88a24,24,0,0,1,24-24h64ZM160,88h40a8,8,0,0,1,0,16H160a8,8,0,0,1,0-16Zm48,40a8,8,0,0,1-8,8H160a8,8,0,0,1,0-16h40A8,8,0,0,1,208,128Zm0,32a8,8,0,0,1-8,8H160a8,8,0,0,1,0-16h40A8,8,0,0,1,208,160Z",
     list: "M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128ZM40,72H216a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16ZM216,184H40a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Z",
     dotsThree: "M140,128a12,12,0,1,1-12-12A12,12,0,0,1,140,128Zm56-12a12,12,0,1,0,12,12A12,12,0,0,0,196,116ZM60,116a12,12,0,1,0,12,12A12,12,0,0,0,60,116Z",
-    dotsSixVertical: "M104,60A12,12,0,1,1,92,48,12,12,0,0,1,104,60Zm60,12a12,12,0,1,0-12-12A12,12,0,0,0,164,72ZM92,116a12,12,0,1,0,12,12A12,12,0,0,0,92,116Zm72,0a12,12,0,1,0,12,12A12,12,0,0,0,164,116ZM92,184a12,12,0,1,0,12,12A12,12,0,0,0,92,184Zm72,0a12,12,0,1,0,12,12A12,12,0,0,0,164,184Z",
+    // The handles of the panels, the sheets and the verse-select bar: Bold, so the six dots weigh what the hand-drawn ones did
+    // and still read as something to drag (Regular's dots are 1.9px across at 1.25rem, ADR-108 §2).
+    dotsSixVerticalBold: "M108,60A16,16,0,1,1,92,44,16,16,0,0,1,108,60Zm56,16a16,16,0,1,0-16-16A16,16,0,0,0,164,76ZM92,112a16,16,0,1,0,16,16A16,16,0,0,0,92,112Zm72,0a16,16,0,1,0,16,16A16,16,0,0,0,164,112ZM92,180a16,16,0,1,0,16,16A16,16,0,0,0,92,180Zm72,0a16,16,0,1,0,16,16A16,16,0,0,0,164,180Z",
     check: "M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z",
     checkBold: "M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z",
     checkCircle: "M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z",
