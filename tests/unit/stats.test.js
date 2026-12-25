@@ -26,7 +26,7 @@ const ctx = vm.createContext({ Object, Array, Number, String, Math, Date });
 vm.runInContext(
   `${extractBlock("STATS_MODEL", SOURCE)}
    this.fns = { STATUS_TEXT, RETRY_TEXT, groupDigits, percentLabel, doneDateLabel, ordinal, finishedLine, canvasLabel, numberRows, bookLines,
-     decideAgain, CELL_STATE, ZOOM_TEXT, cellPlace, cellLine, cellSpoken };`,
+     decideAgain, CELL_STATE, ZOOM_TEXT, cellPlace, cellLine, cellSpoken, readDateLabel, readState };`,
   ctx,
   { filename: "stats.js" },
 );
@@ -132,4 +132,22 @@ test("cellSpoken: 스크린 리더에는 쌍점과 괄호를 뜻으로 읽은 �
 
 test("ZOOM_TEXT: 확대 단추 셋의 이름", () => {
   assert.deepEqual(plain(fns.ZOOM_TEXT), { in: "확대", out: "축소", fit: "전체 보기" });
+});
+
+// ── 누른 칸의 읽은 날(이슈 #1235, 설계 §13) ──
+const local = (y, m, d, h = 12) => Math.floor(new Date(y, m - 1, d, h).getTime() / 1000);
+
+test("readDateLabel: 보는 기기의 날짜, 앞에 0을 붙이지 않는다", () => {
+  assert.equal(fns.readDateLabel(local(2026, 12, 24)), "2026.12.24");
+  assert.equal(fns.readDateLabel(local(2027, 3, 1, 0)), "2027.3.1");
+});
+
+test("cellLine과 cellSpoken: 읽은 날을 알면 붙이고, 모르면 「읽음」, 읽지 않은 칸에는 붙이지 않는다", () => {
+  const day = local(2026, 12, 24);
+  assert.equal(fns.cellLine("시편 97:8", true, day), "시편 97:8 · 2026.12.24 읽음");
+  assert.equal(fns.cellLine("시편 97:8", true, null), "시편 97:8 · 읽음");
+  assert.equal(fns.cellLine("시편 97:8", false, day), "시편 97:8 · 아직 읽지 않음");
+  assert.equal(fns.cellSpoken("시편", 97, { spoken: "8절", hasChapter: false }, true, day), "시편 97장 8절, 2026년 12월 24일에 읽음");
+  assert.equal(fns.cellSpoken("시편", 97, null, true, null), "시편 97장, 읽음");
+  assert.equal(fns.cellSpoken("시편", 97, null, false, day), "시편 97장, 아직 읽지 않음");
 });

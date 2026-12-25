@@ -1259,6 +1259,17 @@ def _local_date(sec):
     return f"{t.tm_year}.{t.tm_mon}.{t.tm_mday}"
 
 
+def _put_db_entries(page, entries):
+    """사용자 자료 DB(`bible-user-data`의 `reading-log`)에 읽은 때의 기록을 넣는다. 다른 기기의 건이 동기화로 들어오는 곳이다."""
+    page.evaluate("""(entries) => new Promise((resolve, reject) => {
+        const r = indexedDB.open('bible-user-data', 1);
+        r.onupgradeneeded = () => { for (const n of ['reading-log', 'meta', 'uploaded']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); };
+        r.onsuccess = () => { const tx = r.result.transaction('reading-log', 'readwrite');
+          for (const e of entries) tx.objectStore('reading-log').put(e, JSON.stringify(e));
+          tx.oncomplete = () => { r.result.close(); resolve(); }; tx.onerror = () => reject(tx.error); };
+        r.onerror = () => reject(r.error); })""", entries)
+
+
 def test_the_second_round_counts_the_db_and_old_field_entries_between_the_two_finishes(browser):
     """2회차의 독서 기간과 읽은 시간은 1회차를 마친 때보다 늦고 2회차를 마친 때 이하에 센 건으로 센다. 사용자 자료 DB의 건(다른 기기의 건이
     동기화로 들어오는 곳)과 옛 필드의 건을 함께 읽고, 두 곳의 같은 건은 한 번, 한 건의 시간은 한 시간까지다. 그림에 그린 글로 본다."""
@@ -1276,13 +1287,7 @@ def test_the_second_round_counts_the_db_and_old_field_entries_between_the_two_fi
     try:
         page = ctx.new_page()
         _open_home(page)
-        page.evaluate("""(entries) => new Promise((resolve, reject) => {
-            const r = indexedDB.open('bible-user-data', 1);
-            r.onupgradeneeded = () => { for (const n of ['reading-log', 'meta', 'uploaded']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); };
-            r.onsuccess = () => { const tx = r.result.transaction('reading-log', 'readwrite');
-              for (const e of entries) tx.objectStore('reading-log').put(e, JSON.stringify(e));
-              tx.oncomplete = () => { r.result.close(); resolve(); }; tx.onerror = () => reject(tx.error); };
-            r.onerror = () => reject(r.error); })""", db)
+        _put_db_entries(page, db)
         _enter_stats(page)
         _wait_status(page, "2번째 완독 그림입니다. 다음 회차를 읽기 시작하면 새 그림이 나옵니다.")
         page.locator(SAVE_BTN).click()
@@ -1330,3 +1335,53 @@ Object.defineProperty(navigator, 'share', { configurable: true, value: async () 
     finally:
         ctx.close()
 
+
+
+def _spoken_date(sec):
+    t = time.localtime(sec)
+    return f"{t.tm_year}년 {t.tm_mon}월 {t.tm_mday}일"
+
+
+def test_a_pressed_cell_shows_the_day_it_was_first_read_this_round(browser):
+    """칸을 누르면 이번 회차에 그 칸을 처음 읽은 날을 붙인다(이슈 #1235, 설계 §13, PM의 기본값). 이번 회차의 건은 1회차를 마친 때보다 늦게 센
+    건이고(완독한 그림의 독서 기간과 같은 규칙), 사용자 자료 DB와 옛 필드의 건을 함께 읽는다. 1회차의 건은 날이 이르러도 쓰지 않는다. 이번
+    회차의 건이 없는 읽은 칸은 「읽음」만이고, 읽지 않은 칸에는 날을 붙이지 않는다. 스크린 리더에는 「…년 …월 …일에 읽음」으로 알린다."""
+    now = int(time.time())
+    d1 = now - 30 * 86400
+    early, later = d1 + 3 * 86400, d1 + 10 * 86400
+    counts = _all_read()
+    n = UNITS["gen"][0]
+    counts["dev"]["gen"] = [2] + [1] * (len(counts["dev"]["gen"]) - 1)   # 창세기 1장만 이번 회차(2회차)에 읽었다
+    old = [d1 - 86400, "gen", 1, 600]                                  # 1회차의 건: 쓰지 않는다
+    db_only = [early, "gen", 1, 300, 0, "0-2", n]                       # 사용자 자료 DB에만: 창세기 1:1-3의 날
+    both = [later, "gen", 1, 300, 0, "0-4", n]                          # 두 곳에 같은 건: 창세기 1:4-5의 날
+    reading = {"counts": counts, "cheered": 1, "log": [old, both], "rounds": {"1": {"p": FIRST, "t": 100, "done": d1}}}
+    ctx, _ = _context(browser, reading=reading)
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        _put_db_entries(page, [db_only, both])
+        _enter_stats(page)
+        _wait_picture(page)
+        page.wait_for_timeout(2600)
+        b = _grid_box(page)
+        cw = b["width"] / COLS
+
+        def tap(i):
+            page.touchscreen.tap(b["x"] + (i % COLS + 0.5) * cw, b["y"] + (i // COLS + 0.5) * cw)
+
+        def line_is(text):
+            page.wait_for_function("(t) => document.querySelector('.stats-cell-line')?.textContent === t", arg=text)
+
+        tap(_cell_of("gen", 1, 0))
+        line_is(f"창세기 1:1 · {_local_date(early)} 읽음")
+        page.wait_for_function("(t) => document.getElementById('a11y-announce')?.textContent === t",
+                               arg=f"창세기 1장 1절, {_spoken_date(early)}에 읽음")
+        tap(_cell_of("gen", 1, 4))
+        line_is(f"창세기 1:5 · {_local_date(later)} 읽음")
+        tap(_cell_of("gen", 1, 9))
+        line_is("창세기 1:10 · 읽음")
+        tap(_cell_of("gen", 2, 0))
+        line_is("창세기 2:1 · 아직 읽지 않음")
+    finally:
+        ctx.close()

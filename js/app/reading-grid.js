@@ -306,6 +306,112 @@ function paintCells(layout, read, colors) {
   return out;
 }
 
+// 읽은 때의 기록 한 건의 단위 구간(ADR-078 §4, 설계 verse-reading-progress §7): 「0-11,15」.
+const UNIT_RANGES_RE = /^\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$/;
+
+/**
+ * 읽은 때의 기록 한 건이 지금 데이터의 장에서 읽은 단위(설계 §13 「누른 칸의 읽은 날」). 단위 번호는 격자의 칸과 같은 번호(장 안의 0부터,
+ * `bible-units.json`의 단위)다. `n`은 지금 데이터의 그 장의 단위 수다.
+ * - 옛 건(`[t, 책, 장, d]`, `[t, 책, 장, d, 1]`)은 장 하나를 다 읽어 센 건이라 장 전체다.
+ * - 새 건(`[t, 책, 장, d, 곳, 구간, n]`)의 단위 수가 지금과 같으면 그 구간이다(`n` 밖의 번호는 버린다).
+ * - 단위 수가 지금과 다르면(데이터가 바뀌었다) 번호가 다른 칸을 가리키므로, 그 건이 그때의 장 전체를 읽었을 때만 지금의 장 전체로 본다.
+ *   일부만 읽은 건은 버린다. 장 횟수에서도 단위 수가 다른 `verses` 항목은 장 횟수로만 센다(reading-progress.js `unitBaseCounts`).
+ * - 구간이나 단위 수의 형식이 틀리면 버린다.
+ * @param {ReadonlyArray<unknown>} e 건 @param {number} n
+ * @returns {Array<[number, number]> | null} 겹칠 수 있는 [처음, 끝] 구간들, 버리면 null
+ */
+function entryUnits(e, n) {
+  if (e.length <= 5 || e[5] === undefined) return [[0, n - 1]];
+  const spec = e[5], m = e[6];
+  if (typeof spec !== "string" || !UNIT_RANGES_RE.test(spec) || !Number.isSafeInteger(m) || /** @type {number} */ (m) < 1 || /** @type {number} */ (m) > UNIT_MAX) return null;
+  /** @type {Array<[number, number]>} */
+  const ranges = [];
+  for (const part of spec.split(",")) {
+    const [a, b = a] = part.split("-").map(Number);
+    if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || a > b) return null;
+    ranges.push([a, b]);
+  }
+  if (m === n) {
+    /** @type {Array<[number, number]>} */
+    const kept = [];
+    for (const [a, b] of ranges) if (a < n) kept.push([a, Math.min(b, n - 1)]);
+    return kept;
+  }
+  // Another unit count: only a read of that whole chapter still says which cells (all of them).
+  const covered = new Uint8Array(/** @type {number} */ (m));
+  for (const [a, b] of ranges) for (let u = a; u <= b && u < covered.length; u++) covered[u] = 1;
+  return covered.every((x) => x === 1) ? [[0, n - 1]] : null;
+}
+
+/**
+ * 칸마다 주어진 건 가운데 그 칸을 읽은 가장 이른 시각과 그 칸을 읽은 건의 수(설계 §13 「누른 칸의 읽은 날」). `entries`는
+ * reading-rounds.js `roundLogEntries`가 가른 한 회차의 건(같은 건은 이미 하나)이다. 지금 데이터에 없는 책과 장의 건은 버린다.
+ * 통계 화면을 열 때와 기록이 바뀔 때 한 번 계산하고, 칸을 누를 때는 이 배열을 읽기만 한다.
+ * @param {GridLayout} layout @param {Iterable<ReadonlyArray<unknown>>} entries 앞의 넷이 형식에 맞는 건(시각, 책, 장, 걸린 시간)
+ * @returns {{ first: Uint32Array, count: Uint16Array }} `first`는 UTC 초(0은 건이 없다), `count`는 65,535에서 멈춘다
+ */
+function cellReadTimes(layout, entries) {
+  const first = new Uint32Array(layout.total);
+  const count = new Uint16Array(layout.total);
+  // The last entry that counted each cell (1-based), so a unit named twice in one entry is one read without a set per entry.
+  const stamp = new Uint32Array(layout.total);
+  /** @type {Map<string, number>} */
+  const bookIndex = new Map(layout.books.map((b, i) => [b.id, i]));
+  let k = 0;
+  for (const e of entries) {
+    k++;
+    const t = /** @type {number} */ (e[0]), chapter = /** @type {number} */ (e[2]);
+    const bi = bookIndex.get(/** @type {string} */ (e[1]));
+    if (bi === undefined || !(t >= 1) || t > 0xffffffff) continue;
+    const counts = layout.books[bi].counts;
+    if (!Number.isSafeInteger(chapter) || chapter < 1 || chapter > counts.length) continue;
+    const n = counts[chapter - 1];
+    const ranges = entryUnits(e, n);
+    if (!ranges) continue;
+    const base = layout.chapterStarts[layout.bookFirstChapter[bi] + chapter - 1];
+    for (const [a, b] of ranges) {
+      for (let i = base + a, end = base + b; i <= end; i++) {
+        if (stamp[i] === k) continue;
+        stamp[i] = k;
+        if (first[i] === 0 || t < first[i]) first[i] = t;
+        if (count[i] < 0xffff) count[i]++;
+      }
+    }
+  }
+  return { first, count };
+}
+
+/**
+ * 칸마다 그 회차에 처음 읽은 시각(설계 §13 「누른 칸의 읽은 날」, PM의 기본값 2026-12-25, 사용자 확인 대기). 0은 모른다.
+ * - `entries`는 그 회차의 건(reading-rounds.js `roundLogEntries`)이다. 칸을 읽은 가장 이른 건의 시각이다(`cellReadTimes`).
+ * - 1회차에는 읽은 때의 기록이 생기기 전(2026-12-05 무렵)에 센 읽기가 들어 있을 수 있다. 그런 읽기는 건이 없고 모든 건보다 이르다.
+ *   그래서 1회차에서는 칸의 읽은 횟수(`countsOf`, reading-progress.js `unitReadCounts`)가 모든 건(`allEntries`, 회차를 가리지 않은
+ *   건) 가운데 그 칸을 읽은 건의 수보다 크면 처음 읽은 때를 모른다고 본다. 2회차부터는 앞 회차를 마친 시각이 있어야 건을 가르고, 그 시각은
+ *   기록이 생긴 뒤의 것이라 건이 없는 읽기는 앞 회차에 든다.
+ * @param {{ layout: GridLayout, round: number, entries: Iterable<ReadonlyArray<unknown>>, allEntries?: Iterable<ReadonlyArray<unknown>>,
+ *   countsOf?: (bookId: string, chapter: number, n: number) => ReadonlyArray<number> }} a `allEntries`와 `countsOf`는 1회차에만 쓴다.
+ *   `allEntries`가 없으면 `entries`가 모든 건이다(아직 마치지 않은 1회차)
+ * @returns {Uint32Array} UTC 초
+ */
+function cellFirstReads({ layout, round, entries, allEntries, countsOf }) {
+  const { first, count } = cellReadTimes(layout, entries);
+  if (round !== 1) return first;
+  const logged = allEntries ? cellReadTimes(layout, allEntries).count : count;
+  let k = 0;
+  for (const book of layout.books) {
+    for (let c = 0; c < book.counts.length; c++, k++) {
+      const n = book.counts[c];
+      const base = layout.chapterStarts[k];
+      const counts = countsOf ? countsOf(book.id, c + 1, n) : [];
+      for (let u = 0; u < n; u++) {
+        const i = base + u;
+        if (first[i] && !(Array.isArray(counts) && counts.length === n && counts[u] <= logged[i])) first[i] = 0;
+      }
+    }
+  }
+  return first;
+}
+
 /** 모든 칸이 1인 `read`(완독 직후의 「앞 회차의 그림 전체」, 설계 §6의 2). @param {GridLayout} layout @returns {Uint8Array} */
 function allCells(layout) {
   return new Uint8Array(layout.total).fill(1);
@@ -1026,6 +1132,6 @@ function mountGridCanvas(canvas, hooks = {}) {
 export {
   GRID_COLS, GRID_MAX_WIDTH, GRID_MAX_CELL, GRID_ZOOM_STEP, GRID_TIERS, UNITS_FORMAT, UNIT_MAX, UNREAD_STYLE, UNREAD_FADE, gridLayout, cellXY, cellIndexAt,
   chapterOfCell, boundarySegments, bookBoundaries, chapterBoundaries, readCells, readTally, parseHexColor, coverColor, paintCells, allCells, gridDrawSize,
-  fitScale, maxScale, fitView, clampView, isZoomed, canZoomIn, zoomAt, panBy, pinchStep, resizeView, visibleCells, cellAtPoint, centerCell, gridTiers, segmentsIn,
+  entryUnits, cellReadTimes, cellFirstReads, fitScale, maxScale, fitView, clampView, isZoomed, canZoomIn, zoomAt, panBy, pinchStep, resizeView, visibleCells, cellAtPoint, centerCell, gridTiers, segmentsIn,
   bookLabelBoxes, mountGridCanvas,
 };

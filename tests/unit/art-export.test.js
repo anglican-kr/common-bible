@@ -1,7 +1,7 @@
 // ── Unit tests for js/app/art-export.js ─────────────────────────────────
 // Run with: node --test tests/unit/art-export.test.js
 //
-// Runs the EXPORT_CALC block in node:vm (same approach as reading-rounds.test.js). 이슈 #1228, 설계 reading-grid §21.
+// Runs the EXPORT_CALC block, with reading-rounds.js ROUNDS_CALC before it, in node:vm (same approach as reading-rounds.test.js). 이슈 #1228, 설계 reading-grid §21.
 // Times are built from the local calendar (new Date(y, m, d, h)) so the date labels hold in any time zone.
 
 import test from "node:test";
@@ -13,6 +13,8 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/app/art-export.js"), "utf8");
+// roundSpan takes the round's entries from reading-rounds.js roundLogEntries (one rule with the grid's read dates).
+const ROUNDS_SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/app/reading-rounds.js"), "utf8");
 
 function extractBlock(name, source) {
   const begin = `// ── BEGIN ${name} ──`;
@@ -25,7 +27,8 @@ function extractBlock(name, source) {
 
 const ctx = vm.createContext({ Object, Array, Number, String, Math, Map, Set, Date, JSON, Infinity, Promise });
 vm.runInContext(
-  `${extractBlock("EXPORT_CALC", SOURCE)}
+  `${extractBlock("ROUNDS_CALC", ROUNDS_SOURCE)}
+   ${extractBlock("EXPORT_CALC", SOURCE)}
    this.fns = { LOG_ENTRY_MAX_SEC, EXPORT_SCALE, roundSpan, periodLabel, durationLabel, exportTexts, exportLayout, exportFileName, deliverPng };`,
   ctx,
   { filename: "art-export.js" },
