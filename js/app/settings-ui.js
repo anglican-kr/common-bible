@@ -30,7 +30,7 @@ import { fontList, offlineNoteFor, chooseFont, initFonts } from "./fonts.js";
 window.appSettings = (/** @returns {AppSettings} */ () => {
   /** @typedef {import("../types.js").LaunchPalette} LaunchPalette */
 
-  const { _$, el, clearNode, parishGroups, versionFooter, shownVersion, isDevHost, SHEET_INERT_SELECTORS, buildSidePanel, headerIcon, HEADER_ICON_PATHS } = window.appHelpers;
+  const { _$, el, clearNode, parishGroups, versionFooter, shownVersion, isDevHost, SHEET_INERT_SELECTORS, buildSidePanel, icon, headerIcon, ICON_PATHS, HEADER_ICON_PATHS } = window.appHelpers;
   const { createOverlay } = window.appOverlay;
   const {
     FONT_SIZES, KEEP_AWAKE_STOPS,
@@ -701,15 +701,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   // ── ⓘ description (ADR-041 §7) ──
   /** @param {string} ariaLabel @returns {HTMLButtonElement} */
   function makeInfoButton(ariaLabel) {
-    const svgNs = "http://www.w3.org/2000/svg";
     const btn = /** @type {HTMLButtonElement} */ (el("button", { className: "settings-drive-info-btn", type: "button", "aria-label": ariaLabel, "aria-expanded": "false" }));
-    const svg = document.createElementNS(svgNs, "svg");
-    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("class", "drive-info-icon");
-    const ring = document.createElementNS(svgNs, "circle"); ring.setAttribute("cx", "12"); ring.setAttribute("cy", "12"); ring.setAttribute("r", "10"); ring.setAttribute("fill", "none"); ring.setAttribute("stroke", "currentColor"); ring.setAttribute("stroke-width", "1.5");
-    const dot = document.createElementNS(svgNs, "circle"); dot.setAttribute("cx", "12"); dot.setAttribute("cy", "8.5"); dot.setAttribute("r", "0.85"); dot.setAttribute("fill", "currentColor");
-    const stem = document.createElementNS(svgNs, "line"); stem.setAttribute("x1", "12"); stem.setAttribute("y1", "11.5"); stem.setAttribute("x2", "12"); stem.setAttribute("y2", "16.5"); stem.setAttribute("stroke", "currentColor"); stem.setAttribute("stroke-width", "1.7"); stem.setAttribute("stroke-linecap", "round");
-    svg.append(ring, dot, stem);
-    btn.appendChild(svg);
+    btn.appendChild(icon(ICON_PATHS.info, "drive-info-icon"));
     return btn;
   }
 
@@ -923,21 +916,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   const SUNSET_REFRESH = "위치 다시 확인";
   /**
    * The 「위치 다시 확인」 button's icons (#1118): `refresh`, a circular arrow, turns while asking; `done`, a check, shows for
-   * 2.5 s after the place was found. Drawn like the ⓘ icon: stroked with the text colour at the text size.
+   * 2.5 s after the place was found. Phosphor like the ⓘ icon (ADR-108), in the text colour at the text size.
    * @param {"refresh" | "done"} kind @returns {SVGSVGElement}
    */
-  const sunsetIcon = (kind) => {
-    const svgNs = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(svgNs, "svg");
-    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
-    svg.setAttribute("class", `sunset-refresh-icon sunset-refresh-icon--${kind}`);
-    svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "1.8");
-    svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round");
-    for (const d of kind === "refresh" ? ["M20 11a8 8 0 1 0-2.3 5.7", "M20 4v7h-7"] : ["M5 12.5l4.5 4.5L19 7"]) {
-      const path = document.createElementNS(svgNs, "path"); path.setAttribute("d", d); svg.appendChild(path);
-    }
-    return svg;
-  };
+  const sunsetIcon = (kind) => icon(kind === "refresh" ? ICON_PATHS.arrowClockwise : ICON_PATHS.check,
+    `sunset-refresh-icon sunset-refresh-icon--${kind}`);
   // Every 「해 질 때 저녁기도」 row built so far, so a location that arrives after the settings surface was rebuilt
   // (the user left and came back, a sync change redrew it) shows on the row now on screen too. Rows no longer on
   // screen are dropped when the rows are redrawn.

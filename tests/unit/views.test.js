@@ -1133,6 +1133,7 @@ function loadPopover({ large = true, mobileNames = {}, books = null, bookOrder =
     loadBookOrder: () => bookOrder,
     headerIcon: (d) => { const svg = new dom.RichElement("svg"); svg.setAttribute("d", d); return svg; },
     HEADER_ICON_PATHS: { stepPrev: "prev", stepNext: "next" },
+    ICON_PATHS: { caretUp: "up" },
     trapFocus: (container) => {
       trapFocusCalls.push(container);
       const cleanup = () => { trapFocusCleanups.push(container); };

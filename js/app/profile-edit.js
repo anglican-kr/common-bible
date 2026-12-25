@@ -16,7 +16,7 @@ import {
 // profile-menu.js imports this module too. The cycle is safe: nothing here runs `makeBackButton` while the modules load.
 import { makeBackButton, reopenProfileMenu, hangUnderProfileButton, dialogOver, outsidePressCloser } from "./profile-menu.js";
 
-const { _$, el, clearNode } = window.appHelpers;
+const { _$, el, clearNode, icon, ICON_PATHS } = window.appHelpers;
 
 // ── BEGIN CROP_MODEL ──
 // Pure: tests/unit/profile-edit.test.js slices this block.
@@ -63,27 +63,6 @@ function canTakePhoto() {
   return !!window.matchMedia?.("(pointer: coarse)")?.matches;
 }
 
-/** 카메라 그림(카메라 표시). */
-const CAMERA_PATHS = [
-  "M4 8.5A1.5 1.5 0 0 1 5.5 7h2l1.5-2h6l1.5 2h2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z",
-  "M12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
-];
-const PERSON_PATHS = ["M12 12.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4.5 20c1.2-3.4 4-5 7.5-5s6.3 1.6 7.5 5"];
-const SVG_NS = "http://www.w3.org/2000/svg";
-
-/** @param {string[]} paths @param {string} cls */
-function strokeIcon(paths, cls) {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", "aria-hidden": "true", class: cls, fill: "none", stroke: "currentColor",
-    "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round" })) svg.setAttribute(k, v);
-  for (const d of paths) {
-    const path = document.createElementNS(SVG_NS, "path");
-    path.setAttribute("d", d);
-    svg.appendChild(path);
-  }
-  return svg;
-}
-
 // ── 「사진 고르기」, 「사진 찍기」 ──
 
 /** The two file inputs, made once: one picks, one opens the camera (`capture`). */
@@ -123,14 +102,14 @@ function openPhotoMenu(trigger, byKeyboard) {
   if (!_photoMenu) {
     _photoMenu = el("div", { className: "profile-photo-menu", role: "menu", "aria-label": "사진 바꾸기", tabindex: "-1" });
     _photoMenu.hidden = true;
-    const item = (/** @type {string} */ label, /** @type {string[]} */ paths, /** @type {() => void} */ run) => {
-      const b = el("button", { className: "profile-photo-menu-item", type: "button", role: "menuitem" }, strokeIcon(paths, "profile-menu-icon"), label);
+    const item = (/** @type {string} */ label, /** @type {string} */ d, /** @type {() => void} */ run) => {
+      const b = el("button", { className: "profile-photo-menu-item", type: "button", role: "menuitem" }, icon(d, "profile-menu-icon"), label);
       b.addEventListener("click", () => { closePhotoMenu(); run(); });
       return b;
     };
     _photoMenu.append(
-      item("사진 고르기", ["M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z", "M4 16l4.5-4.5 3.5 3.5 2.5-2.5L20 18", "M15.5 9.5h.01"], () => fileInputs().pick.click()),
-      item("사진 찍기", CAMERA_PATHS, () => fileInputs().take.click()));
+      item("사진 고르기", ICON_PATHS.image, () => fileInputs().pick.click()),
+      item("사진 찍기", ICON_PATHS.camera, () => fileInputs().take.click()));
     document.body.appendChild(_photoMenu);
     _photoMenuOverlay = window.appOverlay.createOverlay({
       // Modal as the settings popover is: the overlay controller closes on a press outside only then, and the focus stays
@@ -335,7 +314,7 @@ function fillEditorAvatar(avatar) {
     avatar.classList.add("has-initial");
     avatar.textContent = [...view.initialFrom.trim()][0]?.toLocaleUpperCase("en-US") ?? "";
   } else {
-    avatar.appendChild(strokeIcon(PERSON_PATHS, "profile-person"));
+    avatar.appendChild(icon(ICON_PATHS.user, "profile-person"));
   }
 }
 
@@ -358,7 +337,7 @@ function buildEditor(target, idPrefix) {
   if (connected) {
     const photoBtn = el("button", { type: "button", className: "profile-edit-photo-btn", "aria-label": "사진 바꾸기", "aria-haspopup": canTakePhoto() ? "menu" : "false" }, avatar);
     const camera = el("button", { type: "button", className: "profile-edit-camera", "aria-label": "사진 바꾸기", "aria-haspopup": canTakePhoto() ? "menu" : "false" },
-      strokeIcon(CAMERA_PATHS, "profile-edit-camera-icon"));
+      icon(ICON_PATHS.camera, "profile-edit-camera-icon"));
     // A second press on the badge closes its menu.
     const toggle = (/** @type {Event} */ e) => { if (!closePhotoMenu()) openPhotoMenu(camera, /** @type {MouseEvent} */ (e).detail === 0); };
     photoBtn.addEventListener("click", toggle);

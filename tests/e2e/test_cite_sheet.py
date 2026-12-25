@@ -115,10 +115,12 @@ def test_cite_sheet_back_button_draws_the_shared_chevron(browser):
         icon = page.evaluate("""() => {
             const svgs = document.querySelectorAll('#cite-sheet-back svg');
             const path = svgs[0]?.querySelector('path');
-            return { count: svgs.length, cls: svgs[0]?.getAttribute('class'), d: path?.getAttribute('d'),
-                     width: path?.getAttribute('stroke-width'), same: path?.getAttribute('d') === window.appHelpers.HEADER_ICON_PATHS.back };
+            return { count: svgs.length, cls: svgs[0]?.getAttribute('class'), viewBox: svgs[0]?.getAttribute('viewBox'),
+                     same: path?.getAttribute('d') === window.appHelpers.ICON_PATHS.caretLeft
+                       && path?.getAttribute('d') === window.appHelpers.HEADER_ICON_PATHS.back };
         }""")
-        assert icon == {"count": 1, "cls": "title-back-icon", "d": "M15.5 5 8.5 12l7 7", "width": "2", "same": True}, icon
+        # Phosphor caret-left(ADR-108)
+        assert icon == {"count": 1, "cls": "title-back-icon", "viewBox": "0 0 256 256", "same": True}, icon
         page.click("#cite-sheet-back")
         page.wait_for_selector("#cite-sheet-back[hidden]", state="attached", timeout=8_000)
         # 다시 목록 — 본문은 비동기로 다시 그린다(_renderSheetBody), 단추는 그 전에 숨는다

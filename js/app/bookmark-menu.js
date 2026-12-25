@@ -10,7 +10,7 @@
 // never imports bookmark.js back. Deps: appHelpers, appStorage, bookmark-core
 // (sort prefs), bookmark-modals (가져오기), bookmark-select (선택 진입 + 전체 선택), window.announce.
 
-const { el } = window.appHelpers;
+const { el, icon, ICON_PATHS } = window.appHelpers;
 const { loadBookmarks } = window.appStorage;
 
 import {
@@ -28,26 +28,6 @@ function initBookmarkMenu(deps) {
   _rerenderTree = deps.rerenderTree;
 }
 
-// Build an inline-SVG glyph for a menu item from one or more stroked paths.
-// Matches the hairline weight of the other header icons (~1.7 stroke).
-/** @param {string[]} paths @returns {SVGSVGElement} */
-function _bmMenuIcon(paths) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("aria-hidden", "true");
-  for (const d of paths) {
-    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    p.setAttribute("d", d);
-    p.setAttribute("stroke", "currentColor");
-    p.setAttribute("stroke-width", "1.7");
-    p.setAttribute("stroke-linecap", "round");
-    p.setAttribute("stroke-linejoin", "round");
-    svg.appendChild(p);
-  }
-  return svg;
-}
-
 // Build the list header's 「더 보기」 cluster (ADR-096 §5). Following Apple Music's pattern, every management action
 // lives inside the "⋯" popup menu (선택 / 절 선택 / 내보내기 / 가져오기) above the sort groups; 「새 폴더」 is its own
 // button beside it (index.html). Each menu row carries an SF-style glyph (HIG). Returns a DocumentFragment with the
@@ -61,17 +41,7 @@ function buildBmViewActions(opts) {
   const wrap = el("div", { className: "title-actions" });
 
   // ── "⋯" 더 보기 + menu ──
-  const moreSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  moreSvg.setAttribute("viewBox", "0 0 24 24");
-  moreSvg.setAttribute("fill", "currentColor");
-  moreSvg.setAttribute("aria-hidden", "true");
-  for (const cx of [6, 12, 18]) {
-    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-    dot.setAttribute("cx", String(cx));
-    dot.setAttribute("cy", "12");
-    dot.setAttribute("r", "1.6");
-    moreSvg.appendChild(dot);
-  }
+  const moreSvg = icon(ICON_PATHS.dotsThree);
   const moreBtn = el("button", {
     className: "title-action-btn",
     type: "button",
@@ -201,7 +171,7 @@ function buildBmViewActions(opts) {
     // The check glyph is always present; CSS reveals it only on the active row
     // (aria-checked), so syncSortChecks just flips the attribute.
     const check = el("span", { className: "title-action-menu-check", "aria-hidden": "true" });
-    check.appendChild(_bmMenuIcon(["M5 12.5 10 17.5 19 7"]));
+    check.appendChild(icon(ICON_PATHS.check));
     item.appendChild(check);
     item.appendChild(el("span", { className: "title-action-menu-label" }, label));
     item.addEventListener("click", () => {
@@ -233,7 +203,7 @@ function buildBmViewActions(opts) {
       "aria-checked": "false",
     }));
     const check = el("span", { className: "title-action-menu-check", "aria-hidden": "true" });
-    check.appendChild(_bmMenuIcon(["M5 12.5 10 17.5 19 7"]));
+    check.appendChild(icon(ICON_PATHS.check));
     item.appendChild(check);
     // The clarifier sits inside the label so it reads as one phrase ("오름차순
     // 가나다순"); the parentheses are CSS-only so screen readers skip them.
@@ -257,14 +227,14 @@ function buildBmViewActions(opts) {
 
   // ── 액션 group ──
   const actionGroup = el("div", { className: "title-action-menu-group", role: "group" });
-  // Build a menu row: leading SF-style glyph + label. The glyph sits in the
+  // Build a menu row: leading glyph (Phosphor, ADR-108) + label. The glyph sits in the
   // same far-left column as the sort group's checkmark (deliberate HIG
   // deviation) so both groups share one icon column and one label column.
-  /** @param {string} label @param {string[]} iconPaths @param {() => void} onActivate */
-  function addMenuItem(label, iconPaths, onActivate) {
+  /** @param {string} label @param {string} d  the glyph (an `ICON_PATHS` entry) @param {() => void} onActivate */
+  function addMenuItem(label, d, onActivate) {
     const item = el("button", { className: "title-action-menu-item title-action-menu-item--action", type: "button", role: "menuitem" });
     const glyph = el("span", { className: "title-action-menu-icon", "aria-hidden": "true" });
-    glyph.appendChild(_bmMenuIcon(iconPaths));
+    glyph.appendChild(icon(d));
     item.appendChild(glyph);
     item.appendChild(el("span", { className: "title-action-menu-label" }, label));
     item.addEventListener("click", () => {
@@ -277,38 +247,22 @@ function buildBmViewActions(opts) {
     return item;
   }
 
-  // 선택 — checkmark.circle. Enters the in-place select mode (ADR-029 개정): rows
+  // 선택 — check-circle. Enters the in-place select mode (ADR-029 개정): rows
   // reveal a leading selection circle and #bm-select-bar (공유·이동·삭제 pill + 취소)
   // shows at the list's bottom. It leads the action group (ADR-096 §5).
-  const selectItem = addMenuItem("선택", [
-    "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z",
-    "M8.5 12.5 11 15 15.5 9.5",
-  ], () => {
+  const selectItem = addMenuItem("선택", ICON_PATHS.checkCircle, () => {
     enterBookmarkSelectMode();
   });
-  // 절 선택 — the verse-select mode on the chapter the list was opened on (ADR-096 §5). Off elsewhere.
-  const selectVersesItem = addMenuItem("절 선택", [
-    "M4 6h10", "M4 12h10", "M4 18h6", "M15.5 15.5 18 18l3.5-4.5",
-  ], () => {
+  // 절 선택 — list-checks. The verse-select mode on the chapter the list was opened on (ADR-096 §5). Off elsewhere.
+  const selectVersesItem = addMenuItem("절 선택", ICON_PATHS.listChecks, () => {
     opts.selectVerses();
   });
-  // 내보내기 — square.and.arrow.up. Arrow + tray are a true vertical mirror of
-  // 가져오기, and both arrowheads stop one unit above the tray (y12 vs tray y13)
-  // so neither fuses with it — the head fusing into the tray is what made the
-  // down arrow read as smaller (optical illusion, not actual size).
-  addMenuItem("내보내기", [
-    "M12 12V4",
-    "M8.5 7.5 12 4l3.5 3.5",
-    "M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5",
-  ], () => {
+  // 내보내기 — upload-simple, the vertical mirror of 가져오기's download-simple (an arrow out of / into a tray).
+  addMenuItem("내보내기", ICON_PATHS.uploadSimple, () => {
     exportBookmarks();
   });
-  // 가져오기 — square.and.arrow.down (mirror of 내보내기 above)
-  addMenuItem("가져오기", [
-    "M12 4v8",
-    "M8.5 8.5 12 12l3.5-3.5",
-    "M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5",
-  ], () => {
+  // 가져오기 — download-simple (mirror of 내보내기 above)
+  addMenuItem("가져오기", ICON_PATHS.downloadSimple, () => {
     openImportFilePicker();
   });
   // Reflect emptiness whenever the menu opens (the DOM outlives re-renders).

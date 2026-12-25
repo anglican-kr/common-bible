@@ -187,15 +187,15 @@
   /* 헤더 아이콘 단추의 상자. 기본 글자(18px)에서 약 44px이고, 고정 px인 --touch-target과 달리 글자 크기를 따라
      커진다(DESIGN.md §8). */
   --icon-btn-touch: 2.45rem;
-  /* 상단 바 아이콘의 그림 크기(24칸 그림). 탭 바 아이콘보다 한 단계 작다(사용자 결정 2026-11-29). 큰 화면의 설정 단추는
-     이 크기를 따라 커지지만 검색창보다 낮아 상단 바의 높이는 그대로다.
-     --bar-stroke는 선 그림 아이콘의 선 굵기(24칸 단위)이고 탭 바 아이콘과 화면에서 같은 굵기다(사용자 결정 2026-11-29).
-     탭 바는 1.7rem 그림의 24칸에서 1.8칸이라 1.8 × 1.7 / 1.75 ≈ 1.75다. 그림 크기를 바꾸면 이 값도 다시 셈한다 */
+  /* 상단 바 아이콘의 그림 크기(Phosphor 256칸 그림, ADR-108). 탭 바 아이콘(--dock-icon)보다 한 단계 작고 그림의 선 굵기는 Phosphor Regular의 16칸이라
+     두 곳이 거의 같은 굵기다(사용자 결정 2026-11-29의 「같은 굵기」). 큰 화면의 설정 단추는 이 크기를 따라 커지지만 검색창보다 낮아 상단 바의
+     높이는 그대로다 */
   --bar-icon: 1.75rem;
-  --bar-stroke: 1.75;
   /* 하단 플로팅 컨트롤의 공통 크기와 그 안의 아이콘 크기(ADR-028 §컨트롤) */
   --dock-control: calc(var(--touch-target) + var(--space-2) * 2);  /* 60px */
-  --dock-icon: 1.7rem;
+  /* Phosphor 256칸 그림의 상자(ADR-108). 휴대폰의 기본 글자(16px)에서 탭 바의 집 그림은 약 22px이고 상단 바 그림(--bar-icon)보다 한 단계 크다. 선은 256칸의 16칸이라
+     화면에서 약 1.85px, 상단 바(1.75px)와 거의 같은 굵기다(사용자 결정 2026-11-29) */
+  --dock-icon: 1.85rem;
   /* 북마크 트리 행의 앞 아이콘 크기. 슬롯과 SVG가 같은 토큰을 써 아이콘이 슬롯을 꽉 채운다 */
   --bm-row-icon: 1.6rem;
   /* 목록 행 높이. min-height로 쓰고 세로 패딩을 작게(--space-1) 두어 이 값이 곧 행 높이다(두 줄 약 52px과 여백) */
@@ -1094,7 +1094,8 @@ a.lect-datenav-btn:focus-visible { background: var(--bg-card); }
 }
 .lect-today-icon { width: var(--bar-icon); height: var(--bar-icon); overflow: visible; }
 .lect-today-num {
-  font-size: 9px;
+  /* 256칸 그림의 96칸(옛 24칸 그림의 9칸과 같은 비율), 화면에서 약 10.5px */
+  font-size: 96px;
   font-weight: 700;
   fill: currentColor;
   font-variant-numeric: tabular-nums;
@@ -2595,9 +2596,6 @@ html.drop-push .drop-backing {
   cursor: pointer;
 }
 .cal-picker-step .title-back-icon { width: 1.1rem; height: 1.1rem; }
-/* 패널의 머리 그림은 상단 바 아이콘보다 작아 선 굵기 2를 그대로 둔다(상단 바 아이콘은 --bar-stroke) */
-.cal-picker-title .title-back-icon path,
-.cal-picker-step .title-back-icon path { stroke-width: 2; }
 .cal-picker-step:focus-visible { background: var(--bg-card); }
 @media (hover: hover) {
   .cal-picker-step:hover { background: var(--bg-card); }
@@ -3810,12 +3808,6 @@ html.drop-push .drop-backing {
 .title-view-btn svg {
   width: var(--bar-icon);
   height: var(--bar-icon);
-}
-/* Stroked header icons match the tab bar's line weight (--bar-stroke), overriding the JS's presentation attribute
-   stroke-width="2". The date picker's smaller head keeps 2. */
-.title-back-icon path,
-.lect-today-icon > g {
-  stroke-width: var(--bar-stroke);
 }
 
 /* ── Chapter Picker ── */
@@ -7615,16 +7607,39 @@ body.cites-shown .note-anchor--variant:focus-visible {
   max-width: 100%;
   aspect-ratio: 1 / 1;
   border-radius: var(--radius-pill);
-  transition: background var(--duration-fast) ease, color var(--duration-fast) ease;
+  /* 눌린 것이 풀릴 때(transform)는 --duration-base로 천천히 돌아온다. 누를 때는 아래 :active 규칙의 --duration-fast다 */
+  transition: background var(--duration-fast) ease, color var(--duration-fast) ease,
+              transform var(--duration-base) var(--ease-standard);
 }
 .tab-icon { width: var(--dock-icon); height: var(--dock-icon); }
+/* 탭 아이콘의 경로를 담는 index.html의 <defs>(ADR-108). 그리지 않고 자리도 차지하지 않는다. display: none은 쓰지 않는다(그 안을 <use>로
+   그리는 브라우저가 있다) */
+.icon-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 
-/* 고른 탭의 아이콘은 본문 색이다(ADR-088 §6). 채운 아이콘은 이슈 #999에서 바꾼다. */
+/* 고른 탭의 아이콘은 본문 색의 Fill이다(ADR-088 §6, ADR-108). 탭 바와 큰 화면 상단 바의 탭, 검색 원형의 SVG는 Regular(.icon-regular)와
+   Fill(.icon-fill)을 같은 자리에 겹쳐 두고, 고른 것만 보이게 불투명도로 넘긴다(--duration-base, 고른 탭의 원이 미끄러지는 시간과 같다) */
 .tab-item.active,
 .tab-item[aria-current="page"] {
   color: var(--text);
 }
-.tab-item:active .tab-icon-wrap { transform: scale(0.92); }
+.icon-regular,
+.icon-fill { transition: opacity var(--duration-base) var(--ease-standard); }
+.icon-fill,
+:is(.tab-item.active, .tab-item[aria-current="page"], #tab-search.active, .header-nav-link[aria-current="page"]) .icon-regular {
+  opacity: 0;
+}
+:is(.tab-item.active, .tab-item[aria-current="page"], #tab-search.active, .header-nav-link[aria-current="page"]) .icon-fill {
+  opacity: 1;
+}
+/* 고른 탭이 다른 탭에서 옮겨 오면 아이콘이 1.06까지 커졌다 돌아온다(tabbar.js popTabIcon, 사용자 결정 2026-12-25의 「과하지 않게」) */
+.tab-icon.tab-pop { animation: tab-icon-pop var(--duration-base) var(--ease-standard); }
+@keyframes tab-icon-pop {
+  40% { transform: scale(1.06); }
+}
+.tab-item:active .tab-icon-wrap {
+  transform: scale(0.92);
+  transition: background var(--duration-fast) ease, color var(--duration-fast) ease, transform var(--duration-fast) var(--ease-out);
+}
 
 /* ── 공유 슬라이딩 인디케이터 (ADR-030) ─────────────────────────────────
    JS(syncTabBarActive → positionTabIndicator)가 활성 탭 위치로 옮긴다. 틴트는 본문 색 8%다(ADR-088 §6).
@@ -7682,11 +7697,15 @@ body.cites-shown .note-anchor--variant:focus-visible {
   box-shadow: var(--shadow-2), var(--glass-inset);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: transform var(--duration-fast) ease,
+  /* 탭의 눌림과 같다: 누를 때 --duration-fast, 풀릴 때 --duration-base */
+  transition: transform var(--duration-base) var(--ease-standard),
               background var(--duration-fast) var(--ease-standard);
 }
 .tab-search-icon { width: var(--dock-icon); height: var(--dock-icon); }
-#tab-search:active { transform: scale(0.92); }
+#tab-search:active {
+  transform: scale(0.92);
+  transition: transform var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-standard);
+}
 /* 현재 화면이 /search일 때: 원형 버튼이 인디케이터 역할이라 유리 위에 고른 탭과 같은 틴트를 덧입힌다. */
 #tab-search.active {
   color: var(--text);
@@ -7724,12 +7743,17 @@ body.cites-shown .note-anchor--variant:focus-visible {
 #tab-dock.collapsed .tab-item[data-tab="bible"] .tab-icon-wrap { width: auto; background: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .tab-icon-wrap { transition: none; }
+  .tab-icon-wrap,
+  .tab-item:active .tab-icon-wrap,
+  .icon-regular,
+  .icon-fill { transition: none; }
+  .tab-icon.tab-pop { animation: none; }
   .tab-item:active .tab-icon-wrap { transform: none; }
   .tab-item,
   .tab-indicator,
   #tab-bar,
   #tab-search,
+  #tab-search:active,
   #audio-bar { transition: none; }
   #tab-search:active { transform: none; }
 }
@@ -8269,13 +8293,14 @@ body.cites-shown .note-anchor--variant:focus-visible {
   color: var(--text-secondary);
 }
 
+/* Phosphor headphones(ADR-108)를 본문 색으로 칠하는 마스크 */
 .audio-unavailable-icon {
   display: inline-block;
   width: 1em;
   height: 1em;
   background: currentColor;
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 18v-6a9 9 0 0 1 18 0v6'/%3E%3Cpath d='M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 18v-6a9 9 0 0 1 18 0v6'/%3E%3Cpath d='M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z'/%3E%3C/svg%3E");
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M201.89,54.66A103.43,103.43,0,0,0,128.79,24H128A104,104,0,0,0,24,128v56a24,24,0,0,0,24,24H64a24,24,0,0,0,24-24V144a24,24,0,0,0-24-24H40.36A88,88,0,0,1,128,40h.67a87.71,87.71,0,0,1,87,80H192a24,24,0,0,0-24,24v40a24,24,0,0,0,24,24h16a24,24,0,0,0,24-24V128A103.41,103.41,0,0,0,201.89,54.66ZM64,136a8,8,0,0,1,8,8v40a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V136Zm152,48a8,8,0,0,1-8,8H192a8,8,0,0,1-8-8V144a8,8,0,0,1,8-8h24Z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M201.89,54.66A103.43,103.43,0,0,0,128.79,24H128A104,104,0,0,0,24,128v56a24,24,0,0,0,24,24H64a24,24,0,0,0,24-24V144a24,24,0,0,0-24-24H40.36A88,88,0,0,1,128,40h.67a87.71,87.71,0,0,1,87,80H192a24,24,0,0,0-24,24v40a24,24,0,0,0,24,24h16a24,24,0,0,0,24-24V128A103.41,103.41,0,0,0,201.89,54.66ZM64,136a8,8,0,0,1,8,8v40a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V136Zm152,48a8,8,0,0,1-8,8H192a8,8,0,0,1-8-8V144a8,8,0,0,1,8-8h24Z'/%3E%3C/svg%3E");
   -webkit-mask-size: contain;
   mask-size: contain;
   -webkit-mask-repeat: no-repeat;
@@ -8466,15 +8491,15 @@ body.cites-shown .note-anchor--variant:focus-visible {
   }
 
   /* 오른쪽 끝 단추의 그림이 제목의 왼쪽 끝과 같은 여백에서 끝나게 단추를 바깥으로 민다(사용자 결정 2026-11-28).
-     누르는 영역은 상단 바의 바깥 여백으로 넓어진다. 그림(--bar-icon, 24칸)은 단추 가운데에 있다.
-     --bar-icon-shift는 44px 단추(날짜 이동 줄)의 것이다. 맨 오른쪽의 달력 그림은 24칸의 4.5칸 안쪽에서 끝나고 선 굵기의
-     절반이 그 밖에 그려진다. --bar-icon-shift-sm은 2.45rem 단추(북마크, 안내, 더 보기)의 것이다. 채운 그림이라 선이 없고
-     북마크 그림이 끝나는 4칸에 맞춘다. */
+     누르는 영역은 상단 바의 바깥 여백으로 넓어진다. 그림(--bar-icon, Phosphor 256칸)은 단추 가운데에 있다(ADR-108).
+     --bar-icon-shift는 44px 단추(날짜 이동 줄)의 것이다. 맨 오른쪽의 월간 달력 그림(grid-nine)은 256칸의 24칸 안쪽에서 끝난다(목록 그림은
+     32칸이라 1px 안쪽). --bar-icon-shift-sm은 2.45rem 단추(북마크 목록, 더 보기)의 것이고 북마크 목록 그림(bookmarks)이 끝나는 48칸에
+     맞춘다. 휴대폰의 리본은 이 그림의 오른쪽 끝에 선다(ADR-096 §1). 그림을 바꾸면 이 값도 다시 잰다(helpers.js ICON_PATHS). */
   #app-header {
-    --bar-glyph-inset: calc(var(--bar-icon) * (4.5 - var(--bar-stroke) / 2) / 24);
-    --bar-glyph-inset-fill: calc(var(--bar-icon) * 4 / 24);
+    --bar-glyph-inset: calc(var(--bar-icon) * 24 / 256);
+    --bar-glyph-inset-list: calc(var(--bar-icon) * 48 / 256);
     --bar-icon-shift: calc((var(--touch-target) - var(--bar-icon)) / 2 + var(--bar-glyph-inset));
-    --bar-icon-shift-sm: calc((var(--icon-btn-touch) - var(--bar-icon)) / 2 + var(--bar-glyph-inset-fill));
+    --bar-icon-shift-sm: calc((var(--icon-btn-touch) - var(--bar-icon)) / 2 + var(--bar-glyph-inset-list));
   }
   .lect-bar-end { margin-inline-end: calc(-1 * var(--bar-icon-shift)); }
   #page-title > .title-bookmark-btn,
@@ -8553,7 +8578,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
   .lect-bar-title > .cal-picker-step { margin-block: calc((var(--font-lg) * var(--leading-snug) - var(--touch-target)) / 2); }
   /* 상단 바에 들어온 달력의 ‹ ›는 상단 바의 ‹ ›와 같은 크기와 선 굵기다. */
   .lect-bar-title > .cal-picker-step .title-back-icon { width: var(--bar-icon); height: var(--bar-icon); }
-  .lect-bar-title > .cal-picker-step .title-back-icon path { stroke-width: var(--bar-stroke); }
 }
 
 @media (max-width: 480px) {
@@ -9463,7 +9487,6 @@ body.verse-select-active .cite-chip {
 }
 #verse-select-bar.dragging #verse-select-handle { cursor: grabbing; }
 #verse-select-bar .va-icon { width: 1.4rem; height: 1.4rem; }
-#verse-select-cancel-btn .va-icon { width: 1.2rem; height: 1.2rem; }
 #verse-select-count {
   flex: 0 1 auto;
   min-width: 0;
@@ -9512,11 +9535,6 @@ body.verse-select-active .cite-chip {
   height: var(--dock-icon);
   transition: transform var(--duration-fast) ease;
 }
-
-/* 취소 X 는 약간 작게 — full-bleed 24 viewBox 라 광학적으로 커 보임. */
-#verse-select-cancel-btn .va-icon,
-#bm-select-cancel-btn .va-icon { width: 1.5rem; height: 1.5rem; }
-
 
 /* ── Bookmark drawer (right-side panel) ── */
 
@@ -9743,7 +9761,7 @@ body.bm-select-active #bm-add-folder-btn { display: none; }
   justify-content: center;
 }
 
-/* The JS builds these SVGs at a fixed 20px; follow --bm-row-icon so they scale with Dynamic Type. */
+/* The JS sets no size on these SVGs (helpers.js icon); --bm-row-icon sizes them so they scale with Dynamic Type. */
 .bm-folder-toggle svg,
 .bm-bookmark-type-icon svg {
   width: var(--bm-row-icon);
@@ -10006,6 +10024,9 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   line-height: 0;
   color: var(--accent);
 }
+
+.bm-folder-combobox-btn-icon svg,
+.bm-folder-combobox-option-icon svg { width: 0.9rem; height: 0.9rem; }
 
 .bm-folder-combobox-btn-label,
 .bm-folder-combobox-option-label {
