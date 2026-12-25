@@ -1221,6 +1221,7 @@ export type Route =
   | { view: "settings" }
   | { view: "profile" }
   | { view: "stats" }
+  | { view: "churches"; churchId: string | null }
   | CalendarRoute
   | LectionaryRoute
   | { view: "division"; division: string }
@@ -1678,7 +1679,7 @@ export interface AppBuild {
 }
 
 /** `ICON_PATHS`의 이름(Phosphor 아이콘, ADR-108). */
-export type IconName = "house" | "houseFill" | "bookOpen" | "bookOpenFill" | "calendarBlank" | "calendarBlankFill" | "notepad" | "notepadFill" | "magnifyingGlass" | "magnifyingGlassFill" | "magnifyingGlassPlus" | "magnifyingGlassMinus" | "cornersIn" | "caretLeft" | "caretRight" | "caretUp" | "gridNine" | "listBullets" | "skipBack" | "skipForward" | "moon" | "headphones" | "funnel" | "book" | "clockCounterClockwise" | "bookmarks" | "bookmarkSimple" | "bookmarkSimpleFill" | "folder" | "folderOpen" | "folderPlus" | "bookOpenText" | "list" | "dotsThree" | "dotsSixVerticalBold" | "check" | "checkBold" | "checkCircle" | "listChecks" | "uploadSimple" | "downloadSimple" | "export" | "trash" | "x" | "copy" | "notePencil" | "user" | "chartBar" | "gear" | "pencilSimple" | "camera" | "image" | "info" | "arrowClockwise";
+export type IconName = "house" | "houseFill" | "bookOpen" | "bookOpenFill" | "calendarBlank" | "calendarBlankFill" | "notepad" | "notepadFill" | "magnifyingGlass" | "magnifyingGlassFill" | "magnifyingGlassPlus" | "magnifyingGlassMinus" | "cornersIn" | "caretLeft" | "caretRight" | "caretUp" | "gridNine" | "listBullets" | "skipBack" | "skipForward" | "moon" | "headphones" | "funnel" | "book" | "clockCounterClockwise" | "bookmarks" | "bookmarkSimple" | "bookmarkSimpleFill" | "folder" | "folderOpen" | "folderPlus" | "bookOpenText" | "list" | "dotsThree" | "dotsSixVerticalBold" | "check" | "checkBold" | "checkCircle" | "listChecks" | "uploadSimple" | "downloadSimple" | "export" | "trash" | "x" | "copy" | "notePencil" | "user" | "chartBar" | "gear" | "pencilSimple" | "camera" | "image" | "info" | "arrowClockwise" | "mapPin" | "phone" | "globe" | "mapTrifold";
 
 export interface AppHelpers {
   /** 「북.」으로 시작하는 성당(북한에 있던 성당)인가 — 축성일 줄과 소속교회 목록에서 뺀다(ADR-038 §3, ADR-041 §6). */
@@ -2370,6 +2371,8 @@ export interface AppSettings {
   updateFontSizeRow: (row: Element) => void;
   /** 테마 줄에서 저장된 테마의 단추를 눌린 것으로 보인다. 열린 글자 패널이 다른 기기의 테마를 받을 때 부른다. */
   updateThemeRow: (row: Element) => void;
+  /** 기기의 운영체제(토글의 모양, 위치를 허용하는 방법). 아이패드는 터치 지점으로 아이폰과 같이 본다. 가까운 성당 찾기도 쓴다(ADR-111 §2). */
+  detectOS: () => "ios" | "android" | "desktop";
 }
 
 /** A settings <select> entry: [value, visible text], or a labelled group of them (settings-ui.js). */
@@ -3000,3 +3003,51 @@ export interface EucharistRiteDoc {
   special?: EucharistSpecialRite[];
   litanies?: EucharistLitany[];
 }
+
+// ── 가까운 성당 찾기(js/app/churches.js, ADR-111, 설계 docs/design/church-finder.md) ─────────────
+
+/** 위도와 경도(도). */
+export type ChurchPoint = { lat: number; lng: number };
+
+/**
+ * 화면이 쓰는 교회 하나 — 데이터 `lectionary/churches.json`(설계 §8.2)의 줄을 `parseChurches`가 고른 것. 없는 값은 빈 글이다.
+ * `region`은 목록에 적는 시도의 이름(「서울」), 주소가 없거나 정해 둔 열일곱 이름이 아니면 빈 글이다. 좌표는 주소가 있고 두 값이 다 맞을 때만 있다.
+ */
+export type Church = {
+  id: string;
+  name: string;
+  diocese: string;
+  deanery: string;
+  region: string;
+  address: string;
+  tel: string;
+  web: string;
+  lat?: number;
+  lng?: number;
+};
+
+/**
+ * 찾기 화면이 지도 모듈(`church-map.js`의 `mountChurchMap`, 지도 PR #1248)에 넘기는 값(설계 §4.5 「앱 쪽 모듈」). `churches`는 화면의 성당 목록이다
+ * (좌표가 없는 성당은 점이 없다). `opened`는 그 기기가 「지도 보기」를 누른 적이 있는지다. 누르면 `onOpenMap`, 지도의 둥근 「위치 찾기」는
+ * `onLocate`, 점은 `onPick`, 「이 지도에서 다시 찾기」는 `onSearchHere`다.
+ */
+export type ChurchMapMountOptions = {
+  churches: ReadonlyArray<{ id: string; name: string; lat?: number; lng?: number }>;
+  selected: string | null;
+  opened: boolean;
+  onOpenMap: () => void;
+  onLocate: () => void;
+  onPick: (id: string) => void;
+  onSearchHere: (view: { center: ChurchPoint; zoom: number }) => void;
+  onMove: (view: { center: ChurchPoint; zoom: number }) => void;
+};
+
+/** 지도 모듈이 돌려주는 것. `select`는 목록에서 고른 성당을 지도에 표시하고, `showNearby`는 동의하고 받은 위치로 지도를 옮긴다. */
+export type ChurchMapHandle = {
+  select: (id: string | null) => void;
+  showNearby: (near: { position: ChurchPoint; nearestIds: string[] }) => void;
+  destroy: () => void;
+};
+
+/** `setChurchMap`이 받는 것: 지도 모듈의 `mountChurchMap`. */
+export type ChurchMapMount = (slot: HTMLElement, options: ChurchMapMountOptions) => ChurchMapHandle;

@@ -866,6 +866,16 @@ test("listTrimOf: 줄이 196개 이하면 내리지 않고, 넘으면 먼 쪽부
   assert.strictEqual(both.below % 7, 0);
 });
 
+test("listTrimOf: 줄을 더하는 거리 안의 줄은 내리지 않는다(#1249) — 내릴 수 있는 줄만 먼 쪽부터 내리고, 없으면 다른 쪽에서 내린다", () => {
+  // 월간 표: 30주 가운데 맨 위가 18번째. 위가 멀지만 위에서 내릴 수 있는 것은 2주뿐이라 나머지는 아래에서 내린다
+  same(ctx.listTrimOf(30, 17, 26, 4, { above: 2, below: 10 }), { above: 2, below: 4 });
+  // 양쪽 모두 내릴 줄이 없으면 26주를 넘어도 그대로 둔다. 내리면 곧 다시 더해 내리고 더하기를 되풀이한다
+  same(ctx.listTrimOf(34, 17, 26, 4, { above: 0, below: 0 }), { above: 0, below: 0 });
+  same(ctx.listTrimOf(34, 17, 26, 4, { above: 1, below: 0 }), { above: 1, below: 0 });
+  // 내릴 줄이 넉넉하면 전과 같다
+  same(ctx.listTrimOf(197, 150, 196, 7, { above: 150, below: 46 }), { above: 7, below: 0 });
+});
+
 test("listSnapOf: 손가락이면 가장 가까운 자리, 이미 맞았으면(1px 안) 그대로다", () => {
   const stops = [0, 1000, 1120, 1265, 1400, 5000];
   assert.strictEqual(ctx.listSnapOf(stops, 1050, null), 1000);   // 줄의 절반 넘게 보이면 그 줄

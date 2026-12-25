@@ -35,6 +35,8 @@ import { prefetchBodySlices } from "./fonts.js";
 import { chapterOrder } from "./audio-engine.js";
 // 독서 통계 화면(ADR-102 §1, 설계 reading-grid §12)
 import { renderStats } from "./stats.js";
+// 가까운 성당 찾기(ADR-111 §8). 교회의 자료는 그 화면을 처음 열 때 받는다
+import { renderChurches, forgetChurchPosition, FINDER_TITLE } from "./churches.js";
 // The calendar tab and the lectionary view (ADR-038 §1-§3) are not imported
 // here: route() loads them with import() the first time one of their routes
 // opens (openLazyView), so a session that only reads the Bible never loads the
@@ -304,6 +306,12 @@ function parsePath() {
   if (pathname === "settings") return { view: "settings" };
   if (pathname === "profile") return { view: "profile" };
   if (pathname === "stats") return { view: "stats" };
+  // 가까운 성당 찾기(ADR-111 §8): /churches와 /churches/<식별자>. 홈 탭에 속한다. 식별자 뒤에 경로가 더 있으면 찾기 화면이다
+  if (pathname === "churches") return { view: "churches", churchId: null };
+  if (pathname.startsWith("churches/")) {
+    const rest = pathname.slice("churches/".length);
+    return { view: "churches", churchId: rest && !rest.includes("/") ? decodeOrRaw(rest) : null };
+  }
 
   // Calendar tab (ADR-038 §1 · §2 A2): /calendar (this month) · /calendar/YYYY-MM · /calendar/list[/YYYY-MM-DD].
   // Resolved ahead of the generic single-segment split so "calendar" is never
@@ -783,6 +791,8 @@ async function route(opts) {
   holdDivisionUnderline(target.view === "division");
   // 홈은 제목 표시줄과 바탕, `theme-color`가 다르다(ADR-090 §5, ADR-088 §2, §8). 그리기를 기다리지 않고 바로 바꾼다
   setHomeView(target.view === "home");
+  // 성당 찾기에서 받은 위치는 그 화면들(찾기 화면과 성당 화면)을 떠나면 버린다(ADR-111 §1)
+  if (target.view !== "churches") forgetChurchPosition();
   // 성서 목록의 모습(제목 줄 없음, 상단 바의 북마크 목록 단추, ADR-097 §2)은 그 화면이 그릴 때 다시 붙인다(views.js `commitBookListTitle`)
   document.documentElement.classList.remove("book-list-view");
   document.getElementById("header-list-slot")?.replaceChildren();
@@ -971,6 +981,16 @@ async function route(opts) {
       dismissLaunchScreen();
       updatePageMeta({ title: "독서 통계", description: "공동번역성서 독서 통계" });
       trackPageView(pageView);
+      return;
+    }
+
+    // 가까운 성당 찾기(ADR-111 §8, §9): 휴대폰과 큰 화면 모두 화면이다. 성당 화면도 방문 기록의 제목이 「가까운 성당 찾기」다
+    // (주소는 masked-address.js `pageViewAddress`가 `/churches`로 줄인다)
+    if (parsed.view === "churches") {
+      renderChurches(parsed.churchId);
+      dismissLaunchScreen();
+      updatePageMeta({ title: FINDER_TITLE, description: "가까운 성공회 교회 찾기" });
+      trackPageView(pageView, FINDER_TITLE);
       return;
     }
 

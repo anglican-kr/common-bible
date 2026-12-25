@@ -27,8 +27,11 @@ body {
   background: #b23a3a;
 }
 
-/* 내 위치(앱이 좌표를 넘겼을 때만). */
+/* 내 위치(앱이 좌표를 넘겼을 때만). 누름을 받지 않는다: 가까운 성당의 점을 덮어도 그 점을 누를 수 있게. 네이버의 표시는 이 요소를
+   상자에 넣으므로 그 직속 부모도 막는다. */
+div:has(> .me-dot) { pointer-events: none; }
 .me-dot {
+  pointer-events: none;
   box-sizing: border-box;
   width: 16px;
   height: 16px;

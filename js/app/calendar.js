@@ -774,24 +774,35 @@ function listMonthOf(y, m, today) {
 
 /**
  * 줄이 너무 많으면 보던 줄에서 먼 쪽부터 한 주씩 내린다(ADR-038 §2). 내릴 줄 수를 낸다. 월간 표는 26주까지 두고 네 주씩 내린다(ADR-093 §1).
+ * 쪽마다 내릴 수 있는 줄은 `room`까지다. 화면에서 줄을 더하는 거리 안의 줄은 내리면 곧 다시 더하므로 세지 않는다(`trimRoomOf`, #1249). 먼 쪽에
+ * 내릴 줄이 남지 않으면 다른 쪽에서 내리고, 양쪽 모두 남지 않으면 `max`를 넘어도 그대로 둔다.
  * @param {number} total  그려 둔 줄 수
  * @param {number} topIndex  상단 바 바로 아래 줄의 차례
  * @param {number} [max]  둘 줄 수 @param {number} [step]  한 번에 내리는 줄 수
+ * @param {{ above: number, below: number }} [room]  위와 아래에서 내릴 수 있는 줄 수
  * @returns {{ above: number, below: number }}
  */
-function listTrimOf(total, topIndex, max = LIST_MAX_ROWS, step = LIST_STEP_DAYS) {
+function listTrimOf(total, topIndex, max = LIST_MAX_ROWS, step = LIST_STEP_DAYS, room = { above: Infinity, below: Infinity }) {
   let above = topIndex;
   let below = total - topIndex - 1;
+  let roomAbove = room.above;
+  let roomBelow = room.below;
   const cut = { above: 0, below: 0 };
   while (above + below + 1 > max) {
-    if (above >= below) {
-      const n = Math.min(step, above);
+    const canAbove = above > 0 && roomAbove > 0;
+    const canBelow = below > 0 && roomBelow > 0;
+    if (canAbove && (above >= below || !canBelow)) {
+      const n = Math.min(step, above, roomAbove);
       above -= n;
+      roomAbove -= n;
       cut.above += n;
-    } else {
-      const n = Math.min(step, below);
+    } else if (canBelow) {
+      const n = Math.min(step, below, roomBelow);
       below -= n;
+      roomBelow -= n;
       cut.below += n;
+    } else {
+      break;
     }
   }
   return cut;
@@ -2603,7 +2614,24 @@ function holdTopRow(root) {
 }
 
 /**
- * 먼 줄을 내린다. 포커스가 있는 줄은 지킨다.
+ * 위와 아래에서 내릴 수 있는 줄 수(#1249): 화면에서 줄을 더하는 거리(`LIST_EDGE_MARGIN_PX`) 밖에 온전히 있는 맨 앞과 맨 뒤의 줄이다. 그 안의 줄을
+ * 내리면 목록의 끝이 그 거리 안으로 들어와 관찰자(`startListScroll`)가 곧 줄을 다시 더한다. 위쪽에 더하면 스크롤 값이 바뀌어 멈춤 판단이 다시
+ * 시작되고, 멈춘 뒤 또 내려, 화면을 그대로 두어도 내리고 더하기를 끝없이 되풀이했다(1920×950에서 2027년 3월의 월간 표, 약 1초마다). 내린 줄의
+ * 끝이 남은 줄의 끝이 되므로, 줄이 그 거리 밖에 온전히 있으면 내린 뒤의 끝도 그 거리 밖이다. 1px은 소수 픽셀의 어긋남이다.
+ * @param {HTMLElement[]} rows  문서 차례의 줄
+ * @returns {{ above: number, below: number }}
+ */
+function trimRoomOf(rows) {
+  const far = LIST_EDGE_MARGIN_PX + 1;
+  let above = 0;
+  while (above < rows.length && rows[above].getBoundingClientRect().bottom < -far) above++;
+  let below = 0;
+  while (below < rows.length - above && rows[rows.length - 1 - below].getBoundingClientRect().top > window.innerHeight + far) below++;
+  return { above, below };
+}
+
+/**
+ * 먼 줄을 내린다. 포커스가 있는 줄과 줄을 더하는 거리 안의 줄은 지킨다(`trimRoomOf`).
  * @param {ListView} list
  * @returns {boolean}  내렸으면 true
  */
@@ -2611,7 +2639,8 @@ function trimList(list) {
   const rows = /** @type {HTMLElement[]} */ (Array.from(list.root.querySelectorAll("li[data-date]")));
   const top = rows.indexOf(/** @type {HTMLElement} */ (rowUnderBar(list.root)));
   if (top < 0) return false;
-  const cut = list.kind === "weeks" ? listTrimOf(rows.length, top, WEEK_MAX_ROWS, WEEK_TRIM_STEP) : listTrimOf(rows.length, top);
+  const room = trimRoomOf(rows);
+  const cut = list.kind === "weeks" ? listTrimOf(rows.length, top, WEEK_MAX_ROWS, WEEK_TRIM_STEP, room) : listTrimOf(rows.length, top, LIST_MAX_ROWS, LIST_STEP_DAYS, room);
   if (!cut.above && !cut.below) return false;
   const focused = rows.findIndex((li) => li.contains(document.activeElement));
   const above = focused >= 0 && focused < top ? Math.min(cut.above, focused) : cut.above;

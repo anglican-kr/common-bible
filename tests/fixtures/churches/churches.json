@@ -1,0 +1,148 @@
+{
+  "_meta": {
+    "source": "시험용으로 지어낸 자료. 실제 교회의 이름, 주소, 전화, 좌표가 아니다",
+    "updated": "2026-12-28",
+    "count": 13,
+    "coordinates": "© OpenStreetMap contributors"
+  },
+  "churches": [
+    {
+      "church_id": "tstaaa",
+      "name": "가람성당",
+      "diocese": "서울",
+      "deanery": "강남",
+      "region": "서울",
+      "address": "서울 ○○구 가람로 12",
+      "lat": 37.501,
+      "lng": 127.025,
+      "tel": "02-000-0101",
+      "web": "https://garam.example"
+    },
+    {
+      "church_id": "tstbbb",
+      "name": "나루성당",
+      "diocese": "서울",
+      "deanery": "강북",
+      "region": "서울",
+      "address": "서울 ○○구 나루길 3",
+      "lat": 37.543,
+      "lng": 127.008,
+      "tel": "02-000-0102"
+    },
+    {
+      "church_id": "tstccc",
+      "name": "다솜성당",
+      "diocese": "서울",
+      "deanery": "강남",
+      "region": "서울",
+      "address": "서울 ○○구 다솜로 45",
+      "lat": 37.485,
+      "lng": 127.032,
+      "tel": "02-000-0103",
+      "web": "https://dasom.example/home/"
+    },
+    {
+      "church_id": "tstmmm",
+      "name": "새날주교좌성당",
+      "diocese": "서울",
+      "region": "서울",
+      "address": "서울 ○○구 새날대로 3",
+      "lat": 37.566,
+      "lng": 126.978,
+      "tel": "02-000-0112"
+    },
+    {
+      "church_id": "tstddd",
+      "name": "마루성당",
+      "diocese": "서울",
+      "deanery": "경기",
+      "region": "경기",
+      "address": "경기 ○○시 마루대로 210",
+      "lat": 37.394,
+      "lng": 127.111,
+      "tel": "031-000-0104"
+    },
+    {
+      "church_id": "tsteee",
+      "name": "새벽빛성당",
+      "diocese": "서울",
+      "deanery": "인천",
+      "region": "인천",
+      "address": "인천 ○○구 새벽빛로 7",
+      "lat": 37.456,
+      "lng": 126.705,
+      "tel": "032-000-0105"
+    },
+    {
+      "church_id": "tstfff",
+      "name": "은하성당",
+      "diocese": "대전",
+      "deanery": "대전",
+      "region": "대전",
+      "address": "대전 ○○구 은하수로 88",
+      "lat": 36.351,
+      "lng": 127.385,
+      "tel": "042-000-0106",
+      "web": "https://eunha.example"
+    },
+    {
+      "church_id": "tstggg",
+      "name": "솔내성당",
+      "diocese": "대전",
+      "deanery": "충북",
+      "region": "충북",
+      "address": "충북 ○○시 솔내길 15",
+      "tel": "043-000-0107"
+    },
+    {
+      "church_id": "tsthhh",
+      "name": "바다성당",
+      "diocese": "부산",
+      "deanery": "부산",
+      "region": "부산",
+      "address": "부산 ○○구 바닷가로 31",
+      "lat": 35.158,
+      "lng": 129.06,
+      "tel": "051-000-0108"
+    },
+    {
+      "church_id": "tstiii",
+      "name": "푸른들성당",
+      "diocese": "부산",
+      "deanery": "경남",
+      "region": "경남",
+      "address": "경남 ○○시 푸른들로 4",
+      "lat": 35.228,
+      "lng": 128.681,
+      "tel": "070-0000-0109"
+    },
+    {
+      "church_id": "tstjjj",
+      "name": "한빛성당",
+      "diocese": "서울",
+      "deanery": "강원",
+      "region": "강원",
+      "address": "강원 ○○시 한빛로 60",
+      "lat": 37.881,
+      "lng": 127.729
+    },
+    {
+      "church_id": "tstkkk",
+      "name": "오름성당",
+      "diocese": "부산",
+      "deanery": "부산",
+      "region": "제주",
+      "address": "제주 ○○시 오름길 9",
+      "lat": 33.499,
+      "lng": 126.531,
+      "tel": "064-000-0111"
+    },
+    {
+      "church_id": "tstlll",
+      "name": "들녘기도소",
+      "diocese": "서울",
+      "deanery": "강북",
+      "web": "https://road.example"
+    }
+  ]
+}

@@ -502,3 +502,82 @@ def test_map_document_alone_loads_nothing_from_naver(phone):
     page.goto(f"{BASE_URL}/js/map/map.html")
     page.wait_for_timeout(500)
     assert seen == []
+
+
+# ── 찾기 화면에 이은 모습(지도 PR #1248이 목록 PR #1246의 이음새 `setChurchMap`에 잇는다, 설계 §4.5) ──────────────────────
+# 찾기 화면의 시험 준비(지어낸 성당 13곳, 좌표가 있는 곳 11, 위치 권한과 가짜 좌표)를 그대로 쓰고, 네이버의 스크립트와 Client ID의 파일만
+# 가짜로 답한다.
+
+def _finder(browser, size=None):
+    from . import test_church_finder as finder
+    ctx = finder._context(browser, size=size)
+    ctx.route(MAP_CONFIG, lambda route: route.fulfill(status=200, content_type="application/json",
+                                                      body=json.dumps({"naver_maps_client_id": FAKE_CLIENT_ID})))
+    _serve_fake(ctx)
+    return finder, ctx
+
+
+def test_finder_on_the_phone_runs_the_wireframe_flow_with_the_real_map(browser):
+    """와이어프레임(2026-12-17, 12-18)의 휴대폰 흐름: 처음 한 번의 안내와 「지도 보기」(기기에 기억), 둥근 「위치 찾기」와 가운데의 동의, 동의한
+    뒤 지도가 내 위치로 옮겨 가 표시, 지도를 옮기면 「이 지도에서 다시 찾기」, 점을 누르면 성당 화면, 돌아오면 안내 없이 지도가 먼저."""
+    finder, ctx = _finder(browser)
+    seen = _naver_log(ctx)
+    page = ctx.new_page()
+    finder._open(page)
+    page.wait_for_selector(".church-map-slot .church-map-gate")
+    assert seen == [], "「지도 보기」를 누르기 전에는 네이버로 가는 요청이 없다"
+    page.click(".church-map-open")
+    page.wait_for_selector(".church-map[data-state='ready']")
+    assert page.evaluate("localStorage.getItem('bible-church-map-open')") == "1"
+    frame, f = _map_frame(page)
+    assert frame.locator(".church-dot").count() == 11, "좌표가 없는 성당은 점이 없다"
+    # 지도 위의 둥근 「위치 찾기」는 찾기 화면의 동의 모달부터 연다
+    assert finder._geo_calls(page) == 0
+    page.click(".church-map-locate")
+    page.wait_for_selector(f"{finder.CONSENT}:not([hidden])")
+    assert finder._geo_calls(page) == 0
+    page.click(f"{finder.CONSENT} .confirm-btn--fill")
+    frame.locator(".me-dot").wait_for()
+    here = finder.HERE
+    assert ["center", here["latitude"], here["longitude"]] in f.evaluate("window.__fake.moves")
+    assert f.evaluate("window.__fake.map.getZoom()") >= 14
+    # 지도를 옮기면 「이 지도에서 다시 찾기」가 나타나고, 누르면 지도의 가운데에서 가까운 순으로 목록을 다시 늘어놓는다
+    f.evaluate("window.__fake.drag(35.17, 129.07)")
+    page.click(".church-map-search-here")
+    page.wait_for_function("document.querySelector('.church-locate-title')?.textContent === '지도의 가운데에서 가까운 순'")
+    # 내 위치의 점은 누름을 받지 않는다(가까운 성당의 점을 덮어도 그 점을 누를 수 있게): 그 자리의 요소는 내 위치의 점이 아니다
+    hit = f.evaluate("""() => { const r = document.querySelector('.me-dot').getBoundingClientRect();
+      const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return e && (e.classList.contains('me-dot') || !!e.querySelector(':scope > .me-dot')); }""")
+    assert hit is False
+    # 점을 누르면 그 성당의 화면이다(휴대폰)
+    page.evaluate("window.scrollTo(0, 0)")
+    f.evaluate("window.__fake.map.centerOn(new naver.maps.LatLng(35.158, 129.06))")
+    frame.locator(".church-dot[title='바다성당']").click()
+    page.wait_for_selector(".church-card")
+    assert page.locator("#page-title").inner_text().strip() == "바다성당"
+    # 찾기 화면으로 돌아오면 그 기기는 안내 없이 지도를 바로 연다
+    page.go_back()
+    page.wait_for_selector(".church-map-slot .church-map")
+    assert page.locator(".church-map-gate").is_hidden()
+    page.wait_for_selector(".church-map[data-state='ready']")
+    ctx.close()
+
+
+def test_finder_on_the_large_layout_marks_the_row_pressed(browser):
+    """큰 화면: 왼쪽에 목록, 오른쪽 위에 지도, 그 아래에 고른 성당. 줄을 누르면 지도에도 그 성당이 표시된다."""
+    finder, ctx = _finder(browser, size={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    finder._open(page)
+    page.wait_for_selector(".church-detail-col .church-map-slot .church-map-gate")
+    page.click(".church-map-open")
+    page.wait_for_selector(".church-map[data-state='ready']")
+    frame, _ = _map_frame(page)
+    page.click(".church-row[data-church='tsthhh']")
+    page.wait_for_selector(".church-detail-col .church-card")
+    frame.locator(".church-dot.is-selected[title='바다성당']").wait_for()
+    # 지도는 오른쪽 칸의 맨 위, 고른 성당은 그 아래
+    map_box = page.locator(".church-detail-col .church-map").bounding_box()
+    card_box = page.locator(".church-detail-col .church-card").bounding_box()
+    assert map_box["y"] < card_box["y"]
+    ctx.close()

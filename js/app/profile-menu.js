@@ -549,5 +549,5 @@ window.enterScreen = enterScreen;
 
 export {
   makeProfileButton, initProfileMenu, refreshProfile, closeProfileMenu, reopenProfileMenu, hangUnderProfileButton, dialogOver, outsidePressCloser,
-  enterScreen, makeBackButton, profileInitial, aboutLines, menuRows,
+  enterScreen, backMark, makeBackButton, profileInitial, aboutLines, menuRows,
 };

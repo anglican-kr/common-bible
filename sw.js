@@ -106,6 +106,9 @@ const SHELL_FILES = [
   "/js/app/reading-rounds.js",
   "/js/app/reading-grid.js",
   "/js/app/stats.js",
+  "/js/app/churches.js",
+  // churches.js가 import로 끌어온다(가까운 성당 찾기의 지도 자리, ADR-111 §4). 지도 문서(js/map/)는 미리 받지 않는다.
+  "/js/app/church-map.js",
   "/js/app/art-export.js",
   "/js/app/bookmark-read.js",
   "/js/app/tabbar.js",
