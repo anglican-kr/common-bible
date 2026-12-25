@@ -2334,3 +2334,73 @@ test("두 기기가 동기화 전에 같은 장을 리본으로 저장하면 장
   syncDevices(a, b);
   assert.deepEqual(idsOf(a.s).sort(), ["ra", "rb"]);
 });
+
+// ── 올리지 않은 고르기 표시와 거두기(ADR-102 §4, 설계 reading-grid §6의 7, 10, 11) ──
+
+const PICK_KEY = "bible-round-pick-pending";
+const PK1 = "3f9c1a7e5b2d4c80", PK2 = "a41d0c9e77b25f13";
+const pickDoc = (rounds) => JSON.stringify({ bookmarks: { items: {}, tombstones: {} }, settings: {}, reading: { counts: { d: { gen: [1] } }, rounds } });
+const readRounds = (localStorage) => JSON.parse(localStorage.getItem("bible-bookmarks-v2")).reading.rounds;
+
+test("loadPickMarker: 형식에 맞는 표시만 읽는다", () => {
+  const { store, localStorage } = load();
+  assert.equal(store.PICK_KEY, PICK_KEY);
+  assert.equal(store.loadPickMarker(), null);
+  assert.equal(store.savePickMarker({ R: 2, p: PK1, t: 100, at: 5000 }), true);
+  assert.deepEqual(plain(store.loadPickMarker()), { R: 2, p: PK1, t: 100, at: 5000 });
+  for (const bad of ["{", "[]", JSON.stringify({ R: 0, p: PK1, t: 1, at: 1 }), JSON.stringify({ R: 2, p: "X", t: 1, at: 1 }),
+    JSON.stringify({ R: 2, p: PK1, t: -1, at: 1 }), JSON.stringify({ R: 2, p: PK1, t: 1 })]) {
+    localStorage.setItem(PICK_KEY, bad);
+    assert.equal(store.loadPickMarker(), null, bad);
+  }
+  store.clearPickMarker();
+  assert.equal(localStorage.getItem(PICK_KEY), null);
+});
+
+test("withdrawPick: 그 회차의 p, t, c가 표시와 같을 때만 지우고 done과 다른 필드는 남긴다", () => {
+  const { store, localStorage } = load({ "bible-bookmarks-v2": pickDoc({
+    "1": { p: PK2, t: 50, c: 1, done: 70 }, "2": { p: PK1, t: 100, c: 1, x: 3, done: 90 }, "3": { p: PK1, t: 200, c: 1 } }) });
+  assert.equal(store.withdrawPick({ R: 2, p: PK1, t: 100, at: 1 }), "saved");
+  assert.deepEqual(plain(readRounds(localStorage)), { "1": { p: PK2, t: 50, c: 1, done: 70 }, "2": { x: 3, done: 90 }, "3": { p: PK1, t: 200, c: 1 } });
+  // 남는 것이 없는 회차는 없앤다
+  assert.equal(store.withdrawPick({ R: 3, p: PK1, t: 200, at: 1 }), "saved");
+  assert.deepEqual(Object.keys(readRounds(localStorage)), ["1", "2"]);
+});
+
+test("withdrawPick: 기록이 바뀌었으면(다른 그림, 다른 시각, 연결하지 않고 정함, 없음) 아무것도 쓰지 않는다", () => {
+  const initial = pickDoc({ "2": { p: PK1, t: 100, c: 1 }, "3": { p: PK1, t: 100 } });
+  const { store, localStorage } = load({ "bible-bookmarks-v2": initial });
+  assert.equal(store.withdrawPick({ R: 2, p: PK2, t: 100, at: 1 }), null);
+  assert.equal(store.withdrawPick({ R: 2, p: PK1, t: 101, at: 1 }), null);
+  assert.equal(store.withdrawPick({ R: 3, p: PK1, t: 100, at: 1 }), null, "c가 없으면 이 기기가 연결한 채 정한 것이 아니다");
+  assert.equal(store.withdrawPick({ R: 4, p: PK1, t: 100, at: 1 }), null);
+  assert.equal(store.withdrawPick(null), null);
+  assert.equal(localStorage.getItem("bible-bookmarks-v2"), initial);
+});
+
+test("withdrawPick: 마지막 회차를 거두면 rounds를 없앤다", () => {
+  const { store, localStorage } = load({ "bible-bookmarks-v2": pickDoc({ "1": { p: PK1, t: 100, c: 1 } }) });
+  assert.equal(store.withdrawPick({ R: 1, p: PK1, t: 100, at: 1 }), "saved");
+  assert.equal(JSON.parse(localStorage.getItem("bible-bookmarks-v2")).reading.rounds, undefined);
+});
+
+test("dropStalePick: 30초가 넘었거나 지금보다 늦은 표시는 그 고르기를 거두고 표시를 지운다. 30초 안의 표시는 그대로다", () => {
+  const rounds = { "2": { p: PK1, t: 100, c: 1 } };
+  for (const [at, now, dropped] of [[1_000, 31_001, true], [1_000, 31_000, false], [1_000, 20_000, false], [50_000, 20_000, true]]) {
+    const { store, localStorage } = load({ "bible-bookmarks-v2": pickDoc(rounds), [PICK_KEY]: JSON.stringify({ R: 2, p: PK1, t: 100, at }) });
+    store.dropStalePick(now);
+    assert.equal(localStorage.getItem(PICK_KEY) === null, dropped, `at ${at}, now ${now}`);
+    assert.equal(readRounds(localStorage)?.["2"]?.p === PK1, !dropped, `at ${at}, now ${now}`);
+  }
+});
+
+test("dropStalePick: 형식이 틀린 표시는 지우기만 하고, 표시가 없으면 아무것도 쓰지 않는다", () => {
+  const initial = pickDoc({ "2": { p: PK1, t: 100, c: 1 } });
+  const a = load({ "bible-bookmarks-v2": initial, [PICK_KEY]: "{" });
+  a.store.dropStalePick(1e12);
+  assert.equal(a.localStorage.getItem(PICK_KEY), null);
+  assert.equal(a.localStorage.getItem("bible-bookmarks-v2"), initial);
+  const b = load({ "bible-bookmarks-v2": initial });
+  b.store.dropStalePick(1e12);
+  assert.equal(b.localStorage.getItem("bible-bookmarks-v2"), initial);
+});

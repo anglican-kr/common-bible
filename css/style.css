@@ -941,6 +941,133 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
   padding-right: 0;
 }
 
+/* ── 독서 통계(ADR-102 §1, §8, §9, 설계 reading-grid §12, §13, DESIGN.md 「독서 통계의 격자」) ──
+   한 열: 묶음 이름 「성서 읽기」, 그림의 카드(그림, 그 아래 한 줄, 완독한 그림의 제목), 숫자의 카드. 설정 화면의 묶음과 같은 모양이다
+   (묶음 이름은 카드 위, 카드의 모서리와 안쪽 여백). 그림의 폭은 카드의 안쪽 폭이고 720px을 넘지 않는다(reading-grid.js `gridDrawSize`). */
+:root {
+  /* 읽지 않은 칸의 가림 색(설계 reading-grid §9). 데이터 저장소 scripts/gen_art.py의 `COVER_LIGHT`, `COVER_DARK`와 같은 값이다. 그 시험이
+     그림마다 이 색과 구별되지 않는 칸이 1% 아래인지 본다. 바꾸면 그 상수도 함께 바꾼다 */
+  --grid-cover: #e6e2da;
+  /* 그림이 없을 때(받기 전, 받지 못함, 오프라인)의 읽은 칸. 두 가지 색의 격자다(ADR-102 §3) */
+  --grid-read: #5a554d;
+  /* 확대했을 때의 경계선과 책 이름, 절 번호(6단계가 쓴다. 값은 6단계에서 실제 기기로 정한다) */
+  --grid-line: rgba(255, 255, 255, 0.85);
+  --grid-label: var(--text);
+}
+[data-theme="dark"] {
+  /* 다크는 검정(설계 reading-grid §9: 「돌아온 탕자」의 어두운 칸과 구별되는 값은 #000000뿐이다) */
+  --grid-cover: #000000;
+  --grid-read: #b5ada1;
+  --grid-line: rgba(0, 0, 0, 0.85);
+}
+
+.stats-view {
+  padding-bottom: var(--space-6);
+}
+.stats-view:focus { outline: none; }
+
+.stats-heading {
+  margin: 0 0 var(--space-2);
+  padding: 0 var(--space-4);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+  color: var(--text-secondary);
+}
+
+.stats-card {
+  background: var(--bg-card);
+  border-radius: var(--radius-xl);
+}
+
+.stats-grid-card {
+  padding: var(--space-3);
+}
+
+.stats-grid-box {
+  /* The canvas is sized to this box's width by script (reading-grid.js mountGridCanvas); the box keeps no height of its
+     own, so the card is as tall as the picture. */
+  display: flex;
+  justify-content: center;
+}
+
+.stats-grid {
+  display: block;
+  /* Nearest neighbour where the bitmap and the CSS size differ by a fraction (ADR-102 §8) */
+  image-rendering: pixelated;
+  /* 확대하지 않은 동안 그림 위에서 쓸어도 화면이 스크롤된다(설계 §13). 6단계가 확대한 동안 none으로 바꾼다 */
+  touch-action: pan-y;
+}
+
+.stats-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-3);
+  font-size: var(--font-sm);
+  line-height: var(--leading-tight);
+  color: var(--text-secondary);
+}
+.stats-status:focus { outline: none; }
+.stats-status[hidden] { display: none; }
+.stats-grid-card > .stats-status:first-child { margin-top: 0; }
+
+.stats-retry {
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-sm);
+  cursor: pointer;
+}
+.stats-retry[hidden] { display: none; }
+@media (hover: hover) {
+  .stats-retry:hover { background: var(--selected-tint); }
+}
+.stats-retry:active { background: var(--selected-tint); }
+
+.stats-caption {
+  margin-top: var(--space-2);
+}
+.stats-caption p { margin: 0; }
+.stats-caption-title {
+  font-weight: 600;
+  color: var(--text);
+}
+.stats-caption-by {
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
+
+.stats-numbers {
+  margin: var(--space-4) 0 0;
+  padding: 0 var(--space-4);
+  list-style: none;
+}
+.stats-numbers[hidden] { display: none; }
+.stats-number {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  min-height: var(--settings-row-h);
+  padding: var(--space-2) 0;
+}
+.stats-number + .stats-number { border-top: 1px solid var(--border); }
+.stats-number-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+@media (max-width: 359px) {
+  .stats-numbers { padding-inline: var(--space-3); }
+  .stats-heading { padding-inline: var(--space-3); }
+}
+
 /* ── 북마크 모아 읽기 (reading view, ADR-035) ── */
 .bookmark-read {
   /* #app already gives the reading column and its padding, so the margins match the chapter view (ADR-035). */

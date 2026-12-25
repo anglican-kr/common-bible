@@ -457,6 +457,7 @@ window.driveSync = {
   clearDeletePending,
   scheduleUpload,
   requestSync: () => _machine.requestSync(),
+  syncOnce: (timeoutMs) => _machine.syncOnce(timeoutMs),
   pollSync: _onReturn,
   positionSaved,
   isEnabled,

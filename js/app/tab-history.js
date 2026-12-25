@@ -31,7 +31,7 @@ window.tabHistory = (() => {
 
   // ── BEGIN TABOF ── (tests/unit/tab-history.test.js 가 슬라이스해 검증)
   /**
-   * 전체 경로(pathname[+search])가 어느 탭에 속하는지 분류한다(ADR-090 §2). 첫 세그먼트만 본다 — 「/」(홈)와 /settings 는 홈 탭,
+   * 전체 경로(pathname[+search])가 어느 탭에 속하는지 분류한다(ADR-090 §2). 첫 세그먼트만 본다 — 「/」(홈)와 /settings, /profile, /stats 는 홈 탭,
    * /search는 검색 탭, /calendar·/lectionary는 캘린더 탭(ADR-038 §1 · §3 — 전례독서 뷰는 날짜 탐색의 하위 화면이라
    * 캘린더 소속), 그 외(/<division>, /<book>/<chapter>, /read …)는 모두 성서 탭(읽기 스택). 북마크 탭은 없다(ADR-096 §6):
    * /bookmarks는 성서 목록 위에 목록을 여는 주소라 성서 탭이다.
@@ -40,7 +40,7 @@ window.tabHistory = (() => {
    */
   function tabOf(path) {
     const seg = path.replace(/^\//, "").split(/[/?#]/)[0];
-    if (seg === "" || seg === "settings" || seg === "profile") return "home";
+    if (seg === "" || seg === "settings" || seg === "profile" || seg === "stats") return "home";
     if (seg === "search") return "search";
     if (seg === "calendar" || seg === "lectionary") return "calendar";
     return "bible";

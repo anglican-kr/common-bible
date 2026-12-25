@@ -3,10 +3,10 @@
 
 // 독서 통계 「성서 읽기」의 절 격자(ADR-102 §2, §3, 설계 docs/design/reading-grid.md §3, §4, §13). 성서 73권의 절 항목을 가로 157칸의
 // 격자에 정경 차례로 놓고, 이번 통독 회차에 읽은 칸만 그림의 색으로 칠한다. 이 모듈의 순수 블록(`GRID_CALC`)은 `bible-units.json`의 검사,
-// 칸 번호와 장의 대응, 책과 장의 경계선, 칠한 칸의 색을 계산한다. `canvas` 그리기, 확대와 옮기기, 칸 누르기, 그림 받기는 뒤 단계(설계 §17의
-// 5, 6)에서 이 파일과 js/app/stats.js에 더한다.
+// 칸 번호와 장의 대응, 책과 장의 경계선, 칠한 칸의 색, 전체 보기의 크기를 계산한다. 그 뒤의 `mountGridCanvas`가 `canvas`에 그린다(5단계,
+// 확대 없이 전체 보기). 확대와 옮기기, 칸 누르기, 단계별 선과 글자는 6단계(설계 §17)에서 이 파일에 더한다. 화면과 그림 받기는 js/app/stats.js다.
 // Leaf module: no imports. The pure block reads no storage, DOM or clock; the read counts come in through a callback
-// (5단계 passes reading-progress.js `unitReadCounts` bound to the merged reading record).
+// (stats.js passes reading-progress.js `unitReadCounts` bound to the merged reading record).
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 /** @typedef {[number, number, number]} Rgb */
@@ -305,9 +305,88 @@ function paintCells(layout, read, colors) {
   }
   return out;
 }
+
+/** 모든 칸이 1인 `read`(완독 직후의 「앞 회차의 그림 전체」, 설계 §6의 2). @param {GridLayout} layout @returns {Uint8Array} */
+function allCells(layout) {
+  return new Uint8Array(layout.total).fill(1);
+}
+
+// 그림의 폭의 위(ADR-102 §1: 큰 화면에서도 읽기 칸 720px을 넘지 않는다).
+const GRID_MAX_WIDTH = 720;
+
+/**
+ * 전체 보기의 `canvas` 크기(설계 §13): 담을 칸의 폭(CSS px)과 `maxWidth` 가운데 작은 값을 정수로 내리고, 높이는 격자의 비율대로다. 비트맵의
+ * 크기는 CSS 크기 × `dpr`을 반올림한 값이다(iOS의 `canvas` 크기 한도를 넘는 큰 `canvas`를 만들지 않는다). 폭이 0 이하면 모두 0이다.
+ * @param {number} boxWidth @param {GridLayout} layout @param {number} dpr `devicePixelRatio` @param {number} [maxWidth]
+ * @returns {{ cssWidth: number, cssHeight: number, pxWidth: number, pxHeight: number }}
+ */
+function gridDrawSize(boxWidth, layout, dpr, maxWidth = GRID_MAX_WIDTH) {
+  const ratio = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  const cssWidth = Math.max(0, Math.floor(Math.min(Number.isFinite(boxWidth) ? boxWidth : 0, maxWidth)));
+  const cssHeight = Math.round((cssWidth * layout.rows) / layout.cols);
+  return { cssWidth, cssHeight, pxWidth: Math.round(cssWidth * ratio), pxHeight: Math.round(cssHeight * ratio) };
+}
 // ── END GRID_CALC ──
 
+// ── 그리기(설계 §13 「그리기」) ──
+// 칸마다의 색을 157 × 세로 줄 수의 비트맵 하나(`paintCells`)에 쓰고 화면 밖 `canvas`에 둔다. 보이는 `canvas`에는 보간 없이 그 비트맵을
+// 확대해 그린다. 기록이 바뀔 때만 비트맵을 다시 쓰고(`setBitmap`), 크기가 바뀌면 다시 그리기만 한다(`draw`). 확대와 옮기기(6단계)는
+// `draw`가 쓰는 변환(`view`)만 바꾸고, 책 경계와 이름, 칸 사이의 틈, 장 경계와 절 번호는 그 위에 더한다.
+
+/**
+ * @typedef {{
+ *   setBitmap: (rgba: Uint8ClampedArray, layout: GridLayout) => void,
+ *   draw: (boxWidth: number) => void,
+ *   readonly size: { cssWidth: number, cssHeight: number, pxWidth: number, pxHeight: number },
+ * }} GridCanvas
+ */
+
+/**
+ * The statistics screen's grid on `canvas`: the whole picture fitted to the width it is given (설계 §13).
+ * @param {HTMLCanvasElement} canvas
+ * @returns {GridCanvas}
+ */
+function mountGridCanvas(canvas) {
+  const off = document.createElement("canvas");
+  /** @type {GridLayout | null} */
+  let layout = null;
+  let size = { cssWidth: 0, cssHeight: 0, pxWidth: 0, pxHeight: 0 };
+  let lastBox = 0;
+  const paint = () => {
+    const ctx = canvas.getContext("2d");
+    if (!ctx || !layout) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!size.pxWidth || !size.pxHeight) return;
+    // Nearest neighbour: each cell a block of one colour, whatever its size in device pixels (ADR-102 §8).
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(off, 0, 0, size.pxWidth, size.pxHeight);
+  };
+  return {
+    setBitmap(rgba, next) {
+      layout = next;
+      off.width = next.cols;
+      off.height = next.rows;
+      const octx = off.getContext("2d");
+      if (!octx) return;
+      octx.putImageData(new ImageData(/** @type {Uint8ClampedArray<ArrayBuffer>} */ (rgba), next.cols, next.rows), 0, 0);
+      if (lastBox) this.draw(lastBox);
+    },
+    draw(boxWidth) {
+      lastBox = boxWidth;
+      if (!layout) return;
+      size = gridDrawSize(boxWidth, layout, window.devicePixelRatio || 1);
+      if (canvas.width !== size.pxWidth) canvas.width = size.pxWidth;
+      if (canvas.height !== size.pxHeight) canvas.height = size.pxHeight;
+      canvas.style.width = `${size.cssWidth}px`;
+      canvas.style.height = `${size.cssHeight}px`;
+      paint();
+    },
+    get size() { return size; },
+  };
+}
+
 export {
-  GRID_COLS, UNITS_FORMAT, UNIT_MAX, UNREAD_STYLE, UNREAD_FADE, gridLayout, cellXY, cellIndexAt, chapterOfCell, boundarySegments, bookBoundaries,
-  chapterBoundaries, readCells, readTally, parseHexColor, coverColor, paintCells,
+  GRID_COLS, GRID_MAX_WIDTH, UNITS_FORMAT, UNIT_MAX, UNREAD_STYLE, UNREAD_FADE, gridLayout, cellXY, cellIndexAt, chapterOfCell, boundarySegments,
+  bookBoundaries, chapterBoundaries, readCells, readTally, parseHexColor, coverColor, paintCells, allCells, gridDrawSize, mountGridCanvas,
 };

@@ -27,7 +27,7 @@ const ctx = vm.createContext({ Object, Array, Number, String, Math, Int32Array, 
 vm.runInContext(
   `${extractBlock("GRID_CALC", SOURCE)}
    this.fns = { GRID_COLS, UNITS_FORMAT, UNIT_MAX, UNREAD_STYLE, UNREAD_FADE, gridLayout, cellXY, cellIndexAt, chapterOfCell, boundarySegments, bookBoundaries,
-     chapterBoundaries, readCells, readTally, parseHexColor, coverColor, paintCells };`,
+     chapterBoundaries, readCells, readTally, parseHexColor, coverColor, paintCells, allCells, gridDrawSize, GRID_MAX_WIDTH };`,
   ctx,
   { filename: "reading-grid.js" },
 );
@@ -363,4 +363,24 @@ test("paintCells: 읽지 않은 칸의 기본은 한 가지 색이고, \"gray\"�
   assert.deepEqual(paint("gray"), [y, y, y, 255]);
   // The two-colour grid (no picture) has no picture colour to fade: always the cover.
   assert.deepEqual(px(g, fns.paintCells(g, read, { picture: null, cover: COVER, readColor: READ, unread: "tint" }), 0, 0), [...COVER, 255]);
+});
+
+// ── 그리기(5단계, 설계 §13) ──
+
+test("allCells: 모든 칸이 1이다(완독 직후의 그림 전체)", () => {
+  const g = small();
+  const all = fns.allCells(g);
+  assert.equal(all.length, 14);
+  assert.equal([...all].every((v) => v === 1), true);
+});
+
+test("gridDrawSize: 담을 폭과 720px 가운데 작은 값을 정수로 내리고, 높이는 격자의 비율, 비트맵은 그 크기 × dpr이다", () => {
+  const g = fns.gridLayout(UNITS, BOOKS, 5);   // 5칸 × 3줄
+  assert.deepEqual(plain(fns.gridDrawSize(350.7, g, 2)), { cssWidth: 350, cssHeight: 210, pxWidth: 700, pxHeight: 420 });
+  assert.deepEqual(plain(fns.gridDrawSize(2000, g, 1)), { cssWidth: 720, cssHeight: 432, pxWidth: 720, pxHeight: 432 });
+  assert.equal(fns.GRID_MAX_WIDTH, 720);
+  assert.deepEqual(plain(fns.gridDrawSize(100, g, 1.5, 80)), { cssWidth: 80, cssHeight: 48, pxWidth: 120, pxHeight: 72 });
+  assert.deepEqual(plain(fns.gridDrawSize(0, g, 2)), { cssWidth: 0, cssHeight: 0, pxWidth: 0, pxHeight: 0 });
+  assert.deepEqual(plain(fns.gridDrawSize(-5, g, NaN)), { cssWidth: 0, cssHeight: 0, pxWidth: 0, pxHeight: 0 });
+  assert.equal(fns.gridDrawSize(100, g, 0).pxWidth, 100, "dpr이 0이면 1로 본다");
 });

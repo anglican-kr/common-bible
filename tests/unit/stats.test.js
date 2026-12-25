@@ -1,0 +1,94 @@
+// ── Unit tests for js/app/stats.js ──────────────────────────────────────────
+// Run with: node --test tests/unit/stats.test.js
+//
+// Runs the STATS_MODEL block in node:vm (same approach as profile-menu.test.js). ADR-102 §8, §9, 설계 reading-grid §12, §13.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/app/stats.js"), "utf8");
+
+function extractBlock(name, source) {
+  const begin = `// ── BEGIN ${name} ──`;
+  const end = `// ── END ${name} ──`;
+  const startIdx = source.indexOf(begin);
+  const endIdx = source.indexOf(end);
+  if (startIdx < 0 || endIdx < 0) throw new Error(`marker block ${name} not found`);
+  return source.slice(startIdx, endIdx + end.length);
+}
+
+const ctx = vm.createContext({ Object, Array, Number, String, Math, Date });
+vm.runInContext(
+  `${extractBlock("STATS_MODEL", SOURCE)}
+   this.fns = { STATUS_TEXT, RETRY_TEXT, groupDigits, percentLabel, doneDateLabel, ordinal, finishedLine, canvasLabel, numberRows, bookLines };`,
+  ctx,
+  { filename: "stats.js" },
+);
+const fns = ctx.fns;
+const plain = (v) => JSON.parse(JSON.stringify(v));
+
+test("percentLabel: 소수점 아래 한 자리. 한 칸이라도 읽었으면 0.1% 아래로, 다 읽기 전에는 100.0%로 보이지 않는다", () => {
+  assert.equal(fns.percentLabel(12134, 35482), "34.2%");
+  assert.equal(fns.percentLabel(0, 35482), "0.0%");
+  assert.equal(fns.percentLabel(1, 35482), "0.1%");
+  assert.equal(fns.percentLabel(35481, 35482), "99.9%");
+  assert.equal(fns.percentLabel(35482, 35482), "100.0%");
+  assert.equal(fns.percentLabel(5, 0), "0.0%");
+});
+
+test("groupDigits: 세 자리마다 쉼표", () => {
+  assert.equal(fns.groupDigits(35482), "35,482");
+  assert.equal(fns.groupDigits(999), "999");
+  assert.equal(fns.groupDigits(1234567), "1,234,567");
+});
+
+test("doneDateLabel: 보는 기기의 날짜로 「YYYY년 M월 D일」", () => {
+  const sec = Math.floor(new Date(2026, 11, 24, 12, 0, 0).getTime() / 1000);
+  assert.equal(fns.doneDateLabel(sec), "2026년 12월 24일");
+});
+
+test("finishedLine: 「N번째 완독 그림입니다.」, 1은 「첫 번째」", () => {
+  assert.equal(fns.finishedLine(1), "첫 번째 완독 그림입니다. 다음 회차를 읽기 시작하면 새 그림이 나옵니다.");
+  assert.equal(fns.finishedLine(3), "3번째 완독 그림입니다. 다음 회차를 읽기 시작하면 새 그림이 나옵니다.");
+});
+
+test("canvasLabel: 이번 회차의 칸 수와 비율, 그림이 없으면 그 사실, 완독 직후면 그 회차의 그림 전체", () => {
+  assert.equal(fns.canvasLabel({ read: 12134, total: 35482, picture: true }),
+    "성서 읽기 그림. 이번 회차 35,482칸 가운데 12,134칸(34.2%)을 읽었습니다.");
+  assert.equal(fns.canvasLabel({ read: 0, total: 35482, picture: false }),
+    "성서 읽기 그림. 이번 회차 35,482칸 가운데 0칸(0.0%)을 읽었습니다. 아직 그림을 받지 않았습니다.");
+  assert.equal(fns.canvasLabel({ read: 0, total: 35482, picture: true, finished: 2 }),
+    "성서 읽기 그림. 2번째 완독 그림 전체입니다. 이번 회차 35,482칸 가운데 0칸(0.0%)을 읽었습니다.");
+});
+
+test("numberRows: 완독 횟수, 최근 완독일(있을 때만), 이번 회차", () => {
+  const sec = Math.floor(new Date(2026, 11, 24, 12).getTime() / 1000);
+  assert.deepEqual(plain(fns.numberRows({ throughs: 2, done: sec, read: 1, total: 4 })), [
+    { label: "완독", value: "2회" }, { label: "최근 완독", value: "2026년 12월 24일" }, { label: "이번 회차", value: "25.0%" },
+  ]);
+  assert.deepEqual(plain(fns.numberRows({ throughs: 1, done: null, read: 0, total: 4 })).map((r) => r.label), ["완독", "이번 회차"],
+    "이 기능 전에 마친 회차는 날을 모른다");
+  assert.deepEqual(plain(fns.numberRows({ throughs: 0, done: sec, read: 0, total: 4 })).map((r) => r.label), ["완독", "이번 회차"]);
+});
+
+test("bookLines: 책 이름과 이번 회차의 비율", () => {
+  const names = { gen: "창세기", exod: "출애굽기" };
+  assert.deepEqual(plain(fns.bookLines([{ id: "gen", read: 1533, total: 1533 }, { id: "exod", read: 0, total: 1213 }], (id) => names[id])),
+    ["창세기 100.0%", "출애굽기 0.0%"]);
+});
+
+test("STATUS_TEXT: 설계 §12 「상태마다 보이는 것」의 글", () => {
+  assert.equal(fns.STATUS_TEXT.loading, "그림을 받고 있습니다.");
+  assert.equal(fns.STATUS_TEXT.offline, "인터넷에 연결되면 이번 회차의 그림을 받습니다.");
+  assert.equal(fns.STATUS_TEXT["sync-failed"], "동기화한 뒤에 그림을 받습니다.");
+  assert.equal(fns.STATUS_TEXT["fetch-failed"], "그림을 받지 못했습니다.");
+  assert.equal(fns.STATUS_TEXT["no-pictures"], "준비된 그림이 없습니다.");
+  assert.equal(fns.STATUS_TEXT["units-failed"], "통계를 불러오지 못했습니다.");
+  assert.equal(fns.STATUS_TEXT.empty, "성서를 읽으면 그림이 드러납니다.");
+  assert.equal(fns.RETRY_TEXT, "다시 시도");
+});

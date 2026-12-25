@@ -24,7 +24,7 @@ function extractBlock(name, source) {
 
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(`${extractBlock("PROFILE_MODEL", SRC)}\nthis.fns = { profileInitial, aboutLines };`, ctx, { filename: "profile-menu.js" });
+vm.runInContext(`${extractBlock("PROFILE_MODEL", SRC)}\nthis.fns = { profileInitial, aboutLines, menuRows };`, ctx, { filename: "profile-menu.js" });
 const F = ctx.fns;
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
@@ -53,4 +53,12 @@ test("aboutLines: 앱 줄만 링크이고, 서비스와 성서의 저작권, 데
 test("aboutLines: 데이터 버전을 모르면 데이터 줄이 없다", () => {
   const footer = { lines: ["Via Media"], href: "https://github.com/anglican-kr/common-bible/releases" };
   assert.deepEqual(plain(F.aboutLines(footer)).data, []);
+});
+
+test("menuRows: 「독서 통계」는 「설정」 바로 위이고 연결한 사람과 연결하지 않은 사람 모두에게 있다(ADR-102 §1)", () => {
+  const rows = (connected) => JSON.parse(JSON.stringify(F.menuRows(connected)));
+  assert.deepEqual(rows(true), [{ href: "/stats", label: "독서 통계" }, { href: "/settings", label: "설정" }]);
+  assert.deepEqual(rows(false), [
+    { href: "/profile", label: "프로필 편집" }, { href: "/stats", label: "독서 통계" }, { href: "/settings", label: "설정" },
+  ]);
 });
