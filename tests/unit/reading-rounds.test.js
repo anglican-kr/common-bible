@@ -22,11 +22,13 @@ function extractBlock(name, source) {
   return source.slice(startIdx, endIdx + end.length);
 }
 
-const ctx = vm.createContext({ Object, Array, Number, String, Math, Map, Set });
+const ctx = vm.createContext({ Object, Array, Number, String, Math, Map, Set, Uint8Array, Promise });
 vm.runInContext(
   `${extractBlock("ROUNDS_CALC", SOURCE)}
+   ${extractBlock("ROUNDS_FLOW", SOURCE)}
    this.fns = { ROUND_KEY_RE, PICTURE_ID_RE, ROUND_DONE_MAX, currentRound, roundPicture, roundDone, roundsToFinish, withRoundDone,
-     pickPicture };`,
+     pickPicture, parseArtList, parseArtPicture, justFinished, pickMarkerState, storedPicture, choosePicture, PICK_WAIT_MS, SYNC_WAIT_MS,
+     ART_MAX_CELLS };`,
   ctx,
   { filename: "reading-rounds.js" },
 );
@@ -215,4 +217,237 @@ test("store-v2.js의 병합과 같은 형식 검사를 쓴다", () => {
   assert.ok(pat(SOURCE, "ROUND_KEY_RE"));
   assert.equal(pat(store, "_ROUND_KEY_RE"), pat(SOURCE, "ROUND_KEY_RE"));
   assert.equal(pat(store, "_ROUND_PICTURE_RE"), pat(SOURCE, "PICTURE_ID_RE"));
+});
+
+
+// ── 그림 파일의 형식 검사(설계 §8, 5단계) ──
+
+const b64 = (bytes) => Buffer.from(bytes).toString("base64");
+const atob = (s) => Buffer.from(s, "base64").toString("latin1");
+const strictAtob = (s) => { if (!/^[A-Za-z0-9+/]*={0,2}$/.test(s)) throw new Error("bad"); return atob(s); };
+
+test("parseArtList: format 1, 형식에 맞는 first, 배열인 pictures만 받는다", () => {
+  assert.deepEqual(plain(fns.parseArtList({ format: 1, first: FIRST, pictures: [{ id: FIRST }, { id: "x" }] })),
+    { first: FIRST, pictures: [{ id: FIRST }, { id: "x" }] });
+  assert.deepEqual(plain(fns.parseArtList({ format: 1, first: FIRST, pictures: [] })), { first: FIRST, pictures: [] });
+  for (const bad of [null, [], "x", { format: 2, first: FIRST, pictures: [] }, { format: 1, first: "ABC", pictures: [] },
+    { format: 1, first: FIRST }, { format: 1, first: FIRST, pictures: {} }, { first: FIRST, pictures: [] }]) {
+    assert.equal(fns.parseArtList(bad), null, JSON.stringify(bad));
+  }
+});
+
+test("parseArtPicture: 크기와 rgb의 길이가 맞으면 바이트 배열로 풀고, 제목이 문자열이 아니면 빈 글자다", () => {
+  const rgb = b64([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  const pic = fns.parseArtPicture({ format: 1, width: 2, height: 2, rgb, title: "띠", artist: "작가", year: 7, cover: null }, atob);
+  assert.equal(pic.width, 2);
+  assert.equal(pic.height, 2);
+  assert.deepEqual([...pic.rgb], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  assert.equal(pic.rgb instanceof Uint8Array, true);
+  assert.deepEqual([pic.title, pic.artist, pic.year, pic.cover], ["띠", "작가", "", null]);
+  const covered = fns.parseArtPicture({ format: 1, width: 2, height: 2, rgb, cover: { dark: "#101010" } }, atob);
+  assert.deepEqual(plain(covered.cover), { dark: "#101010" });
+});
+
+test("parseArtPicture: 형식이 틀리면 null이다(크기, rgb의 길이, base64, cover, format)", () => {
+  const rgb = b64(new Array(12).fill(9));
+  const base = { format: 1, width: 2, height: 2, rgb };
+  for (const [why, json] of [
+    ["format", { ...base, format: 2 }], ["width 0", { ...base, width: 0 }], ["height 소수", { ...base, height: 1.5 }],
+    ["길이", { ...base, width: 3 }], ["rgb 없음", { ...base, rgb: undefined }], ["base64가 아님", { ...base, rgb: "!!!" }],
+    ["cover 문자열", { ...base, cover: "#000000" }], ["cover 색", { ...base, cover: { light: "white" } }],
+    ["너무 큼", { ...base, width: 157, height: 5000 }], ["객체가 아님", [base]],
+  ]) assert.equal(fns.parseArtPicture(json, strictAtob), null, why);
+});
+
+test("storedPicture: 기기에 저장한 그림은 rgb가 Uint8Array이고 크기와 맞을 때만이다", () => {
+  const rgb = new Uint8Array(12);
+  assert.equal(fns.storedPicture({ width: 2, height: 2, rgb, title: "t" }).title, "t");
+  assert.equal(fns.storedPicture({ width: 2, height: 2, rgb: [...rgb] }), null);
+  assert.equal(fns.storedPicture({ width: 2, height: 3, rgb }), null);
+  assert.equal(fns.storedPicture(null), null);
+});
+
+// ── 완독 직후와 올리지 않은 고르기 표시(설계 §6의 1, 2) ──
+
+test("justFinished: 앞 회차가 그림 기록이고 done이 있으며 그보다 늦은 읽은 때의 기록이 없을 때만이다", () => {
+  const reading = { rounds: { "1": { p: FIRST, t: 10, done: 500 } } };
+  assert.deepEqual(plain(fns.justFinished(reading, 2, [[400, "gen", 1, 60], [500, "rev", 22, 30]])),
+    { round: 1, picture: { p: FIRST, t: 10, c: false }, done: 500 });
+  assert.equal(fns.justFinished(reading, 2, [[501, "gen", 1, 60]]), null, "마친 뒤에 센 장이 있다");
+  assert.equal(fns.justFinished(reading, 1, []), null, "1회차의 앞 회차는 없다");
+  assert.equal(fns.justFinished({ rounds: { "1": { p: FIRST, t: 10 } } }, 2, []), null, "done이 없으면 건너뛴다");
+  assert.equal(fns.justFinished({ rounds: { "1": { done: 500 } } }, 2, []), null, "그림 기록이 아니다");
+  assert.notEqual(fns.justFinished(reading, 2, ["x", null, [undefined]]), null, "형식이 틀린 건은 보지 않는다");
+});
+
+test("pickMarkerState: 표시가 이번 회차의 그 그림 기록이면 30초 동안 기다리고, 그 뒤나 시계를 되돌렸으면 stale이다", () => {
+  const pic = { p: FIRST, t: 100, c: true };
+  const m = { R: 2, p: FIRST, t: 100, at: 10_000 };
+  assert.equal(fns.pickMarkerState(m, 2, pic, 10_000 + fns.PICK_WAIT_MS), "waiting");
+  assert.equal(fns.pickMarkerState(m, 2, pic, 10_001 + fns.PICK_WAIT_MS), "stale");
+  assert.equal(fns.pickMarkerState(m, 2, pic, 9_999), "stale");
+  assert.equal(fns.pickMarkerState(m, 3, pic, 10_000), "none", "다른 회차");
+  assert.equal(fns.pickMarkerState({ ...m, t: 101 }, 2, pic, 10_000), "none", "다른 기록(병합이 다른 그림을 남겼다)");
+  assert.equal(fns.pickMarkerState(null, 2, pic, 10_000), "none");
+  assert.equal(fns.pickMarkerState(m, 2, null, 10_000), "none");
+  assert.equal(fns.SYNC_WAIT_MS < fns.PICK_WAIT_MS, true, "고른 탭이 기다리는 한도보다 길다");
+});
+
+// ── 정하기의 차례(choosePicture, 설계 §6, §7) ──
+// 장 횟수 대신 `th`(통독 횟수)를 기록에 두고 `throughs`가 그것을 읽는다. 동기화와 목록은 시험마다 정한다.
+
+const LIST_JSON = { format: 1, first: FIRST, pictures: [{ id: FIRST }, { id: PB }, { id: PC }] };
+
+function world({ reading = {}, connected = false, online = true, sync = [], list = LIST_JSON, logs = [], random = () => 0, save = "saved",
+  markerSave = true, now = 1_000_000_000 } = {}) {
+  const w = {
+    reading: JSON.parse(JSON.stringify(reading)), marker: null, events: [], syncs: [...sync], now, alive: true,
+  };
+  w.deps = {
+    loadReading: () => JSON.parse(JSON.stringify(w.reading)),
+    saveReading: (r) => { w.events.push("save"); if (save === "saved") w.reading = JSON.parse(JSON.stringify(r)); return save; },
+    throughs: (r) => r.th ?? 0,
+    logs: async () => logs,
+    online: () => online,
+    connected: () => connected,
+    syncOnce: async () => {
+      w.events.push("sync");
+      const step = w.syncs.shift();
+      if (typeof step === "function") return step(w);
+      return step ?? false;
+    },
+    fetchList: async () => { w.events.push("list"); if (list instanceof Error) throw list; return list; },
+    random,
+    nowMs: () => w.now,
+    loadMarker: () => w.marker,
+    saveMarker: (m) => { w.events.push("marker"); if (markerSave) w.marker = { ...m }; return markerSave; },
+    clearMarker: () => { w.events.push("clear"); w.marker = null; },
+    withdraw: (m) => {
+      w.events.push("withdraw");
+      const rec = w.reading.rounds?.[String(m.R)];
+      if (rec && rec.p === m.p && rec.t === m.t && rec.c === 1) { delete rec.p; delete rec.t; delete rec.c; }
+    },
+    alive: () => w.alive,
+    busy: () => w.events.push("busy"),
+  };
+  return w;
+}
+
+test("choosePicture: 연결하지 않은 사람이 처음 열면 first를 정해 저장하고 그 그림이다(통독 횟수가 2여도)", async () => {
+  const w = world({ reading: { th: 2 } });
+  const o = await fns.choosePicture(w.deps, { synced: false });
+  assert.deepEqual(plain(o), { kind: "picture", id: FIRST, round: 3 });
+  assert.deepEqual(plain(w.reading.rounds), { "3": { p: FIRST, t: 1_000_000 } }, "c 없이 정한 시각(초)");
+  assert.equal(w.events.includes("sync"), false);
+  assert.equal(w.marker, null);
+});
+
+test("choosePicture: 이번 회차에 그림 기록이 있으면 받거나 정하지 않고 그 그림이다", async () => {
+  const w = world({ reading: { th: 1, rounds: { "2": { p: PB, t: 5 } } }, connected: true });
+  assert.deepEqual(plain(await fns.choosePicture(w.deps, { synced: false })), { kind: "picture", id: PB, round: 2 });
+  assert.deepEqual(w.events, []);
+});
+
+test("choosePicture: 연결한 기기는 정하기 전에 동기화하고, 다른 기기가 그사이 정했으면 그 그림이다(경우 3, 7-1)", async () => {
+  const w = world({ reading: { th: 0 }, connected: true, sync: [(x) => { x.reading.rounds = { "1": { p: PC, t: 9, c: 1 } }; return true; }] });
+  const attempt = { synced: false };
+  assert.deepEqual(plain(await fns.choosePicture(w.deps, attempt)), { kind: "picture", id: PC, round: 1 });
+  assert.equal(attempt.synced, true);
+  assert.deepEqual(w.events, ["busy", "sync"]);
+});
+
+test("choosePicture: 정하기 전 동기화가 실패하면 정하지 않는다", async () => {
+  const w = world({ reading: { th: 0 }, connected: true, sync: [false] });
+  assert.deepEqual(plain(await fns.choosePicture(w.deps, { synced: false })), { kind: "sync-failed" });
+  assert.equal(w.reading.rounds, undefined);
+});
+
+test("choosePicture: 연결한 기기는 표시를 남기고 c: 1로 저장한 뒤 올린 것을 확인하고서야 그 그림이다", async () => {
+  const w = world({ reading: { th: 1, rounds: { "1": { p: FIRST, t: 3, c: 1, done: 50 } } }, connected: true, sync: [true, true], random: () => 0.99,
+    logs: [[60, "gen", 1, 30]] });
+  assert.deepEqual(plain(await fns.choosePicture(w.deps, { synced: false })), { kind: "picture", id: PC, round: 2 });
+  assert.deepEqual(w.events, ["busy", "sync", "busy", "list", "marker", "save", "sync", "clear"]);
+  assert.deepEqual(plain(w.reading.rounds["2"]), { p: PC, t: 1_000_000, c: 1 });
+  assert.equal(w.marker, null);
+});
+
+test("choosePicture: 올리지 못하면 그 기록을 거두고(done은 남긴다) 표시를 지운 뒤 동기화 실패다(경우 2-2)", async () => {
+  const w = world({ reading: { th: 1, rounds: { "1": { p: FIRST, t: 3, c: 1, done: 50 }, "2": { done: 77 } } }, connected: true, sync: [true, false],
+    logs: [[60, "gen", 1, 30]] });
+  assert.deepEqual(plain(await fns.choosePicture(w.deps, { synced: false })), { kind: "sync-failed" });
+  assert.deepEqual(w.events.slice(-3), ["sync", "withdraw", "clear"]);
+  assert.deepEqual(plain(w.reading.rounds["2"]), { done: 77 });
+  assert.equal(w.marker, null);
+});
+
+test("choosePicture: 올린 동기화의 병합이 다른 그림을 남겼으면 1부터 다시 해 그 그림이다(경우 2)", async () => {
+  const w = world({ reading: { th: 1, rounds: { "1": { p: FIRST, t: 3 } } }, connected: true, sync: [true,
+    (x) => { x.reading.rounds["2"] = { p: PB, t: 1, c: 1 }; return true; }], random: () => 0.99 });
+  assert.deepEqual(plain(await fns.choosePicture(w.deps, { synced: false })), { kind: "picture", id: PB, round: 2 });
+});
+
+test("choosePicture: 목록을 받는 사이 다른 탭이나 동기화가 이번 회차를 정했으면 다시 1부터다(7단계, 경우 8)", async () => {
+  const w = world({ reading: { th: 0 } });
+  w.deps.fetchList = async () => { w.reading.rounds = { "1": { p: PB, t: 2 } }; return LIST_JSON; };
+  assert.deepEqual(plain(await fns.choosePicture(w.deps, { synced: false })), { kind: "picture", id: PB, round: 1 });
+  assert.equal(w.events.includes("save"), false);
+});
+
+test("choosePicture: 목록을 받는 사이 회차가 올랐으면(다른 기기의 기록을 합쳤다) 새 회차로 다시 정한다", async () => {
+  const w = world({ reading: { th: 0 } });
+  let first = true;
+  w.deps.fetchList = async () => { if (first) { first = false; w.reading.th = 1; w.reading.rounds = { "1": { p: FIRST, t: 2 } }; } return LIST_JSON; };
+  const o = await fns.choosePicture(w.deps, { synced: false });
+  assert.equal(o.kind, "picture");
+  assert.equal(o.round, 2);
+  assert.notEqual(o.id, FIRST, "그림 기록이 있으니 first가 아닌 그림");
+});
+
+test("choosePicture: 완독 직후에는 정하지 않고 앞 회차의 그림이고, 마친 뒤에 장을 세었으면 새로 정한다", async () => {
+  const done = { th: 1, rounds: { "1": { p: FIRST, t: 3, done: 900 } } };
+  const a = world({ reading: done, logs: [[800, "gen", 1, 60]] });
+  assert.deepEqual(plain(await fns.choosePicture(a.deps, { synced: false })), { kind: "finished", id: FIRST, round: 1 });
+  assert.deepEqual(a.events, []);
+  const b = world({ reading: { ...done, log: [[901, "gen", 1, 60]] } });
+  const o = await fns.choosePicture(b.deps, { synced: false });
+  assert.equal(o.kind, "picture", "옛 필드 reading.log의 건도 본다");
+  assert.notEqual(o.id, FIRST);
+});
+
+test("choosePicture: 오프라인, 목록 받기 실패, 형식이 틀린 목록, 빈 목록, 저장 실패", async () => {
+  assert.deepEqual(plain(await fns.choosePicture(world({ online: false }).deps, { synced: false })), { kind: "offline" });
+  assert.deepEqual(plain(await fns.choosePicture(world({ list: new Error("x") }).deps, { synced: false })), { kind: "fetch-failed" });
+  assert.deepEqual(plain(await fns.choosePicture(world({ list: { format: 9 } }).deps, { synced: false })), { kind: "fetch-failed" });
+  assert.deepEqual(plain(await fns.choosePicture(world({ list: { format: 1, first: FIRST, pictures: [] } }).deps, { synced: false })),
+    { kind: "no-pictures" });
+  const refused = world({ save: "full", connected: true, sync: [true] });
+  assert.deepEqual(plain(await fns.choosePicture(refused.deps, { synced: false })), { kind: "fetch-failed" });
+  assert.equal(refused.marker, null, "저장하지 못하면 표시도 지운다");
+  assert.equal(refused.events.includes("sync") && refused.events.lastIndexOf("sync") < refused.events.indexOf("save"), true, "올리기를 기다리지 않는다");
+});
+
+test("choosePicture: 다른 탭이 정하고 올리기를 기다리는 중이면 기다리고, 30초가 지났으면 stale이다(§6의 1)", async () => {
+  const reading = { th: 0, rounds: { "1": { p: PB, t: 100, c: 1 } } };
+  const w = world({ reading, now: 50_000 });
+  w.marker = { R: 1, p: PB, t: 100, at: 40_000 };
+  assert.equal((await fns.choosePicture(w.deps, { synced: false })).kind, "waiting");
+  w.now = 80_000;
+  assert.equal((await fns.choosePicture(w.deps, { synced: false })).kind, "stale");
+});
+
+test("choosePicture: 기다린 뒤 화면이 닫혔으면 gone이고, 정한 기록을 올리지 못했으면 닫혔어도 거둔다", async () => {
+  const a = world({ connected: true, sync: [(x) => { x.alive = false; return true; }] });
+  assert.deepEqual(plain(await fns.choosePicture(a.deps, { synced: false })), { kind: "gone" });
+  assert.equal(a.reading.rounds, undefined);
+  const b = world({ connected: true, sync: [true, (x) => { x.alive = false; return false; }] });
+  assert.deepEqual(plain(await fns.choosePicture(b.deps, { synced: false })), { kind: "gone" });
+  assert.deepEqual(b.events.slice(-2), ["withdraw", "clear"]);
+  assert.equal(b.reading.rounds["1"].p, undefined);
+});
+
+test("choosePicture: 이미 동기화한 시도(synced)는 다시 동기화하지 않는다", async () => {
+  const w = world({ connected: true, sync: [true] });
+  const o = await fns.choosePicture(w.deps, { synced: true });
+  assert.equal(o.kind, "picture");
+  assert.deepEqual(w.events.filter((e) => e === "sync").length, 1, "올리기의 한 번만");
 });

@@ -137,6 +137,17 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   // 10-40 s) downloads and is refused again — its ERROR line would push every other error out of the 20 kept. A pull
   // logs it once until a merged doc saves; a full cycle always logs it.
   let _pullMergeFailLogged = false;
+  // ── Waiting for one full cycle (syncOnce, 설계 reading-grid §6 「동기화를 기다리는 함수」) ──
+  // How many full cycles (not receive-only pulls) this page has started; each waiter waits for the first one numbered
+  // above the count when it asked. A cycle running when it asks has read local state already, so it does not count.
+  let _fullCycleSeq = 0;
+  // The running cycle's merged doc could not be saved (_applyMergedDoc): the cycle ends done, but what it brought is not
+  // on this device, so a waiter counts it as failed.
+  let _cycleSaveFailed = false;
+  /** @type {Array<{ after: number, settle: (ok: boolean) => void }>} */
+  let _onceWaiters = [];
+  // The marker of a pick not uploaded is checked once, before this page's first cycle (store-v2.js dropStalePick).
+  let _staleCheckDone = false;
 
   // ── Account of the token (ADR-082 §3, 2단계 계획 해석 12) ────────────────────
   // What this page knows of its token's account, in one object; the functions that settle the account read and write
@@ -201,6 +212,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     _state = next;
     const enabled = next !== S.DISABLED && next !== S.ERROR;
     localStorage.setItem(SYNC_ENABLED_KEY, enabled ? "1" : "0");
+    // No full cycle comes from these without the network or the user: a waiter fails now, not at its time limit.
+    if (next === S.OFFLINE || next === S.NEEDS_CONSENT || next === S.ERROR || next === S.DISABLED) _settleWaiters(() => true, false);
     if (onStateChange) onStateChange(next);
   }
 
@@ -702,6 +715,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     if (typeof window.migrateLegacyBookmarkDoc === "function") window.migrateLegacyBookmarkDoc(merged);
     const outcome = V2.saveLocal(merged);
     if (outcome !== "saved") {
+      _cycleSaveFailed = true;
       if (!pull || !_pullMergeFailLogged) {
         L.log({ kind: "ERROR", event: "MERGE_SAVE_FAIL", reason: hadRemoteChanges ? outcome : `${outcome}, no remote changes` });
       }
@@ -741,6 +755,9 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     window.appProfile?.refresh();
     // The merged reading record is saved: a chapter another device finished may complete the 73 books here (ADR-069 §4).
     window.readingProgress?.cheerIfDue?.();
+    // The statistics screen, when it is on screen, draws the merged record (another device's reading or picture, 설계
+    // reading-grid §12). After cheerIfDue: a round finished by the merge has its `done` by then.
+    window.readingStats?.refresh?.();
     if (hadRemoteChanges) {
       // SyncSettings stores `MTimed<unknown>`; the apply* helpers expect
       // narrowed primitive types. Cast at the boundary — runtime guarantees
@@ -786,6 +803,13 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   /** @param {boolean} [pull] receive only: download and merge, upload nothing (ADR-079 §1) */
   function _startCycle(pull = false) {
     if (_syncPending) return;
+    if (!_staleCheckDone) {
+      _staleCheckDone = true;
+      // Before the first cycle reads local state, so a pick a closed tab never confirmed is not uploaded (설계 §6의 11).
+      try { V2.dropStalePick?.(Date.now()); } catch (err) {
+        L.log({ kind: "ERROR", event: "PICK_DROP_FAIL", reason: err instanceof Error ? err.message : String(err) });
+      }
+    }
     _cycleDone = _syncCycle(pull);
   }
 
@@ -797,21 +821,25 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   async function _syncCycle(pull) {
     _syncPending = true;
     _cyclePull = pull;
+    _cycleSaveFailed = false;
+    const seq = pull ? 0 : ++_fullCycleSeq;
+    /** @type {{ ok: boolean, rerun: boolean }} */
+    const result = { ok: false, rerun: false };
     if (!pull) _lastFullSyncStartAt = Date.now();
     try {
       if (!_token) throw new Error("no_token");
       const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
       if (!locks || typeof locks.request !== "function") {
-        await _lockedCycle(pull);
+        await _lockedCycle(pull, result);
       } else if (pull) {
         const ran = await locks.request(SYNC_LOCK_NAME, { ifAvailable: true }, async (lock) => {
           if (!lock) return false;
-          await _lockedCycle(pull);
+          await _lockedCycle(pull, result);
           return true;
         });
         if (!ran && !_leftSyncing("lock")) dispatch({ type: "SYNC_SKIPPED" });
       } else {
-        await locks.request(SYNC_LOCK_NAME, () => _lockedCycle(pull));
+        await locks.request(SYNC_LOCK_NAME, () => _lockedCycle(pull, result));
       }
     } catch (err) {
       // Always reported (the reason is what a copied diagnostic needs) — but a cycle that has stopped
@@ -824,14 +852,23 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       _syncPending = false;
       _cyclePull = false;
       _lastSyncEndAt = Date.now();
-      if (!pull) _lastFullSyncEndAt = _lastSyncEndAt;
+      if (!pull) {
+        _lastFullSyncEndAt = _lastSyncEndAt;
+        // A cycle that made a new device id uploaded nothing; the one it asks for at once uploads everything (2단계 계획
+        // 해석 6). The waiters wait for that one, as a pick it confirmed would not be on Drive yet.
+        if (!result.rerun) _settleWaiters((w) => w.after < seq, result.ok);
+      }
     }
   }
 
   // Inside the lock: this page may still write (checked once, on entering), the token's account is settled, then one
   // cycle of cycle.js runs and its outcome becomes an event.
-  /** @param {boolean} pull */
-  async function _lockedCycle(pull) {
+  /**
+   * @param {boolean} pull
+   * @param {{ ok: boolean, rerun: boolean }} [result] `ok` set when the cycle ends done with its merged doc saved, `rerun` when
+   *   it made a new device id and uploaded nothing
+   */
+  async function _lockedCycle(pull, result) {
     // Logged once it holds the lock: a pull another tab's cycle skipped (SYNC_SKIPPED) did not run.
     if (pull) L.log({ kind: "ACTION", event: "PULL" });
     if (_leftSyncing("lock")) return;
@@ -855,8 +892,9 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     if (outcome.type === "ended") return;   // stopped (sign-out) or the page reloads: nothing to settle
     if (outcome.type === "done") {
       // A new device id was made: the next cycle uploads everything under it, now (2단계 계획 해석 6).
-      if (outcome.rerun) _resyncRequested = true;
+      if (outcome.rerun) { _resyncRequested = true; if (result) result.rerun = true; }
       if (!pull) { _bookFullNoticed = false; _okFullSyncStartAt = _lastFullSyncStartAt; }
+      if (result && !_cycleSaveFailed) result.ok = true;
       dispatch({ type: "SYNC_DONE" });
       return;
     }
@@ -885,6 +923,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     localStorage.setItem(SYNC_ENABLED_KEY, "0");
     _token = null;
     _dropChangesToken();
+    _settleWaiters(() => true, false);
     _transition(S.DISABLED, {}, event);   // from DISABLED this only resets the ctx
     _refreshUI();
   }
@@ -1142,6 +1181,50 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     dispatch(pull ? { type: "SYNC_REQUEST", pull: true } : { type: "SYNC_REQUEST" });
   }
 
+  /**
+   * Settles the waiters `which` picks with `ok`, and drops them.
+   * @param {(w: { after: number }) => boolean} which @param {boolean} ok
+   */
+  function _settleWaiters(which, ok) {
+    const done = _onceWaiters.filter(which);
+    if (!done.length) return;
+    _onceWaiters = _onceWaiters.filter((w) => !done.includes(w));
+    for (const w of done) w.settle(ok);
+  }
+
+  /**
+   * One full sync and its result (설계 reading-grid §6 「동기화를 기다리는 함수」): asks for a full cycle (requestSync) and
+   * resolves true when the next full cycle to start ends done with its merged doc saved on this device, false when it
+   * fails (SYNC_FAIL with or without a retry waiting, an exception, OFFLINE, ERROR, NEEDS_CONSENT, sign-out, the merged
+   * doc refused) or none has ended within `timeoutMs`. A done cycle that made a new device id uploaded nothing: the
+   * waiter waits for the cycle after it. A cycle running when it is asked has read local state already, so
+   * it waits for the one after (requestSync keeps the request, `_resyncRequested`). Receive-only pulls do not count: one
+   * may not list the files (ADR-081 §2). False at once while sync is held for this page, when sync is off, and when
+   * Google's consent is needed. While sync is turning on (the saved sign-in is being renewed) it waits for its first cycle.
+   * @param {number} [timeoutMs]
+   * @returns {Promise<boolean>}
+   */
+  function syncOnce(timeoutMs = 20_000) {
+    const starting = _state === S.DISABLED && localStorage.getItem(SYNC_ENABLED_KEY) === "1";
+    // OFFLINE with the device offline: requestSync waits for the `online` event, so no cycle comes within the limit.
+    if (_session.held || _state === S.ERROR || _state === S.NEEDS_CONSENT || (_state === S.DISABLED && !starting)
+      || (_state === S.OFFLINE && !navigator.onLine)) {
+      return Promise.resolve(false);
+    }
+    return new Promise((resolve) => {
+      /** @type {ReturnType<typeof setTimeout> | undefined} */
+      let timer;
+      const waiter = {
+        after: _fullCycleSeq,
+        /** @param {boolean} ok */
+        settle: (ok) => { clearTimeout(timer); resolve(ok); },
+      };
+      timer = setTimeout(() => _settleWaiters((w) => w === waiter, false), timeoutMs);
+      _onceWaiters.push(waiter);
+      if (!starting) requestSync();
+    });
+  }
+
   function getState()        { return _state; }
   // When the last cycle that could upload (not a receive-only pull) started and ended, and when the last one that ended
   // done started; 0 when none has.
@@ -1317,7 +1400,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     });
   }
 
-  return { enable, disable, signOut, requestSync, dispatch,
+  return { enable, disable, signOut, requestSync, syncOnce, dispatch,
            acceptRedirectCode,
            getState, lastFullSync, isHeld, getToken, getEmail, isEnabled, isAuthenticated, deleteRemoteFile };
 }

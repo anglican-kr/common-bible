@@ -299,6 +299,9 @@ export interface SyncMachine {
   // opts.throttleMs: skip if a cycle finished within this many ms. Used by
   // poll-style callers (visibilitychange) to avoid back-to-back round-trips.
   requestSync: (opts?: { throttleMs?: number; pull?: boolean }) => void;
+  // One full sync and its result (설계 reading-grid §6): true when the next full cycle to start ends done with its merged
+  // doc saved, false when it fails or none ends within timeoutMs (20 s by default).
+  syncOnce: (timeoutMs?: number) => Promise<boolean>;
   dispatch: (event: SyncEvent) => void;
   // PKCE entry: drive-sync.js IIFE stashes {code, verifier} from a redirect
   // callback; initDriveSync hands them off here. Exchanges for access+refresh
@@ -586,6 +589,10 @@ export interface OfflineSave {
 
 // ── Store v2 ─────────────────────────────────────────────────────────────────
 
+// The marker a signed-in device leaves while it waits for the upload of a picture it picked (설계 reading-grid §6의 7):
+// the round, the picture and its time as in rounds[R], and when the marker was left (Date.now()).
+export type RoundPickMarker = { R: number; p: string; t: number; at: number };
+
 export interface SyncStoreV2 {
   getDeviceId: () => string;
   loadLocal: () => SyncDoc;
@@ -620,6 +627,17 @@ export interface SyncStoreV2 {
   dropLogEntry: (entry: ReadingLogEntry) => SaveOutcome | null;
   /** The fields of a progress file's data this build does not know (not counts, partial, cheered, log); [] for data that is no object. */
   unknownReadingFields: (data: unknown) => string[];
+  /** The localStorage key of the marker of a pick not yet uploaded (설계 reading-grid §6의 7). */
+  PICK_KEY: string;
+  /** The marker `{ R, p, t, at }` if one is stored in form. */
+  loadPickMarker: () => RoundPickMarker | null;
+  /** false when the browser refused it. */
+  savePickMarker: (marker: RoundPickMarker) => boolean;
+  clearPickMarker: () => void;
+  /** Takes rounds[R]'s p, t, c out while they are still the marker's; null when there was nothing to take back. */
+  withdrawPick: (marker: unknown) => SaveOutcome | null;
+  /** Before the page's first sync cycle: takes back the pick of a marker older than 30 s (or dated after now) and drops it. */
+  dropStalePick: (nowMs: number) => void;
   migrateLegacyIfNeeded: () => void;
   /** Merges two docs; equal times go by the tie rule, which looks at the two copies only. The third argument is unused. */
   mergeDocs: (local: SyncDoc, remote: SyncDoc, deviceId?: string) => SyncDoc;
@@ -937,6 +955,8 @@ export interface DriveSyncFacade {
   clearDeletePending: () => void;
   scheduleUpload: (reason?: string) => void;
   requestSync: () => void;
+  // One full sync and its result (state-machine.js syncOnce, 설계 reading-grid §6).
+  syncOnce: (timeoutMs?: number) => Promise<boolean>;
   // Returning to the app (app.js visibilitychange): a sync unless one that could upload finished within the last
   // POLL_THROTTLE_MS (15 s), then a receive-only pull now and 4 s and 10 s later (ADR-079 §1).
   pollSync: () => void;
@@ -1200,6 +1220,7 @@ export type Route =
   | { view: "bookmarks" }
   | { view: "settings" }
   | { view: "profile" }
+  | { view: "stats" }
   | CalendarRoute
   | LectionaryRoute
   | { view: "division"; division: string }
@@ -1657,7 +1678,7 @@ export interface AppBuild {
 }
 
 /** `ICON_PATHS`의 이름(Phosphor 아이콘, ADR-108). */
-export type IconName = "house" | "houseFill" | "bookOpen" | "bookOpenFill" | "calendarBlank" | "calendarBlankFill" | "notepad" | "notepadFill" | "magnifyingGlass" | "magnifyingGlassFill" | "caretLeft" | "caretRight" | "caretUp" | "gridNine" | "listBullets" | "skipBack" | "skipForward" | "moon" | "headphones" | "funnel" | "book" | "clockCounterClockwise" | "bookmarks" | "bookmarkSimple" | "bookmarkSimpleFill" | "folder" | "folderOpen" | "folderPlus" | "bookOpenText" | "list" | "dotsThree" | "dotsSixVerticalBold" | "check" | "checkBold" | "checkCircle" | "listChecks" | "uploadSimple" | "downloadSimple" | "export" | "trash" | "x" | "copy" | "notePencil" | "user" | "gear" | "pencilSimple" | "camera" | "image" | "info" | "arrowClockwise";
+export type IconName = "house" | "houseFill" | "bookOpen" | "bookOpenFill" | "calendarBlank" | "calendarBlankFill" | "notepad" | "notepadFill" | "magnifyingGlass" | "magnifyingGlassFill" | "caretLeft" | "caretRight" | "caretUp" | "gridNine" | "listBullets" | "skipBack" | "skipForward" | "moon" | "headphones" | "funnel" | "book" | "clockCounterClockwise" | "bookmarks" | "bookmarkSimple" | "bookmarkSimpleFill" | "folder" | "folderOpen" | "folderPlus" | "bookOpenText" | "list" | "dotsThree" | "dotsSixVerticalBold" | "check" | "checkBold" | "checkCircle" | "listChecks" | "uploadSimple" | "downloadSimple" | "export" | "trash" | "x" | "copy" | "notePencil" | "user" | "chartBar" | "gear" | "pencilSimple" | "camera" | "image" | "info" | "arrowClockwise";
 
 export interface AppHelpers {
   /** 「북.」으로 시작하는 성당(북한에 있던 성당)인가 — 축성일 줄과 소속교회 목록에서 뺀다(ADR-038 §3, ADR-041 §6). */
@@ -2504,6 +2525,8 @@ declare global {
     driveSync: DriveSyncFacade;
     // 읽기 기록(ADR-069). js/app/reading-progress.js 가 노출한다.
     readingProgress?: ReadingProgressFacade;
+    // The statistics screen (js/app/stats.js): refresh draws the reading record again while the screen is shown.
+    readingStats?: { refresh: () => void };
 
     // search.js가 commitTopSearch를 노출한다.
     commitTopSearch?: (rawQuery: string) => string;

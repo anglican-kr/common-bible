@@ -200,6 +200,7 @@
     | 절 선택 바: 손잡이, 북마크에 저장, 복사, 숨긴 노트, 취소 | 직접 그림 | `dots-six-vertical`의 Bold, `bookmark-simple`, `copy`, `note-pencil`, `x` |
     | 패널과 인용 시트, 플레이어의 손잡이 | 직접 그림 | `dots-six-vertical`의 Bold(확인 대기: Regular는 점이 전보다 옅다) |
     | 프로필 단추와 편집의 사람, 프로필 편집, 설정, 카메라 표시, 사진 고르기, 사진 찍기 | 직접 그림, Feather의 톱니 | `user`, `pencil-simple`, `gear`, `camera`, `image`, `camera` |
+    | 프로필 메뉴의 「독서 통계」(2026-12-25, ADR-102 §1, 확인 대기) | 없음(새 줄) | `chart-bar` |
     | 설정과 전례독서의 ⓘ | 직접 그림 | `info` |
     | 「위치 다시 확인」의 돌기와 끝남 | 직접 그림 | `arrow-clockwise`, `check` |
     | 검색의 책 고르기, 바로 가기(날, 송가 목록, 책), 최근 검색 | 직접 그림 | `funnel`, `calendar-blank`, `list-bullets`, `book`, `clock-counter-clockwise` |

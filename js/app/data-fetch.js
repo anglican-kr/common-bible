@@ -153,6 +153,19 @@ async function loadPrologue(bookId) {
 }
 // ── END DATA_FETCHING ──
 
+/**
+ * A JSON file of the data under `/data/` (`bible-units.json`, `art.json`, `art/<id>.json`, 설계 reading-grid §8): the parsed
+ * value, or a rejection when the request fails or the answer is not ok or not JSON. Not cached here: the service worker
+ * keeps `bible-units.json` (network first) and sends the pictures to the network only.
+ * @param {string} name the path under `/data/`
+ * @returns {Promise<unknown>}
+ */
+async function loadDataJson(name) {
+  const res = await fetch(`${DATA_DIR}/${name}`);
+  if (!res.ok) throw new Error(`Failed to load ${name}`);
+  return res.json();
+}
+
 /** @returns {BooksData | null} */
 function getBooksCache() { return booksCache; }
 
@@ -169,4 +182,4 @@ window.getBooksCache = getBooksCache;
 
 // In-module callers (views.js route / renderChapter / renderPrologue)
 // receive these as explicit ESM imports.
-export { loadBooks, loadVersion, loadChapter, loadPrologue, getBooksCache };
+export { loadBooks, loadVersion, loadChapter, loadPrologue, loadDataJson, getBooksCache };

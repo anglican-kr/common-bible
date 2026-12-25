@@ -17,6 +17,7 @@
 /** @typedef {import("../types.js").LastReadValue}      LastReadValue */
 /** @typedef {import("../types.js").SaveOutcome}        SaveOutcome */
 /** @typedef {import("../types.js").ReadingRecord}      ReadingRecord */
+/** @typedef {import("../types.js").ReadingRound}       ReadingRound */
 /** @typedef {import("../types.js").ReadingPartial}     ReadingPartial */
 /** @typedef {import("../types.js").ReadingLogEntry}    ReadingLogEntry */
 /** @typedef {import("../types.js").SyncProfile}        SyncProfile */
@@ -1045,6 +1046,78 @@ function saveReading(reading) {
   return saveLocal(doc);
 }
 
+// ── 올리지 않은 고르기 표시(ADR-102 §4, 설계 reading-grid §6의 7, 10, 11) ──
+// 연결한 기기가 통계 화면에서 그림을 정해 `rounds[R]`에 저장하기 전에 이 기기에만 남기는 표시 `{ R, p, t, at }`이다(`at`은 남긴 때의
+// 기기 시각, 밀리초). 동기화로 올린 것을 확인하면 지운다(js/app/reading-rounds.js `choosePicture`). 확인하지 못하면 그 기록을 거두어
+// (`withdrawPick`), 올리지 못한 기록이 며칠 뒤 올라가 다른 기기가 그사이 정한 그림을 바꾸지 않게 한다(설계 §7 경우 2-2). 기기 밖으로
+// 나가지 않는다. 같은 한도를 js/app/reading-rounds.js `PICK_WAIT_MS`가 쓴다. 둘을 함께 고친다.
+const _PICK_KEY = "bible-round-pick-pending";
+const _PICK_WAIT_MS = 30_000;
+
+/** @returns {{ R: number, p: string, t: number, at: number } | null} the marker, if one is stored in form */
+function loadPickMarker() {
+  try {
+    const m = JSON.parse(localStorage.getItem(_PICK_KEY) ?? "null");
+    if (!_isRecord(m) || !Number.isSafeInteger(m.R) || /** @type {number} */ (m.R) < 1) return null;
+    if (typeof m.p !== "string" || !_ROUND_PICTURE_RE.test(m.p) || !_isCount(m.t)) return null;
+    if (typeof m.at !== "number" || !Number.isFinite(m.at)) return null;
+    return { R: /** @type {number} */ (m.R), p: m.p, t: /** @type {number} */ (m.t), at: m.at };
+  } catch { return null; }
+}
+
+/** @param {{ R: number, p: string, t: number, at: number }} marker @returns {boolean} whether it was stored */
+function savePickMarker(marker) {
+  try {
+    localStorage.setItem(_PICK_KEY, JSON.stringify({ R: marker.R, p: marker.p, t: marker.t, at: marker.at }));
+    return true;
+  } catch { return false; }
+}
+
+function clearPickMarker() {
+  try { localStorage.removeItem(_PICK_KEY); } catch { /* private mode: nothing was stored */ }
+}
+
+/**
+ * Takes back the pick the marker names (설계 §6의 10): `rounds[R]` loses `p`, `t` and `c` only while they are still the
+ * marker's (`c` 1, as a marker is left only when connected); its `done` and other fields stay, and a round left empty
+ * goes. The doc is saved only when something changed. null when there was nothing to take back.
+ * @param {unknown} marker @returns {SaveOutcome | null}
+ */
+function withdrawPick(marker) {
+  if (!_isRecord(marker) || !Number.isSafeInteger(marker.R)) return null;
+  const key = String(marker.R);
+  const doc = _load(false);
+  const reading = doc.reading;
+  if (!_isRecord(reading) || !_isRecord(reading.rounds) || !Object.hasOwn(reading.rounds, key)) return null;
+  const rec = reading.rounds[key];
+  if (!_isRecord(rec) || rec.p !== marker.p || rec.t !== marker.t || rec.c !== 1) return null;
+  const { p: _p, t: _t, c: _c, ...rest } = rec;
+  /** @type {Record<string, unknown>} */
+  const rounds = { ...reading.rounds };
+  if (Object.keys(rest).length) rounds[key] = rest;
+  else delete rounds[key];
+  if (Object.keys(rounds).length) reading.rounds = /** @type {Record<string, ReadingRound>} */ (rounds);
+  else delete reading.rounds;
+  return saveLocal(doc);
+}
+
+/**
+ * At the page's first sync cycle (state-machine.js, before it starts): a marker left more than `_PICK_WAIT_MS` ago, or
+ * dated after now (the clock was set back), belongs to a tab that closed while it waited for the upload. Its pick is taken
+ * back and the marker goes (설계 §6의 11). A younger marker may be another tab's still waiting, and stays. A marker not in
+ * form goes too.
+ * @param {number} nowMs
+ */
+function dropStalePick(nowMs) {
+  let raw = null;
+  try { raw = localStorage.getItem(_PICK_KEY); } catch { return; }
+  if (raw === null) return;
+  const marker = loadPickMarker();
+  if (marker && marker.at <= nowMs && nowMs - marker.at <= _PICK_WAIT_MS) return;
+  if (marker) withdrawPick(marker);
+  clearPickMarker();
+}
+
 // ── Migration v0/v1 → v2 ─────────────────────────────────────────────────────
 
 // Items read from the legacy key take time 0, as the moved settings do: an edit or a deletion made on another device
@@ -1427,6 +1500,7 @@ window.syncStoreV2 = {
   saveSetting, saveLastRead,
   loadProfile, saveProfileEntry,
   mergeReading, sameReading, loadReading, saveReading, unknownReadingFields,
+  PICK_KEY: _PICK_KEY, loadPickMarker, savePickMarker, clearPickMarker, withdrawPick, dropStalePick,
   isLogEntry, mergeLog, splitLog, dropLogEntry,
   migrateLegacyIfNeeded,
   mergeDocs, mergeAll, remoteChanges, dataHash, docHashMatches, renewDeviceId,

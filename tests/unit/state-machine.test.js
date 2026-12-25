@@ -2741,3 +2741,162 @@ test("P3. 동의 화면에서 돌아와 코드를 바꾼 토큰도 그 응답의
   assert.equal(seen.length, 1);
   assert.equal(seen[0].scope, scope);
 });
+
+// ── 동기화 한 번을 기다리는 함수(syncOnce, 설계 reading-grid §6 「동기화를 기다리는 함수」) ────────────────────────────
+// 통계 화면이 그림을 정하기 전과 정한 기록을 올린 뒤에 호출한다. 다음에 시작하는 전체 동기화 한 번의 결과만 본다.
+
+test("syncOnce: 쉬는 동안 부르면 전체 동기화를 한 번 요청하고, 그 사이클이 done이면 true다", async () => {
+  const { machine, drain, cycle } = loadMachine({ initialRefreshToken: "rt-x" });
+  machine.enable();
+  await drain(8);
+  assert.equal(machine.getState(), "IDLE");
+  const before = cycle.calls.length;
+  const ok = machine.syncOnce();
+  await drain(8);
+  assert.equal(await ok, true);
+  assert.equal(cycle.calls.length, before + 1);
+  assert.equal(cycle.calls.at(-1).pull, false, "받기만 하는 동기화가 아니다");
+});
+
+test("syncOnce: 사이클이 도는 중에 부르면 그 사이클이 아니라 그 뒤의 한 번을 기다린다", async () => {
+  const held = heldCycle();
+  const second = heldCycle();
+  const { machine, drain, cycle } = loadMachine({ initialRefreshToken: "rt-x", cycle: [held.outcome, second.outcome] });
+  machine.enable();
+  await held.reached;
+  let settled = null;
+  const ok = machine.syncOnce().then((v) => { settled = v; return v; });
+  held.release(DONE);
+  await drain(8);
+  assert.equal(settled, null, "돌던 사이클로는 끝나지 않는다");
+  await second.reached;
+  second.release(DONE);
+  await drain(8);
+  assert.equal(await ok, true);
+  assert.equal(cycle.calls.length, 2);
+});
+
+test("syncOnce: 사이클이 실패하면 false다(다시 시도를 기다리는 실패도)", async () => {
+  const { machine, drain } = loadMachine({ initialRefreshToken: "rt-x", cycle: [DONE, FAIL("http_500")], useRealTimers: false });
+  machine.enable();
+  await drain(8);
+  const ok = machine.syncOnce();
+  await drain(8);
+  assert.equal(await ok, false);
+});
+
+test("syncOnce: 병합한 결과를 기기에 저장하지 못한 사이클은 done이어도 false다", async () => {
+  const seen = [];
+  const { machine, drain } = loadMachine({
+    initialRefreshToken: "rt-x",
+    cycle: makeCycleStub([DONE], (deps) => { seen.push(deps.apply({ bookmarks: { items: {}, tombstones: {} }, settings: {} }, false, {})); return DONE; }),
+    overrideStubs: { V2: { saveLocal: () => "failed" } },
+  });
+  machine.enable();
+  await drain(8);
+  const ok = machine.syncOnce();
+  await drain(8);
+  assert.equal(await ok, false);
+  assert.deepEqual(seen, ["failed"]);
+});
+
+test("syncOnce: 연결하지 않았거나(꺼짐) Google의 동의가 필요하면 바로 false다", async () => {
+  const off = loadMachine({});
+  assert.equal(await off.machine.syncOnce(), false);
+  const consent = loadMachine({ initialRefreshToken: null });
+  consent.machine.enable();
+  await consent.drain(8);
+  assert.equal(consent.machine.getState(), "NEEDS_CONSENT");
+  assert.equal(await consent.machine.syncOnce(), false);
+});
+
+test("syncOnce: 켜지는 중(저장한 로그인을 갱신하는 중)이면 첫 사이클을 기다린다", async () => {
+  const { machine, drain, localStorage } = loadMachine({ initialRefreshToken: "rt-x" });
+  localStorage.setItem(SYNC_ENABLED_KEY, "1");
+  const ok = machine.syncOnce();
+  machine.enable();
+  await drain(10);
+  assert.equal(await ok, true);
+});
+
+test("syncOnce: 한도 안에 끝나는 사이클이 없으면 false다", async () => {
+  const held = heldCycle();
+  const { machine, drain, fireAllTimers } = loadMachine({ initialRefreshToken: "rt-x", cycle: [held.outcome], useRealTimers: false });
+  machine.enable();
+  await held.reached;
+  const ok = machine.syncOnce(20_000);
+  fireAllTimers();
+  assert.equal(await ok, false);
+  held.release(DONE);
+  await drain(4);
+});
+
+test("syncOnce: 기다리는 동안 연결을 끊으면 false다", async () => {
+  const held = heldCycle();
+  const { machine, drain } = loadMachine({ initialRefreshToken: "rt-x", cycle: [held.outcome] });
+  machine.enable();
+  await held.reached;
+  const ok = machine.syncOnce();
+  machine.disable();
+  assert.equal(await ok, false);
+  held.release(ENDED);
+  await drain(4);
+});
+
+test("페이지의 첫 사이클을 시작하기 전에 한 번 오래된 고르기 표시를 거둔다(dropStalePick, 설계 §6의 11)", async () => {
+  const calls = [];
+  const { machine, drain } = loadMachine({ initialRefreshToken: "rt-x", overrideStubs: { V2: { dropStalePick: (now) => { calls.push(now); } } } });
+  machine.enable();
+  await drain(8);
+  machine.requestSync();
+  await drain(8);
+  assert.equal(calls.length, 1, "첫 사이클 전에만");
+  assert.equal(typeof calls[0], "number");
+});
+
+test("병합한 결과를 저장한 뒤 통계 화면을 다시 그린다(readingStats.refresh, 설계 §12)", async () => {
+  const order = [];
+  const h = loadMachine({
+    initialRefreshToken: "rt-x",
+    cycle: makeCycleStub([], (deps) => { deps.apply({ bookmarks: { items: {}, tombstones: {} }, settings: {} }, false, {}); return DONE; }),
+  });
+  h.ctx.readingProgress = { cheerIfDue: () => order.push("cheer") };
+  h.ctx.readingStats = { refresh: () => order.push("stats") };
+  h.machine.enable();
+  await h.drain(8);
+  assert.deepEqual(order.slice(0, 2), ["cheer", "stats"]);
+});
+
+test("syncOnce: 새 기기 식별자를 만든 사이클(rerun)은 올린 것이 없어 그다음 사이클의 결과를 기다린다", async () => {
+  const third = heldCycle();
+  const { machine, drain, cycle } = loadMachine({ initialRefreshToken: "rt-x", cycle: [DONE, { ...DONE, rerun: true }, third.outcome] });
+  machine.enable();
+  await drain(8);
+  let settled = null;
+  const ok = machine.syncOnce().then((v) => { settled = v; return v; });
+  await third.reached;
+  assert.equal(settled, null, "rerun 사이클로는 끝나지 않는다");
+  third.release(FAIL("http_500"));
+  await drain(8);
+  assert.equal(await ok, false, "올린 사이클이 실패하면 false");
+  assert.equal(cycle.calls.length, 3);
+});
+
+test("syncOnce: 이미 OFFLINE이고 기기도 오프라인이면 바로 false다", async () => {
+  const { machine, drain, ctx } = loadMachine({ initialRefreshToken: "rt-x", cycle: [DONE] });
+  machine.enable();
+  await drain(8);
+  ctx.navigator.onLine = false;
+  // 받기만 하는 동기화가 기기가 오프라인일 때 실패하면 OFFLINE이다(PULL_FAIL)
+  const held = heldCycle();
+  ctx.syncCycle.run = held.outcome;
+  machine.requestSync({ pull: true });
+  await held.reached;
+  held.release(FAIL("net"));
+  await drain(8);
+  assert.equal(machine.getState(), "OFFLINE");
+  let settled = null;
+  machine.syncOnce(60_000).then((v) => { settled = v; });
+  await drain(2);
+  assert.equal(settled, false, "한도를 기다리지 않는다");
+});

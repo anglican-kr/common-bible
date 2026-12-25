@@ -33,9 +33,8 @@ import { weekMarksKey } from "./office-log.js";
 import { toKey } from "./season.js";
 import { prefetchBodySlices } from "./fonts.js";
 import { chapterOrder } from "./audio-engine.js";
-// 독서 통계의 격자 계산(ADR-102, 설계 reading-grid §14). 통계 화면(js/app/stats.js, 설계 §17의 5단계)이 아직 없어 이 줄이 그 모듈을
-// 모듈 그래프와 셸 목록(sw.js)에 둔다. 그 화면이 reading-grid.js를 가져오면 이 줄을 지운다.
-import "./reading-grid.js";
+// 독서 통계 화면(ADR-102 §1, 설계 reading-grid §12)
+import { renderStats } from "./stats.js";
 // The calendar tab and the lectionary view (ADR-038 §1-§3) are not imported
 // here: route() loads them with import() the first time one of their routes
 // opens (openLazyView), so a session that only reads the Bible never loads the
@@ -304,6 +303,7 @@ function parsePath() {
   if (pathname === "bookmarks") return { view: "bookmarks" };
   if (pathname === "settings") return { view: "settings" };
   if (pathname === "profile") return { view: "profile" };
+  if (pathname === "stats") return { view: "stats" };
 
   // Calendar tab (ADR-038 §1 · §2 A2): /calendar (this month) · /calendar/YYYY-MM · /calendar/list[/YYYY-MM-DD].
   // Resolved ahead of the generic single-segment split so "calendar" is never
@@ -961,6 +961,15 @@ async function route(opts) {
       dismissLaunchScreen();
       updatePageMeta({ title: "프로필 편집", description: "공동번역성서 프로필 편집" });
       window.openProfileEdit?.();
+      trackPageView(pageView);
+      return;
+    }
+
+    // 독서 통계(ADR-102 §1): 휴대폰과 큰 화면 모두 화면이다. 큰 화면에서도 설정처럼 팝오버를 열지 않는다
+    if (view === "stats") {
+      renderStats();
+      dismissLaunchScreen();
+      updatePageMeta({ title: "독서 통계", description: "공동번역성서 독서 통계" });
       trackPageView(pageView);
       return;
     }

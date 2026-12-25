@@ -5,7 +5,8 @@
 // (settings-ui.js `initSettings`)에 같은 단추를 둔다. 메뉴는 하나이고 누른 단추 바로 아래에 연다. 휴대폰에서는 뒤를 옅게 덮고, 큰
 // 화면에서는 덮지 않는다. 메뉴의 「설정」과 「편집」(연결하지 않았으면 「프로필 편집」)은 휴대폰에서 그 화면(`/settings`, `/profile`)으로
 // 가는 링크이고, 큰 화면에서는 프로필 단추 아래에 팝오버를 연다(`window.openSettings`, `window.openProfileEdit`). 원의 사진과 머리
-// 줄의 이름은 profile.js `currentView`가 정한다. 배지, 알림, 독서 통계는 그 기능을 만들 때 넣는다(#1015, #938).
+// 줄의 이름은 profile.js `currentView`가 정한다. 「설정」 바로 위의 「독서 통계」는 휴대폰과 큰 화면 모두 화면(`/stats`)으로 간다(ADR-102 §1).
+// 배지와 알림은 그 기능을 만들 때 「독서 통계」 위에 넣는다(#1015).
 // Cross-module dependencies: window.appHelpers (el, clearNode, versionFooter, isSmallLayout, isModifiedClick),
 // window.appBars (barShift), window.appOverlay (createOverlay), window.driveSync (sign-in state), window.openSettings,
 // window.openProfileEdit.
@@ -41,6 +42,20 @@ function aboutLines(footer) {
     bible: "© 대한성서공회, 공동번역성서 개정판",
     data: footer.lines.slice(1),
   };
+}
+
+/**
+ * 메뉴의 줄 묶음, 위에서부터(ADR-092 §2, ADR-102 §1): 연결하지 않았으면 「프로필 편집」(머리 줄의 「편집」이 없다), 그다음 「독서 통계」,
+ * 「설정」. 배지와 알림(#1015)은 「독서 통계」 위에 들어온다.
+ * @param {boolean} connected
+ * @returns {Array<{ href: string, label: string }>}
+ */
+function menuRows(connected) {
+  return [
+    ...(connected ? [] : [{ href: "/profile", label: "프로필 편집" }]),
+    { href: "/stats", label: "독서 통계" },
+    { href: "/settings", label: "설정" },
+  ];
 }
 // ── END PROFILE_MODEL ──
 
@@ -121,6 +136,18 @@ function wireMenuScreen(link, path, openPanel) {
 }
 
 /**
+ * The statistics' entry (ADR-102 §1): a screen on the phone and on the large layout alike. On the large layout the menu
+ * closes and the screen opens as one entered from the screen the user was on (`viaMenu` false), so its ‹ goes back there
+ * without opening the menu, as the large layout's settings popover does not reopen it either (ADR-092 §3).
+ * @param {HTMLElement} link
+ */
+function wireStats(link) {
+  // On the large layout the top bar's button is there on the statistics screen too: choosing it there only closes the
+  // menu, so ‹ does not first go back to the same screen.
+  wireMenuScreen(link, "/stats", () => { if (location.pathname !== "/stats") enterScreen("/stats", false); });
+}
+
+/**
  * The profile editor's entry (ADR-094 §4): the `/profile` screen on the phone, a popover in the menu's place on the large
  * layout (ADR-105 §5).
  * @param {HTMLElement} link
@@ -156,8 +183,6 @@ function fillMenu(panel) {
   clearNode(panel);
   const email = connectedEmail();
   _shownAccount = shownKey();
-  /** @type {HTMLElement | null} the 「프로필 편집」 row of a menu with no account head */
-  let editRow = null;
   if (email !== null) {
     // 머리 줄(ADR-094 §3): 사진, 이름과 이메일 두 줄(이름이 없으면 이메일 한 줄), 오른쪽의 「편집」.
     const view = currentView();
@@ -176,19 +201,23 @@ function fillMenu(panel) {
     panel.appendChild(el("div", { className: "profile-menu-connect" }, connect,
       el("p", { className: "profile-connect-note" }, "북마크와 읽기 기록을 여러 기기에서 이어 봅니다")));
   }
-  if (email === null) {
-    // 연결하지 않아도 이름은 정한다(ADR-094 §3). 머리 줄의 「편집」이 없으므로 「설정」 위에 둔다.
-    editRow = el("a", { className: "profile-menu-item", href: "/profile" },
-      icon(ICON_PATHS.pencilSimple, "profile-menu-icon"), el("span", { className: "profile-menu-label" }, "프로필 편집"));
-    wireProfileEdit(editRow);
-  }
-
-  const settings = el("a", { className: "profile-menu-item", href: "/settings" },
-    icon(ICON_PATHS.gear, "profile-menu-icon"), el("span", { className: "profile-menu-label" }, "설정"));
-  // 큰 화면의 설정은 메뉴 자리의 팝오버다(ADR-092 §3). 휴대폰은 설정 화면으로 가고, 화면을 옮기는 route()가 메뉴를 닫는다.
-  // 메뉴에서 들어왔다는 표시를 방문 기록에 남겨 그 화면의 ‹ 단추가 메뉴가 열린 홈으로 돌아온다(`enterScreen`, #1053)
-  wireMenuScreen(settings, "/settings", (byKeyboard) => window.openSettings?.(byKeyboard));
-  panel.appendChild(el("div", { className: "profile-menu-items" }, ...(editRow ? [editRow] : []), settings));
+  // 줄의 차례는 `menuRows`가 정한다. 연결하지 않아도 이름은 정하므로(ADR-094 §3) 머리 줄의 「편집」 대신 「프로필 편집」 줄을 둔다.
+  // 「독서 통계」(ADR-102 §1)는 휴대폰과 큰 화면 모두 화면이다(`wireStats`). 큰 화면의 설정은 메뉴 자리의 팝오버다(ADR-092 §3). 휴대폰은
+  // 설정 화면으로 가고, 화면을 옮기는 route()가 메뉴를 닫는다. 메뉴에서 들어왔다는 표시를 방문 기록에 남겨 그 화면의 ‹ 단추가 메뉴가
+  // 열린 홈으로 돌아온다(`enterScreen`, #1053)
+  /** @type {Record<string, { d: string, wire: (link: HTMLElement) => void }>} */
+  const rowKinds = {
+    "/profile": { d: ICON_PATHS.pencilSimple, wire: wireProfileEdit },
+    "/stats": { d: ICON_PATHS.chartBar, wire: wireStats },
+    "/settings": { d: ICON_PATHS.gear, wire: (link) => wireMenuScreen(link, "/settings", (byKeyboard) => window.openSettings?.(byKeyboard)) },
+  };
+  const rows = menuRows(email !== null).map(({ href, label }) => {
+    const kind = rowKinds[href];
+    const row = el("a", { className: "profile-menu-item", href }, icon(kind.d, "profile-menu-icon"), el("span", { className: "profile-menu-label" }, label));
+    kind.wire(row);
+    return row;
+  });
+  panel.appendChild(el("div", { className: "profile-menu-items" }, ...rows));
 
   panel.appendChild(buildAbout());
 }
@@ -445,8 +474,11 @@ async function goBack(itemHref) {
  */
 function openMenuOnHome(itemHref) {
   if (window.parsePath().view !== "home" || !_panel) return;
-  const btn = /** @type {HTMLButtonElement | null} */ (document.querySelector("#app .profile-btn"));
-  if (!btn || btn.getClientRects().length === 0) return;
+  // The phone's home has its own profile button; the large layout's is in the top bar (a `/stats` opened by its address
+  // there goes back to the home with the menu open, ADR-102 §1).
+  const btn = /** @type {HTMLButtonElement | undefined} */ ([...document.querySelectorAll("#app .profile-btn, #settings-anchor .profile-btn")]
+    .find((b) => b.getClientRects().length > 0));
+  if (!btn) return;
   openProfileMenu(btn, false);
   /** @type {HTMLElement | null} */ (_panel.querySelector(`a[href="${itemHref}"]`))?.focus();
 }
@@ -517,5 +549,5 @@ window.enterScreen = enterScreen;
 
 export {
   makeProfileButton, initProfileMenu, refreshProfile, closeProfileMenu, reopenProfileMenu, hangUnderProfileButton, dialogOver, outsidePressCloser,
-  enterScreen, makeBackButton, profileInitial, aboutLines,
+  enterScreen, makeBackButton, profileInitial, aboutLines, menuRows,
 };
