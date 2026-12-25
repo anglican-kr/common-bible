@@ -747,19 +747,30 @@ def test_header_rect_squashes_in_place_when_the_chosen_tab_is_pressed_again(desk
 _SCALE_FACTORS = [1, 1.25, 1.5, 1.75]
 
 
+# 화면 그림(PNG)의 픽셀을 브라우저의 캔버스로 읽는다(시험 환경에 이미지 라이브러리가 없다). 바이트를 Blob으로 넘겨 createImageBitmap으로 풀어
+# 이미지 주소를 쓰지 않으므로 페이지의 보안 정책(img-src)에 걸리지 않는다. spots는 [x0, x1, y](장치 픽셀)이고, 그 가로 줄의 픽셀마다 R+G+B를 돌려준다
+PNG_ROWS = """async ([bytes, spots]) => {
+  const bmp = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
+  const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+  const g = c.getContext('2d'); g.drawImage(bmp, 0, 0);
+  return spots.map(([x0, x1, y]) => { const d = g.getImageData(x0, y, Math.max(1, x1 - x0), 1).data; const v = [];
+    for (let i = 0; i < d.length; i += 4) v.push(d[i] + d[i + 1] + d[i + 2]); return v; }); }"""
+
+
+def png_rows(page, png, spots):
+    return page.evaluate(PNG_ROWS, [list(png), spots])
+
+
 def _tab_background_lum(page, selector, dpr):
-    import io
-    from PIL import Image
     box = page.locator(selector).bounding_box()
-    shot = Image.open(io.BytesIO(page.screenshot(clip=box))).convert("RGB")
-    w = box["width"]
-
-    def avg(a, b, y):
-        px = [shot.getpixel((i, int(shot.height * y))) for i in range(int(a * dpr), int(b * dpr))]
-        return sum(sum(p) for p in px) / len(px)
-
-    band = [sum(shot.getpixel((i, int(shot.height * 0.85)))) for i in range(int(13 * dpr), int((w - 13) * dpr))]
-    return {"left": avg(3, 8, 0.5), "right": avg(w - 8, w - 3, 0.5), "band": (min(band), max(band))}
+    png = page.screenshot(clip=box)
+    w, h = box["width"] * dpr, box["height"] * dpr
+    left, right, band = png_rows(page, png, [
+        [int(3 * dpr), int(8 * dpr), int(h * 0.5)],
+        [int(w - 8 * dpr), int(w - 3 * dpr), int(h * 0.5)],
+        [int(13 * dpr), int(w - 13 * dpr), int(h * 0.85)],
+    ])
+    return {"left": sum(left) / len(left), "right": sum(right) / len(right), "band": (min(band), max(band))}
 
 
 @pytest.mark.parametrize("dpr", _SCALE_FACTORS)
