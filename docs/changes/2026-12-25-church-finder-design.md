@@ -1,4 +1,5 @@
 ---
+pr: 1244
 date: 2026-12-25
 branch: docs/church-finder-design
 title: "docs: 가까운 성당 찾기의 설계와 ADR-111 (anglican-kr/common-bible#960)"
