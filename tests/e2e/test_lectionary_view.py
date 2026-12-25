@@ -241,7 +241,8 @@ def test_title_follows_the_choice_and_stays_in_place(desktop_context):
 
 def test_christmas_eucharist_line_is_plain_text_and_fits(browser):
     """12.25 감사성찬례를 고르는 한 줄은 테두리와 바탕이 없는 글이고(아래의 1형식, 2형식 칩과 다르다), 고른 것만 본문 색의 굵은 글이다.
-    누르는 자리는 높이 44px 이상이고, 폭 320px에 가장 큰 글자에서도 한 줄로 화면 안에 들어간다. 기도 탭의 제목도 「성탄대축일」이고
+    누르는 자리는 높이와 폭이 44px 이상이고(한 글자 「밤」, 「낮」도) 이웃한 자리와 겹치지 않는다. 글자는 전례독서 목록의 줄과 같은
+    크기(`--font-base`)라 전례색 줄보다 크다. 폭 320px에 가장 큰 글자에서도 한 줄로 화면 안에 들어간다. 기도 탭의 제목도 「성탄대축일」이고
     문서 제목은 「성탄대축일 아침기도」다(ADR-083 §3, 사용자 결정 2026-12-25)."""
     for width, font in ((390, None), (320, "24")):
         ctx = browser.new_context(viewport={"width": width, "height": 800}, user_agent=IPHONE_UA)
@@ -258,16 +259,20 @@ def test_christmas_eucharist_line_is_plain_text_and_fits(browser):
               const chip = [...document.querySelectorAll('a, button')].find((e) => e.textContent.trim() === '1형식');
               return {
                 links: links.map((a) => { const r = a.getBoundingClientRect(); const s = st(a);
-                  return { h: r.height, top: Math.round(r.top), right: r.right, current: a.hasAttribute('aria-current'), weight: Number(s.fontWeight),
-                    color: s.color, border: s.borderTopWidth, bg: s.backgroundColor }; }),
-                text: st(document.body).getPropertyValue('--text').trim(), over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                  return { h: r.height, w: r.width, left: r.left, top: Math.round(r.top), right: r.right, current: a.hasAttribute('aria-current'),
+                    weight: Number(s.fontWeight), size: parseFloat(s.fontSize), color: s.color, border: s.borderTopWidth, bg: s.backgroundColor }; }),
+                root: parseFloat(st(document.documentElement).fontSize), metaSize: parseFloat(st(document.querySelector('.lect-head .lect-meta')).fontSize),
+                over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
                 lineTop: line.top, metaBottom: meta.bottom, chipTop: chip ? chip.getBoundingClientRect().top : null, lineBottom: line.bottom,
               };
             }""")
             assert m["over"] == 0, (width, m)
             assert len({l["top"] for l in m["links"]}) == 1, (width, m)   # 한 줄이다
-            for l in m["links"]:
-                assert l["h"] >= 44 and l["right"] <= width, (width, l)
+            for i, l in enumerate(m["links"]):
+                assert l["h"] >= 44 and l["w"] >= 44 and l["left"] >= 0 and l["right"] <= width, (width, l)
+                assert abs(l["size"] - m["root"] * 0.92) < 0.1 and l["size"] > m["metaSize"], (width, l, m["root"], m["metaSize"])   # --font-base
+                if i:
+                    assert l["left"] >= m["links"][i - 1]["right"] - 0.5, (width, m["links"])   # 누르는 자리가 겹치지 않는다
                 assert l["border"] == "0px" and l["bg"] in ("rgba(0, 0, 0, 0)", "transparent"), (width, l)
             cur = [l for l in m["links"] if l["current"]]
             rest = [l for l in m["links"] if not l["current"]]
