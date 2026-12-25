@@ -7759,12 +7759,12 @@ body.cites-shown .note-anchor--variant:focus-visible {
   opacity: 1;
 }
 /* 고른 탭의 원이 옮겨 가는 움직임(tabbar.js moveIndicator)의 세기와 두 단계의 길이(ADR-030 §1 「활성 표시」, 이슈 #1206). 원이 먼저
-   목적지로 가고(travel), 닿은 순간부터 원의 출렁임과 새 아이콘의 튀어 오름이 함께 돈다(wobble). 세기 1은 늘어남 28%, 지나침 7px, 아이콘
-   0.88-1.16이고 0이면 출렁임 없이 미끄러지기만 한다. 누를 때 줄어드는 정도도 세기를 따른다 */
+   목적지로 가고(travel), 닿은 순간부터 원의 출렁임과 새 아이콘의 튀어 오름이 세 주기(한 주기 240ms) 동안 진폭을 줄이며 함께 돈다(wobble).
+   세기 1은 늘어남 28%, 첫 지나침 7px, 아이콘 0.88-1.16이고 0이면 출렁임 없이 미끄러지기만 한다. 누를 때 줄어드는 정도도 세기를 따른다 */
 :root {
   --tab-liquid-strength: 1;
-  --tab-liquid-travel: 240ms;
-  --tab-liquid-wobble: 420ms;
+  --tab-liquid-travel: 220ms;
+  --tab-liquid-wobble: 720ms;
 }
 .tab-item:active .tab-icon-wrap {
   transform: scale(calc(1 - 0.12 * var(--tab-liquid-strength)));

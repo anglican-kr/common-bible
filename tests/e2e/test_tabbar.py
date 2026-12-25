@@ -972,8 +972,8 @@ def test_liquid_move_stays_inside_the_bar_and_ends_on_the_tab(mobile_context):
 
 
 def test_circle_travels_first_then_wobbles_with_the_icon_on_one_timeline(mobile_context):
-    """원이 먼저 목적지로 가고(그동안 새 아이콘은 그대로), 닿은 순간부터 원의 출렁임과 새 아이콘의 튀어 오름이 같은 시간선에서 함께 돌고 함께
-    끝난다. 원이 처음 지나친 마루에서 아이콘이 가장 크다(이슈 #1206)."""
+    """원이 먼저 목적지로 가고(그동안 새 아이콘은 그대로), 닿은 순간부터 원의 출렁임과 새 아이콘의 튀어 오름이 같은 시간선에서 세 주기 동안
+    함께 줄어들며 돌고 함께 끝난다. 마루는 주기마다 작아지고 원과 아이콘의 마루가 같은 때다(이슈 #1206)."""
     page = mobile_context.new_page()
     page.goto(f"{BASE_URL}/")
     wait_app_ready(page)
@@ -1002,12 +1002,21 @@ def test_circle_travels_first_then_wobbles_with_the_icon_on_one_timeline(mobile_
     for t in range(0, int(travel), 20):   # 이동: 아이콘은 그대로이고 새 탭의 Fill은 아직 없다
         st = page.evaluate(state, t)
         assert abs(st["icon"] - 1) < 1e-3 and st["fill"] < 0.01, (t, st)
-    crest = travel + wobble * 0.3
-    st = page.evaluate(state, crest)   # 원이 처음 지나친 마루에서 아이콘이 가장 크다
-    assert st["x"] > st["rest"] + 0.5 and st["icon"] > 1.12 and st["fill"] > 0.9, st
-    trough = travel + wobble * 0.6
-    st = page.evaluate(state, trough)   # 되돌아온 골에서 조금 작다
-    assert st["x"] < st["rest"] and st["icon"] < 1, st
+    # 출렁임: 10ms마다 멈춰 재어 원이 가는 쪽으로 지나친 마루와 아이콘의 마루를 찾는다
+    samples = [(t, page.evaluate(state, t)) for t in range(int(travel), int(travel + wobble), 10)]
+    over = [(t, st["x"] - st["rest"], st["icon"]) for t, st in samples]
+    crests = [i for i in range(1, len(over) - 1) if over[i][1] > over[i - 1][1] and over[i][1] >= over[i + 1][1] and over[i][1] > 0.5]
+    icon_crests = [i for i in range(1, len(over) - 1) if over[i][2] > over[i - 1][2] and over[i][2] >= over[i + 1][2] and over[i][2] > 1.01]
+    # 세 주기: 마루가 셋이고 차례로 작아지며, 아이콘의 마루도 셋이고 원의 마루와 같은 때(20ms 안)이다
+    assert len(crests) == 3 and over[crests[0]][1] > over[crests[1]][1] > over[crests[2]][1], over
+    assert len(icon_crests) == 3 and over[icon_crests[0]][2] > over[icon_crests[1]][2] > over[icon_crests[2]][2], over
+    assert all(abs(over[i][0] - over[j][0]) <= 20 for i, j in zip(crests, icon_crests)), (crests, icon_crests)
+    # 첫 마루에서 아이콘이 가장 크고 Fill이 다 들어와 있다. 그 뒤의 골에서 원은 반대쪽으로 넘어가고 아이콘은 1보다 작다
+    st = samples[crests[0]][1]
+    assert st["icon"] > 1.12 and st["fill"] > 0.9, st
+    trough = min(range(crests[0], crests[1]), key=lambda i: over[i][1])
+    assert over[trough][1] < -0.5 and over[trough][2] < 1, over[trough]
+    # 함께 멈춘다
     st = page.evaluate(state, travel + wobble - 1)
     assert abs(st["icon"] - 1) < 0.01 and abs(st["x"] - st["rest"]) < 0.5, st
 
