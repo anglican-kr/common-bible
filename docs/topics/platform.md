@@ -1,6 +1,6 @@
 # 앱 뼈대, 모듈, 타입, 테스트, 저장소 구성
 
-소유 코드: `js/app.js`, `js/app/helpers.js`, `js/app/storage.js`, `js/types.d.ts`, `js/gtag-init.js`, `js/app/masked-address.js`, `js/pre-fetch.js`
+소유 코드: `js/app.js`, `js/app/helpers.js`, `js/app/storage.js`, `js/types.d.ts`, `js/gtag-init.js`, `js/app/masked-address.js`, `js/pre-fetch.js`, `js/app/church-map.js`, `js/map/*`
 
 부팅과 모듈 구조(ESM), 여러 주제가 함께 쓰는 도우미와 저장소 모듈, 타입 검사, 유닛과 e2e 테스트, 네 저장소의 구성, 보안 헤더를 다룬다.
 
@@ -57,6 +57,7 @@
     - 보고서에서는 어느 전례일, 트랙, 독서 세트를 골랐는지 주소로 가릴 수 없다. 고른 전례일의 이름은 제목에 남는다.
   - 테스트: 유닛(`gtag-init.test.js`. 첫 화면 설정, 두 곳의 측정 ID가 같은지, 가린 주소, 앱 모듈이 애널리틱스 파일을 가져오지 않는지. `routing.test.js`의 `trackPageView`), e2e(`test_lectionary_view.py`의 축성일과 세례명 방문 기록, `test_navigation.py`의 방문 기록. 구글 태그 대신 흉내를 실어, 링크와 뒤로 가기와 `route()`의 갈래마다 처음 연 화면에서 앱이 보내는 것을 세고, 업데이트로 다시 불러온 화면이 보내지 않는 것을 본다).
   - e2e는 구글 애널리틱스로 요청을 보내지 않는다(2026-11-24). e2e가 띄우는 Chromium이 구글 태그와 그 요청이 가는 주소의 이름을 풀지 못해(`tests/e2e/conftest.py`의 `ANALYTICS_HOSTS`), 화면의 태그 요청이 바로 실패하고 앱은 `gtag-init.js`의 대기열(`dataLayer`)에만 쌓는다. 환경 변수나 브라우저를 띄우는 인자로 프록시를 정한 기기에서도 그 주소들은 프록시를 거치지 않아 같은 자리에서 실패한다. e2e는 시작할 때 이 차단이 듣는지 한 번 확인하고, 듣지 않는 기기(운영체제의 프록시 설정 등)에서는 멈춘다. 막는 주소는 `index.html`의 CSP가 허용한 구글 주소를 와일드카드까지 모두 덮어야 한다. CSP에 구글 주소를 더하면 그 목록에도 더한다(`test_analytics_guard.py`가 견준다). 릴리스 전의 CSP 점검(`tools/csp`)은 정책을 실제 요청으로 확인하는 도구라 구글에 진짜 요청을 보낸다.
+- **가까운 성당 찾기의 지도는 따로 된 문서에서 네이버의 스크립트를 실행한다**(2026-12-26, ADR-111 §4). 앱의 문서는 네이버의 스크립트를 실행하지 않는다. `js/app/church-map.js`가 지도 문서 `js/map/map.html`을 sandbox 프레임(`allow-same-origin` 없음)으로 넣고, 메시지 채널로만 주고받는다. 지도 문서는 `js/` 아래에 둔다. 서버의 앱 배포 목록은 dev와 `release/3.0`의 빌드가 함께 쓰므로 맨 위의 새 파일은 dev의 빌드를 멈추게 한다. 같은 출처의 새 문서를 더할 때도 이 점을 본다. 네이버의 Client ID는 공개 저장소에 두지 않고 비공개 데이터 저장소의 `lectionary/map-config.json`에서 앱이 읽어 지도 문서에 넘긴다(배포된 사이트에서는 보이는 값이다). Client Secret은 어디에도 없고, `church-map-protocol.test.js`가 키를 적은 듯한 파일을 막는다. 지도 문서의 스크립트는 일반 스크립트(모듈은 출처가 없는 프레임에서 CORS로 막힌다)라 앱의 모듈과 파일을 함께 쓰지 못하고, 메시지의 표를 두 파일에 두고 유닛(`church-map.test.js`)이 같은지 본다. 찾기 화면에 잇기 전까지 `tests/unit/tsconfig.test.js`의 `NOT_YET_LOADED`에 있다.
 - **서버 의존을 최소화한다**(사용자 결정 2026-12-25, ADR-001 「서버 의존의 범위」). 「서버에 의존하지 않는다」를 바꿨다. 화면은 브라우저가 그리고, 서버의 프로그램이 필요한 기능은 ADR로 정한 것만 둔다. 지금 정한 것은 기도 알림 하나다(ADR-109, 구현 대기). 지금 서버가 하는 일은 정적 파일을 내주는 것과 OAuth 토큰 요청의 중계(ADR-017)뿐이다.
 - **모노레포 4분할** (2026-05-11, ADR-020). 앱, 데이터, 오디오, 서버의 네 저장소로 나눴다. data는 본 저장소의 `data/`에 서브모듈로 붙고, audio는 data 안에 다시 서브모듈로 붙는다(nested). server는 따로 clone한다.
 - **`books.json`은 미리 받기와 `pre-fetch.js`가 한 요청으로 받는다**(2026-12-02, ADR-007 §5). `index.html`의 미리 받기 링크(`<link rel="preload" as="fetch">`)에는 `crossorigin`이 없고, `pre-fetch.js`의 `fetch()`는 no-cors와 자격 증명 `include`로 같은 요청을 보낸다. 둘이 다르면 WebKit과 Chromium이 파일을 한 번 더 받는다(known-issues §13.5 해소). 같은 출처의 no-cors 응답은 그대로 읽힌다.

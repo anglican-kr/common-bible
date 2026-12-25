@@ -2502,7 +2502,35 @@ export type ReadingProgressFacade = {
   cheerIfDue: () => void;
 };
 
+// ── 가까운 성당 찾기의 지도(ADR-111 §4, js/map/church-map-protocol.js) ──────────────
+export interface ChurchMapPoint { id: string; name: string; lat: number; lng: number }
+export interface ChurchMapLatLng { lat: number; lng: number }
+export type ChurchMapErrorReason = "auth" | "load";
+export type ChurchMapToFrame =
+  | { type: "church-map:init"; churches: ChurchMapPoint[]; selected: string | null; clientId: string }
+  | { type: "church-map:select"; id: string | null }
+  | { type: "church-map:fit"; ids: string[] }
+  | { type: "church-map:user-location"; position: ChurchMapLatLng | null };
+export type ChurchMapFromFrame =
+  | { type: "church-map:loaded" }
+  | { type: "church-map:pick"; id: string }
+  | { type: "church-map:moved"; center: ChurchMapLatLng; zoom: number }
+  | { type: "church-map:error"; reason: ChurchMapErrorReason };
+interface ChurchMapMessageEvent { source: unknown; origin: string; data: unknown }
+export interface ChurchMapProtocol {
+  TYPES: Readonly<{
+    READY: "church-map:ready"; CONNECT: "church-map:connect"; INIT: "church-map:init"; SELECT: "church-map:select";
+    FIT: "church-map:fit"; USER_LOCATION: "church-map:user-location"; LOADED: "church-map:loaded"; PICK: "church-map:pick";
+    MOVED: "church-map:moved"; ERROR: "church-map:error";
+  }>;
+  MAX_CHURCHES: number;
+  readToFrame: (data: unknown) => ChurchMapToFrame | null;
+  isParentConnect: (event: ChurchMapMessageEvent, frame: { parent: unknown; selfOrigin: string }) => boolean;
+}
+
 declare global {
+  // js/map/church-map-protocol.js — the map document's checks (classic script loaded by js/map/map.html).
+  var churchMapProtocol: ChurchMapProtocol;
   // js/idb.js — set in the page and in the service worker (importScripts), hence a global, not a Window member.
   var bibleIdb: BibleIdb;
   // HTML `FocusOptions.focusVisible`(Safari 18.4+ · Chrome 145+ · Firefox 104+) — TS 5.9 의 lib.dom 에는 아직 없다.

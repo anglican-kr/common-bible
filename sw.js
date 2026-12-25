@@ -431,16 +431,18 @@ function askClientIdle(client, timeoutMs) {
   });
 }
 
+const NOT_APP_WINDOWS = ["/privacy.html", "/js/map/map.html"];
 /**
- * Whether every app window is hidden and answers idle. `/privacy.html` does not run the app (no answer, nothing to lose),
- * so it is left out. A visible window refuses without asking anyone.
+ * Whether every app window is hidden and answers idle. `/privacy.html` and the church map's frame (`/js/map/map.html`,
+ * a client of its own when it is not sandboxed) do not run the app (no answer, nothing to lose), so they are left out.
+ * A visible window refuses without asking anyone.
  * @param {{ url: string, visibilityState?: string }[]} clientList
  * @param {(client: any) => Promise<boolean>} ask
  * @returns {Promise<boolean>}
  */
 function allWindowsIdle(clientList, ask) {
   const windows = clientList.filter((c) => {
-    try { return new URL(c.url).pathname !== "/privacy.html"; } catch { return true; }
+    try { return !NOT_APP_WINDOWS.includes(new URL(c.url).pathname); } catch { return true; }
   });
   if (windows.some((c) => c.visibilityState !== "hidden")) return Promise.resolve(false);
   return Promise.all(windows.map((c) => ask(c).catch(() => false))).then((answers) => answers.every(Boolean));
@@ -565,6 +567,13 @@ function handleFontFile(event) {
 // content-hash manifests on each app boot — see ADR-021.
 const DRIVE_HOSTNAMES = ["www.googleapis.com", "content.googleapis.com", "oauth2.googleapis.com", "accounts.google.com"];
 
+// 가까운 성당 찾기의 지도(ADR-111 §4): 지도 문서(js/map/)와 네이버의 호스트는 네트워크로만 보낸다. 네이버의 약관이 결과 데이터의 저장을
+// 막고(설계 church-finder.md §4.3, §4.6), 지도는 오프라인에서 그려지지 않는다. 앱은 지도 문서를 sandbox를 준 프레임으로 넣어 그 요청이 이
+// 워커를 거치지 않는 것이 보통이지만, sandbox가 없는 프레임이어도 셸 캐시에 남지 않게 한다. 호스트는 지도 문서의 CSP와 같다.
+const NAVER_MAP_HOSTNAMES = ["oapi.map.naver.com", "nrbe.pstatic.net", "ssl.pstatic.net", "map.pstatic.net", "simg.pstatic.net",
+  "kr-col-ext.nelo.navercorp.com"];
+const MAP_DOCUMENT_DIR = "/js/map/";
+
 // URLs currently being put + cap-enforced. Two concurrent fetches without this
 // guard could pick overlapping eviction sets and delete each other's just-put
 // mp3 before playback starts. Eviction filters this set out.
@@ -679,6 +688,9 @@ self.addEventListener("fetch", (event) => {
 
   // Bypass cache for Google OAuth and Drive API — always network-only.
   if (DRIVE_HOSTNAMES.includes(hostname)) return;
+
+  if (NAVER_MAP_HOSTNAMES.includes(hostname)) return;
+  if (url.origin === self.location.origin && pathname.startsWith(MAP_DOCUMENT_DIR)) return;
 
   // 계정의 사진(ADR-094 §2): 앱이 받아 사용자 자료 DB에 두므로 캐시하지 않는다. 아래의 캐시 우선 갈래에 들어가면 셸 캐시에 남는다.
   if (hostname === "lh3.googleusercontent.com") return;

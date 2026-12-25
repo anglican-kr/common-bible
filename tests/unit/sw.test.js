@@ -1048,6 +1048,32 @@ test("allWindowsIdle: /privacy.html 창은 앱을 실행하지 않으므로 묻�
   assert.equal(asked, 1);
 });
 
+test("allWindowsIdle: 가까운 성당 찾기의 지도 문서(/js/map/map.html) 프레임도 앱 창이 아니다(ADR-111 §4)", async () => {
+  const { allWindowsIdle } = idleSwitch;
+  let asked = 0;
+  const ask = async () => { asked++; return true; };
+  // sandbox가 없는 프레임이면 지도 문서도 이 워커의 창이 된다. 답하지 않아도 업데이트를 막지 않는다.
+  assert.equal(await allWindowsIdle([fakeWindow({ url: ORIGIN + "/js/map/map.html", reply: "never" }), fakeWindow()], ask), true);
+  assert.equal(asked, 1);
+});
+
+test("가까운 성당 찾기의 지도 문서와 네이버의 호스트는 이동 요청의 갈래보다 앞에서 네트워크로만 보낸다", () => {
+  const handler = SW_SOURCE.slice(SW_SOURCE.indexOf('self.addEventListener("fetch"'));
+  const naver = handler.indexOf("if (NAVER_MAP_HOSTNAMES.includes(hostname)) return;");
+  const doc = handler.indexOf("if (url.origin === self.location.origin && pathname.startsWith(MAP_DOCUMENT_DIR)) return;");
+  const navigate = handler.indexOf('if (event.request.mode === "navigate") {');
+  assert.ok(naver > 0 && doc > 0 && navigate > 0, "branches not found");
+  assert.ok(naver < navigate && doc < navigate, "otherwise the map document's navigation is answered with /index.html");
+  const hosts = SW_SOURCE.match(/const NAVER_MAP_HOSTNAMES = \[([^\]]*)\]/);
+  assert.ok(hosts, "NAVER_MAP_HOSTNAMES not found");
+  const listed = [...hosts[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  // 지도 문서의 CSP가 허용한 바깥 호스트는 모두 이 목록에 있다(그 밖의 호스트는 CSP가 막는다).
+  const mapHtml = fs.readFileSync(path.join(REPO_ROOT, "js/map/map.html"), "utf8");
+  const cspHosts = [...mapHtml.matchAll(/https:\/\/([a-z0-9.-]+)/g)].map((m) => m[1]);
+  assert.deepEqual(cspHosts.filter((h) => !listed.includes(h)), []);
+  assert.ok(!SHELL_SET.has("/js/map/map.html") && !SHELL_FILES.some((p) => p.startsWith("/js/map/")), "미리 받지 않는다");
+});
+
 test("SKIP_WAITING_IF_IDLE: 모든 창이 바꿔도 될 때만 skipWaiting, 묻는 창 자신은 다시 묻지 않는다. SKIP_WAITING은 그대로 바로 바꾼다", async () => {
   const storage = new FakeCacheStorage();
   const server = makeServer(buildFiles("A"));

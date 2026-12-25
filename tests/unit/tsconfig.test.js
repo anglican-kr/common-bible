@@ -37,7 +37,8 @@ const hasModuleSyntax = (src) => /^(?:import(?!\s*[(.])|export)(?![\w$])/m.test(
 
 // ── 브라우저가 부르는 방식 ───────────────────────────────────────────────────
 
-// Local <script src="/js/…"> tags in index.html. HTML comments are dropped first: a tag named in a comment loads nothing.
+// Local <script src="/js/…"> tags in an HTML document (index.html, and the church map's own document js/map/map.html,
+// ADR-111 §4). HTML comments are dropped first: a tag named in a comment loads nothing.
 function scriptTags(html) {
   const scan = html.replace(/<!--[\s\S]*?-->/g, "");
   return [...scan.matchAll(/<script\b([^>]*)>/g)]
@@ -66,7 +67,7 @@ function urlCalls(file, callee) {
 }
 
 const JS_FILES = listJsFiles("js").map((f) => `/${f}`);
-const TAGS = scriptTags(read("index.html"));
+const TAGS = [...scriptTags(read("index.html")), ...scriptTags(read("js/map/map.html"))];
 const WORKERS = JS_FILES.flatMap((p) => urlCalls(p.slice(1), "new\\s+Worker"));
 const IMPORT_SCRIPTS = ["sw.js", ...JS_FILES.map((p) => p.slice(1))].flatMap((f) => urlCalls(f, "importScripts"));
 
@@ -100,6 +101,7 @@ test("부르는 방식을 모두 읽었는지 닻으로 확인한다(태그, Wor
   assert.ok(MODULES.has("/js/app/bookmark-tree.js"), "정적 import를 따라가지 못했다");
   assert.ok(MODULES.has("/js/app/calendar.js"), "동적 import()를 따라가지 못했다");
   assert.ok(CLASSIC.has("/js/pre-fetch.js"), "type 없는 <script>를 읽지 못했다");
+  assert.ok(CLASSIC.has("/js/map/map-frame.js"), "지도 문서(js/map/map.html)의 <script>를 읽지 못했다");
   assert.ok(CLASSIC.has("/js/search-worker.js"), "new Worker(주소)를 읽지 못했다");
   assert.ok(IMPORT_SCRIPTS.some((s) => s.url === "/js/audio-cache.js"), "sw.js의 importScripts를 읽지 못했다");
   const unread = [...WORKERS, ...IMPORT_SCRIPTS].filter((c) => c.url === null).map((c) => c.at);
@@ -122,9 +124,21 @@ test("일반 스크립트로 부르는 js/ 파일에는 import도 export도 없�
     + "TypeScript는 모듈로 잘못 본다");
 });
 
+// 아직 어느 화면도 부르지 않는 모듈. 가까운 성당 찾기의 지도를 넣는 모듈은 지도 PR이 먼저 머지될 수 있게 따로 만들고, 찾기 화면을
+// 만드는 목록 PR이 머지된 뒤 그 화면이 import한다(#960). 불리게 되면 아래 검사가 이 목록에서 빼라고 알린다.
+const NOT_YET_LOADED = new Set(["/js/app/church-map.js"]);
+
+test("아직 부르지 않는 모듈의 목록에는 정말 부르지 않는 파일만 있다", () => {
+  for (const p of NOT_YET_LOADED) {
+    assert.ok(JS_FILES.includes(p), `${p}가 없다. NOT_YET_LOADED에서 뺀다`);
+    assert.ok(!MODULES.has(p) && !CLASSIC.has(p), `${p}를 이제 부른다. NOT_YET_LOADED에서 뺀다`);
+    assert.ok(hasModuleSyntax(readSite(p)), `${p}는 모듈로 부를 파일인데 import도 export도 없다`);
+  }
+});
+
 test("js/의 모든 .js 파일은 모듈과 일반 스크립트 가운데 꼭 한쪽으로 불린다", () => {
   assert.ok(JS_FILES.length > 30, "js/ 파일 목록을 읽지 못했다");
-  const unused = JS_FILES.filter((p) => !MODULES.has(p) && !CLASSIC.has(p));
+  const unused = JS_FILES.filter((p) => !MODULES.has(p) && !CLASSIC.has(p) && !NOT_YET_LOADED.has(p));
   const both = JS_FILES.filter((p) => MODULES.has(p) && CLASSIC.has(p));
   assert.deepEqual(unused, [], "어디서도 부르지 않는다. 쓰지 않는 파일이거나, 부르는 방식을 이 테스트가 읽지 못했다");
   assert.deepEqual(both, [], "모듈로도 일반 스크립트로도 부른다. TypeScript는 한쪽으로만 볼 수 있다");
