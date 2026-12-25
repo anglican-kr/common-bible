@@ -310,3 +310,34 @@ test("plantSeed: 표시만 있고 보관본이 없으면 지금의(이미 심은
   assert.equal(t.idb.stores.meta.has(fns.SEED_BACKUP_KEY), false);
   assert.equal(await fns.restoreSeed(t.env), "none");
 });
+
+// ── 누른 칸의 읽은 날(설계 reading-grid §13): 심은 기록은 모든 칸에 날이 있다 ──
+
+test("seedReading: 통계 화면의 1회차 판단으로도 모든 칸에 처음 읽은 날이 있고, 그 날은 그 장의 건의 시각이다", () => {
+  const grid = vm.createContext({ Object, Array, Number, String, Math, Map, Set, Date, JSON, Infinity, Uint8Array, Uint16Array, Uint32Array, Int32Array, Uint8ClampedArray });
+  vm.runInContext(
+    `${extractBlock("GRID_CALC", read("js/app/reading-grid.js"))}
+     ${extractBlock("ROUNDS_CALC", read("js/app/reading-rounds.js"))}
+     this.g = { gridLayout, cellFirstReads, roundLogEntries, roundDone };`,
+    grid,
+  );
+  const { gridLayout, cellFirstReads, roundLogEntries, roundDone } = grid.g;
+  // 장마다 절 항목 수가 다르고, 전례 구분의 책은 격자에 없다
+  const units = { gen: [3, 2, 4], jhn: [1, 5] };
+  const layout = gridLayout({ format: 1, units }, BOOKS, 4);
+  assert.ok(layout, "격자");
+  const r = fns.seedReading({ books: BOOKS, deviceId: "dev1", first: FIRST, now: NOW });
+  const done = roundDone(r, 1);
+  // stats.js `prepareReadDates`와 같은 차례: 끝낸 1회차의 건, 회차를 가리지 않은 모든 건, 읽은 횟수(장 횟수 1이 모든 단위에 든다)
+  const entries = roundLogEntries({ round: 1, done, prevDone: null, logs: r.log });
+  const allEntries = roundLogEntries({ round: 1, done: null, prevDone: null, logs: r.log });
+  const countsOf = (bookId, chapter, n) => Array.from({ length: n }, () => r.counts.dev1[bookId][chapter - 1]);
+  const dates = cellFirstReads({ layout, round: 1, entries, allEntries, countsOf });
+  assert.equal(dates.length, 15);
+  const expected = [];
+  for (const [i, [bookId, chapter]] of [["gen", 1], ["gen", 2], ["gen", 3], ["jhn", 1], ["jhn", 2]].entries()) {
+    for (let u = 0; u < units[bookId][chapter - 1]; u++) expected.push(r.log[i][0]);
+  }
+  assert.deepEqual([...dates], expected);
+  assert.ok([...dates].every((t) => t > 0));
+});

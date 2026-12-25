@@ -106,6 +106,12 @@ def test_plant_shows_the_finished_stats_and_restore_puts_everything_back(browser
         assert page.locator(".stats-save-btn").is_visible()
         badge = page.evaluate("() => getComputedStyle(document.querySelector('.stats-view'), '::before').content")
         assert badge == '"시험 기록"'
+        # 누른 칸에 그 회차에 처음 읽은 날이 나온다(심은 기록은 모든 칸에 날이 있다): 위, 가운데, 아래의 칸
+        box = page.locator(".stats-grid").bounding_box()
+        for fx, fy in ((0.1, 0.02), (0.5, 0.5), (0.9, 0.98)):
+            page.touchscreen.tap(box["x"] + box["width"] * fx, box["y"] + box["height"] * fy)
+            page.wait_for_function("""() => { const l = document.querySelector('.stats-cell-line');
+                return l && !l.hidden && /· \\d{4}\\.\\d{1,2}\\.\\d{1,2} 읽음$/.test(l.textContent); }""", timeout=10_000)
 
         _open_settings(page)
         _caption(page, "지금은 시험 기록입니다. 계정을 연결하기 전에 되돌려 주세요.")
