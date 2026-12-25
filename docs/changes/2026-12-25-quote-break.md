@@ -60,4 +60,8 @@ superpowers `requesting-code-review` 한 번(Opus). 지적을 모두 고쳤다.
 - `docs/topics/design-system.md`: 「지금 동작」의 따옴표 묶음 범위, known-issues §81 해소
 - `docs/known-issues.md`: §81 해소
 
+## 리뷰 반영
+
+1회차 — `/code-review high --fix --include-pre-existing`: important 지적 없음. 고친 것이 없어 회차를 끝냈다.
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
