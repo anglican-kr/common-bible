@@ -65,4 +65,6 @@ superpowers `requesting-code-review` 한 번(Opus). 지적을 모두 고쳤다.
 
 1회차 — `/code-review high --fix --include-pre-existing`: important 지적 없음. 고친 것이 없어 회차를 끝냈다.
 
+`origin/release/3.0`(d8a2ae35)을 다시 합친 뒤: 이 PR의 코드는 바뀌지 않아 리뷰 회차를 더하지 않았다. 유닛 3,674개, 타입 검사, `test_quote_break.py`와 `test_eucharist_rite.py` 43개가 통과했다. 새로 들어온 화면(전례독서 머리의 날 줄, 통계 화면의 문장)에는 따옴표 든 데이터가 없어 그리는 곳의 표는 그대로다.
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
