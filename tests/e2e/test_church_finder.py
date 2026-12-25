@@ -1,6 +1,6 @@
 """E2E: 가까운 성당 찾기의 목록 단계(ADR-111, 설계 docs/design/church-finder.md §5, §9).
 
-교회의 자료(`/data/lectionary/churches.json`)는 지어낸 자료(`tests/fixtures/churches/churches.json`)로 대답한다. 위치는 Playwright의 위치 권한과
+성당의 자료(`/data/lectionary/churches.json`)는 지어낸 자료(`tests/fixtures/churches/churches.json`)로 대답한다. 위치는 Playwright의 위치 권한과
 가짜 좌표로 준다. 위치 기능을 부른 횟수는 `navigator.geolocation.getCurrentPosition`을 감싸 센다. 서비스 워커는 막는다: 서비스 워커가 받은 요청은
 `route`로 대답할 수 없다. 거리의 계산, 차례, 시도 묶기, 글은 유닛 시험(churches.test.js)이 본다.
 """
@@ -12,7 +12,7 @@ from .conftest import BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, w
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FIXTURE = (ROOT / "tests" / "fixtures" / "churches" / "churches.json").read_text()
-# 지어낸 가람교회(37.501, 127.025)에서 400m쯤 떨어진 자리
+# 지어낸 가람성당(37.501, 127.025)에서 400m쯤 떨어진 자리
 HERE = {"latitude": 37.5045, "longitude": 127.0240}
 
 COUNT_GEO = """
@@ -65,7 +65,7 @@ def _geo_calls(page):
 
 
 def test_home_button_opens_the_finder_without_loading_the_data_on_the_home(browser):
-    """히어로 오른쪽 위의 단추가 찾기 화면을 연다. 홈을 그릴 때는 교회의 자료를 받지 않는다. ‹ 단추가 홈으로 돌아간다."""
+    """히어로 오른쪽 위의 단추가 찾기 화면을 연다. 홈을 그릴 때는 성당의 자료를 받지 않는다. ‹ 단추가 홈으로 돌아간다."""
     ctx = _context(browser)
     page = ctx.new_page()
     _open(page, "/")
@@ -93,7 +93,7 @@ def test_no_position_before_consent_and_cancel_changes_nothing(browser):
     assert _geo_calls(page) == 0
     page.click(".church-locate-btn")
     page.wait_for_selector(f"{CONSENT}:not([hidden])")
-    assert page.locator("#church-consent-title").inner_text() == "위치를 사용할까요?"
+    assert page.locator("#church-consent-title").inner_text() == "위치 정보 이용 동의"
     assert _geo_calls(page) == 0
     # 뒤의 어두운 곳을 눌러도 닫히지 않는다. Esc는 「취소」와 같다
     page.mouse.click(5, 5)
@@ -124,14 +124,14 @@ def test_consent_finds_the_nearest_first_with_distances(browser):
     assert _geo_calls(page) == 1
     opts = page.evaluate("window.__geoOpts")
     assert opts["enableHighAccuracy"] is False and opts["timeout"] == 15000 and opts["maximumAge"] == 60000
-    assert page.locator(".church-locate-title").inner_text() == "내 위치에서 가까운 차례"
+    assert page.locator(".church-locate-title").inner_text() == "지금 위치에서 가까운 순"
     names = page.locator(".church-row-name").all_inner_texts()
-    assert names[0] == "가람교회"
+    assert names[0] == "가람성당"
     assert page.locator(".church-row-dist").first.inner_text() == "400m"
-    # 거리를 모르는 교회(주소는 있는데 좌표가 없는 곳, 주소가 없는 곳)는 끝의 두 묶음에 있고 거리가 없다
-    assert page.locator(".church-group-title").all_inner_texts() == ["거리를 알 수 없는 교회", "주소가 없는 교회"]
-    assert page.locator(".church-group").first.locator(".church-row-name").all_inner_texts() == ["솔내교회"]
-    assert "길위의교회" in page.locator(".church-group").last.inner_text()
+    # 거리를 모르는 성당(주소는 있는데 좌표가 없는 곳, 주소가 없는 곳)는 끝의 두 묶음에 있고 거리가 없다
+    assert page.locator(".church-group-title").all_inner_texts() == ["거리를 알 수 없는 성당", "주소가 없는 성당"]
+    assert page.locator(".church-group").first.locator(".church-row-name").all_inner_texts() == ["솔내성당"]
+    assert "들녘기도소" in page.locator(".church-group").last.inner_text()
     assert page.locator(".church-group .church-row-dist").count() == 0
     # 묶음의 이름이 목록의 이름이다(빈칸이 든 이름이라 번호를 붙인 id로 잇는다)
     assert page.locator(".church-group").last.locator("ul").get_attribute("aria-labelledby") == page.locator(".church-group-title").last.get_attribute("id")
@@ -144,6 +144,12 @@ def test_consent_finds_the_nearest_first_with_distances(browser):
     page.wait_for_function("window.__geoCalls === 2")
     assert page.locator(CONSENT).is_hidden()
     assert page.evaluate("window.__geoOpts.maximumAge") == 0
+    # 동의는 그 기기에 기억한다: 앱을 다시 열어도 묻지 않는다(와이어프레임의 제안). 위치는 기억하지 않아 다시 「위치 찾기」다
+    page.reload()
+    wait_app_ready(page)
+    page.click(".church-locate-btn")
+    page.wait_for_selector(".church-relocate")
+    assert page.locator(CONSENT).count() == 0 or page.locator(CONSENT).is_hidden()
     ctx.close()
 
 
@@ -157,28 +163,28 @@ def test_denied_position_shows_the_notice_and_keeps_the_list(browser):
     page.wait_for_selector(f"{NOTICE}:not([hidden])", timeout=20000)
     assert page.locator("#bm-confirm-title").inner_text() == "위치가 허용되지 않았습니다"
     body = page.locator("#bm-confirm-body").inner_text()
-    assert "‘내 위치 찾기’를 다시 눌러 주세요. 지금은 아래 목록에서 찾을 수 있습니다." in body
+    assert "‘위치 찾기’를 다시 눌러 주세요. 지금은 아래 목록에서 찾을 수 있습니다." in body
     page.click("#bm-confirm-ok")
     page.wait_for_selector(NOTICE, state="hidden")
     btn = page.locator(".church-locate-btn")
-    assert btn.inner_text().strip() == "내 위치 찾기"
+    assert btn.inner_text().strip() == "위치 찾기"
     assert btn.get_attribute("aria-disabled") is None
     assert page.locator(".church-group-title").first.inner_text() == "서울"
     ctx.close()
 
 
 def test_region_list_without_position(browser):
-    """위치를 쓰지 않으면 시도의 표준 차례로 묶고, 그 안은 이름순이며, 주소가 없는 교회는 끝이다. 소속교회에는 표시가 붙는다."""
+    """위치를 쓰지 않으면 시도의 표준 차례로 묶고, 그 안은 이름순이며, 주소가 없는 성당은 끝이다. 소속교회에는 표시가 붙는다."""
     ctx = _context(browser, script="localStorage.setItem('bible-parish', 'tstbbb');")
     page = ctx.new_page()
     _open(page)
     page.wait_for_selector(".church-group-title")
     assert page.locator(".church-group-title").all_inner_texts() == [
-        "서울", "부산", "인천", "대전", "경기", "강원", "충북", "경남", "제주", "주소가 없는 교회"]
+        "서울", "부산", "인천", "대전", "경기", "강원", "충북", "경남", "제주", "주소가 없는 성당"]
     seoul = page.locator(".church-group").first.locator(".church-row-name").all_inner_texts()
-    assert [n.split()[0] for n in seoul] == ["가람교회", "나루교회", "다솜교회", "새날주교좌성당"]
-    # 좌표가 없는 교회도 시도별 목록에서는 제 시도에 있다
-    assert "솔내교회" in page.locator(".church-group", has=page.locator(".church-group-title", has_text="충북")).inner_text()
+    assert [n.split()[0] for n in seoul] == ["가람성당", "나루성당", "다솜성당", "새날주교좌성당"]
+    # 좌표가 없는 성당도 시도별 목록에서는 제 시도에 있다
+    assert "솔내성당" in page.locator(".church-group", has=page.locator(".church-group-title", has_text="충북")).inner_text()
     assert page.locator(".church-row[data-church='tstbbb'] .church-badge").inner_text() == "소속교회"
     assert page.locator(".church-row-dist").count() == 0
     assert "주소록 확인 2026.12.28" in page.locator(".church-foot").inner_text()
@@ -186,8 +192,8 @@ def test_region_list_without_position(browser):
 
 
 def test_church_screen_links_do_not_carry_the_position(browser):
-    """성당 화면: 이름, 교구와 교무구, 거리, 주소와 전화와 홈페이지, 「전화 걸기」와 「네이버 지도에서 보기」. 네이버 지도의 링크에는 교회의
-    주소만 있고 내 위치가 없다. ‹ 단추가 찾기 화면으로, 다시 홈으로 돌아간다."""
+    """성당 화면(와이어프레임): 제목 표시줄의 이름, 교구와 교무구와 거리, 주소와 전화와 홈페이지, 「지도 앱에서 열기」. 지도 앱에는
+    성당의 자리만 넘기고 내 위치는 넘기지 않는다. ‹ 단추가 찾기 화면으로, 다시 홈으로 돌아간다."""
     ctx = _context(browser)
     page = ctx.new_page()
     _open(page, "/")
@@ -198,20 +204,20 @@ def test_church_screen_links_do_not_carry_the_position(browser):
     page.click(".church-row[data-church='tstaaa']")
     page.wait_for_selector(".church-card")
     assert page.url == f"{BASE_URL}/churches/tstaaa"
-    assert page.locator(".church-name").inner_text() == "가람교회"
-    sub = page.locator(".church-sub").inner_text()
-    assert "서울교구 강남교무구" in sub and "내 위치에서 400m" in sub
-    # 문서 제목에는 교회의 이름이 없다(방문 기록, ADR-111 §9)
-    assert "가람교회" not in page.title()
-    tel = page.locator(".church-action--fill")
-    assert tel.get_attribute("href") == "tel:020000101"
-    # 바깥 페이지는 링크가 아니라 단추로 연다: 구글 애널리틱스의 이탈 클릭 기록에 교회의 주소가 실리지 않는다(ADR-111 §9)
+    # 휴대폰의 성당 화면은 제목 표시줄에 성당의 이름을 적는다(와이어프레임). 문서 제목에는 없다(방문 기록, ADR-111 §9)
+    assert page.locator("#page-title").inner_text().strip() == "가람성당"
+    assert "가람성당" not in page.title()
+    assert page.locator(".church-sub").inner_text() == "서울교구 강남교무구 · 400m"
+    assert page.locator(".church-fact-label").all_inner_texts() == ["주소", "전화", "홈페이지"]
+    assert page.locator("a.church-fact-link[href^='tel:']").get_attribute("href") == "tel:020000101"
+    # 바깥 페이지는 링크가 아니라 단추로 연다: 구글 애널리틱스의 이탈 클릭 기록에 성당의 주소가 실리지 않는다(ADR-111 §9)
     assert page.locator(".church-card a[href^='http']").count() == 0
+    # 「지도 앱에서 열기」: 아이폰은 Apple 지도에 성당의 좌표와 이름을 넘긴다. 내 위치(37.5045, 127.024)는 넘기지 않는다
     page.click("button.church-action")
-    page.click("button.church-fact--link")
+    page.click("button.church-fact-link")
     opened = page.evaluate("window.__opened")
-    assert opened[0][0].startswith("https://map.naver.com/p/search/")
-    assert not re.search(r"37\.5|127\.0|lat|lng", opened[0][0])
+    assert opened[0][0].startswith("https://maps.apple.com/?ll=37.501,127.025&q=")
+    assert not re.search(r"37\.5045|127\.024(?!\d)", opened[0][0])
     assert opened[1][0] == "https://garam.example"
     assert all(o[1] == "_blank" and "noopener" in o[2] and "noreferrer" in o[2] for o in opened)
     page.click("#page-title .title-back-btn")
@@ -236,12 +242,12 @@ def test_church_address_opened_directly_goes_back_to_the_finder(browser):
     page = ctx.new_page()
     _open(page, "/churches/tstfff")
     page.wait_for_selector(".church-card")
-    assert page.locator(".church-name").inner_text() == "은하교회"
-    assert "대전교구 대전교무구" in page.locator(".church-sub").inner_text()
+    assert page.locator("#page-title").inner_text().strip() == "은하성당"
+    assert page.locator(".church-sub").inner_text() == "대전교구 대전교무구"
     page.click("#page-title .title-back-btn")
     page.wait_for_selector(".church-locate-btn")
     assert page.url == f"{BASE_URL}/churches"
-    # 교무구가 없는 교회(주교좌성당)는 교구만 적는다
+    # 교무구가 없는 성당(주교좌성당)는 교구만 적는다
     _open(page, "/churches/tstmmm")
     page.wait_for_selector(".church-card")
     assert page.locator(".church-sub").inner_text().strip() == "서울교구"
@@ -324,11 +330,11 @@ def test_map_slot_appears_only_after_the_map_module_registers(browser):
     page.wait_for_selector(".church-map .church-map-btn")
     assert "네이버" in page.locator(".church-map-note").inner_text()
     page.click(".church-map-btn")
-    # 좌표가 있는 교회만 넘긴다(지어낸 자료 열셋 가운데 좌표 없는 둘을 뺀 열하나)
+    # 좌표가 있는 성당만 넘긴다(지어낸 자료 열셋 가운데 좌표 없는 둘을 뺀 열하나)
     assert page.locator(".fake-map").inner_text() == "11"
     # 동의하기 전에 지도로 목록을 다시 늘어놓으면 줄의 단추는 「내 위치 찾기」이고, 누르면 동의 모달부터 뜬다
     page.evaluate("window.__mapApi.orderFrom({ lat: 37.5, lng: 127.0 })")
-    assert page.locator(".church-relocate").inner_text() == "내 위치 찾기"
+    assert page.locator(".church-relocate").inner_text() == "위치 찾기"
     page.click(".church-relocate")
     page.wait_for_selector(f"{CONSENT}:not([hidden])")
     assert _geo_calls(page) == 0
@@ -346,8 +352,8 @@ def test_map_slot_appears_only_after_the_map_module_registers(browser):
     assert page.locator(".fake-locate").inner_text() == "지도의 위치 단추"
     assert page.locator(".fake-locate").get_attribute("aria-disabled") is None
     page.evaluate("window.__mapApi.orderFrom({ lat: 35.158, lng: 129.06 })")
-    assert page.locator(".church-locate-title").inner_text() == "지도의 가운데에서 가까운 차례"
-    assert page.locator(".church-row-name").first.inner_text() == "바다교회"
+    assert page.locator(".church-locate-title").inner_text() == "지도의 가운데에서 가까운 순"
+    assert page.locator(".church-row-name").first.inner_text() == "바다성당"
     assert page.locator(".fake-map").count() == 1
     ctx.close()
 
@@ -407,17 +413,17 @@ def test_wide_phone_keeps_the_label(browser):
 
 
 def test_large_layout_opens_the_church_beside_the_list(browser):
-    """큰 화면: 왼쪽에 목록, 오른쪽에 고른 교회. 줄을 누르면 화면을 옮기지 않고 오른쪽이 바뀌며 주소가 따라간다. ‹ 단추는 홈으로 간다."""
+    """큰 화면: 왼쪽에 목록, 오른쪽에 고른 성당. 줄을 누르면 화면을 옮기지 않고 오른쪽이 바뀌며 주소가 따라간다. ‹ 단추는 홈으로 간다."""
     ctx = _context(browser, size={"width": 1280, "height": 800})
     page = ctx.new_page()
     _open(page, "/")
     page.click(".home-church-btn")
     page.wait_for_selector(".church-view--split .church-detail-hint")
-    assert page.locator(".church-detail-hint").inner_text() == "목록에서 교회를 누르면 여기에 보입니다."
+    assert page.locator(".church-detail-hint").inner_text() == "목록에서 성당을 누르면 여기에 보입니다."
     page.click(".church-row[data-church='tsthhh']")
     page.wait_for_selector(".church-detail-col .church-card")
     assert page.url == f"{BASE_URL}/churches/tsthhh"
-    assert page.locator(".church-detail-col .church-name").inner_text() == "바다교회"
+    assert page.locator(".church-detail-col .church-name").inner_text() == "바다성당"
     assert page.locator(".church-row[data-church='tsthhh']").get_attribute("aria-current") == "true"
     left, right = page.evaluate("""() => [document.querySelector('.church-list-col').getBoundingClientRect().right,
       document.querySelector('.church-detail-col').getBoundingClientRect().left]""")

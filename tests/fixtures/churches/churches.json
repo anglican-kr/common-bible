@@ -8,7 +8,7 @@
   "churches": [
     {
       "church_id": "tstaaa",
-      "name": "가람교회",
+      "name": "가람성당",
       "diocese": "서울",
       "deanery": "강남",
       "region": "서울",
@@ -20,7 +20,7 @@
     },
     {
       "church_id": "tstbbb",
-      "name": "나루교회",
+      "name": "나루성당",
       "diocese": "서울",
       "deanery": "강북",
       "region": "서울",
@@ -31,7 +31,7 @@
     },
     {
       "church_id": "tstccc",
-      "name": "다솜교회",
+      "name": "다솜성당",
       "diocese": "서울",
       "deanery": "강남",
       "region": "서울",
@@ -53,7 +53,7 @@
     },
     {
       "church_id": "tstddd",
-      "name": "마루교회",
+      "name": "마루성당",
       "diocese": "서울",
       "deanery": "경기",
       "region": "경기",
@@ -64,7 +64,7 @@
     },
     {
       "church_id": "tsteee",
-      "name": "새벽빛교회",
+      "name": "새벽빛성당",
       "diocese": "서울",
       "deanery": "인천",
       "region": "인천",
@@ -75,7 +75,7 @@
     },
     {
       "church_id": "tstfff",
-      "name": "은하교회",
+      "name": "은하성당",
       "diocese": "대전",
       "deanery": "대전",
       "region": "대전",
@@ -87,7 +87,7 @@
     },
     {
       "church_id": "tstggg",
-      "name": "솔내교회",
+      "name": "솔내성당",
       "diocese": "대전",
       "deanery": "충북",
       "region": "충북",
@@ -96,7 +96,7 @@
     },
     {
       "church_id": "tsthhh",
-      "name": "바다교회",
+      "name": "바다성당",
       "diocese": "부산",
       "deanery": "부산",
       "region": "부산",
@@ -107,7 +107,7 @@
     },
     {
       "church_id": "tstiii",
-      "name": "푸른들교회",
+      "name": "푸른들성당",
       "diocese": "부산",
       "deanery": "경남",
       "region": "경남",
@@ -118,7 +118,7 @@
     },
     {
       "church_id": "tstjjj",
-      "name": "한빛교회",
+      "name": "한빛성당",
       "diocese": "서울",
       "deanery": "강원",
       "region": "강원",
@@ -128,7 +128,7 @@
     },
     {
       "church_id": "tstkkk",
-      "name": "오름교회",
+      "name": "오름성당",
       "diocese": "부산",
       "deanery": "부산",
       "region": "제주",
@@ -139,7 +139,7 @@
     },
     {
       "church_id": "tstlll",
-      "name": "길위의교회",
+      "name": "들녘기도소",
       "diocese": "서울",
       "deanery": "강북",
       "web": "https://road.example"
