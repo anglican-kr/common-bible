@@ -66,6 +66,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    *   already in place: true keeps the open panel open over the new screen. The PC's bookmark panel stays while the reader
    *   moves inside the Bible tab (ADR-097 §7). Also asked when a blocking overlay opens: true keeps a non-blocking one
    *   open under it (the large layout's player, ADR-100 §7).
+   * @property {(() => (HTMLElement | null)) | null} [returnFocusTo]  Asked at close: an element it returns takes the place of
+   *   the one focus would go back to (the propers panel that followed the screen to another rubric, ADR-086 §9). Null keeps it.
    * @property {(() => (HTMLElement | null)) | null} [returnFocusFallback]  Where focus goes on close when the element it
    *   would go back to has left the page or is hidden (a screen redrawn under a panel that stayed open).
    * @property {SidePanelOptions | null} [sidePanel]  On the large layout the panel is the floating right panel (ADR-097 §3-§6).
@@ -1420,6 +1422,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       followsAudio = false,
       staysOnNavigate = null,
       returnFocusFallback = null,
+      returnFocusTo = null,
       sidePanel = null,
     } = opts;
     // The right panel's own role and modality, put back on the small layout (a sheet keeps what the markup says).
@@ -1944,7 +1947,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
       // A panel kept open over a redrawn screen (staysOnNavigate) finds the button it was opened from gone or hidden: the
       // caller names where focus goes then (the new screen's button), so it does not fall to <body> (ADR-097 §9).
-      let target = _returnTarget;
+      let target = (_returnTarget && returnFocusTo?.()) || _returnTarget;
       if (target && (!target.isConnected || !target.getClientRects?.().length) && returnFocusFallback) target = returnFocusFallback();
       const active = document.activeElement;
       if (keepFocus || (fromOutside && active && active !== document.body && !panel.contains(active))) target = null;

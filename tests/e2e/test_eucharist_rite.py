@@ -828,6 +828,109 @@ def test_propers_sheet_is_a_side_panel_on_desktop(desktop_context):
     assert page.inner_text("#propers-sheet-title") == "축복문"
 
 
+# 본문을 따라가는 패널(이슈 #1234). 기준선은 창 위에서 3분의 1이다(lectionary.js `propersFollowLine`)
+def _scroll_past(page, phrase, by=12):
+    """안내의 말 `phrase`(그려진 첫 것)가 기준선을 `by`px 지나게 창을 옮긴다. 음수면 기준선 아래에 둔다."""
+    page.evaluate("""([phrase, by]) => { const e = [...document.querySelectorAll('.rite-propers-link')]
+        .find(x => x.textContent === phrase && x.getClientRects().length);
+        window.scrollBy({ top: e.getBoundingClientRect().top - innerHeight / 3 + by, behavior: 'instant' }); }""", [phrase, by])
+
+
+def _title_is(page, title):
+    page.wait_for_function("t => document.getElementById('propers-sheet-title').textContent === t", arg=title, timeout=3_000)
+
+
+def _shown_parts(page):
+    """패널이 보이는 부분이라고 표시한 안내(`aria-expanded="true"`)의 말."""
+    return page.eval_on_selector_all(".rite-propers-link[aria-expanded='true']", "els => els.map(e => e.textContent)")
+
+
+def test_propers_panel_follows_the_rubrics_on_desktop(desktop_context):
+    """큰 화면(1280px, 두 열)에서 특정문 패널을 연 채 본문을 내리면, 기준선을 지난 「절기에 맞는 다른 …」 안내의 부분으로 패널이 바뀌고 맨 위(이 날의
+    특정문)부터 보인다. 위로 옮기면 앞의 부분으로 돌아간다. 안내 단추에는 패널이 보이는 부분의 표시가 옮겨 간다. 주소와 방문 기록은 그대로다.
+    닫으면 포커스는 패널이 보이던 부분의 안내로 간다(이슈 #1234)."""
+    page = desktop_context.new_page()
+    _open_rite(page, f"{DAY}?rite=1")
+    here, depth = _here(page), page.evaluate("() => history.length")
+    _open_sheet(page, "다른 절기에 맞는 권고문")
+    _title_is(page, "죄의 고백 권고문")
+    assert _shown_parts(page) == ["다른 절기에 맞는 권고문"]
+    # 내린다: 평화의 인사, 봉헌 준비, 영성체후기도, 축복
+    for phrase, title in [("절기에 맞는 다른 서문", "평화의 인사 서문"), ("절기에 맞는 다른 예물준비기도", "예물기도"),
+                          ("절기에 따른 특송", "감사서문 특송"), ("절기에 맞는 다른 영성체후기도", "영성체후기도"),
+                          ("절기에 맞는 다른 축복문", "축복문")]:
+        page.locator("#propers-sheet-body").evaluate("b => { b.scrollTop = 200; }")
+        _scroll_past(page, phrase)
+        _title_is(page, title)
+        assert _shown_parts(page) == [phrase]
+        # 맨 위(이 날의 특정문)부터 보인다
+        page.wait_for_function("() => document.getElementById('propers-sheet-body').scrollTop === 0")
+        assert page.locator(f"{SHEET} .propers-entry--today .propers-toggle").get_attribute("aria-expanded") == "true"
+    # 기준선 바로 위까지 올리면 앞의 부분으로 돌아간다
+    _scroll_past(page, "절기에 맞는 다른 축복문", by=-12)
+    _title_is(page, "영성체후기도")
+    # 첫 안내보다 위로 올리면 첫 안내다
+    page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
+    _title_is(page, "죄의 고백 권고문")
+    assert _here(page) == here and page.evaluate("() => history.length") == depth
+    # 다시 영성체후기도로 내려 닫는다. 포커스는 그 안내로 간다(처음 누른 권고문이 아니라)
+    _scroll_past(page, "절기에 맞는 다른 영성체후기도")
+    _title_is(page, "영성체후기도")
+    page.locator("#propers-sheet-close").click()
+    page.wait_for_selector(SHEET, state="hidden")
+    assert page.evaluate("() => document.activeElement.textContent") == "절기에 맞는 다른 영성체후기도"
+    assert _shown_parts(page) == []
+    # 닫은 뒤에는 옮겨도 아무 일이 없다
+    page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
+    page.wait_for_timeout(200)
+    assert page.inner_text("#propers-sheet-title") == "영성체후기도"
+
+
+def test_propers_panel_does_not_jump_on_open_and_skips_folded_parts(desktop_context):
+    """화면 아래쪽의 안내를 눌러 연 패널은 여는 순간 기준선 위의 다른 부분으로 바뀌지 않는다. 접은 부 안의 안내는 세지 않는다: 성찬의 전례를 접으면
+    죄의 고백 다음이 축복문(파송예식)이다(이슈 #1234). 패널 안의 펼친 제목에 포커스가 있어도 바뀌고, 포커스는 패널의 닫기 단추로 옮긴다."""
+    page = desktop_context.new_page()
+    _open_rite(page, f"{DAY}?rite=1")
+    # 평화의 인사 안내를 기준선 한참 아래(창의 아래쪽)에 두고 누른다. 기준선은 죄의 고백 권고문의 구간이다
+    _scroll_past(page, "절기에 맞는 다른 서문", by=-300)
+    page.locator(".rite-propers-link:text-is('절기에 맞는 다른 서문')").click()
+    page.wait_for_selector(f"{SHEET}:not([hidden])")
+    page.wait_for_timeout(400)
+    page.mouse.wheel(0, 40)
+    page.wait_for_timeout(300)
+    assert page.inner_text("#propers-sheet-title") == "평화의 인사 서문"
+    page.locator("#propers-sheet-close").click()
+    page.wait_for_selector(SHEET, state="hidden")
+    assert page.evaluate("() => document.activeElement.textContent") == "절기에 맞는 다른 서문"
+    # 성찬의 전례를 접는다
+    page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
+    _open_sheet(page, "다른 절기에 맞는 권고문")
+    page.locator(".rite-part-fold[aria-label='성찬의 전례 접기']").evaluate("b => b.click()")
+    # 펼친 제목에 포커스를 둔다
+    page.locator(f"{SHEET} .propers-toggle").first.focus()
+    _scroll_past(page, "절기에 맞는 다른 축복문")
+    _title_is(page, "축복문")
+    assert page.evaluate("() => document.activeElement.id") == "propers-sheet-close"
+    _scroll_past(page, "절기에 맞는 다른 축복문", by=-12)
+    _title_is(page, "죄의 고백 권고문")
+
+
+@pytest.mark.parametrize("size", [{"width": 390, "height": 844}, {"width": 1000, "height": 800}])
+def test_propers_sheet_does_not_follow_without_two_columns(browser, size):
+    """휴대폰의 시트(390px)와 본문 위에 뜬 패널(1000px, 두 열이 아닌 큰 화면)은 본문을 옮겨도 바뀌지 않는다(이슈 #1234)."""
+    ctx = browser.new_context(viewport=size, user_agent=IPHONE_UA if size["width"] < 700 else None)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        _open_rite(page, f"{DAY}?rite=1")
+        _open_sheet(page, "다른 절기에 맞는 권고문")
+        _scroll_past(page, "절기에 맞는 다른 축복문")
+        page.wait_for_timeout(300)
+        assert page.inner_text("#propers-sheet-title") == "죄의 고백 권고문"
+    finally:
+        ctx.close()
+
+
 CITE_DAY = "lectionary/2026-11-29"   # 대림 1주일. 예식문의 복음에 인용 칩이 있다(인용 표시의 처음 값은 켬)
 CITE_CHIP = ".rite-part .lect-reading[data-slot='gospel'] .cite-chip"
 

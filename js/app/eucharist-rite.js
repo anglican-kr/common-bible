@@ -1333,6 +1333,24 @@ function eucharistPropersSheet(doc, id, days) {
   });
   return { title: link ? link.name : "", days: top, groups };
 }
+
+/**
+ * 큰 화면에서 본문 곁에 붙은 특정문 패널이 따라갈 부분(ADR-086 §9, 이슈 #1234). 화면에 그려진 「절기에 맞는 다른 …」 안내들 가운데 기준선(`line`,
+ * 창 위에서의 거리)을 가장 마지막에 지난 것의 부분이다. 아래로 옮기면 지난 것 가운데 마지막이, 위로 옮기면 그 앞의 것이 된다. 첫 안내가 아직
+ * 기준선 아래면 첫 안내, 마지막 안내를 지났으면 마지막 안내다. 안내가 없으면(2형식, 모두 접은 부 안) null이다.
+ * @param {ReadonlyArray<{ part: EucharistProperPartId, top: number }>} marks  화면 위에서 아래의 차례. `top`은 안내의 단추가 창 위에서 떨어진 거리
+ * @param {number} line
+ * @returns {EucharistProperPartId | null}
+ */
+function eucharistPropersPartAt(marks, line) {
+  if (!marks.length) return null;
+  let part = marks[0].part;
+  for (const m of marks) {
+    if (m.top > line) break;
+    part = m.part;
+  }
+  return part;
+}
 // ── END EUCHARIST_RITE ──
 
 // ── BEGIN EUCHARIST_PRELOAD ──
@@ -1363,5 +1381,5 @@ function preloadEucharistRite() {
 
 export {
   EUCHARIST_PRINCIPAL, EUCHARIST_RUBRIC_TEXT, riteAvailable, properSetOf, eucharistSeasonSetOf, eucharistDayPropers, eucharistDefaults,
-  buildEucharistRite, eucharistPropersLink, eucharistPropersSheet, preloadEucharistRite,
+  buildEucharistRite, eucharistPropersLink, eucharistPropersSheet, eucharistPropersPartAt, preloadEucharistRite,
 };

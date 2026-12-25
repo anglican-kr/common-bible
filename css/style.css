@@ -7645,6 +7645,12 @@ body.cites-shown .note-anchor--variant:focus-visible {
   padding: 0 var(--space-4) var(--space-6);
   color: var(--text);
 }
+/* 본문을 따라 다른 부분으로 바뀔 때 아주 짧게 흐려졌다 보인다(이슈 #1234). 움직임을 줄이는 설정이면 바로 바뀐다 */
+.propers-sheet-list--follow { animation: propers-follow-in 0.16s ease-out; }
+@keyframes propers-follow-in { from { opacity: 0.35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .propers-sheet-list--follow { animation: none; }
+}
 
 /* ── 글자 패널의 몸(ADR-101 §6) ──
    휴대폰에서는 내용만큼의 시트(드래그로 늘이고 줄인다), 큰 화면에서는 글자 단추 아래의 팝오버다(아래 `#type-sheet.side-panel[data-side-mode="popover"]`). 설정 「모양」 카드의 앞 네 줄을 같은 카드로
@@ -7747,6 +7753,14 @@ body.cites-shown .note-anchor--variant:focus-visible {
   cursor: pointer;
 }
 .rite-propers-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+/* 특정문 패널이 지금 보이는 부분의 안내(이슈 #1234). 패널이 본문을 따라 바뀌면 표시도 옮겨 간다. 안내의 붉은 글자색을 옅게 깔고 밑줄을 굵게 한다 */
+.rite-propers-link[aria-expanded="true"] {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 3px;
+  text-decoration-thickness: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
 @media (hover: hover) {
   .rite-propers-link:hover { text-decoration-thickness: 2px; }
 }

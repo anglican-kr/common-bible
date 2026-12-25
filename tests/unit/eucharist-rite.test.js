@@ -911,3 +911,28 @@ test("propers links: the phrase in each of the six rubrics as shown", () => {
     assert.strictEqual(ctx.eucharistPropersLink(text), null, text);
   }
 });
+
+test("eucharistPropersPartAt: 기준선을 마지막으로 지난 안내의 부분, 첫 안내 위는 첫 안내(이슈 #1234)", () => {
+  const marks = [
+    { part: "exhortation", top: 100 },
+    { part: "peace", top: 900 },
+    { part: "offertory", top: 1300 },
+    { part: "preface", top: 1800 },
+  ];
+  const at = (line, list = marks) => ctx.eucharistPropersPartAt(list, line);
+  // 첫 안내가 기준선보다 아래면 첫 안내
+  assert.strictEqual(at(50), "exhortation");
+  // 지난 것 가운데 마지막. 기준선에 걸친 것도 지난 것이다
+  assert.strictEqual(at(100), "exhortation");
+  assert.strictEqual(at(899), "exhortation");
+  assert.strictEqual(at(900), "peace");
+  assert.strictEqual(at(1500), "offertory");
+  // 마지막 안내를 지나면 마지막 안내
+  assert.strictEqual(at(5000), "preface");
+  // 모두 기준선 위로 지나간 경우(top이 음수)
+  assert.strictEqual(at(240, marks.map((m) => ({ ...m, top: m.top - 3000 }))), "preface");
+  // 같은 부분이 이어 나와도 그 부분이다(성찬기도의 특송 안내가 둘인 경우)
+  assert.strictEqual(at(1000, [{ part: "preface", top: 0 }, { part: "preface", top: 800 }, { part: "blessing", top: 1200 }]), "preface");
+  // 안내가 없으면(2형식, 모두 접은 부 안) null이다
+  assert.strictEqual(at(240, []), null);
+});
