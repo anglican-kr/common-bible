@@ -946,6 +946,7 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
 .title-action-menu::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--text) 24%, transparent);
   border: 2px solid transparent;
+  background-clip: padding-box;
   border-radius: 999px;
 }
 

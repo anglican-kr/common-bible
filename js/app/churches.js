@@ -497,14 +497,16 @@ function requestLocate(s, trigger) {
 }
 
 /**
- * Ask the browser for the position once (설계 §5.2, §5.5). The button reads 「위치를 확인하는 중…」 and does nothing meanwhile.
+ * Ask the browser for the position once (설계 §5.2, §5.5). The card's button reads 「위치를 확인하는 중…」 and does nothing
+ * meanwhile. `btn` is the button pressed: the card's, or the map's own (`api.locate`), which this never relabels.
  * @param {FinderScreen} s @param {boolean} fresh  「위치 다시 찾기」: a new position, not one the browser kept
  * @param {HTMLElement} btn
  */
 function locate(s, fresh, btn) {
   const turn = ++_turn;
   _locating = true;
-  setBusy(btn, true);
+  const own = s.root.querySelector(".church-locate-btn, .church-relocate");
+  if (own instanceof HTMLElement) setBusy(own, true);
   window.announce(TEXT.locating);
   /** @param {{ code: number }} [err] */
   const fail = (err) => {

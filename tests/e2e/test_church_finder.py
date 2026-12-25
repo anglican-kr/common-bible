@@ -311,7 +311,11 @@ def test_map_slot_appears_only_after_the_map_module_registers(browser):
     page.wait_for_selector(".church-locate-btn")
     assert page.locator(".church-map").count() == 0
     page.evaluate("""() => import('/js/app/churches.js').then((m) => m.setChurchMap({
-      open(slot, api) { window.__mapApi = api; slot.append(Object.assign(document.createElement('p'), { className: 'fake-map', textContent: String(api.churches.length) })); },
+      open(slot, api) {
+        window.__mapApi = api;
+        slot.append(Object.assign(document.createElement('p'), { className: 'fake-map', textContent: String(api.churches.length) }),
+          Object.assign(document.createElement('button'), { className: 'fake-locate', textContent: '지도의 위치 단추' }));
+      },
       update() { window.__mapUpdates = (window.__mapUpdates || 0) + 1; },
     }))""")
     page.click("#page-title .title-back-btn")
@@ -334,6 +338,13 @@ def test_map_slot_appears_only_after_the_map_module_registers(browser):
     assert page.locator(".fake-map").count() == 1
     assert page.evaluate("window.__mapUpdates") >= 1
     assert page.evaluate("window.__mapApi.here().lat") == HERE["latitude"]
+    # 지도의 둥근 단추로 찾아도 그 단추의 글과 상태는 지도 모듈의 것이다(바꾸지 않는다)
+    calls = _geo_calls(page)
+    page.evaluate("window.__mapApi.locate(document.querySelector('.fake-locate'))")
+    page.wait_for_function(f"window.__geoCalls === {calls + 1}")
+    page.wait_for_function("document.querySelector('.church-relocate')?.getAttribute('aria-disabled') === null")
+    assert page.locator(".fake-locate").inner_text() == "지도의 위치 단추"
+    assert page.locator(".fake-locate").get_attribute("aria-disabled") is None
     page.evaluate("window.__mapApi.orderFrom({ lat: 35.158, lng: 129.06 })")
     assert page.locator(".church-locate-title").inner_text() == "지도의 가운데에서 가까운 차례"
     assert page.locator(".church-row-name").first.inner_text() == "바다교회"
