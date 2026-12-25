@@ -6310,12 +6310,12 @@ html.home-view #app-header { background: var(--home-top); }
   color: var(--text-secondary);
 }
 /* A started book's reading line (ADR-099 §5, 사용자 결정 2026-12-24: 이어진 선, 수묵의 농담). The row keeps its 1px line;
-   the ink (views.js bookGaugeImage: dark over the chapters read, fading at both ends) sits on it, its bottom on the line's
+   the ink (views.js bookGaugeImage: dark over the chapters read, fading across both ends) sits on it, its bottom on the line's
    bottom and its top --book-gauge-rise above. The vertical mask keeps the bottom 1px solid (a clean bottom edge, like
    the line's) and fades the rise to nothing, so the top edge is soft. One element and one background per book.
-   A run that reaches the row's end has no room to fade (chapter 1, or the last chapter), so its end was cut square: the
-   top corners are rounded with an ellipse --book-gauge-end-round wide and the rise high (사용자 결정 2026-12-24, 이슈 #1177),
-   so only the rise eases down to the end and the bottom 1px stays square with the line. Inner run ends already fade. */
+   A run that reaches the row's end does not fade there (chapter 1, or the last chapter), so its end would be cut square:
+   the top corners are rounded with an ellipse --book-gauge-end-round wide and the rise high (사용자 결정 2026-12-24, 이슈
+   #1177), so only the rise eases down to the end and the bottom 1px stays square with the line. Inner run ends fade. */
 .book-row.has-progress {
   position: relative;
   isolation: isolate;
@@ -6323,7 +6323,7 @@ html.home-view #app-header { background: var(--home-top); }
 .book-row-gauge {
   --book-gauge-read: var(--text);
   --book-gauge-rise: 2px;
-  --book-gauge-end-round: 4%;   /* of the row, half the inner fade (BOOK_GAUGE_FADE) */
+  --book-gauge-end-round: 1.5%;   /* of the row, half the fade at an inner run end (BOOK_GAUGE_FADE, 이슈 #1195) */
   position: absolute;
   inset-inline: 0;
   bottom: -1px;
@@ -11348,7 +11348,7 @@ html.player-docked.player-dock-right #bookmark-drawer.side-panel[data-side-mode=
 }
 .side-panel-close { min-height: var(--icon-btn-touch); }
 /* The handle at the head's start of a panel that can stand on either side (overlay.js `makeDockHandle`, ADR-104 §4): the
-   large player's handle (#audio-sheet-move), six dots. A press opens the side menu; dragging comes in stage 3. */
+   large player's handle (#audio-sheet-move), six dots. A press opens the side menu; a drag moves the panel (ADR-107). */
 .dock-handle,
 #cite-sheet-move {
   flex: 0 0 auto;
@@ -11367,6 +11367,56 @@ html.player-docked.player-dock-right #bookmark-drawer.side-panel[data-side-mode=
   cursor: pointer;
 }
 .dock-handle[hidden] { display: none; }
+/* Dragged (ADR-107 §6): a finger's move from it is no scroll or zoom, and a long press neither selects nor calls out. */
+.dock-handle { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* While a handle is dragged (overlay.js `dockDrag`): no text is selected, the panel stays dimmed where it stands, the cells it
+   can be let go in show a box each (the one under the pointer filled), and a label with its name follows the pointer. */
+html.dock-dragging, html.dock-dragging * { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+[data-dock-dragging] { opacity: 0.4; transition: opacity var(--duration-fast) var(--ease-out); }
+.dock-drop-zones {
+  position: fixed;
+  inset: 0;
+  z-index: 19;   /* over the panels (19, earlier in the page), under the top bar (20) and the menus */
+  pointer-events: none;
+  animation: dock-zones-in var(--duration-fast) var(--ease-out);
+}
+@keyframes dock-zones-in { from { opacity: 0; } }
+.dock-drop-zone {
+  position: fixed;
+  box-sizing: border-box;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius-modal);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  transition: background-color var(--duration-instant), border-color var(--duration-instant);
+}
+.dock-drop-zone[data-over] { border-style: solid; background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.dock-drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 31;   /* over the menus (30) */
+  display: flex;
+  align-items: center;
+  height: var(--icon-btn-touch);
+  padding-inline-end: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--sheet-bg);
+  box-shadow: var(--shadow-2);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--font-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* The floating player bar dragged over the cells' boxes stays over them. */
+#audio-sheet.audio-sheet-dragging[data-place] { z-index: 20; }
+.dock-drag-ghost svg { width: 1.25rem; height: 1.25rem; margin-inline: calc((var(--icon-btn-touch) - 1.25rem) / 2); color: var(--text-secondary); }
+@media (prefers-reduced-motion: reduce) {
+  .dock-drop-zones { animation: none; }
+  .dock-drop-zone, [data-dock-dragging] { transition: none; }
+}
 /* The citations' own handle shows only on the large layout's floating panel (#1169, `#cite-sheet:not([data-side-mode]) #cite-sheet-move` above) */
 #cite-sheet-move { display: none; }
 .dock-handle svg,

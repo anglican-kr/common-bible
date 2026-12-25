@@ -834,27 +834,36 @@ function loadBookGauge() {
   return ctx.fns;
 }
 
-test("bookGaugeImage: 이어 읽은 장마다 짙은 구간이고 양 끝은 풀림 폭만큼 투명으로 풀린다 (ADR-099 §5)", () => {
+test("bookGaugeImage: 읽은 구간마다 짙고, 홀로 선 끝은 경계를 가운데에 둔 풀림 폭에 걸쳐 풀리며, 가까운 구간은 이어진다 (ADR-099 §5, #1195)", () => {
   const { bookGaugeImage } = loadBookGauge();
   const R = "var(--book-gauge-read)";
-  // 차례로 읽은 책: 왼쪽부터 한 구간, 끝에서 풀림 폭(줄의 8%)만큼 풀린다
-  assert.deepEqual({ ...bookGaugeImage([true, true, false, false], 8) }, {
-    soft: `linear-gradient(to right, transparent -8%, ${R} 0% 50%, transparent 58%)`,
+  // 1장부터 읽은 책: 줄의 왼쪽 끝은 풀리지 않고(style.css가 둥글린다), 오른쪽 끝은 짙기의 절반이 구간의 끝인 3%에 걸쳐 풀린다
+  assert.deepEqual({ ...bookGaugeImage([true, true, false, false], 3, 8) }, {
+    soft: `linear-gradient(to right, ${R} 0% 48.5%, transparent 51.5%)`,
     hard: `linear-gradient(to right, transparent 0%, ${R} 0% 50%, transparent 50%)`,
   });
-  // 틈이 풀림 폭의 두 배 이상이면 그 사이는 바탕 선이다
-  assert.equal(bookGaugeImage([true, false, false, false, false, true], 8).soft,
-    `linear-gradient(to right, transparent -8%, ${R} 0% 16.6667%, transparent 24.6667%, transparent 75.3333%, ${R} 83.3333% 100%, transparent 108%)`);
-  // 틈이 짧으면 투명까지 가지 않고, 두 풀림이 만나는 가운데에서 1 - 틈 ÷ (2 × 풀림)만큼의 짙기로만 옅어진다
-  assert.equal(bookGaugeImage([true, false, true, false], 20).soft,
-    `linear-gradient(to right, transparent -20%, ${R} 0% 25%, color-mix(in srgb, ${R} 38%, transparent) 37.5%, ${R} 50% 75%, transparent 95%)`);
+  // 가운데의 구간: 양 끝이 경계의 안팎으로 1.5%씩
+  assert.equal(bookGaugeImage([false, true, false, false], 3, 8).soft,
+    `linear-gradient(to right, transparent 23.5%, ${R} 26.5% 48.5%, transparent 51.5%)`);
+  // 틈이 이음 폭의 두 배 이상이면 두 끝은 홀로 선 끝이고 그 사이는 바탕 선이다. 마지막 장까지 읽은 구간은 오른쪽 끝에서 풀리지 않는다
+  assert.equal(bookGaugeImage([true, false, false, false, false, true], 3, 8).soft,
+    `linear-gradient(to right, ${R} 0% 15.1667%, transparent 18.1667%, transparent 81.8333%, ${R} 84.8333% 100%)`);
+  // 풀림 폭보다 짧은 구간은 안쪽 풀림이 구간의 절반까지다(시편 76편만: 0.67% 구간, 가운데 한 점만 짙다)
+  assert.equal(bookGaugeImage(Array.from({ length: 150 }, (_, i) => i === 75), 3, 8).soft,
+    `linear-gradient(to right, transparent 48.5%, ${R} 50.3333% 50.3333%, transparent 52.1667%)`);
+  // 틈이 이음 폭의 두 배보다 짧으면 투명까지 가지 않고, 가운데에서 1 - 틈 ÷ (2 × 이음 폭)의 짙기로만 옅어진다. 이어진 끝은
+  // 구간의 끝까지 짙고, 줄 가운데 쪽의 마지막 끝만 3%에 걸쳐 풀린다
+  assert.equal(bookGaugeImage([true, false, true, false], 3, 20).soft,
+    `linear-gradient(to right, ${R} 0% 25%, color-mix(in srgb, ${R} 38%, transparent) 37.5%, ${R} 50% 73.5%, transparent 76.5%)`);
   // 다 읽은 책과 한 장짜리 책(오바디야), 읽은 장이 없는 책
-  assert.equal(bookGaugeImage([true], 8).soft, `linear-gradient(to right, transparent -8%, ${R} 0% 100%, transparent 108%)`);
+  assert.equal(bookGaugeImage([true]).soft, `linear-gradient(to right, ${R} 0% 100%)`);
   assert.deepEqual({ ...bookGaugeImage([false, false]) }, { soft: "none", hard: "none" });
-  // 정지점은 구간 수만큼이다(시편 150칸이어도). 기본 풀림은 BOOK_GAUGE_FADE
+  // 정지점은 구간 수만큼이다(시편 150칸이어도). 기본값은 풀림 BOOK_GAUGE_FADE(3%), 이음 BOOK_GAUGE_BRIDGE(8%)
   const alt = bookGaugeImage(Array.from({ length: 150 }, (_, i) => i % 2 === 0)).soft;
   assert.equal((alt.match(/var\(--book-gauge-read\) [\d.]+% [\d.]+%/g) ?? []).length, 75);
-  assert.match(alt, /color-mix\(in srgb, var\(--book-gauge-read\) 96%, transparent\)/);   // 0.67% 틈, 풀림 8%
+  assert.match(alt, /color-mix\(in srgb, var\(--book-gauge-read\) 96%, transparent\)/);   // 0.67% 틈, 이음 8%
+  // 세 장마다 한 장을 읽은 사무엘상(틈 6.45%)도 끊기지 않는다
+  assert.doesNotMatch(bookGaugeImage(Array.from({ length: 31 }, (_, i) => i % 3 === 0)).soft, /transparent \d/);
 });
 
 test("bookRateText: 보이는 독서율과 화면 읽기 프로그램이 읽는 장 수, 시편은 편 (ADR-099 §5)", () => {

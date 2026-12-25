@@ -113,13 +113,14 @@ def test_2_메뉴의_네_줄과_흐린_줄이고_오른쪽_위로_이동하면_�
     _open_list(page)
     page.click(HANDLE)
     page.wait_for_selector(f"{MENU}:not([hidden])")
-    assert _menu_rows(page) == [["left-top", "왼쪽 위로 이동", False], ["left-bottom", "왼쪽 아래로 이동", False],
-                                ["right-top", "오른쪽 위로 이동", True], ["right-bottom", "오른쪽 아래로 이동", True]]
+    # By side (ADR-107 §2): a side it would stand alone on is one row.
+    assert _menu_rows(page) == [["left", "왼쪽으로 이동", False], ["right", "오른쪽으로 이동", True]]
     page.keyboard.press("Escape")
     _open_cite(page)
     page.click(HANDLE)
     page.wait_for_selector(f"{MENU}:not([hidden])")
-    assert [r[2] for r in _menu_rows(page)] == [False, False, True, False], ("right top, another below", _menu_rows(page))
+    assert _menu_rows(page) == [["left", "왼쪽으로 이동", False], ["right-top", "오른쪽 위로 이동", True],
+                                ["right-bottom", "오른쪽 아래로 이동", False]], ("right top, another below", _menu_rows(page))
     page.keyboard.press("Escape")
     _pick(page, CITE_HANDLE, "right-top")
     assert _cells(page, CITE, DRAWER) == ["top", "bottom"]
@@ -136,7 +137,8 @@ def test_2_메뉴의_네_줄과_흐린_줄이고_오른쪽_위로_이동하면_�
     assert _cells(page, DRAWER, CITE) == ["top", "bottom"] and _box(page, CITE)["left"] < 600
     page.click(CITE_HANDLE)
     page.wait_for_selector(f"{MENU}:not([hidden])")
-    assert [r[2] for r in _menu_rows(page)] == [False, True, False, False], ("left bottom, another above", _menu_rows(page))
+    # The right side, empty, is one row (ADR-107 §2).
+    assert [r[2] for r in _menu_rows(page)] == [False, True, False], ("left bottom, another above", _menu_rows(page))
     ctx.close()
 
 
@@ -288,9 +290,8 @@ def test_10_붙인_플레이어의_메뉴_다섯_줄로_위아래와_열을_옮�
     _open_list(page)
     page.click(MOVE)
     page.wait_for_selector(f"{MENU}:not([hidden])")
-    assert _menu_rows(page) == [["left-top", "왼쪽 위로 이동", False], ["left-bottom", "왼쪽 아래로 이동", False],
-                                ["right-top", "오른쪽 위로 이동", True], ["right-bottom", "오른쪽 아래로 이동", False],
-                                ["float", "패널에서 분리", False]]
+    assert _menu_rows(page) == [["left", "왼쪽으로 이동", False], ["right-top", "오른쪽 위로 이동", True],
+                                ["right-bottom", "오른쪽 아래로 이동", False], ["float", "패널에서 분리", False]]
     page.click(".dock-menu-item[data-row='right-bottom']")
     page.wait_for_timeout(450)
     assert _cells(page, DRAWER, SHEET) == ["top", "bottom"]
@@ -527,4 +528,198 @@ def test_8_가로로_든_아이패드에서_북마크와_인용된_구절이_한
     assert abs(drawer["left"] - 12) < 1 and abs(cite["left"] - 12) < 1, (drawer, cite)
     assert abs((drawer["bottom"] - drawer["top"]) - 335.5) < 1.5 and abs((cite["bottom"] - cite["top"]) - 335.5) < 1.5, (drawer, cite)
     assert _box(page, LIST_BTN)["left"] < 100
+    ctx.close()
+
+
+# ── 3단계: 손잡이를 끌어서 놓기(ADR-107, 설계 §16.14) ──
+
+ZONES = ".dock-drop-zone"
+GHOST = ".dock-drag-ghost"
+
+
+def _press(page, selector):
+    """Press the pointer on a handle's middle; returns where."""
+    b = _box(page, selector)
+    x, y = (b["left"] + b["right"]) / 2, (b["top"] + b["bottom"]) / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    return x, y
+
+
+def _drag_to(page, selector, x, y, *, release=True):
+    _press(page, selector)
+    page.mouse.move(x, y, steps=10)
+    if release:
+        page.mouse.up()
+        page.wait_for_timeout(450)
+
+
+def _zones(page):
+    return page.evaluate(f"() => [...document.querySelectorAll('{ZONES}')].map((z) => [z.dataset.place, 'over' in z.dataset])")
+
+
+def _settled(page):
+    """Nothing of the drag is left: no boxes, no label, no dimmed panel, no root mark."""
+    return page.evaluate(f"""() => !document.querySelector('{ZONES}') && !document.querySelector('{GHOST}')
+      && !document.querySelector('[data-dock-dragging]') && !document.documentElement.classList.contains('dock-dragging')""")
+
+
+def test_16_1_끌어서_빈_왼쪽_열에_놓으면_왼쪽_열에_선다(browser):
+    """§16.14의 1(§15.4의 25): 끄는 동안 패널은 제자리에서 흐려지고, 빈 왼쪽 열은 칸 상자 하나이며 포인터가 들면 `data-over`. 놓으면
+    왼쪽 열 전체에 서고 쪽만 기억하며 메뉴와 같은 글을 알린다(ADR-107 §2, 사용자의 방향 2026-12-25)."""
+    ctx = _ctx(browser, 1920, 1080)
+    page = _page(ctx)
+    _open_list(page)
+    _drag_to(page, HANDLE, 300, 300, release=False)
+    assert _zones(page) == [["left", True]], "the empty left column is one cell"
+    assert page.evaluate(f"() => document.querySelector('{DRAWER}').hasAttribute('data-dock-dragging')")
+    assert page.locator(GHOST).text_content() == "북마크"
+    assert _box(page, DRAWER)["left"] > 1300, "the panel stays where it stands"
+    page.mouse.move(960, 500, steps=3)
+    assert _zones(page) == [["left", False]], "over the reading column: no cell"
+    page.mouse.move(300, 800, steps=3)
+    page.mouse.up()
+    page.wait_for_timeout(450)
+    assert _settled(page)
+    assert _cells(page, DRAWER) == ["full"]
+    assert page.evaluate(f"() => document.querySelector('{DRAWER}').dataset.sideAt") == "left"
+    assert _sides(page) == {"bookmarks": "left"}
+    expect(page.locator("#a11y-announce")).to_contain_text("북마크 패널을 왼쪽으로 옮겼습니다")
+    assert abs(_box(page, DRAWER)["left"] - 147.5) < 1
+    assert page.locator(MENU).is_hidden(), "the click that ends a drag opens no menu"
+    ctx.close()
+
+
+def test_16_2_같은_열의_아래_칸에_놓으면_위아래가_바뀐다(browser):
+    """§16.14의 2(§15.4의 27과 같은 결과): 오른쪽 위의 북마크를 오른쪽 아래 칸에 놓는다. 자기 칸(오른쪽 위)에는 상자가 없다."""
+    ctx = _ctx(browser, 1920, 1080)
+    page = _page(ctx)
+    _open_list(page)
+    _open_cite(page)
+    _drag_to(page, HANDLE, 1600, 900, release=False)
+    assert _zones(page) == [["left", False], ["right-bottom", True]]
+    page.mouse.up()
+    page.wait_for_timeout(450)
+    assert _cells(page, DRAWER, CITE) == ["bottom", "top"]
+    assert _sides(page) == {"bookmarks": "right-bottom"}
+    ctx.close()
+
+
+def test_16_3_다_찬_열에_놓으면_자리를_바꾼다(browser):
+    """§16.14의 3(§15.4의 30): 왼쪽 북마크를 플레이어와 인용된 구절로 다 찬 오른쪽 열의 아래 칸에 놓으면 인용된 구절과 자리를 바꾼다."""
+    ctx, page = _player_page(browser, 1920, 1080, sides={"bookmarks": "left"})
+    _dock(page, "right")
+    page.wait_for_timeout(450)
+    _open_list(page)
+    _open_cite(page)
+    assert _cells(page, SHEET, CITE) == ["top", "bottom"]
+    _drag_to(page, HANDLE, 1600, 900)
+    assert page.evaluate(f"() => document.querySelector('{DRAWER}').dataset.sideAt") == "right"
+    assert page.evaluate(f"() => document.querySelector('{CITE}').dataset.sideAt") == "left"
+    assert _cells(page, DRAWER) == ["bottom"]
+    sides = _sides(page)
+    assert sides["bookmarks"] == "right-bottom" and sides["citations"] == "left", sides
+    expect(page.locator("#a11y-announce")).to_contain_text("북마크 패널과 인용된 구절 패널의 자리를 바꿨습니다")
+    ctx.close()
+
+
+def test_16_4_칸_밖에_놓으면_아무것도_바뀌지_않는다(browser):
+    """§16.14의 4, 5: 읽기 칸 가운데에 놓으면 그대로이고, 끈 뒤의 click은 메뉴를 열지 않는다. 8px 안에서 뗀 누름은 메뉴를 연다."""
+    ctx = _ctx(browser, 1920, 1080)
+    page = _page(ctx)
+    _open_list(page)
+    before = _box(page, DRAWER)
+    _drag_to(page, HANDLE, 960, 500)
+    assert _settled(page)
+    assert _box(page, DRAWER) == before
+    assert _sides(page) == {}
+    assert page.locator(MENU).is_hidden()
+    x, y = _press(page, HANDLE)
+    page.mouse.move(x + 4, y + 3)
+    page.mouse.up()
+    page.wait_for_selector(f"{MENU}:not([hidden])")
+    ctx.close()
+
+
+def test_16_6_끄는_동안_Esc를_누르면_그만두고_패널은_열린_채다(browser):
+    ctx = _ctx(browser, 1920, 1080)
+    page = _page(ctx)
+    _open_list(page)
+    _drag_to(page, HANDLE, 300, 300, release=False)
+    page.keyboard.press("Escape")
+    assert _settled(page)
+    page.wait_for_timeout(600)   # held past the click guard's time: the release still opens no menu
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    assert _open_now(page, DRAWER), "Escape gave the drag up, not the panel"
+    assert page.evaluate(f"() => document.querySelector('{DRAWER}').dataset.sideAt") == "right"
+    assert page.locator(MENU).is_hidden()
+    ctx.close()
+
+
+def test_16_7_한_열의_창에서_반대쪽_칸에_놓으면_열과_읽기_칸이_옮겨_간다(browser):
+    """§16.14의 7(§15.4의 33): 1440px. 왼쪽 칸의 맞히는 범위는 0-516.25px이고 지금의 읽기 칸 위에 겹친다."""
+    ctx = _ctx(browser, 1440, 900)
+    page = _page(ctx)
+    _open_list(page)
+    _drag_to(page, HANDLE, 500, 300)
+    assert page.evaluate(f"() => document.querySelector('{DRAWER}').dataset.sideAt") == "left"
+    assert abs(_box(page, DRAWER)["left"] - 115.75) < 1
+    assert _sides(page) == {"bookmarks": "left"}
+    ctx.close()
+
+
+def test_16_8_가로로_든_아이패드에서_손가락으로_끌어_놓는다(browser):
+    """§16.14의 8: 1180 × 820 터치. 손잡이에서 시작한 손가락은 본문을 스크롤하지 않는다."""
+    ctx = _ctx(browser, 1180, 820, touch=True)
+    page = _page(ctx)
+    page.tap(".cite-chip")
+    page.wait_for_selector(f"{CITE}:not([hidden])")
+    page.wait_for_timeout(450)
+    assert page.evaluate(f"() => document.querySelector('{CITE}').dataset.sideMode") == "dock"
+    scroll = page.evaluate("() => scrollY")
+    b = _box(page, CITE_HANDLE)
+    x, y = (b["left"] + b["right"]) / 2, (b["top"] + b["bottom"]) / 2
+    cdp = ctx.new_cdp_session(page)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+    for i in range(1, 11):
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x + (200 - x) * i / 10, "y": y + (600 - y) * i / 10}]})
+    assert _zones(page) == [["left", True]]
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    page.wait_for_timeout(500)
+    assert page.evaluate(f"() => document.querySelector('{CITE}').dataset.sideAt") == "left"
+    assert _sides(page) == {"citations": "left"}
+    assert page.evaluate("() => scrollY") == scroll
+    assert page.locator(MENU).is_hidden(), "the touch's late click opens no menu"
+    ctx.close()
+
+
+def test_16_9_움직임_줄이기에서는_놓으면_바로_새_자리에_선다(browser):
+    ctx = _ctx(browser, 1920, 1080)
+    page = _page(ctx)
+    page.emulate_media(reduced_motion="reduce")
+    _open_list(page)
+    _drag_to(page, HANDLE, 300, 300, release=False)
+    assert page.evaluate(f"() => getComputedStyle(document.querySelector('.dock-drop-zones')).animationName") == "none"
+    page.mouse.up()
+    assert page.evaluate(f"() => document.querySelector('{DRAWER}').getAnimations().filter((a) => a.playState === 'running').length") == 0
+    assert abs(_box(page, DRAWER)["left"] - 147.5) < 1
+    ctx.close()
+
+
+def test_16_10_끄는_동안_창의_크기가_바뀌면_그만둔다(browser):
+    """§16.3의 5: 칸은 끌기를 시작할 때의 창으로 쟀다. 창이 바뀌면 그만두고 아무것도 옮기지 않으며, 늦게 뗀 놓기도 메뉴를 열지 않는다."""
+    ctx = _ctx(browser, 1920, 1080)
+    page = _page(ctx)
+    _open_list(page)
+    _drag_to(page, HANDLE, 300, 300, release=False)
+    page.set_viewport_size({"width": 1800, "height": 1000})
+    page.wait_for_timeout(300)
+    assert _settled(page)
+    page.wait_for_timeout(500)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    assert page.evaluate(f"() => document.querySelector('{DRAWER}').dataset.sideAt") == "right"
+    assert _sides(page) == {}
+    assert page.locator(MENU).is_hidden()
     ctx.close()

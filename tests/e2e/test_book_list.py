@@ -379,6 +379,12 @@ def test_짙은_선은_아래가_또렷하고_위와_양_끝이_부드럽게_풀
         line = bottom[-5]
         middle = [v for v in bottom if bottom[x] + 25 < v < line - 25]
         assert len(middle) >= 4, (bottom, line)
+        # 풀림은 읽은 구간의 끝(12 ÷ 50 = 24%)을 가운데에 둔 줄 폭의 3%다(이슈 #1195): 끝의 1.5% 안쪽까지 짙고, 1.5% 바깥부터는
+        # 바탕 선이다. 그래서 선이 독서율보다 길어 보이지 않는다
+        w = len(bottom)
+        inside, outside = round(w * (0.24 - 0.015)) - 2, round(w * (0.24 + 0.015)) + 2
+        assert bottom[inside] < bottom[x] + 15, (bottom[inside], bottom[x])
+        assert bottom[outside] > line - 10, (bottom[outside], line)
         # 사무엘상: 읽은 장 사이에서도 바탕 선 색까지 옅어지지 않는다(끊기지 않는다)
         sam = _ink(page, "1sam")
         sam_bottom = sam[len(sam) - 5]
@@ -409,7 +415,7 @@ def test_줄의_양_끝에_오는_선의_끝은_솟은_위쪽만_둥글고_아�
             # 아래 1px은 줄의 맨 끝 픽셀까지 짙다(반듯한 아래 끝)
             assert max(bottom[:3]) < 80, (book, bottom[:12])
             # 솟은 부분은 안쪽에서는 짙고, 맨 끝에서는 둥글게 깎여 바탕에 가깝다
-            assert rise[0] > rise[30] + 60, (book, rise[:32])
+            assert rise[0] > rise[30] + 30, (book, rise[:32])   # 둥근 끝은 줄 폭의 1.5%(이슈 #1195)
     finally:
         ctx.close()
     ctx = browser.new_context(viewport=PHONE, has_touch=True, is_mobile=True, user_agent=IPHONE_UA, forced_colors="active")
@@ -448,5 +454,6 @@ def test_장을_읽고_돌아오면_독서율과_선이_바뀐다(open_list):
     page.wait_for_function("""() => { const p = document.querySelector('.book-list a[data-book-id="gen"] .book-row-rate');
       return p && p.textContent.includes('24%'); }""")
     assert _name(page, "gen") == "창세기, 독서율 24%, 50장 가운데 12장 읽음"
-    assert "24%" in page.evaluate("""() => document.querySelector('.book-list a[data-book-id="gen"] > .book-row-gauge')
+    # 12장까지(24%) 짙고, 그 끝을 가운데에 둔 3%에 걸쳐 풀린다(이슈 #1195)
+    assert "22.5%, transparent 25.5%" in page.evaluate("""() => document.querySelector('.book-list a[data-book-id="gen"] > .book-row-gauge')
       .style.getPropertyValue('--book-gauge-ink')""")

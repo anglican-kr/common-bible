@@ -860,22 +860,29 @@ function bookRateText(b, progress) {
   return { shown: `${progress.rate}%`, spoken: `${progress.total}${unit} 가운데 ${progress.read}${unit} 읽음` };
 }
 
-/** How far the ink fades out past each end of a run, in percent of the line (ADR-099 §5). */
-const BOOK_GAUGE_FADE = 8;
+/** How wide the ink's fade is at a run's free end, in percent of the line, centred on the run's end (ADR-099 §5). */
+const BOOK_GAUGE_FADE = 3;
+/** How far the ink pales past a run's end into a gap before the next run, in percent of the line (ADR-099 §5). */
+const BOOK_GAUGE_BRIDGE = 8;
 
 /**
  * The ink of a book's reading line (ADR-099 §5, 사용자 결정 2026-12-24: 이어진 선, 끝이 부드럽게 풀린다): per run of chapters read
- * in a row, the read colour over the run fading linearly to nothing `fade` percent of the line past each end. Where the
- * fades of two runs meet before reaching nothing (a short gap), the ink only pales to the strength where the two slopes
- * cross, so scattered reading reads as a line that darkens and pales rather than as dashes. Returns the soft image and a
+ * in a row, the read colour over the run. A free end (toward the row's middle with nothing near) fades linearly over `fade`
+ * percent of the line centred on the run's end, so the ink is half strength where the run ends and the line looks as long
+ * as the reading rate (이슈 #1195); a run shorter than `fade` fades inward only to its middle. An end at the row's end
+ * does not fade (style.css rounds it). Two runs less than 2 × `bridge` apart are joined instead: each slope falls from
+ * the run's end toward nothing `bridge` past it, and the ink only pales to the strength where the two slopes cross, so
+ * scattered reading reads as a line that darkens and pales rather than as dashes. Returns the soft image and a
  * hard-edged one (forced colors, style.css).
  * @param {ReadonlyArray<boolean>} flags  per chapter, read whole
  * @param {number} [fade]  percent of the line
+ * @param {number} [bridge]  percent of the line
  * @returns {{ soft: string, hard: string }}
  */
-function bookGaugeImage(flags, fade = BOOK_GAUGE_FADE) {
+function bookGaugeImage(flags, fade = BOOK_GAUGE_FADE, bridge = BOOK_GAUGE_BRIDGE) {
   const n = flags.length;
   const num = (/** @type {number} */ x) => `${Number(x.toFixed(4))}%`;
+  const half = fade / 2;
   /** @type {Array<[number, number]>} */
   const runs = [];
   for (let i = 0; i < n; i++) {
@@ -886,20 +893,26 @@ function bookGaugeImage(flags, fade = BOOK_GAUGE_FADE) {
   }
   if (!runs.length) return { soft: "none", hard: "none" };
   const ink = "var(--book-gauge-read)";
-  const soft = [`transparent ${num(runs[0][0] - fade)}`];
+  const joined = (/** @type {number} */ k) => k + 1 < runs.length && runs[k + 1][0] - runs[k][1] < 2 * bridge;
+  /** @type {string[]} */
+  const soft = runs[0][0] > 0 ? [`transparent ${num(runs[0][0] - half)}`] : [];
   /** @type {string[]} */
   const hard = [];
   runs.forEach(([s, e], k) => {
-    soft.push(`${ink} ${num(s)} ${num(e)}`);
+    // How far the ink fades inward at each end: only at a free end, and at most to the run's middle
+    const inward = Math.min(half, (e - s) / 2);
+    const a = s === 0 || (k > 0 && joined(k - 1)) ? 0 : inward;
+    const b = e === 100 || joined(k) ? 0 : inward;
+    soft.push(`${ink} ${num(s + a)} ${num(e - b)}`);
     hard.push(`transparent ${num(s)}`, `${ink} ${num(s)} ${num(e)}`, `transparent ${num(e)}`);
     const next = runs[k + 1];
     if (!next) {
-      soft.push(`transparent ${num(e + fade)}`);
-    } else if (next[0] - e >= 2 * fade) {
-      soft.push(`transparent ${num(e + fade)}`, `transparent ${num(next[0] - fade)}`);
+      if (e < 100) soft.push(`transparent ${num(e + half)}`);
+    } else if (!joined(k)) {
+      soft.push(`transparent ${num(e + half)}`, `transparent ${num(next[0] - half)}`);
     } else {
-      // The two slopes cross halfway, at 1 - gap / (2 × fade) of the ink
-      const strength = Math.round((1 - (next[0] - e) / (2 * fade)) * 100);
+      // The two slopes cross halfway, at 1 - gap / (2 × bridge) of the ink
+      const strength = Math.round((1 - (next[0] - e) / (2 * bridge)) * 100);
       soft.push(`color-mix(in srgb, ${ink} ${strength}%, transparent) ${num((e + next[0]) / 2)}`);
     }
   });
