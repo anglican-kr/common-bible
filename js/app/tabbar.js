@@ -260,7 +260,13 @@ let _curTabActive = "home"; // 리사이즈 재배치용 현재 활성 탭
 let _indicMove = null;   // 고른 탭의 원이 옮겨 가는 움직임(빠르게 이어 누르면 그 자리에서 이어받는다)
 let _indicTarget = NaN;  // 그 움직임이 가는 자리
 /** @type {Animation[]} */
-let _iconMoves = [];     // 새로 고른 탭의 아이콘 움직임(크기, Regular와 Fill). 원의 움직임과 같은 시간선이다
+let _iconMoves = [];
+// 출렁임의 주기마다의 진폭(첫 주기가 세기 1에서 지나침 7px), 골의 넘어감(마루의 비율), 새 아이콘의 마루와 골의 크기(이슈 #1206. PM의 기본값,
+// 사용자 확인 대기). 주기의 수는 이 배열의 길이다
+const WOBBLE_DECAY = [1, 0.55, 0.3];
+const WOBBLE_BACK = 0.6;
+const ICON_CREST = [1.16, 1.09, 1.04];
+const ICON_TROUGH = [0.95, 0.97, 0.99];     // 새로 고른 탭의 아이콘 움직임(크기, Regular와 Fill). 원의 움직임과 같은 시간선이다
 const _tabIndicMQL = typeof window !== "undefined" && window.matchMedia
   ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 
@@ -334,7 +340,7 @@ function cssMs(raw, fallback) {
 
 /**
  * 출렁임의 세기와 두 단계의 길이(CSS `--tab-liquid-strength`, `--tab-liquid-travel`, `--tab-liquid-wobble`, ADR-030 §1 「활성 표시」). 값을
- * 읽지 못하면 세기 1, 이동 240ms, 출렁임 420ms다.
+ * 읽지 못하면 세기 1, 이동 220ms, 출렁임 720ms다.
  * @returns {{ strength: number, travel: number, wobble: number }}
  */
 function liquidParams() {
@@ -342,8 +348,8 @@ function liquidParams() {
   const strength = parseFloat(cs.getPropertyValue("--tab-liquid-strength"));
   return {
     strength: Number.isFinite(strength) && strength >= 0 ? strength : 1,
-    travel: cssMs(cs.getPropertyValue("--tab-liquid-travel"), 240),
-    wobble: cssMs(cs.getPropertyValue("--tab-liquid-wobble"), 420),
+    travel: cssMs(cs.getPropertyValue("--tab-liquid-travel"), 220),
+    wobble: cssMs(cs.getPropertyValue("--tab-liquid-wobble"), 720),
   };
 }
 
@@ -351,8 +357,8 @@ function liquidParams() {
  * 고른 탭의 원을 `x1`로 옮기고 새로 고른 탭(`tab`)의 아이콘과 함께 출렁이게 한다(이슈 #1206). 두 단계다.
  * - 이동(`travel`): 원이 가는 쪽으로 늘어났다가(가로로 길고 세로로 눌림) 닿으면서 둥글게 돌아온다. 지나침과 흔들림은 없고, 새 아이콘은
  *   움직이지 않는다. 옛 탭의 Fill은 CSS의 전환으로 이 동안 빠진다.
- * - 출렁임(`wobble`): 원이 닿은 순간부터 원이 목적지를 지나쳤다 돌아오며 두 번 더 작게 출렁이고, 새 아이콘이 그 마루와 골에 맞춰 튀어
- *   오르고 조금 작아졌다 함께 멈춘다. 새 탭의 Fill도 이때 들어온다.
+ * - 출렁임(`wobble`): 원이 닿은 순간부터 같은 길이의 주기 셋 동안 가는 쪽으로 지나쳤다 반대쪽으로 넘어가기를 되풀이하며 주기마다 진폭이
+ *   줄어들고(100%, 55%, 30%), 새 아이콘이 그 마루와 골에 맞춰 커지고 작아지며 함께 멈춘다. 새 탭의 Fill은 첫 마루까지 들어온다.
  * 원과 아이콘(크기, Regular와 Fill)의 움직임은 같은 길이와 같은 오프셋 틀의 키프레임이고 시작 시각을 맞춰 하나의 시간선처럼 돈다.
  * 키프레임이 출발점과 도착점에 따라 달라 Web Animations로 그린다. 앞의 움직임이 아직 돌고 있으면 원은 그 순간의 자리와 크기에서 이어받고,
  * 앞 탭의 아이콘 움직임은 그만둔다(마지막으로 고른 탭만 출렁인다). 끝 탭에서는 지나침이 탭 바의 반원 안에 남게 줄이고, 세로로 늘어날
@@ -388,25 +394,42 @@ function moveIndicator(ind, x1, tab) {
   const ease = "cubic-bezier(0.33, 0, 0.3, 1)";
   /** @param {number} x @param {number} sx @param {number} sy @param {number} offset */
   const at = (x, sx, sy, offset) => ({ transform: `translate(${x}px, -50%) scale(${sx}, ${Math.min(sy, tall)})`, offset, easing: ease });
+  // 출렁임: 같은 길이의 주기 WOBBLE_DECAY.length번. 주기마다 가는 쪽으로 지나쳤다가(마루) 반대쪽으로 그 WOBBLE_BACK만큼 넘어가고(골), 진폭이
+  // 주기마다 줄어든다. 마루와 골은 위치가 멈추는 때라 그 사이를 사인 곡선처럼 잇는다(ease-in-out). 첫 마루는 닿을 때의 눌림이 들어가게 주기의
+  // 0.35에, 그 뒤의 마루는 0.25에, 골은 0.75에 둔다
+  const sine = "cubic-bezier(0.37, 0, 0.63, 1)";
+  const n = WOBBLE_DECAY.length;
+  /** @type {Array<{ f: number, kind: "crest" | "trough", c: number }>} */
+  const beats = [];
+  for (let c = 0; c < n; c++) {
+    beats.push({ f: (c + (c === 0 ? 0.35 : 0.25)) / n, kind: "crest", c });
+    beats.push({ f: (c + 0.75) / n, kind: "trough", c });
+  }
+  const crestOf = (/** @type {number} */ c) => W(beats[c * 2].f);
+  const ring = beats.map(({ f, kind, c }) => {
+    const d = WOBBLE_DECAY[c];
+    return kind === "crest"
+      ? { ...at(x1 + dir * o * d, 1 - 0.45 * s * d, 1 + 0.22 * s * d, W(f)), easing: sine }
+      : { ...at(x1 - dir * WOBBLE_BACK * o * d, 1 + 0.22 * s * d, 1 - 0.1 * s * d, W(f)), easing: sine };
+  });
   const moves = [ind.animate([
     at(x0, sx0, sy0, 0),
     at(x0 + (x1 - x0) * 0.7, 1 + s, 1 - 0.3 * s, p * 0.6),
-    at(x1, 1, 1, p),
-    at(x1 + dir * o, 1 - 0.45 * s, 1 + 0.22 * s, W(0.3)),
-    at(x1 - dir * 0.5 * o, 1 + 0.22 * s, 1 - 0.1 * s, W(0.6)),
-    at(x1 + dir * 0.22 * o, 1 - 0.1 * s, 1 + 0.04 * s, W(0.82)),
+    { ...at(x1, 1, 1, p), easing: sine },
+    ...ring,
     at(x1, 1, 1, 1),
   ], { duration: total })];
-  // 새 아이콘: 이동하는 동안 그대로, 닿으면 조금 눌렸다가 원이 지나친 마루에서 가장 크고, 되돌아온 골에서 조금 작고, 함께 멈춘다
+  // 새 아이콘: 이동하는 동안 그대로, 닿으면 조금 눌렸다가 원의 마루마다 커지고 골마다 작아지며 주기마다 줄어들고, 원과 함께 멈춘다
   const glyph = tab.querySelector(".tab-icon");
   if (glyph) {
     /** @param {number} v @param {number} offset */
-    const sc = (v, offset) => ({ transform: `scale(${1 + (v - 1) * k})`, offset, easing: ease });
-    moves.push(glyph.animate([sc(1, 0), sc(1, p), sc(0.88, W(0.1)), sc(1.16, W(0.3)), sc(0.95, W(0.6)), sc(1.02, W(0.82)), sc(1, 1)], { duration: total }));
-    // 새 탭의 Fill은 출렁임이 시작될 때 들어오기 시작해 원이 처음 지나친 마루(아이콘이 가장 클 때)에 다 들어온다(CSS의 전환보다 앞서 그린다)
+    const sc = (v, offset) => ({ transform: `scale(${1 + (v - 1) * k})`, offset, easing: sine });
+    const beatsIcon = beats.map(({ f, kind, c }) => sc(kind === "crest" ? ICON_CREST[c] : ICON_TROUGH[c], W(f)));
+    moves.push(glyph.animate([sc(1, 0), sc(1, p), sc(0.88, W(0.12 / n)), ...beatsIcon, sc(1, 1)], { duration: total }));
+    // 새 탭의 Fill은 출렁임이 시작될 때 들어오기 시작해 원의 첫 마루(아이콘이 가장 클 때)에 다 들어온다(CSS의 전환보다 앞서 그린다)
     for (const [cls, from, to] of /** @type {const} */ ([[".icon-fill", 0, 1], [".icon-regular", 1, 0]])) {
       const use = glyph.querySelector(cls);
-      if (use) moves.push(use.animate([{ opacity: from, offset: 0 }, { opacity: from, offset: p }, { opacity: to, offset: W(0.3) }, { opacity: to, offset: 1 }], { duration: total }));
+      if (use) moves.push(use.animate([{ opacity: from, offset: 0 }, { opacity: from, offset: p }, { opacity: to, offset: crestOf(0) }, { opacity: to, offset: 1 }], { duration: total }));
     }
   }
   // 하나의 시간선: 같은 프레임에 만들어 함께 시작하고, 시작한 뒤에도 시작 시각을 원의 것에 맞춘다
