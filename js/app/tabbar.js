@@ -259,6 +259,8 @@ let _curTabActive = "home"; // 리사이즈 재배치용 현재 활성 탭
 /** @type {Animation | null} */
 let _indicMove = null;   // 고른 탭의 원이 옮겨 가는 움직임(빠르게 이어 누르면 그 자리에서 이어받는다)
 let _indicTarget = NaN;  // 그 움직임이 가는 자리
+/** @type {Animation[]} */
+let _iconMoves = [];     // 새로 고른 탭의 아이콘 움직임(크기, Regular와 Fill). 원의 움직임과 같은 시간선이다
 const _tabIndicMQL = typeof window !== "undefined" && window.matchMedia
   ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 
@@ -304,13 +306,14 @@ function positionTabIndicator(active) {
     const left = activeEl.offsetLeft + (activeEl.offsetWidth - ind.offsetWidth) / 2;
     const slide = _prevTabIndic !== null && _prevTabIndic !== active && !(_tabIndicMQL && _tabIndicMQL.matches);
     if (slide) {
-      moveIndicator(ind, left);
-      popTabIcon(activeEl);
+      moveIndicator(ind, left, activeEl);
     } else {
       // 스냅: 움직임 없이 자리만 잡는다(처음 그릴 때, 검색에서 돌아올 때, 리사이즈, 움직임 줄이기). 나타나는 것은 opacity의 전환이다.
       // 한 번의 이동에 위치를 두 번 정하는 일이 있어(같은 프레임의 syncTabBarActive 둘), 같은 곳으로 가는 움직임은 끊지 않는다
       if (!(_indicMove && Math.abs(_indicTarget - left) < 1)) {
         _indicMove?.cancel();
+        for (const a of _iconMoves) a.cancel();
+        _iconMoves = [];
         ind.style.transform = `translate(${left}px, -50%)`;
       }
     }
@@ -321,33 +324,51 @@ function positionTabIndicator(active) {
   else apply();
 }
 
+/** @param {string} raw @param {number} fallback @returns {number} a CSS time in ms */
+function cssMs(raw, fallback) {
+  const t = raw.trim();
+  const n = parseFloat(t);
+  const ms = /ms$/.test(t) ? n : /s$/.test(t) ? n * 1000 : n;
+  return Number.isFinite(ms) && ms > 0 ? ms : fallback;
+}
+
 /**
- * 출렁임의 세기와 길이(CSS `--tab-liquid-strength`, `--tab-liquid-duration`, ADR-030 §4). 값을 읽지 못하면 세기 1, 620ms다.
- * @returns {{ strength: number, ms: number }}
+ * 출렁임의 세기와 두 단계의 길이(CSS `--tab-liquid-strength`, `--tab-liquid-travel`, `--tab-liquid-wobble`, ADR-030 §1 「활성 표시」). 값을
+ * 읽지 못하면 세기 1, 이동 240ms, 출렁임 420ms다.
+ * @returns {{ strength: number, travel: number, wobble: number }}
  */
 function liquidParams() {
   const cs = getComputedStyle(document.documentElement);
   const strength = parseFloat(cs.getPropertyValue("--tab-liquid-strength"));
-  const raw = cs.getPropertyValue("--tab-liquid-duration").trim();
-  const n = parseFloat(raw);
-  const ms = /ms$/.test(raw) ? n : /s$/.test(raw) ? n * 1000 : n;
-  return { strength: Number.isFinite(strength) && strength >= 0 ? strength : 1, ms: Number.isFinite(ms) && ms > 0 ? ms : 620 };
+  return {
+    strength: Number.isFinite(strength) && strength >= 0 ? strength : 1,
+    travel: cssMs(cs.getPropertyValue("--tab-liquid-travel"), 240),
+    wobble: cssMs(cs.getPropertyValue("--tab-liquid-wobble"), 420),
+  };
 }
 
 /**
- * 고른 탭의 원을 `x1`로 옮긴다(이슈 #1206). 가는 쪽으로 늘어났다가(가로로 길고 세로로 눌림) 목적지를 조금 지나쳐 돌아오며 두 번 더 작게
- * 출렁이고 멈춘다. 가로와 세로의 비가 흔들림에 맞춰 함께 바뀐다. 키프레임이 출발점과 도착점에 따라 달라 CSS 키프레임이 아니라 Web Animations로
- * 그린다. 앞의 움직임이 아직 돌고 있으면 그 순간의 자리와 크기에서 이어받아 튀지 않는다. 끝 탭에서는 지나침이 탭 바의 안쪽을 넘지 않게
- * 줄이고, 세로로 늘어날 때도 탭 바의 안쪽 높이를 넘지 않는다. `transform`만 움직인다.
- * @param {HTMLElement} ind @param {number} x1
+ * 고른 탭의 원을 `x1`로 옮기고 새로 고른 탭(`tab`)의 아이콘과 함께 출렁이게 한다(이슈 #1206). 두 단계다.
+ * - 이동(`travel`): 원이 가는 쪽으로 늘어났다가(가로로 길고 세로로 눌림) 닿으면서 둥글게 돌아온다. 지나침과 흔들림은 없고, 새 아이콘은
+ *   움직이지 않는다. 옛 탭의 Fill은 CSS의 전환으로 이 동안 빠진다.
+ * - 출렁임(`wobble`): 원이 닿은 순간부터 원이 목적지를 지나쳤다 돌아오며 두 번 더 작게 출렁이고, 새 아이콘이 그 마루와 골에 맞춰 튀어
+ *   오르고 조금 작아졌다 함께 멈춘다. 새 탭의 Fill도 이때 들어온다.
+ * 원과 아이콘(크기, Regular와 Fill)의 움직임은 같은 길이와 같은 오프셋 틀의 키프레임이고 시작 시각을 맞춰 하나의 시간선처럼 돈다.
+ * 키프레임이 출발점과 도착점에 따라 달라 Web Animations로 그린다. 앞의 움직임이 아직 돌고 있으면 원은 그 순간의 자리와 크기에서 이어받고,
+ * 앞 탭의 아이콘 움직임은 그만둔다(마지막으로 고른 탭만 출렁인다). 끝 탭에서는 지나침이 탭 바의 반원 안에 남게 줄이고, 세로로 늘어날
+ * 때도 탭 바의 안쪽 높이를 넘지 않는다. `transform`과 `opacity`만 움직인다.
+ * @param {HTMLElement} ind @param {number} x1 @param {HTMLElement} tab
  */
-function moveIndicator(ind, x1) {
-  const { strength: k, ms } = liquidParams();
+function moveIndicator(ind, x1, tab) {
+  const { strength: k, travel, wobble } = liquidParams();
   // 지금 그려진 자리와 크기(돌고 있는 움직임이 있으면 그 순간의 값). translate 뒤의 scale이라 m41이 가로 자리다
   const now = new DOMMatrixReadOnly(getComputedStyle(ind).transform);
   const x0 = now.m41;
   const [sx0, sy0] = [Math.hypot(now.a, now.b) || 1, Math.hypot(now.c, now.d) || 1];
   _indicMove?.cancel();
+  // 앞 탭의 아이콘 움직임(크기, Regular와 Fill)을 그만둔다
+  for (const a of _iconMoves) a.cancel();
+  _iconMoves = [];
   ind.style.transform = `translate(${x1}px, -50%)`;
   _indicTarget = x1;
   if (Math.abs(x1 - x0) < 0.5 || typeof ind.animate !== "function") return;
@@ -360,34 +381,40 @@ function moveIndicator(ind, x1) {
   const o = Math.max(0, Math.min(7 * k, room - 2 + w * 0.45 * s / 4));
   // 세로로 늘어날 때도 탭 바의 안쪽 높이를 넘지 않는다(원은 탭 바보다 4px 작다)
   const tall = box && w > 0 ? box.clientHeight / w : Infinity;
+  const total = travel + wobble;
+  const p = travel / total;
+  /** 출렁임 단계 안의 비율 `f`(0-1)를 전체 시간선의 오프셋으로 @param {number} f */
+  const W = (f) => p + (1 - p) * f;
+  const ease = "cubic-bezier(0.33, 0, 0.3, 1)";
   /** @param {number} x @param {number} sx @param {number} sy @param {number} offset */
-  const at = (x, sx, sy, offset) => ({ transform: `translate(${x}px, -50%) scale(${sx}, ${Math.min(sy, tall)})`, offset, easing: "cubic-bezier(0.33, 0, 0.3, 1)" });
-  _indicMove = ind.animate([
+  const at = (x, sx, sy, offset) => ({ transform: `translate(${x}px, -50%) scale(${sx}, ${Math.min(sy, tall)})`, offset, easing: ease });
+  const moves = [ind.animate([
     at(x0, sx0, sy0, 0),
-    at(x0 + (x1 - x0) * 0.62, 1 + s, 1 - 0.3 * s, 0.3),
-    at(x1 + dir * o, 1 - 0.45 * s, 1 + 0.22 * s, 0.52),
-    at(x1 - dir * 0.5 * o, 1 + 0.22 * s, 1 - 0.1 * s, 0.7),
-    at(x1 + dir * 0.22 * o, 1 - 0.1 * s, 1 + 0.04 * s, 0.85),
+    at(x0 + (x1 - x0) * 0.7, 1 + s, 1 - 0.3 * s, p * 0.6),
+    at(x1, 1, 1, p),
+    at(x1 + dir * o, 1 - 0.45 * s, 1 + 0.22 * s, W(0.3)),
+    at(x1 - dir * 0.5 * o, 1 + 0.22 * s, 1 - 0.1 * s, W(0.6)),
+    at(x1 + dir * 0.22 * o, 1 - 0.1 * s, 1 + 0.04 * s, W(0.82)),
     at(x1, 1, 1, 1),
-  ], { duration: ms });
-  const done = _indicMove;
-  done.finished.then(() => { if (_indicMove === done) _indicMove = null; }, () => {});
-}
-
-/**
- * 고른 탭이 다른 탭에서 옮겨 왔을 때 그 아이콘이 줄었다가 크게 튀어 오르고 조금 작아졌다 돌아온다(1 → 0.84 → 1.16 → 0.95 → 1, 세기를 따른다.
- * ADR-108 §2, 이슈 #1206). 원이 옮겨 갈 때만 부르므로 처음 그릴 때, 검색에서 돌아올 때, 리사이즈와 움직임 줄이기에서는 움직이지 않는다.
- * 빠르게 탭을 옮기면 처음부터 다시 움직인다.
- * @param {HTMLElement} tab
- */
-function popTabIcon(tab) {
+  ], { duration: total })];
+  // 새 아이콘: 이동하는 동안 그대로, 닿으면 조금 눌렸다가 원이 지나친 마루에서 가장 크고, 되돌아온 골에서 조금 작고, 함께 멈춘다
   const glyph = tab.querySelector(".tab-icon");
-  if (!glyph || typeof glyph.animate !== "function") return;
-  const { strength: k, ms } = liquidParams();
-  /** @param {number} v @param {number} offset */
-  const at = (v, offset) => ({ transform: `scale(${1 + (v - 1) * k})`, offset });
-  for (const a of glyph.getAnimations()) a.cancel();
-  glyph.animate([at(1, 0), at(0.84, 0.12), at(1.16, 0.4), at(0.95, 0.7), at(1, 1)], { duration: ms, easing: "ease-out" });
+  if (glyph) {
+    /** @param {number} v @param {number} offset */
+    const sc = (v, offset) => ({ transform: `scale(${1 + (v - 1) * k})`, offset, easing: ease });
+    moves.push(glyph.animate([sc(1, 0), sc(1, p), sc(0.88, W(0.1)), sc(1.16, W(0.3)), sc(0.95, W(0.6)), sc(1.02, W(0.82)), sc(1, 1)], { duration: total }));
+    // 새 탭의 Fill은 출렁임이 시작될 때 들어오기 시작해 원이 처음 지나친 마루(아이콘이 가장 클 때)에 다 들어온다(CSS의 전환보다 앞서 그린다)
+    for (const [cls, from, to] of /** @type {const} */ ([[".icon-fill", 0, 1], [".icon-regular", 1, 0]])) {
+      const use = glyph.querySelector(cls);
+      if (use) moves.push(use.animate([{ opacity: from, offset: 0 }, { opacity: from, offset: p }, { opacity: to, offset: W(0.3) }, { opacity: to, offset: 1 }], { duration: total }));
+    }
+  }
+  // 하나의 시간선: 같은 프레임에 만들어 함께 시작하고, 시작한 뒤에도 시작 시각을 원의 것에 맞춘다
+  const [main, ...rest] = moves;
+  main.ready.then(() => { for (const a of rest) if (a.playState !== "idle") a.startTime = main.startTime; }, () => {});
+  _indicMove = main;
+  _iconMoves = rest;
+  main.finished.then(() => { if (_indicMove === main) _indicMove = null; }, () => {});
 }
 
 // space-between 슬롯 위치는 폭 의존 → 리사이즈/회전 시 재배치(스냅, 디바운스).
