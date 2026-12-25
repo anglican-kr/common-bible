@@ -194,11 +194,14 @@ const FALLBACK = /** @type {const} */ ({ light: { cover: "#e6e2da", read: "#5a55
  *   cleaned: boolean, teardown: Array<() => void>,
  *   read: Uint8Array | null, selected: number, announceCell: number,
  *   chapters: Map<number, GridChapter>, chapterQueue: number[], chapterLoading: Set<number>, chapterWanted: Set<number>,
+ *   chapterFailedAt: Map<number, number>,
  * }} StatsScreen
  */
 
 // 절 번호를 그릴 장 파일을 한꺼번에 받는 수의 위. 칸 16px에서 휴대폰 화면 하나가 수십 장을 보인다.
 const CHAPTER_FETCHES = 4;
+// 받지 못한 장 파일을 다시 받기까지의 시간(ms).
+const CHAPTER_RETRY_MS = 30_000;
 
 /** The screen on display, if any. @type {StatsScreen | null} */
 let _screen = null;
@@ -273,6 +276,7 @@ function renderStats() {
     alive: true, attempt: { synced: false }, state: "init", layout: null, books: [], picture: null, finishedRound: 0,
     marker: null, markerTimer: null, readingKey: "", needDecide: false, cleaned: false, teardown: [],
     read: null, selected: -1, announceCell: -1, chapters: new Map(), chapterQueue: [], chapterLoading: new Set(), chapterWanted: new Set(),
+    chapterFailedAt: new Map(),
   };
   s.grid = mountGridCanvas(canvas, {
     onPress: (cell) => onCellPress(s, cell),
@@ -305,7 +309,7 @@ function renderStats() {
     else if (s.layout) paint(s);
   });
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  s.teardown.push(() => ro.disconnect(), () => mo.disconnect());
+  s.teardown.push(() => ro.disconnect(), () => mo.disconnect(), () => s.grid.destroy());
   void start(s);
 }
 
@@ -609,7 +613,10 @@ function wantChapters(s, list) {
   s.chapterWanted = new Set(list);
   const pressed = s.announceCell >= 0 && s.layout ? chapterOfCell(s.layout, s.announceCell)?.chapterIndex : undefined;
   s.chapterQueue = s.chapterQueue.filter((k) => s.chapterWanted.has(k) || k === pressed);
+  const now = Date.now();
   for (const k of list) {
+    // A file that could not be had is tried again after CHAPTER_RETRY_MS (a passing server error), and at once when back online.
+    if (s.chapters.get(k) === null && now - (s.chapterFailedAt.get(k) ?? 0) >= CHAPTER_RETRY_MS) s.chapters.delete(k);
     if (!s.chapters.has(k) && !s.chapterLoading.has(k) && !s.chapterQueue.includes(k)) s.chapterQueue.push(k);
   }
   pumpChapters(s);
@@ -649,7 +656,8 @@ async function fetchGridChapter(s, k) {
   s.chapterLoading.delete(k);
   if (!isLive(s) || s.layout !== L) return;
   s.chapters.set(k, entry);
-  if (entry) s.grid.redraw();
+  if (entry) { s.chapterFailedAt.delete(k); s.grid.redraw(); }
+  else s.chapterFailedAt.set(k, Date.now());
   if (s.selected >= 0 && chapterOfCell(L, s.selected)?.chapterIndex === k) {
     const say = s.announceCell === s.selected;
     s.announceCell = -1;

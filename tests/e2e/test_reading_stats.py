@@ -548,6 +548,21 @@ def _touch_drag(page, cdp, start, end, steps=12):
     page.wait_for_timeout(300)
 
 
+def _tap_cell_zoomed(page, i):
+    """확대한 격자에서 칸 `i`를 방향 키로 틀 안에 들여온 뒤 누른다(한 번에 틀의 5분의 1씩 옮긴다)."""
+    b = _grid_box(page)
+    s = _cell(page)
+    page.focus(GRID)
+    for _ in range(60):
+        ox, oy = _origin(page)
+        x, y = ox + (i % COLS + 0.5) * s, oy + (i // COLS + 0.5) * s
+        if s / 2 <= x <= b["width"] - s / 2 and s / 2 <= y <= b["height"] - s / 2:
+            break
+        page.keyboard.press("ArrowUp" if y < s else "ArrowDown" if y > b["height"] - s else "ArrowLeft" if x < s else "ArrowRight")
+        page.wait_for_timeout(30)
+    page.touchscreen.tap(b["x"] + x, b["y"] + y)
+
+
 def _stats_page(browser, *, reading=None, phone=True, theme=None, art=None, viewport=None, reduced=False):
     ctx, state = _context(browser, reading=reading, phone=phone, theme=theme, art=art)
     page = ctx.new_page()
@@ -888,5 +903,124 @@ def test_dark_theme_draws_lines_in_the_dark_line_colour(browser):
             return n; }""")
         assert n > 100
         assert page.evaluate("() => getComputedStyle(document.querySelector('.stats-grid')).getPropertyValue('--grid-cover').trim()") == "#000000"
+    finally:
+        ctx.close()
+
+
+def test_a_displaced_verse_is_named_as_the_chapter_screen_prints_it(browser):
+    """옮겨 실린 절(이사야 40장 안의 41:6)은 장 화면의 번호 그대로 「이사야 41:6」이다. 같은 장의 다른 칸은 장 파일을 이미 받았으므로
+    누르자마자 알린다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"isa": [0] * 39 + [1]}}})
+    try:
+        _wait_picture(page)
+        page.wait_for_timeout(2600)
+        verses = json.loads((ROOT / "data" / "bible" / "isa-40.json").read_text())["verses"]
+        unit = next(k for k, v in enumerate(verses) if v.get("chapter_ref") == 41 and v["number"] == 6)
+        fit = _cell(page)
+        for n in (2, 4, 8):
+            page.click(ZOOM_IN)
+            _wait_cell(page, f"Math.abs(c - {min(40, fit * n)}) < 0.05")
+        page.wait_for_timeout(300)
+        _tap_cell_zoomed(page, _cell_of("isa", 40, unit))
+        page.wait_for_function("() => document.querySelector('.stats-cell-line')?.textContent === '이사야 41:6 · 읽음'")
+        page.wait_for_function("() => document.getElementById('a11y-announce')?.textContent === '이사야 41장 6절, 읽음'")
+        _tap_cell_zoomed(page, _cell_of("isa", 40, 0))
+        page.wait_for_function("() => document.getElementById('a11y-announce')?.textContent === '이사야 40장 1절, 읽음'", timeout=2_000)
+    finally:
+        ctx.close()
+
+
+def test_lifting_one_of_two_fingers_goes_on_moving_with_the_other(browser):
+    """두 손가락으로 확대하다 한 손가락을 떼면 남은 손가락으로 바로 옮겨진다. 그 손짓은 누르기가 아니다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1] * 50}}})
+    try:
+        _wait_picture(page)
+        page.wait_for_timeout(2600)
+        cdp = ctx.new_cdp_session(page)
+        b = _grid_box(page)
+        cx, cy = b["x"] + b["width"] / 2, b["y"] + 200
+        a, z = [cx - 20, cy], [cx + 20, cy]
+        _touch(cdp, "touchStart", [a, z])
+        for k in range(1, 11):
+            a[0] -= 6
+            z[0] += 6
+            _touch(cdp, "touchMove", [a, z])
+            page.wait_for_timeout(16)
+        # touchEnd names the point that lifts (id 1, the second finger); the first stays down.
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": [{"x": z[0], "y": z[1], "id": 1}]})
+        page.wait_for_timeout(100)
+        before = _origin(page)
+        for k in range(1, 11):
+            a[1] += 4
+            _touch(cdp, "touchMove", [a])
+            page.wait_for_timeout(16)
+        _touch(cdp, "touchEnd", [])
+        page.wait_for_timeout(300)
+        after = _origin(page)
+        assert after[1] > before[1] + 20, (before, after)
+        assert page.locator(".stats-cell-line").is_hidden()
+    finally:
+        ctx.close()
+
+
+def test_a_theme_change_keeps_the_zoom_and_place(browser):
+    """확대하고 옮긴 채 테마가 바뀌어도(가림 색을 다시 칠한다) 배율과 자리는 그대로다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1] * 50}}})
+    try:
+        _wait_picture(page)
+        page.click(ZOOM_IN)
+        page.click(ZOOM_IN)
+        page.wait_for_timeout(600)
+        page.focus(GRID)
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("ArrowDown")
+        page.wait_for_timeout(100)
+        cell, origin = _cell(page), _origin(page)
+        page.evaluate("() => { document.documentElement.dataset.theme = 'dark'; }")
+        page.wait_for_timeout(300)
+        assert _cell(page) == cell and _origin(page) == origin
+    finally:
+        ctx.close()
+
+
+def test_on_a_small_phone_the_cell_line_drops_whole_below_the_buttons_and_clears_the_tab_bar(browser):
+    """320×568의 가장 큰 글자: 누른 칸의 한 줄이 단추 옆에 한 줄로 들어가지 않으면 한 줄 전체가 단추 아래로 내려가고 낱말 가운데에서
+    끊기지 않는다. 끝까지 스크롤하면 단추, 그 한 줄, 숫자 카드가 떠 있는 탭 바 위로 다 올라온다."""
+    ctx = browser.new_context(viewport={"width": 320, "height": 568}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True)
+    doc = {"reading": {"counts": {"dev": {"ps": [1] * 150}}}}
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))});"
+                        "localStorage.setItem('bible-font-size', '24');")
+    _route_art(ctx, {})
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        _enter_stats(page)
+        _wait_picture(page)
+        page.wait_for_timeout(2600)
+        # 시편 119:176, the longest place: 「시편 119:176 · 읽음」.
+        i = _cell_of("ps", 119, sum(1 for _ in json.loads((ROOT / "data" / "bible" / "ps-119.json").read_text())["verses"]) - 1)
+        b = _grid_box(page)
+        cw = b["width"] / COLS
+        page.touchscreen.tap(b["x"] + (i % COLS + 0.5) * cw, b["y"] + (i // COLS + 0.5) * cw)
+        page.wait_for_function("() => (document.querySelector('.stats-cell-line')?.textContent || '').startsWith('시편 119:')")
+        got = page.evaluate("""() => {
+            const line = document.querySelector('.stats-cell-line'), zoom = document.querySelector('.stats-zoom');
+            const l = line.getBoundingClientRect(), z = zoom.getBoundingClientRect();
+            // Each word on one text line: a range over the word has one box.
+            const text = line.firstChild, words = []; let at = 0;
+            for (const w of line.textContent.split(' ')) {
+                const r = document.createRange(); r.setStart(text, at); r.setEnd(text, at + w.length);
+                words.push({ w, boxes: [...r.getClientRects()].filter((x) => x.width > 0).length }); at += w.length + 1;
+            }
+            const lineH = parseFloat(getComputedStyle(line).lineHeight) || 20;
+            return { below: l.top >= z.bottom - 0.5, beside: l.top < z.bottom && l.bottom > z.top, oneLine: l.height < lineH * 1.5, words }; }""")
+        assert all(w["boxes"] == 1 for w in got["words"]), got
+        assert got["below"] or (got["beside"] and got["oneLine"]), got
+        page.evaluate("() => window.scrollTo(0, document.scrollingElement.scrollHeight)")
+        page.wait_for_timeout(500)
+        clear = page.evaluate("""() => { const bar = document.querySelector('#tab-dock').getBoundingClientRect().top;
+            const bottom = (sel) => document.querySelector(sel).getBoundingClientRect().bottom;
+            return { bar, zoom: bottom('.stats-zoom'), line: bottom('.stats-cell-line'), numbers: bottom('.stats-numbers') }; }""")
+        assert max(clear["zoom"], clear["line"], clear["numbers"]) <= clear["bar"], clear
     finally:
         ctx.close()

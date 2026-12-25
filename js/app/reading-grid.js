@@ -505,6 +505,8 @@ const ZOOM_ANIM_MS = 200;
 const BOOK_LABEL_PX = 13;
 const VERSE_LABEL_MIN_PX = 6;
 const VERSE_LABEL_MAX_PX = 14;
+// 휠 확대가 멈췄다고 보는 시간(ms). 그동안은 절 번호를 그리지 않는다.
+const WHEEL_SETTLE_MS = 150;
 
 /**
  * What the statistics screen gives the grid (stats.js). `onPress` gets the pressed cell (-1 off the cells); `verseLabel`
@@ -528,6 +530,7 @@ const VERSE_LABEL_MAX_PX = 14;
  *   fit: () => void,
  *   select: (cell: number) => void,
  *   redraw: () => void,
+ *   destroy: () => void,
  *   readonly size: { cssWidth: number, cssHeight: number, pxWidth: number, pxHeight: number },
  *   readonly view: GridView | null,
  * }} GridCanvas
@@ -560,6 +563,14 @@ function mountGridCanvas(canvas, hooks = {}) {
   let colors = { line: "#000", label: "#000", halo: "#fff", font: "sans-serif" };
   let frame = 0;
   let anim = 0;
+  // Verse-number widths at the current font (text → device px), so a pan measures each number once.
+  /** @type {Map<string, number>} */
+  const widths = new Map();
+  let widthFont = "";
+  // When the last wheel zoom came (performance.now), and its redraw once the wheel stops.
+  let wheelAt = -Infinity;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let wheelTimer = null;
   // The scale the running button zoom ends at: a press meanwhile steps on from there, so two quick presses zoom ×4.
   let animEnd = 0;
   let reported = "";
@@ -624,13 +635,20 @@ function mountGridCanvas(canvas, hooks = {}) {
       if (g.y1 === g.y2) ctx.fillRect(X(Math.min(g.x1, g.x2)) - h, Y(g.y1) - h, Math.abs(X(g.x2) - X(g.x1)) + w, w);
       else ctx.fillRect(X(g.x1) - h, Y(Math.min(g.y1, g.y2)) - h, w, Math.abs(Y(g.y2) - Y(g.y1)) + w);
     };
-    ctx.fillStyle = colors.line;
-    // 장 경계선(16px 이상), 그 위에 책 경계선(4px 이상, 16px 이상이면 2px)
-    if (tiers.verses) {
-      if (!lines.chapters) lines.chapters = chapterBoundaries(L);
-      for (const g of segmentsIn(lines.chapters, r)) segment(g, px);
+    // 장 경계선(16px 이상), 그 위에 책 경계선(4px 이상, 16px 이상이면 2px). 칸 8px 이상에서는 선의 양쪽에 카드의 바탕색 1px를 먼저 깔아,
+    // 선과 비슷한 색의 그림 위(라이트의 짙은 선과 그림의 어두운 칸, 다크의 밝은 선과 밝은 칸)에서도 선이 보인다
+    if (tiers.verses && !lines.chapters) lines.chapters = chapterBoundaries(L);
+    const chapterSegs = tiers.verses ? segmentsIn(/** @type {GridSegment[]} */ (lines.chapters), r) : [];
+    const bookSegs = tiers.books ? segmentsIn(lines.books, r) : [];
+    const bookW = tiers.verses ? 2 * px : px;
+    if (s >= 8) {
+      ctx.fillStyle = colors.halo;
+      for (const g of chapterSegs) segment(g, px + 2 * px);
+      for (const g of bookSegs) segment(g, bookW + 2 * px);
     }
-    if (tiers.books) for (const g of segmentsIn(lines.books, r)) segment(g, tiers.verses ? 2 * px : px);
+    ctx.fillStyle = colors.line;
+    for (const g of chapterSegs) segment(g, px);
+    for (const g of bookSegs) segment(g, bookW);
 
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -644,11 +662,16 @@ function mountGridCanvas(canvas, hooks = {}) {
       ctx.fillText(text, x, y);
     };
     // 절 번호(16px 이상): 보이는 칸마다 장 화면이 찍는 번호. 받지 않은 장은 번호 없이 두고 받아 달라고 한다
-    if (tiers.verses && hooks.verseLabel) {
+    // 두 손가락이나 휠로 배율이 바뀌는 동안은 그리지 않고, 끝나면 한 번 그린다(프레임마다 칸 수천 개의 글자를 재고 그리지 않게)
+    if (tiers.verses && hooks.verseLabel && !zooming()) {
       /** @type {Set<number>} */
       const want = new Set();
       const base = Math.min(VERSE_LABEL_MAX_PX, Math.max(8, Math.round(s * 0.5)));
       const room = (s - 3) * dpr;
+      const baseFont = `${base * dpr}px ${colors.font}`;
+      if (widthFont !== baseFont) { widths.clear(); widthFont = baseFont; }
+      ctx.font = baseFont;
+      let shrunk = false;
       for (let y = r.y0; y < r.y1; y++) {
         for (let x = r.x0; x < r.x1; x++) {
           const i = y * L.cols + x;
@@ -659,19 +682,24 @@ function mountGridCanvas(canvas, hooks = {}) {
           const text = hooks.verseLabel(at.chapterIndex, at.unit);
           if (!text) continue;
           let fs = base;
-          ctx.font = `${fs * dpr}px ${colors.font}`;
-          const w = ctx.measureText(text).width;
+          let w = widths.get(text);
+          if (w === undefined) {
+            if (shrunk) { ctx.font = baseFont; shrunk = false; }
+            w = ctx.measureText(text).width;
+            widths.set(text, w);
+          }
           if (w > room) {
             fs = (fs * room) / w;
             if (fs < VERSE_LABEL_MIN_PX) continue;
             ctx.font = `${fs * dpr}px ${colors.font}`;
-          }
+            shrunk = true;
+          } else if (shrunk) { ctx.font = baseFont; shrunk = false; }
           label(text, (X(x) + X(x + 1)) / 2, (Y(y) + Y(y + 1)) / 2, Math.max(2, fs * 0.3) * dpr);
           verseLabels++;
         }
       }
       hooks.wantChapters?.([...want]);
-    }
+    } else if (!tiers.verses) hooks.wantChapters?.([]);
     // 책 이름(4px 이상): 책의 칸이 차지한 직사각형 가운데 보이는 부분의 가운데. 들어가지 않으면 그리지 않는다. 절 번호가 보이는 배율에서는
     // 번호와 섞이지 않게 카드의 바탕색 위에 쓴다
     if (tiers.books && hooks.bookName) {
@@ -718,6 +746,8 @@ function mountGridCanvas(canvas, hooks = {}) {
   };
 
   const schedule = () => { if (!frame) frame = requestAnimationFrame(paint); };
+  // Two fingers down, or a wheel zoom in the last WHEEL_SETTLE_MS: the scale is changing.
+  const zooming = () => pointers.size >= 2 || performance.now() - wheelAt < WHEEL_SETTLE_MS;
   /** @param {GridView} next */
   const setView = (next) => { view = next; schedule(); };
   const stopAnim = () => { if (anim) { cancelAnimationFrame(anim); anim = 0; } animEnd = 0; };
@@ -774,7 +804,12 @@ function mountGridCanvas(canvas, hooks = {}) {
     if (!prev || !layout || !view) return;
     const p = point(e);
     pointers.set(e.pointerId, p);
-    if (press && press.id === e.pointerId && Math.hypot(p.x - press.x, p.y - press.y) > TAP_SLOP) press.moved = true;
+    // The move that crosses TAP_SLOP pans from where the finger came down, so the picture catches up with it at once.
+    let from = prev;
+    if (press && press.id === e.pointerId && !press.moved && Math.hypot(p.x - press.x, p.y - press.y) > TAP_SLOP) {
+      press.moved = true;
+      from = { x: press.x, y: press.y };
+    }
     const b = box();
     if (pointers.size >= 2) {
       // The first two pointers pinch; a third changes nothing.
@@ -786,18 +821,21 @@ function mountGridCanvas(canvas, hooks = {}) {
     if (!isZoomed(view, b, layout) || (press && !press.moved)) return;
     if (e.pointerType === "mouse" && !(e.buttons & 1)) return;
     canvas.classList.add("is-grabbing");
-    setView(panBy(view, p.x - prev.x, p.y - prev.y, b, layout));
+    setView(panBy(view, p.x - from.x, p.y - from.y, b, layout));
   });
   /** @param {PointerEvent} e @param {boolean} cancelled */
   const pointerEnd = (e, cancelled) => {
     if (!pointers.delete(e.pointerId)) return;
     if (press && press.id === e.pointerId) {
-      if (!cancelled && !press.moved && layout && view) {
-        const p = point(e);
+      const p = point(e);
+      // The release's own point too: events may come merged, with no move between the press and the release.
+      if (!cancelled && !press.moved && Math.hypot(p.x - press.x, p.y - press.y) <= TAP_SLOP && layout && view) {
         hooks.onPress?.(cellAtPoint(view, layout, p.x, p.y));
       }
       press = null;
     }
+    // The pinch is over: draw the verse numbers it left out.
+    if (pointers.size < 2) schedule();
     if (!pointers.size) canvas.classList.remove("is-grabbing");
   };
   canvas.addEventListener("pointerup", (e) => pointerEnd(e, false));
@@ -821,6 +859,9 @@ function mountGridCanvas(canvas, hooks = {}) {
     stopAnim();
     const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * size.cssHeight : e.deltaY;
     const p = point(e);
+    wheelAt = performance.now();
+    if (wheelTimer !== null) clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => { wheelTimer = null; schedule(); }, WHEEL_SETTLE_MS + 10);
     setView(zoomAt(view, Math.min(2, Math.max(0.5, 2 ** (-dy / 100))), p.x, p.y, box(), layout));
   }, { passive: false });
 
@@ -858,7 +899,8 @@ function mountGridCanvas(canvas, hooks = {}) {
       const octx = off.getContext("2d");
       if (!octx) return;
       octx.putImageData(new ImageData(/** @type {Uint8ClampedArray<ArrayBuffer>} */ (rgba), next.cols, next.rows), 0, 0);
-      if (lastBox) this.draw(lastBox);
+      // The caller draws next (stats.js `paint` calls `draw` with the box's width); a frame already asked for draws it too.
+      if (lastBox && frame) schedule();
     },
     draw(boxWidth) {
       lastBox = boxWidth;
@@ -886,6 +928,12 @@ function mountGridCanvas(canvas, hooks = {}) {
       schedule();
     },
     redraw() { schedule(); },
+    destroy() {
+      if (frame) { cancelAnimationFrame(frame); frame = 0; }
+      stopAnim();
+      if (wheelTimer !== null) { clearTimeout(wheelTimer); wheelTimer = null; }
+      layout = null;
+    },
     get size() { return size; },
     get view() { return view; },
   };

@@ -1015,15 +1015,20 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 .stats-grid:focus { outline: none; }
 .stats-grid:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* 그림 아래의 도구 줄: 왼쪽에 칸을 누른 결과의 한 줄, 오른쪽 끝에 확대 단추 셋(ADR-102 §8). 한 줄이 길면 그 칸 안에서 줄을 바꾼다 */
+/* 그림 아래의 도구 줄: 왼쪽에 칸을 누른 결과의 한 줄, 오른쪽 끝에 확대 단추 셋(ADR-102 §8). 한 줄이 단추 옆에 한 줄로 들어가지 않으면
+   한 줄 전체가 단추 아래의 줄로 내려간다(wrap-reverse: 먼저 오는 한 줄이 아래 줄). 단추는 그림 바로 아래에 그대로 있다 */
 .stats-grid-tools {
   display: flex;
+  flex-wrap: wrap-reverse;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-1) var(--space-3);
   margin-top: var(--space-2);
 }
 .stats-cell-line {
-  flex: 1 1 0;
+  /* 글의 한 줄 폭(max-content)으로 자리를 재고, 혼자 한 줄이 되어서도 넘치면 낱말 사이에서 줄을 바꾼다 */
+  flex: 1 1 auto;
+  width: max-content;
+  max-width: 100%;
   min-width: 0;
   margin: 0;
   font-size: var(--font-sm);
