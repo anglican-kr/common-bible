@@ -580,7 +580,7 @@ test("cellFirstReads: 2회차부터는 그 회차의 건만으로 처음 읽은 
 
 test("cellFirstReads: 1회차에서 읽은 횟수가 건의 수보다 많은 칸은 기록 전에 읽은 것이라 모른다", () => {
   const g = small();
-  // aa 1장: 단위 0은 건 하나에 횟수 1, 단위 1은 건 하나에 횟수 2(기록 전에 한 번 더 읽었다), 단위 2는 건 둘에 횟수 1
+  // `aa` 1장: 단위 0은 건 하나에 횟수 1, 단위 1은 건 하나에 횟수 2(기록 전에 한 번 더 읽었다), 단위 2는 건 둘에 횟수 1
   const entries = [[300, "aa", 1, 60, 0, "0-2", 3], [500, "aa", 1, 60, 0, "2", 3]];
   const countsOf = (id, chapter, n) => (id === "aa" && chapter === 1 ? [1, 2, 1] : new Array(n).fill(0));
   const first = fns.cellFirstReads({ layout: g, round: 1, entries, countsOf });
