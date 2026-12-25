@@ -205,36 +205,125 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     return runs;
   }
 
+  // Text pieces a quote run may join across (quoteRunPlan): a search highlight is cut like text; a word note anchor
+  // with no space in it goes in whole (cut, it would become two note buttons). Every other element ends a piece of
+  // text, and its own text is looked at as a line of its own.
+  const QUOTE_RUN_SKIP = ".verse-num, .versicle-mark, .responsory-mark, .quote-run, .hanging-quote, .quote-added, .pilcrow, .rite-mark, svg";
+  const QUOTE_RUN_ATOM = ".note-anchor:not(.note-anchor--variant)";
+  // Stands for a box taken whole: a letter that is no space and no quote.
+  const QUOTE_RUN_ATOM_CHAR = "\uE000";
+
   /**
-   * Draw each quoteRuns run of the poetry lines under `root` in a span that does not wrap (`.quote-run`), so the
-   * quote stays on the line of the letters beside it. Only the text nodes are split — the text, and so copies and
-   * search highlighting, stay the same. Runs inside the verse number, ¶ and ◯ boxes are left alone.
-   * Call it after note anchors are wrapped: an anchor word is looked for inside one text node (citations.js
-   * _wrapAnchor), and a run would split it.
-   * @param {ParentNode} root
+   * Where the quote runs (quoteRuns) of one line fall on its pieces of text. A piece is a string of text, a box taken
+   * whole (`null`: one letter, never cut), or a break (`""`: no run joins across it — another element, or the U+2060
+   * of a line head). Each run is [first piece, offset in it, last piece, offset after the run in it]; a box's offsets
+   * are 0 and 1.
+   * @param {ReadonlyArray<string | null>} pieces
+   * @returns {Array<[number, number, number, number]>}
    */
-  function wrapQuoteRuns(root) {
-    for (const line of root.querySelectorAll(".verse.verse-poetry")) {
-      /** @type {Text[]} */
-      const nodes = [];
-      const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        if (!n.parentElement?.closest(".verse-num, .versicle-mark, .responsory-mark, .quote-run")) nodes.push(/** @type {Text} */ (n));
-      }
-      for (const node of nodes) {
-        const text = node.data;
-        const runs = quoteRuns(text);
-        if (!runs.length) continue;
-        const frag = document.createDocumentFragment();
-        let at = 0;
-        for (const [start, end] of runs) {
-          if (start > at) frag.appendChild(document.createTextNode(text.slice(at, start)));
-          frag.appendChild(el("span", { className: "quote-run" }, text.slice(start, end)));
-          at = end;
+  function quoteRunPlan(pieces) {
+    let joined = "";
+    /** @type {Array<[number, number]>} */
+    const at = [];
+    pieces.forEach((piece, i) => {
+      const text = piece === null ? QUOTE_RUN_ATOM_CHAR : piece === "" ? " " : piece;
+      for (let k = 0; k < text.length; k++) at.push(piece === "" ? [-1, 0] : [i, k]);
+      joined += text;
+    });
+    return quoteRuns(joined).map(([s, e]) => {
+      const [p0, o0] = at[s];
+      const [p1, o1] = at[e - 1];
+      return [p0, o0, p1, o1 + 1];
+    });
+  }
+
+  /**
+   * The pieces of `line` for quoteRunPlan and the nodes they stand for, and the elements whose text is looked at as
+   * lines of their own.
+   * @param {Element} line
+   */
+  function quoteRunPieces(line) {
+    /** @type {Array<Text | Element | null>} */
+    const nodes = [];
+    /** @type {Array<string | null>} */
+    const pieces = [];
+    /** @type {Element[]} */
+    const inner = [];
+    const cut = () => { if (pieces[pieces.length - 1] !== "") { pieces.push(""); nodes.push(null); } };
+    const walk = (/** @type {Node} */ parent) => {
+      for (const n of parent.childNodes) {
+        if (n.nodeType === Node.TEXT_NODE) {
+          const text = /** @type {Text} */ (n);
+          if (text.data === "\u2060") cut();
+          else if (text.data) { pieces.push(text.data); nodes.push(text); }
+        } else if (n instanceof Element) {
+          if (n.matches(QUOTE_RUN_SKIP)) cut();
+          else if (n.matches("mark.search-highlight")) walk(n);
+          else if (n.matches(QUOTE_RUN_ATOM) && !/\s/.test(n.textContent || "")) { pieces.push(null); nodes.push(n); inner.push(n); }
+          else { cut(); inner.push(n); cut(); }
         }
-        if (at < text.length) frag.appendChild(document.createTextNode(text.slice(at)));
-        node.replaceWith(frag);
       }
+    };
+    walk(line);
+    return { nodes, pieces, inner };
+  }
+
+  /**
+   * Draw each quote run of `line` (quoteRuns) in a span that does not wrap (`.quote-run`), so a quote stays on the line
+   * of the letters beside it, and do the same in the elements inside it (quoteRunPieces). A run may cross the edge of a
+   * search highlight: the highlight is cut there (Range.extractContents clones the part inside the run) and the two
+   * parts lose their padding and rounding where they meet (`search-highlight--cut-*`), as at a ◯ box. Only text nodes
+   * and highlights are split — the text, and so copies, search and what a screen reader reads, stay the same.
+   * @param {Element} line
+   */
+  function wrapQuoteRunsInLine(line) {
+    const { nodes, pieces, inner } = quoteRunPieces(line);
+    const plan = quoteRunPlan(pieces);
+    const markOf = (/** @type {Node | null} */ n) => (n instanceof Text ? n.parentElement?.closest("mark.search-highlight") ?? null : null);
+    // From the last run back: splitting a text node keeps its head in the node, so the places of earlier runs hold.
+    for (let r = plan.length - 1; r >= 0; r--) {
+      const [p0, o0, p1, o1] = plan[r];
+      const a = nodes[p0], b = nodes[p1];
+      if (!a || !b) continue;
+      const range = document.createRange();
+      if (a instanceof Text) range.setStart(a, o0); else range.setStartBefore(a);
+      if (b instanceof Text) range.setEnd(b, o1); else range.setEndAfter(b);
+      const startMark = markOf(a), endMark = markOf(b);
+      const sameMark = !!startMark && startMark === endMark;
+      const cutStart = !sameMark && !!startMark && !(o0 === 0 && startMark.firstChild === a);
+      const cutEnd = !sameMark && !!endMark && !(b instanceof Text && o1 === b.length && endMark.lastChild === b);
+      const run = el("span", { className: "quote-run" });
+      run.appendChild(range.extractContents());
+      range.insertNode(run);
+      const marks = run.querySelectorAll("mark.search-highlight");
+      if (cutStart && startMark && marks.length) {
+        startMark.classList.add("search-highlight--cut-end");
+        marks[0].classList.add("search-highlight--cut-start");
+      }
+      if (cutEnd && endMark && marks.length) {
+        endMark.classList.add("search-highlight--cut-start");
+        marks[marks.length - 1].classList.add("search-highlight--cut-end");
+      }
+    }
+    for (const n of inner) if (n.isConnected) wrapQuoteRunsInLine(n);
+  }
+
+  /**
+   * Hold quotes to the letters beside them (ADR-053 §2): wrap the quote runs of each line under `root` that matches
+   * `lines`, and of `root` itself when it matches (wrapQuoteRunsInLine). The lines are the verse lines by default,
+   * prose and poetry (the chapter, the lectionary, the bookmark reader and the citation sheet); the other places that
+   * draw quoted text pass their own (the rite's rubrics and lines, a search snippet, a note).
+   * Call it after note anchors are wrapped (an anchor word is looked for inside one text node, citations.js
+   * _wrapAnchor) and after search highlighting, and before holdResponsoryMarks and fillMissingQuotes.
+   * @param {ParentNode} root
+   * @param {string} [lines]
+   */
+  function wrapQuoteRuns(root, lines = ".verse") {
+    const all = /** @type {Element[]} */ ([...root.querySelectorAll(lines)]);
+    if (root instanceof Element && root.matches(lines)) all.unshift(root);
+    for (const line of all) {
+      if (line.parentElement?.closest(".quote-run")) continue;
+      wrapQuoteRunsInLine(line);
     }
   }
 
@@ -1332,7 +1421,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   return {
-    _$, chUnit, chUnitNoun, chapterTitle, chapterSource, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, wrapQuoteRuns, missingQuotes, verseRuns, fillMissingQuotes, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, icon, headerIcon,
+    _$, chUnit, chUnitNoun, chapterTitle, chapterSource, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, quoteRunPlan, wrapQuoteRuns, missingQuotes, verseRuns, fillMissingQuotes, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, icon, headerIcon,
     ICON_PATHS, HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, revealScrollLeft, revealTopTab, SCROLL_ANCHORING,
     isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TWO_COLUMN_QUERY, isTwoColumn, roomBesidePanels, buildSidePanel, TOUCH_INPUT_QUERY, isTouchInput, dragClickGuard,
     SHEET_INERT_SELECTORS, APP_NAME,

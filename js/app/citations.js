@@ -543,6 +543,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
         else if (part) tt.appendChild(part);
       }
     }
+    wrapQuoteRuns(tt, "#note-tooltip");   // a quote stays on the line of the letters beside it (ADR-053 §2)
     tt.hidden = false;
     _syncTooltipTabOrder(tt, anchorEl);   // known-issues §74
     _positionNoteTooltip(tt, anchorEl);

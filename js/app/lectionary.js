@@ -76,7 +76,7 @@ import { officeDayOf } from "./office-log.js";
 
 const {
   _$, el, clearNode, emptyState, isModifiedClick, icon, headerIcon, ICON_PATHS, HEADER_ICON_PATHS, isFormerNorthChurch,
-  LARGE_LAYOUT_QUERY, isLargeLayout, datePickerTrigger, calendarDropTrigger, DATE_PICKER_FOCUS_KEY, chapterTitle, holdResponsoryMarks,
+  LARGE_LAYOUT_QUERY, isLargeLayout, datePickerTrigger, calendarDropTrigger, DATE_PICKER_FOCUS_KEY, chapterTitle, holdResponsoryMarks, wrapQuoteRuns,
   tabUnderlineSpot, slideTabUnderline, revealTopTab, verseRuns, fillMissingQuotes,
 } = window.appHelpers;
 const {
@@ -2883,6 +2883,7 @@ function buildCollects(m, bare = false) {
   art.appendChild(el("p", { className: "lect-collect-text" }, o.text));
   // 기리는 성인의 본기도와 설립 본기도(관구, 소속교회의 교구)는 고른 본기도 다음, 송영 앞이다(memorialOf, buildLectionaryModel의 foundingCollects).
   for (const mc of m.memorialCollects) art.appendChild(el("p", { className: "lect-collect-text" }, mc.text));
+  wrapQuoteRuns(art, ".lect-collect-text");   // 따옴표를 옆 글자와 한 줄에(ADR-053 §2)
   section.appendChild(art);
   // 송영 — 고른 본기도(기리는 성인의 본기도가 있으면 마지막 것) 뒤에 1회(ADR-036 §3).
   section.appendChild(el("p", { className: "lect-ending chapter-text", lang: "ko" }, ENDINGS[m.ending]));
@@ -3647,6 +3648,7 @@ function buildRiteLine(b) {
     text.appendChild(row);
   });
   p.appendChild(text);
+  wrapQuoteRuns(p, ".rite-row");   // 따옴표를 옆 글자와 한 줄에(ADR-053 §2). ◯ 상자보다 먼저 묶는다
   holdResponsoryMarks(p);
   return p;
 }
@@ -3723,6 +3725,7 @@ function buildRiteRubric(text, propers) {
   const link = propers ? eucharistPropersLink(text) : null;
   if (!propers || !link) {
     p.textContent = text;
+    wrapQuoteRuns(p, ".rite-rubric");   // 따옴표를 옆 글자와 한 줄에(ADR-053 §2)
     return p;
   }
   // 글과 함께 줄바꿈하는 인라인 요소다. <button>은 inline-block이라 말이 통째로 다음 줄로 내려가고 앞 줄이 일찍 끊겼다(PR #981 리뷰).
@@ -3736,6 +3739,7 @@ function buildRiteRubric(text, propers) {
     propers(link.part, trigger);
   });
   p.append(text.slice(0, link.at), trigger, text.slice(link.at + link.phrase.length));
+  wrapQuoteRuns(p, ".rite-rubric");
   return p;
 }
 
@@ -4028,6 +4032,7 @@ function buildRiteBody(blocks, chapters, collects, pickHref, picks = NO_PICKS, e
         const text = el("span", { className: "rite-text" });
         for (const line of v.lines) text.appendChild(buildRiteRow(line));
         p.appendChild(text);
+        wrapQuoteRuns(p, ".rite-row");
         holdResponsoryMarks(p);
         box.appendChild(p);
       }
@@ -4038,7 +4043,7 @@ function buildRiteBody(blocks, chapters, collects, pickHref, picks = NO_PICKS, e
     } else if (b.kind === "numbers") {
       // 번호 단추는 화면의 폭과 상관없이 늘 안내 아래 줄의 왼쪽이다(ADR-068 §3 「번호 단추의 자리」, 사용자 결정 2026-12-06)
       const row = el("div", { className: "rite-pick" });
-      if (b.rubric) row.appendChild(el("p", { className: "rite-rubric" }, b.rubric));
+      if (b.rubric) row.appendChild(buildRiteRubric(b.rubric, null));
       row.appendChild(buildRiteNumbers(b, pickHref));
       add(row);
     } else if (b.kind === "psalms") {
@@ -4054,7 +4059,7 @@ function buildRiteBody(blocks, chapters, collects, pickHref, picks = NO_PICKS, e
     } else if (b.kind === "collect") {
       const node = collects ? buildCollects(collects, true) : null;
       if (node) add(node);
-      else if (b.rubric) add(el("p", { className: "rite-rubric" }, b.rubric));
+      else if (b.rubric) add(buildRiteRubric(b.rubric, null));
     } else if (b.kind === "eureading" && eu) {
       // 복음(`n` 0)의 알리는 † 줄은 조립이 앞의 단락에 이미 실었다. 부활밤의 서신은 알리는 말이 없다(`announce` null)
       const slot = eu.readings[b.slot];

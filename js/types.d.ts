@@ -1719,7 +1719,8 @@ export interface AppHelpers {
   /** 운문 줄 머리 따옴표의 걸침 클래스(ADR-006) — 따옴표가 아니면 "". */
   hangingQuoteClass: (ch: string | undefined) => string;
   quoteRuns: (text: string) => Array<[number, number]>;
-  wrapQuoteRuns: (root: ParentNode) => void;
+  quoteRunPlan: (pieces: ReadonlyArray<string | null>) => Array<[number, number, number, number]>;
+  wrapQuoteRuns: (root: ParentNode, lines?: string) => void;
   missingQuotes: (text: string) => { open: string; close: string };
   fillMissingQuotes: (groups: ReadonlyArray<ReadonlyArray<Element>>) => void;
   verseRuns: (picks: ReadonlyArray<{ chapter: number; verses: ReadonlyArray<BibleVerse>; verse: BibleVerse }>) => number[][];
