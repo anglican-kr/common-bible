@@ -1,5 +1,5 @@
 ---
-pr: 0
+pr: 1222
 date: 2026-12-25
 branch: feat/938-stats-epigraph
 title: "feat: 독서 통계 「성서 읽기」 묶음에 문장 (anglican-kr/common-bible#938)"
