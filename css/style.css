@@ -1209,6 +1209,20 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
   margin-top: var(--space-3);
 }
 .stats-save[hidden] { display: none; }
+/* 그림에 넣을 이름(이슈 #1228): 이름표와 칸이 한 줄, 좁으면 칸이 다음 줄. 칸의 모양은 프로필의 이름 칸(.profile-name-input)과 같다 */
+.stats-name {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.stats-name-label {
+  font-size: var(--font-sm);
+  line-height: var(--leading-tight);
+  color: var(--text);
+}
+.stats-name-input { flex: 1 1 11rem; max-width: 16rem; }
 .stats-save-btn {
   display: inline-flex;
   align-items: center;

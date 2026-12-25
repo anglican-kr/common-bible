@@ -204,3 +204,42 @@ def test_a_production_host_has_no_buttons_and_never_loads_the_module(browser):
         assert page.evaluate(f"() => localStorage.getItem('{SEED_KEY}')") is None
     finally:
         ctx.close()
+
+
+SHARE_AND_TEXTS = """
+window.__shared = []; window.__texts = [];
+Object.defineProperty(navigator, 'canShare', { configurable: true, value: (d) => !!(d && d.files && d.files.length) });
+Object.defineProperty(navigator, 'share', { configurable: true, value: async (d) => {
+  const bmp = await createImageBitmap(d.files[0]); window.__shared.push({ name: d.files[0].name, w: bmp.width, h: bmp.height }); } });
+const fill = CanvasRenderingContext2D.prototype.fillText;
+CanvasRenderingContext2D.prototype.fillText = function (t, ...rest) { window.__texts.push(String(t)); return fill.call(this, t, ...rest); };
+"""
+
+
+def test_the_planted_record_saves_the_feed_picture_with_the_name_typed(browser):
+    """심은 상태의 통계 화면에서 이름을 적고 「그림 저장」을 누르면 인스타그램 피드 4:5(2160×2700)의 그림이 공유 창으로 간다. 그림에는 적은
+    이름, 「첫 번째 성서 완독」, 300일의 기간, 약 80시간이 그려진다(사용자가 아이폰에서 확인하는 길, ADR-110)."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA, has_touch=True, is_mobile=True, service_workers="block")
+    doc = {"reading": REAL_READING}
+    seed = f"localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))}); localStorage.setItem('bible-debug', '1');"
+    ctx.add_init_script(f"if (!localStorage.getItem('e2e-seeded')) {{ {CLEAR_APP_STORAGE} {seed} localStorage.setItem('e2e-seeded', '1'); }} {SHARE_AND_TEXTS}")
+    _route_art(ctx)
+    try:
+        page = ctx.new_page()
+        _open_settings(page)
+        _button(page, PLANT).click()
+        _caption(page, "완독 직후 상태로 만들었습니다. 프로필 메뉴의 ‘독서 통계’에서 확인해 주세요.")
+        page.goto(f"{BASE_URL}/stats")
+        page.wait_for_function("(t) => document.querySelector('.stats-status-text')?.textContent === t", arg=FINISHED_LINE, timeout=15_000)
+        page.evaluate("() => { window.__texts = []; }")   # 그림은 이름을 고치고 잠시 뒤 미리 만든다
+        page.fill("#stats-name-input", "요한")
+        page.wait_for_timeout(900)
+        page.locator(".stats-save-btn").click()
+        page.wait_for_function("() => window.__shared.length === 1", timeout=15_000)
+        shared = page.evaluate("() => window.__shared")[0]
+        assert (shared["w"], shared["h"]) == (2160, 2700) and shared["name"] == "via-media-round-1.png"
+        texts = page.evaluate("() => window.__texts")
+        assert "요한" in texts and "첫 번째 성서 완독" in texts and "읽은 시간 약 80시간" in texts, texts
+        assert any(re.search(r" · 300일$", t) for t in texts), texts
+    finally:
+        ctx.close()

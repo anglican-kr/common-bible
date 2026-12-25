@@ -181,7 +181,7 @@ test("seedReading: 성서의 1,328장이면 건마다 한 시간 안이고, 저�
   for (let i = 1; i < r.log.length; i++) assert.ok(r.log[i][0] >= r.log[i - 1][0]);
   const span = fns.roundSpan({ round: 1, done: fns.roundDone(r, 1), prevDone: null, logs: r.log, books });
   const texts = fns.exportTexts({ span, title: "돌아온 탕자", artist: "렘브란트", year: "1668년경" });
-  assert.equal(texts.round, "첫 번째 완독");
+  assert.equal(texts.round, "첫 번째 성서 완독");
   assert.match(texts.period, /^\d{4}\.\d{1,2}\.\d{1,2} – \d{4}\.\d{1,2}\.\d{1,2} · 300일$/);
   assert.equal(texts.time, "읽은 시간 약 80시간");
 });

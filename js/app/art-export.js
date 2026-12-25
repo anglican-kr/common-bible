@@ -2,8 +2,9 @@
 "use strict";
 
 // 완독한 그림을 저장하고 공유한다(이슈 #1228, ADR-102 §11, 설계 docs/design/reading-grid.md §21). 저장하는 그림은 화면의 격자 그림(157×226칸)을
-// 칸 하나를 정수배로 키운 PNG이고, 아래 글 띠에 그림의 제목, 작가와 연도, 「N번째 완독」, 독서 기간, 읽은 시간을 적는다(사용자 결정
-// 2026-12-25). 이름, 프로필 사진, 앱 이름은 넣지 않는다. 그림은 서버 없이 기기의 `canvas`로 만든다. 공유는 파일을 넘길 수 있으면 공유 창
+// 칸 하나를 8배로 키운 PNG이고, 한 장은 인스타그램 피드의 4:5(2160×2700)다. 그림 안의 오른쪽 아래 구석에 시작 화면의 십자가를 서명처럼
+// 두고, 아래 글 띠에 그림의 제목, 작가와 연도, 사용자가 적은 이름, 「N번째 성서 완독」, 독서 기간, 읽은 시간을 적는다(사용자 결정
+// 2026-12-25). 프로필 사진과 앱 이름은 넣지 않는다. 그림은 서버 없이 기기의 `canvas`로 만든다. 공유는 파일을 넘길 수 있으면 공유 창
 // (`navigator.share`), 아니면 내려받기다.
 // 이 모듈은 회차 번호를 받아 그 회차의 그림을 만든다. 지금은 통계 화면의 완독 직후 단추(stats.js)만 부르지만, 지난 회차의 그림 모음(#1229,
 // 3.1)도 같은 함수로 만든다.
@@ -22,13 +23,14 @@ import { roundLogEntries } from "./reading-rounds.js";
  */
 /**
  * 그림 아래 글 띠의 글(설계 §21 「글」). 빈 글자는 그 줄을 두지 않는다.
- * @typedef {{ title: string, by: string, round: string, period: string, time: string }} ExportTexts
+ * @typedef {{ title: string, by: string, name: string, round: string, period: string, time: string }} ExportTexts
  */
 /**
- * 그림 한 장의 배치(px). 그림은 (`margin`, `margin`)에서 `picWidth × picHeight`, 글 띠는 그 아래 `bandTop`부터다.
- * @typedef {{ scale: number, margin: number, picWidth: number, picHeight: number, bandTop: number, width: number, height: number,
- *   lines: Array<{ key: keyof ExportTexts, y: number, size: number }>, textMax: number,
- *   emblem: { right: number, crossW: number, crossH: number, crossTop: number, textSize: number, textBaseline: number } | null }} ExportLayout
+ * 그림 한 장의 배치(px). 격자 그림은 (`picX`, `picY`)에서 `picWidth × picHeight`, 글은 그 아래에 `picX`부터 왼쪽 정렬이다. `cross`는
+ * 그림 안의 십자가의 잉크 상자(`x`, `y`, `w`, `h`)와, 밝기를 잴 칸의 범위(`cells`: 왼쪽 위 칸, 그 칸부터 오른쪽 아래 끝까지)다.
+ * @typedef {{ scale: number, picX: number, picY: number, picWidth: number, picHeight: number, width: number, height: number,
+ *   lines: Array<{ key: keyof ExportTexts, y: number, size: number }>,
+ *   cross: { x: number, y: number, w: number, h: number, cells: { x: number, y: number } } }} ExportLayout
  */
 
 // ── BEGIN EXPORT_CALC ──
@@ -36,16 +38,37 @@ import { roundLogEntries } from "./reading-rounds.js";
 // 읽은 기록 한 건의 시간(초)으로 세는 위(Claude 판단, 설계 §21). 장 화면의 시간은 화면이 보이는 동안 흐르므로, 큰 화면에서 장을 열어 둔
 // 채 자리를 비우면 몇 시간이 한 건에 들어간다. 가장 긴 장(시편 119편)을 천천히 읽어도 한 시간 안이다.
 const LOG_ENTRY_MAX_SEC = 3600;
-// 칸 하나를 키우는 배수(PM의 기본값 2026-12-25): 157×226칸이 1256×1808px. 보간 없이 칸이 또렷하다.
+// 칸 하나를 키우는 배수: 157×226칸이 1256×1808px. 보간 없이 칸이 또렷하다.
 const EXPORT_SCALE = 8;
-// 오른쪽 아래의 「대한성공회」(사용자 결정 2026-12-25). 글자 크기는 기간과 시간의 줄과 같다: 한 장을 390px로 줄여도 11px 이상이다.
-const EMBLEM_TEXT = "대한성공회";
-const EMBLEM_TEXT_SIZE = 46;
-// 십자가(=「대한성공회」)의 너비, 글자 크기의 배수: 다섯 글자에 글자 사이 0.15em씩.
-const EMBLEM_WIDTH_EM = 5.6;
+// 한 장의 크기: 인스타그램 피드의 4:5를 2배로(사용자 결정 2026-12-25 「피드 크기에 맞추자」, 비율은 PM의 기본값). 피드는 가로 1080px로
+// 줄여 보인다. 3:4(1080×1440)는 Meta의 안내가 엇갈려(설계 §21) 고르지 않았다.
+const EXPORT_WIDTH = 2160;
+const EXPORT_HEIGHT = 2700;
+// 글 띠의 줄: 크기와 앞 줄의 기준선부터의 간격(px). 가장 작은 줄(62px)은 한 장을 390px로 줄이면 11.2px, 피드의 1080px에서 31px다(기준
+// 11px 이상, PM 지적 2026-12-25). 이름 줄이 없으면 완독 줄이 이름 줄의 간격을 쓴다.
+/** @type {ReadonlyArray<{ key: keyof ExportTexts, size: number, gap: number }>} */
+const EXPORT_LINES = Object.freeze([
+  { key: "title", size: 128, gap: 150 },
+  { key: "by", size: 66, gap: 92 },
+  { key: "name", size: 74, gap: 150 },
+  { key: "round", size: 74, gap: 100 },
+  { key: "period", size: 62, gap: 96 },
+  { key: "time", size: 62, gap: 88 },
+]);
+// 마지막 줄의 기준선 아래 여백과 그림 위 여백의 최소(px).
+const EXPORT_BOTTOM = 100;
+const EXPORT_MIN_TOP = 96;
+// 그림에 적는 이름의 길이(프로필의 이름과 같다, profile.js `PROFILE_NAME_MAX`).
+const EXPORT_NAME_MAX = 30;
 // 시작 화면의 십자가(index.html `#launch-screen`의 SVG, scripts/generate_splash.py가 시작 그림에 그리는 것)의 잉크 상자. 494×671의
-// 좌표에서 (30, 30)부터 (465, 642)까지다(Chromium에서 그려 잰 값, 2026-12-25). 폭이 「대한성공회」의 폭이다.
+// 좌표에서 (30, 30)부터 (465, 642)까지다(Chromium에서 그려 잰 값, 2026-12-25). 맞춤은 이 잉크의 끝이다.
 const CROSS_INK = Object.freeze({ x: 30, y: 30, w: 435, h: 612 });
+// 그림 안의 십자가(사용자 결정 2026-12-25): 높이는 그림 높이의 8%, 오른쪽 끝과 아래 끝에서 그림 폭의 2.5%(여백은 PM의 기본값).
+const CROSS_HEIGHT = 0.08;
+const CROSS_MARGIN = 0.025;
+// 십자가에는 정해진 색상이 없다: 구석이 어두우면 밝은 무채색, 밝으면 어두운 무채색을 70%로 칠한다(사용자 결정 2026-12-25). 밝기가 경계값
+// 미만이면 어둡다(PM의 기본값). 두 색은 시안의 값이다.
+const CROSS_TONE = Object.freeze({ light: "#f5f5f5", dark: "#141414", alpha: 0.7, threshold: 0.5 });
 
 /** @param {unknown} x @returns {x is number} */
 function isSpanTime(x) { return typeof x === "number" && Number.isSafeInteger(x) && x >= 0; }
@@ -131,84 +154,86 @@ function exportOrdinal(n) {
   return n === 1 ? "첫 번째" : `${n}번째`;
 }
 
+/** 그림에 적는 이름: 앞뒤 빈칸을 빼고 `EXPORT_NAME_MAX`자까지. @param {unknown} name @returns {string} */
+function exportName(name) {
+  return typeof name === "string" ? [...name.trim()].slice(0, EXPORT_NAME_MAX).join("").trim() : "";
+}
+
 /**
- * 글 띠의 글(사용자 결정 2026-12-25: 제목, 작가, 「N번째 완독」, 마친 날, 독서 기간, 읽은 시간. 연도는 작가 옆에).
- * @param {{ span: RoundSpan, title: string, artist: string, year: string }} a
+ * 글 띠의 글(사용자 결정 2026-12-25: 제목, 작가, 이름, 「N번째 성서 완독」, 독서 기간, 읽은 시간. 연도는 작가 옆에, 이름은 완독 줄 위의
+ * 한 줄). 2회차부터 「2번째 성서 완독」은 PM의 기본값이다.
+ * @param {{ span: RoundSpan, title: string, artist: string, year: string, name?: string }} a
  * @returns {ExportTexts}
  */
-function exportTexts({ span, title, artist, year }) {
+function exportTexts({ span, title, artist, year, name = "" }) {
   return {
     title: title.trim(),
     by: [artist.trim(), year.trim()].filter(Boolean).join(", "),
-    round: `${exportOrdinal(span.round)} 완독`,
+    name: exportName(name),
+    round: `${exportOrdinal(span.round)} 성서 완독`,
     period: periodLabel(span.start, span.done),
     time: durationLabel(span.seconds),
   };
 }
 
 /**
- * 그림 한 장의 배치. 그림은 칸 하나를 `scale`배로 키우고 둘레에 여백을 둔다. 글 띠는 그림 아래에 글의 줄마다 크기와 기준선을 둔다.
- * 빈 글의 줄은 두지 않는다. 크기는 모두 정수 px다.
- * @param {number} cols @param {number} rows @param {ExportTexts} texts @param {number} [scale]
+ * 그림 한 장의 배치(설계 §21 「그림」). 격자 그림은 칸을 `EXPORT_SCALE`배로 키워 가로 가운데에 두고, 글 띠는 그 아래에 둔다. 한 장은
+ * `EXPORT_WIDTH × EXPORT_HEIGHT`이고, 글 띠의 높이만큼 그림을 위로 올린다. 위 여백이 `EXPORT_MIN_TOP`보다 작아지면(칸이나 줄이 더 많은 경우)
+ * 그 여백을 지키고 한 장을 늘린다. 빈 글의 줄은 두지 않는다. 십자가는 그림 안의 오른쪽 아래 구석이다. 크기는 모두 정수 px다.
+ * @param {number} cols @param {number} rows @param {ExportTexts} texts
  * @returns {ExportLayout}
  */
-function exportLayout(cols, rows, texts, scale = EXPORT_SCALE, emblemSize = EMBLEM_TEXT_SIZE) {
+function exportLayout(cols, rows, texts) {
+  const scale = EXPORT_SCALE;
   const picWidth = cols * scale, picHeight = rows * scale;
-  // 여백과 글의 크기는 그림의 폭에 비례한다(폭 1256px에서 여백 96px, 제목 92px). 저장한 그림은 대개 사진 앱이나 메신저에서 휴대폰 화면의
-  // 폭으로 줄여 보므로, 한 장 전체(1448px)를 390px로 줄였을 때 가장 작은 줄(46px)이 12px 남짓으로 읽히게 정했다(PM 지적 2026-12-25,
-  // 기준 11px 이상).
-  const unit = picWidth / 1256;
-  const margin = Math.round(96 * unit);
-  const bandTop = margin + picHeight;
   /** @type {Array<{ key: keyof ExportTexts, size: number, gap: number }>} */
-  const plan = [
-    { key: "title", size: 92, gap: 132 },
-    { key: "by", size: 48, gap: 78 },
-    { key: "round", size: 54, gap: 150 },
-    { key: "period", size: 46, gap: 76 },
-    { key: "time", size: 46, gap: 72 },
-  ];
+  const plan = [];
+  for (const line of EXPORT_LINES) {
+    if (!texts[line.key]) continue;
+    // 이름 줄이 없으면 완독 줄이 기록의 첫 줄이라 이름 줄의 간격을 쓴다
+    const gap = line.key === "round" && !texts.name ? /** @type {number} */ (EXPORT_LINES.find((l) => l.key === "name")?.gap) : line.gap;
+    plan.push({ key: line.key, size: line.size, gap });
+  }
+  const band = plan.reduce((a, l) => a + l.gap, 0) + EXPORT_BOTTOM;
+  const picY = Math.max(EXPORT_MIN_TOP, EXPORT_HEIGHT - band - picHeight);
+  const picX = Math.round((Math.max(EXPORT_WIDTH, picWidth + 2 * EXPORT_MIN_TOP) - picWidth) / 2);
   /** @type {ExportLayout["lines"]} */
   const lines = [];
-  let y = bandTop;
-  for (const p of plan) {
-    if (!texts[p.key]) continue;
-    y += Math.round(p.gap * unit);
-    lines.push({ key: p.key, y, size: Math.round(p.size * unit) });
-  }
-  // 오른쪽 아래의 성공회 십자가와 「대한성공회」(사용자 결정 2026-12-25). 오른쪽 끝은 그림의 오른쪽 끝, 「대한성공회」의 아랫줄은 마지막
-  // 줄의 아랫줄이다(PM의 기본값). 글자의 너비가 십자가의 잉크 너비와 같다: 글자 크기에서 너비를 정하고(다섯 글자와 자간) 십자가는 잉크의
-  // 비율을 따른다. 줄이 적어 그 자리가 그림에 닿으면 글 띠를 늘린다. 왼쪽의 글은 십자가 앞에서 끝난다(`textMax`).
-  let emblem = null;
-  let bottom = y;
-  let textMax = picWidth;
-  if (emblemSize > 0) {
-    const textSize = Math.round(emblemSize * unit);
-    const crossW = Math.round(textSize * EMBLEM_WIDTH_EM);
-    const crossH = Math.round((crossW * CROSS_INK.h) / CROSS_INK.w);
-    const gap = Math.round(textSize * 0.55);
-    const ascent = Math.round(textSize * 0.82);
-    const textBaseline = Math.max(y, bandTop + Math.round(48 * unit) + crossH + gap + ascent);
-    emblem = { right: margin + picWidth, crossW, crossH, crossTop: textBaseline - ascent - gap - crossH, textSize, textBaseline };
-    bottom = textBaseline;
-    textMax = picWidth - crossW - Math.round(64 * unit);
-  }
-  const height = bottom + Math.round(112 * unit);
-  return { scale, margin, picWidth, picHeight, bandTop, width: picWidth + 2 * margin, height, lines, textMax, emblem };
+  let y = picY + picHeight;
+  for (const l of plan) { y += l.gap; lines.push({ key: l.key, y, size: l.size }); }
+  const width = Math.max(EXPORT_WIDTH, picWidth + 2 * EXPORT_MIN_TOP);
+  const height = Math.max(EXPORT_HEIGHT, y + EXPORT_BOTTOM);
+  // 십자가의 잉크: 오른쪽 끝과 아래 끝이 그림의 끝에서 여백만큼 안쪽(맞춤은 잉크의 끝, 사용자 결정 2026-12-25)
+  const h = Math.round(picHeight * CROSS_HEIGHT);
+  const w = Math.round((h * CROSS_INK.w) / CROSS_INK.h);
+  const m = Math.round(picWidth * CROSS_MARGIN);
+  const cx = picX + picWidth - m - w, cy = picY + picHeight - m - h;
+  // 밝기를 잴 칸: 잉크의 상자에 여백을 더한 구석(그림의 오른쪽 아래 끝까지)
+  const cells = { x: Math.max(0, Math.floor((cx - m - picX) / scale)), y: Math.max(0, Math.floor((cy - m - picY) / scale)) };
+  return { scale, picX, picY, picWidth, picHeight, width, height, lines, cross: { x: cx, y: cy, w, h, cells } };
 }
 
 /**
- * 글자 하나하나의 너비로 「대한성공회」를 정한 너비에 맞추는 자리(글자 사이를 고르게 띄운다, 가로로 늘이지 않는다). 첫 글자는 0, 마지막
- * 글자의 끝은 `total`이다. 글자가 `total`보다 넓으면 사이를 0으로 둔다(그리는 쪽이 글자를 줄인다).
- * @param {ReadonlyArray<number>} widths @param {number} total @returns {number[]} 글자마다 왼쪽 끝
+ * 십자가를 밝게 칠할지(설계 §21 「그림 안의 십자가」). 구석의 칸들(`from`의 칸부터 오른쪽 아래 끝까지)의 밝기(Rec. 709 계수, sRGB 값을
+ * 그대로 0-1로)를 평균해 `CROSS_TONE.threshold` 미만이면 어두운 구석이라 밝게 칠한다. 가운데(경계값과 같음)는 어둡게 칠한다. 투명한 칸
+ * (마지막 줄의 남는 칸)은 세지 않고, 셀 칸이 없으면 밝은 종이 위라 어둡게 칠한다.
+ * @param {ArrayLike<number>} rgba `cols × rows`칸의 RGBA @param {number} cols @param {number} rows @param {{ x: number, y: number }} from
+ * @returns {{ lum: number | null, light: boolean }}
  */
-function justifyPositions(widths, total) {
-  const sum = widths.reduce((a, w) => a + w, 0);
-  const gap = widths.length > 1 ? Math.max(0, (total - sum) / (widths.length - 1)) : 0;
-  const out = [];
-  let x = 0;
-  for (const w of widths) { out.push(x); x += w + gap; }
-  return out;
+function crossTone(rgba, cols, rows, from) {
+  let sum = 0, n = 0;
+  for (let y = Math.max(0, from.y); y < rows; y++) {
+    for (let x = Math.max(0, from.x); x < cols; x++) {
+      const i = (y * cols + x) * 4;
+      if (!rgba[i + 3]) continue;
+      sum += 0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2];
+      n++;
+    }
+  }
+  if (!n) return { lum: null, light: false };
+  // Rounded so that an exact middle (half black, half white) is not tipped by floating-point error.
+  const lum = Math.round((sum / n / 255) * 1e6) / 1e6;
+  return { lum, light: lum < CROSS_TONE.threshold };
 }
 
 /** 저장하는 파일의 이름(PM의 기본값 2026-12-25). 개인정보 없이, 회차 번호만. @param {number} round @returns {string} */
@@ -293,22 +318,16 @@ async function loadFonts(specs) {
 /**
  * 그림 한 장을 `canvas`에 그린다.
  * @param {{ rgba: Uint8ClampedArray, cols: number, rows: number, texts: ExportTexts, fonts?: { title: string, ui: string },
- *   scale?: number, align?: "left" | "center", colors?: { paper: string, text: string, muted: string, rule: string },
- *   emblemSize?: number, emblemColor?: "text" | "muted" }} a
- *   `rgba`는 `cols × rows`칸의 RGBA(reading-grid.js `paintCells`). `align`, `colors`, `emblemSize`(0이면 십자가 없음), `emblemColor`는
- *   시안을 비교할 때만 바꾼다
+ *   colors?: { paper: string, text: string, muted: string, rule: string } }} a
+ *   `rgba`는 `cols × rows`칸의 RGBA(reading-grid.js `paintCells`)
  * @returns {Promise<HTMLCanvasElement>}
  */
-async function drawExport({ rgba, cols, rows, texts, fonts = appFonts(), scale = EXPORT_SCALE, align = "left", colors = EXPORT_COLORS,
-  emblemSize = EMBLEM_TEXT_SIZE, emblemColor = "muted" }) {
-  const L = exportLayout(cols, rows, texts, scale, align === "center" ? 0 : emblemSize);
+async function drawExport({ rgba, cols, rows, texts, fonts = appFonts(), colors = EXPORT_COLORS }) {
+  const L = exportLayout(cols, rows, texts);
   const fontOf = (/** @type {keyof ExportTexts} */ key, /** @type {number} */ size) =>
-    key === "title" ? `600 ${size}px ${fonts.title}` : `${key === "round" ? 600 : 400} ${size}px ${fonts.ui}`;
-  const emblemFont = (/** @type {number} */ size) => `600 ${size}px ${fonts.ui}`;
-  /** @type {Array<[string, string]>} */
-  const specs = L.lines.map((l) => [fontOf(l.key, l.size), texts[l.key]]);
-  if (L.emblem) specs.push([emblemFont(L.emblem.textSize), EMBLEM_TEXT]);
-  await loadFonts(specs);
+    key === "title" ? `600 ${size}px ${fonts.title}`
+      : `${key === "name" ? 700 : key === "round" ? 600 : 400} ${size}px ${fonts.ui}`;
+  await loadFonts(L.lines.map((l) => [fontOf(l.key, l.size), texts[l.key]]));
 
   const canvas = document.createElement("canvas");
   canvas.width = L.width;
@@ -324,67 +343,44 @@ async function drawExport({ rgba, cols, rows, texts, fonts = appFonts(), scale =
   const sctx = /** @type {CanvasRenderingContext2D} */ (small.getContext("2d"));
   sctx.putImageData(new ImageData(new Uint8ClampedArray(rgba), cols, rows), 0, 0);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(small, 0, 0, cols, rows, L.margin, L.margin, L.picWidth, L.picHeight);
+  ctx.drawImage(small, 0, 0, cols, rows, L.picX, L.picY, L.picWidth, L.picHeight);
+  drawCross(ctx, L, crossTone(rgba, cols, rows, L.cross.cells).light);
 
-  // 작품의 글(제목, 작가)과 기록의 글(완독, 기간, 시간) 사이의 가는 선
-  const x = align === "center" ? L.width / 2 : L.margin;
-  ctx.textAlign = align === "center" ? "center" : "left";
+  ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
-  const firstRecord = L.lines.find((l) => l.key === "round");
-  const lastWork = [...L.lines].reverse().find((l) => l.key === "title" || l.key === "by");
-  if (firstRecord && lastWork) {
-    const ry = Math.round((lastWork.y + firstRecord.y - firstRecord.size) / 2);
-    const rw = Math.round(L.picWidth * (align === "center" ? 0.12 : 0.08));
-    ctx.fillStyle = colors.rule;
-    ctx.fillRect(align === "center" ? Math.round(x - rw / 2) : x, ry, rw, Math.max(2, Math.round(L.scale / 4)));
-  }
   for (const line of L.lines) {
     ctx.font = fontOf(line.key, line.size);
-    // 쓸 수 있는 폭(십자가가 있으면 그 앞까지)보다 긴 글은 가로로 눌리지 않게 글자를 줄여 맞춘다(제목 92px는 한글 10자 남짓)
-    const room = L.emblem ? L.textMax : L.picWidth;
+    // 그림의 폭보다 긴 글(긴 이름, 긴 제목)은 가로로 눌리지 않게 글자를 줄여 맞춘다
     const wide = ctx.measureText(texts[line.key]).width;
-    if (wide > room) ctx.font = fontOf(line.key, Math.max(1, Math.floor((line.size * room) / wide)));
-    ctx.fillStyle = line.key === "title" || line.key === "round" ? colors.text : colors.muted;
-    ctx.fillText(texts[line.key], x, line.y, room);
+    if (wide > L.picWidth) ctx.font = fontOf(line.key, Math.max(1, Math.floor((line.size * L.picWidth) / wide)));
+    ctx.fillStyle = line.key === "title" || line.key === "name" || line.key === "round" ? colors.text : colors.muted;
+    ctx.fillText(texts[line.key], L.picX, line.y, L.picWidth);
+    // 작품의 글(제목, 작가)과 기록의 글 사이의 가는 선
+    if (line.key === "by") {
+      ctx.fillStyle = colors.rule;
+      ctx.fillRect(L.picX, line.y + 50, 100, 4);
+    }
   }
-  drawEmblem(ctx, L, emblemFont, emblemColor === "text" ? colors.text : colors.muted);
   return canvas;
 }
 
 /**
- * 오른쪽 아래의 십자가와 「대한성공회」(사용자 결정 2026-12-25). 십자가는 잉크의 왼쪽 위가 자리의 왼쪽 위에 오고 잉크의 폭이 `crossW`가 되게
- * 그린다. 글자는 글자 하나하나를 재어 같은 폭에 고르게 놓는다(글꼴이 달라도 폭이 같다). 다섯 글자가 그 폭보다 넓으면 글자를 줄인다.
- * `Path2D`가 없는 브라우저에서는 그리지 않고 저장한다.
- * @param {CanvasRenderingContext2D} ctx @param {ExportLayout} L @param {(size: number) => string} font @param {string} color
+ * 그림 안의 십자가(사용자 결정 2026-12-25). 잉크의 왼쪽 위가 `L.cross`의 왼쪽 위에 오고 잉크의 높이가 `L.cross.h`가 되게, 밝은 무채색이나
+ * 어두운 무채색을 `CROSS_TONE.alpha`로 매끈하게 칠한다(칸에 맞추지 않는다). `Path2D`가 없는 브라우저에서는 그리지 않고 저장한다.
+ * @param {CanvasRenderingContext2D} ctx @param {ExportLayout} L @param {boolean} light
  */
-function drawEmblem(ctx, L, font, color) {
-  const E = L.emblem;
-  if (!E || typeof Path2D !== "function") return;
+function drawCross(ctx, L, light) {
+  if (typeof Path2D !== "function") return;
   try {
-    const left = E.right - E.crossW;
-    const k = E.crossW / CROSS_INK.w;
+    const k = L.cross.h / CROSS_INK.h;
     ctx.save();
-    ctx.fillStyle = color;
-    ctx.translate(left - CROSS_INK.x * k, E.crossTop - CROSS_INK.y * k);
+    ctx.globalAlpha = CROSS_TONE.alpha;
+    ctx.fillStyle = light ? CROSS_TONE.light : CROSS_TONE.dark;
+    ctx.translate(L.cross.x - CROSS_INK.x * k, L.cross.y - CROSS_INK.y * k);
     ctx.scale(k, k);
     for (const d of CROSS_PATHS) ctx.fill(new Path2D(d));
     ctx.restore();
-    let size = E.textSize;
-    ctx.font = font(size);
-    const chars = [...EMBLEM_TEXT];
-    let widths = chars.map((c) => ctx.measureText(c).width);
-    const sum = widths.reduce((a, w) => a + w, 0);
-    if (sum > E.crossW) {
-      size = Math.max(1, Math.floor((size * E.crossW) / sum));
-      ctx.font = font(size);
-      widths = chars.map((c) => ctx.measureText(c).width);
-    }
-    const xs = justifyPositions(widths, E.crossW);
-    ctx.fillStyle = color;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "alphabetic";
-    chars.forEach((c, i) => ctx.fillText(c, left + xs[i], E.textBaseline));
-  } catch { /* drawn without the emblem */ }
+  } catch { /* drawn without the cross */ }
 }
 
 /** `canvas`를 PNG로. @param {HTMLCanvasElement} canvas @returns {Promise<Blob>} */
@@ -409,15 +405,16 @@ function downloadBlob(blob, name) {
 }
 
 /**
- * 회차 하나의 그림 PNG와 파일 이름을 만든다(통계 화면의 완독 직후 단추, 뒤에 지난 회차의 그림 모음 #1229).
+ * 회차 하나의 그림 PNG와 파일 이름을 만든다(통계 화면의 완독 직후 단추, 뒤에 지난 회차의 그림 모음 #1229). `name`은 그림에 적는 이름이고
+ * 비면 그 줄을 두지 않는다.
  * @param {{ round: number, done: number | null, prevDone: number | null, logs: Iterable<unknown>, books: ReadonlyArray<BookEntry>,
- *   rgba: Uint8ClampedArray, cols: number, rows: number, title: string, artist: string, year: string }} a
+ *   rgba: Uint8ClampedArray, cols: number, rows: number, title: string, artist: string, year: string, name?: string }} a
  * @returns {Promise<{ blob: Blob, name: string, texts: ExportTexts } | null>} 그 회차를 마친 시각이 없으면 null
  */
 async function makeRoundPng(a) {
   const span = roundSpan(a);
   if (!span) return null;
-  const texts = exportTexts({ span, title: a.title, artist: a.artist, year: a.year });
+  const texts = exportTexts({ span, title: a.title, artist: a.artist, year: a.year, name: a.name });
   const canvas = await drawExport({ rgba: a.rgba, cols: a.cols, rows: a.rows, texts });
   try {
     const blob = await canvasPng(canvas);
@@ -429,6 +426,7 @@ async function makeRoundPng(a) {
 }
 
 export {
-  LOG_ENTRY_MAX_SEC, EXPORT_SCALE, EXPORT_COLORS, EMBLEM_TEXT, EMBLEM_TEXT_SIZE, CROSS_INK, CROSS_PATHS, justifyPositions, roundSpan, periodLabel, durationLabel, exportTexts, exportLayout, exportFileName, drawExport,
+  LOG_ENTRY_MAX_SEC, EXPORT_SCALE, EXPORT_WIDTH, EXPORT_HEIGHT, EXPORT_NAME_MAX, EXPORT_COLORS, CROSS_INK, CROSS_PATHS, CROSS_TONE, crossTone,
+  exportName, roundSpan, periodLabel, durationLabel, exportTexts, exportLayout, exportFileName, drawExport,
   canvasPng, deliverPng, downloadBlob, makeRoundPng,
 };
