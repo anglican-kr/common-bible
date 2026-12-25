@@ -3980,7 +3980,7 @@ function fillPropersSheet(doc, days, part, follow) {
 }
 
 // ── 본문을 따라가는 특정문 패널(ADR-086 §9, 이슈 #1234) ─────────────
-// 큰 화면에서 패널이 본문 곁에 붙어 있으면(두 열의 "dock") 본문을 위아래로 옮길 때 기준선(창 위에서 3분의 1)을 가장 마지막에 지난 안내의 부분으로
+// 큰 화면에서 패널이 본문 곁에 붙어 있으면(두 열의 "dock") 본문을 위아래로 옮길 때 기준선(보이는 본문의 위에서 3분의 1)을 가장 마지막에 지난 안내의 부분으로
 // 패널을 바꾼다(`eucharistPropersPartAt`). 휴대폰의 시트와 본문 위에 뜬 패널("float")에서는 바꾸지 않는다.
 // 창의 스크롤을 프레임마다 한 번 재고, 잴 때마다 문서에서 안내를 다시 찾는다. 그래서 날짜, 형식, 칩으로 본문을 다시 그리거나 부를 접어도 다시
 // 이을 것이 없다. 안내는 7개를 넘지 않아 재는 값이 작다. 접은 부 안의 안내는 그려지지 않아(`getClientRects`가 비었다) 세지 않는다.
@@ -3990,9 +3990,14 @@ function fillPropersSheet(doc, days, part, follow) {
 /** 스크롤 한 번에 잴 프레임. 0이면 기다리는 것이 없다. */
 let propersFollowFrame = 0;
 
-/** 기준선: 창 위에서 3분의 1(창 위에서의 거리, px). */
+/**
+ * 기준선(창 위에서의 거리, px): 본문이 보이는 영역의 위에서 3분의 1. 영역은 위에 붙은 막대(`#sticky-group`, 탭과 제목 줄) 아래부터 창의 아래까지다.
+ * 창 전체의 3분의 1이면 큰 화면에서 보이는 본문의 위 17%쯤이라 너무 위였다.
+ */
 function propersFollowLine() {
-  return window.innerHeight / 3;
+  const bar = document.getElementById("sticky-group")?.getBoundingClientRect().bottom ?? 0;
+  const top = Math.max(0, Math.min(bar, window.innerHeight));
+  return top + (window.innerHeight - top) / 3;
 }
 
 /**

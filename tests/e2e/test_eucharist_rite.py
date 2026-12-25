@@ -828,12 +828,13 @@ def test_propers_sheet_is_a_side_panel_on_desktop(desktop_context):
     assert page.inner_text("#propers-sheet-title") == "축복문"
 
 
-# 본문을 따라가는 패널(이슈 #1234). 기준선은 창 위에서 3분의 1이다(lectionary.js `propersFollowLine`)
+# 본문을 따라가는 패널(이슈 #1234). 기준선은 위에 붙은 막대 아래, 보이는 본문의 위에서 3분의 1이다(lectionary.js `propersFollowLine`)
+LINE_JS = "(() => { const b = Math.max(0, Math.min(document.getElementById('sticky-group').getBoundingClientRect().bottom, innerHeight)); return b + (innerHeight - b) / 3; })()"
 def _scroll_past(page, phrase, by=12):
     """안내의 말 `phrase`(그려진 첫 것)가 기준선을 `by`px 지나게 창을 옮긴다. 음수면 기준선 아래에 둔다."""
     page.evaluate("""([phrase, by]) => { const e = [...document.querySelectorAll('.rite-propers-link')]
         .find(x => x.textContent === phrase && x.getClientRects().length);
-        window.scrollBy({ top: e.getBoundingClientRect().top - innerHeight / 3 + by, behavior: 'instant' }); }""", [phrase, by])
+        window.scrollBy({ top: e.getBoundingClientRect().top - """ + LINE_JS + """ + by, behavior: 'instant' }); }""", [phrase, by])
 
 
 def _title_is(page, title):
