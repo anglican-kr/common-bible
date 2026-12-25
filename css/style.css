@@ -1347,11 +1347,6 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   font-size: var(--font-sm);
   color: var(--text-secondary);
 }
-/* 기도 탭에서 그날의 이름(ADR-057 §3). 줄의 다른 항목과 같은 글이고, 긴 이름(괄호 설명이 붙은 축일)은 낱말 단위로 줄을 바꾼다 */
-.lect-meta-day {
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
 .lect-colors {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1418,6 +1413,37 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 0.15em;
+}
+
+/* 감사성찬례를 고르는 한 줄(ADR-083 §3, 사용자 결정 2026-12-25): 12.25의 「밤 · 새벽 · 낮」. 테두리와 바탕이 없는 글 링크다. 아래의
+   1형식, 2형식 칩과 달리 칩처럼 보이지 않게 한다. 고른 것만 본문 색의 굵은 글이고 나머지는 보조 색이다. 누르는 자리는 높이 44px이고,
+   첫 자리의 왼쪽 여백만큼 줄을 당겨 글자가 제목과 같은 선에서 시작한다 */
+.lect-eucharists {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0 0 0 calc(-1 * var(--space-2));
+  font-size: var(--font-base);
+  line-height: var(--leading-snug);
+}
+.lect-eucharist {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  padding-inline: var(--space-2);
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+.lect-eucharist[aria-current] {
+  color: var(--text);
+  font-weight: 700;
+}
+.lect-eucharist-sep { color: var(--text-tertiary); }
+@media (hover: hover) {
+  .lect-eucharist:not([aria-current]):hover {
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
 }
 
 .lect-caption {

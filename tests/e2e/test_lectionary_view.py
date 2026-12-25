@@ -53,6 +53,12 @@ def _choices(page):
     return page.eval_on_selector_all(".lect-choice", "els => els.map(e => e.textContent)")
 
 
+def _eucharists(page):
+    """감사성찬례를 고르는 한 줄(ADR-083 §3): [보이는 글, 접근성 이름, aria-current]."""
+    return page.eval_on_selector_all(
+        ".lect-eucharists .lect-eucharist", "els => els.map(a => [a.textContent, a.getAttribute('aria-label'), a.getAttribute('aria-current')])")
+
+
 def _colors(page):
     return page.eval_on_selector_all(".lect-color-item", "els => els.map(e => e.textContent)")
 
@@ -217,12 +223,62 @@ def test_title_follows_the_choice_and_stays_in_place(desktop_context):
     assert _choices(page) == []   # 고를 후보가 하나뿐이라 목록이 없다
     assert _colors(page) == ["자색", "대체 청색"]   # 그날 낮(대림 평일)의 색 · 대체색
     assert page.locator(".lect-chip, .lect-chips").count() == 0
+    # 12.25의 제목은 그날의 이름 「성탄대축일」이고, 감사성찬례는 전례색 줄 아래의 한 줄로 고른다. 처음 여는 것은 성탄 낮이고 줄은 드리는
+    # 차례(밤, 새벽, 낮)다. 그 셋은 목록의 줄로 다시 적지 않는다(ADR-083 §3, 사용자 결정 2026-12-25)
     _open(page, "lectionary/2026-12-25")
-    assert page.inner_text(".lect-day") == "성탄 낮"
-    assert _choices(page) == ["성탄 밤", "성탄 새벽"]   # 처음 여는 것은 성탄 낮이고, 목록은 드리는 차례(밤, 새벽, 낮)다(ADR-083 §3)
-    page.locator(".lect-choice", has_text="성탄 새벽").click()
-    page.wait_for_selector(".lect-day:has-text('성탄 새벽')")
-    assert _choices(page) == ["성탄 밤", "성탄 낮"]
+    assert page.inner_text(".lect-day") == "성탄대축일"
+    title_top_25 = page.locator(".lect-day").bounding_box()["y"]
+    assert _choices(page) == []
+    assert _eucharists(page) == [["밤", "성탄 밤", None], ["새벽", "성탄 새벽", None], ["낮", "성탄 낮", "page"]]
+    assert page.title().startswith("성탄 낮")   # 문서 제목은 고른 감사성찬례의 이름이다
+    page.locator(".lect-eucharist[aria-label='성탄 새벽']").click()
+    page.wait_for_selector(".lect-eucharist[aria-current][aria-label='성탄 새벽']")
+    assert page.inner_text(".lect-day") == "성탄대축일"
+    assert page.locator(".lect-day").bounding_box()["y"] == title_top_25
+    page.wait_for_function("() => document.title.startsWith('성탄 새벽')")
+    assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "성탄 새벽"   # 누른 자리로 포커스가 돌아온다
+
+
+def test_christmas_eucharist_line_is_plain_text_and_fits(browser):
+    """12.25 감사성찬례를 고르는 한 줄은 테두리와 바탕이 없는 글이고(아래의 1형식, 2형식 칩과 다르다), 고른 것만 본문 색의 굵은 글이다.
+    누르는 자리는 높이 44px 이상이고, 폭 320px에 가장 큰 글자에서도 한 줄로 화면 안에 들어간다. 기도 탭의 제목도 「성탄대축일」이고
+    문서 제목은 「성탄대축일 아침기도」다(ADR-083 §3, 사용자 결정 2026-12-25)."""
+    for width, font in ((390, None), (320, "24")):
+        ctx = browser.new_context(viewport={"width": width, "height": 800}, user_agent=IPHONE_UA)
+        ctx.add_init_script(CLEAR_APP_STORAGE + (f"localStorage.setItem('bible-font-size', '{font}');" if font else ""))
+        try:
+            page = ctx.new_page()
+            _open(page, "lectionary/2026-12-25?rite=1")
+            page.wait_for_selector(".lect-eucharists")
+            m = page.evaluate("""() => {
+              const links = [...document.querySelectorAll('.lect-eucharist')];
+              const st = (e) => getComputedStyle(e);
+              const meta = document.querySelector('.lect-head .lect-meta').getBoundingClientRect();
+              const line = document.querySelector('.lect-eucharists').getBoundingClientRect();
+              const chip = [...document.querySelectorAll('a, button')].find((e) => e.textContent.trim() === '1형식');
+              return {
+                links: links.map((a) => { const r = a.getBoundingClientRect(); const s = st(a);
+                  return { h: r.height, top: Math.round(r.top), right: r.right, current: a.hasAttribute('aria-current'), weight: Number(s.fontWeight),
+                    color: s.color, border: s.borderTopWidth, bg: s.backgroundColor }; }),
+                text: st(document.body).getPropertyValue('--text').trim(), over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                lineTop: line.top, metaBottom: meta.bottom, chipTop: chip ? chip.getBoundingClientRect().top : null, lineBottom: line.bottom,
+              };
+            }""")
+            assert m["over"] == 0, (width, m)
+            assert len({l["top"] for l in m["links"]}) == 1, (width, m)   # 한 줄이다
+            for l in m["links"]:
+                assert l["h"] >= 44 and l["right"] <= width, (width, l)
+                assert l["border"] == "0px" and l["bg"] in ("rgba(0, 0, 0, 0)", "transparent"), (width, l)
+            cur = [l for l in m["links"] if l["current"]]
+            rest = [l for l in m["links"] if not l["current"]]
+            assert len(cur) == 1 and cur[0]["weight"] >= 700 and all(l["weight"] < 600 for l in rest), (width, m)
+            assert all(l["color"] != cur[0]["color"] for l in rest), (width, m)
+            assert m["lineTop"] >= m["metaBottom"] - 1 and m["chipTop"] is not None and m["chipTop"] >= m["lineBottom"] - 1, (width, m)
+            _open(page, "lectionary/2026-12-25?office=morning")
+            assert page.inner_text(".lect-day") == "성탄대축일"
+            page.wait_for_function("() => document.title.startsWith('성탄대축일 아침기도')")
+        finally:
+            ctx.close()
 
 
 def test_choice_rows_fit_on_phones_and_large_type(browser):

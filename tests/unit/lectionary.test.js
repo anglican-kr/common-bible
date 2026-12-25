@@ -1929,7 +1929,7 @@ test("officeQuery: 독서만, 예식문, 요일별 송가의 예식문(ADR-059 �
 });
 
 /** 그날의 기본 독서의 모델 가운데 성무일과 탭이 읽는 곳만. */
-const dayModel = (date, extra = {}) => ({ date, dayName: "연중 34주 목요일", colors: ["green"], colorAlt: [], ownColor: false, colorsOr: false, ...extra });
+const dayModel = (date, extra = {}) => ({ date, dayName: "연중 34주 목요일", selected: { observance: { id: "grid:ordinary-34-weekday-thu" } }, colors: ["green"], colorAlt: [], ownColor: false, colorsOr: false, ...extra });
 const officeReading = (slotName, label, refs, extra = {}) => ({ slot: slotName, bookId: slotName === "psalm" ? "lps" : "x", label, refs, ...extra });
 const officeDay = (morning, evening) => ({ date: "2026-11-26", cycle: 2, morning, evening });
 const officeRow = (id, extra = {}) => ({ id, title: id, name: null, cycle: 2, eve: false, ...extra });

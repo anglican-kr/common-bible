@@ -252,14 +252,15 @@ def test_switch_keeps_the_scroll_position(mobile_context):
 # ── ③ 칩과 전례독서 목록 ──
 
 def test_switch_candidate_keeps_rite(mobile_context):
-    """2026-12-25 예식문(2형식)에서 전례독서 목록의 다른 감사성찬례(성탄 밤)를 눌러도 예식문과 `form=2`가 남는다(ADR-086 §1)."""
+    """2026-12-25 예식문(2형식)에서 감사성찬례를 고르는 한 줄의 다른 감사성찬례(성탄 밤)를 눌러도 예식문과 `form=2`가 남는다(ADR-086 §1,
+    ADR-083 §3)."""
     page = mobile_context.new_page()
     _open_rite(page, "lectionary/2026-12-25?rite=1&form=2")
-    page.locator(".lect-choice", has_text="성탄 밤").click()
+    page.locator(".lect-eucharist[aria-label='성탄 밤']").click()
     page.wait_for_url("**obs=d1225-*rite=1&form=2")
-    # 고른 전례는 목록에서 빠지고 제목이 된다
-    page.wait_for_function("() => ![...document.querySelectorAll('.lect-choice')].some(a => a.textContent.includes('성탄 밤'))",
-                           timeout=20_000)
+    # 고른 감사성찬례가 한 줄에서 고른 것이 된다. 제목은 축일의 이름 그대로다
+    page.wait_for_selector(".lect-eucharist[aria-current][aria-label='성탄 밤']", timeout=20_000)
+    assert page.inner_text(".lect-day") == "성탄대축일"
     page.wait_for_selector(".rite-part .lect-reading .verse", timeout=20_000)
     assert _active(page, "형식") == "2형식"
     assert page.is_checked("#lect-rite-switch")

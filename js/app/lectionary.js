@@ -174,6 +174,7 @@ const OFFICE_LOAD_FAILURE = "성무일과 독서를 불러오지 못했습니다
  * }} OfficeTabModel
  */
 /** 제목 아래 전례독서 목록의 줄 하나(후보 하나, 세트와 본기도가 짝지어진 후보는 세트 하나) — `name`은 괄호 설명을 뗀 이름, `suffix`는 상태 표시. @typedef {{ candidate: Candidate, name: string, suffix: string, title: string, href: string, active: boolean }} LectionaryChoice */
+/** 감사성찬례를 고르는 한 줄의 자리 하나(ADR-083 §3) — `short`는 줄에 보이는 짧은 이름(「밤」), `name`은 온전한 이름(「성탄 밤」). @typedef {{ id: string, short: string, name: string, href: string, active: boolean }} FeastEucharist */
 /** 화면의 「독서」 선택지 하나 — `short` 는 괄호 선택 구절 세트에 합쳐진 짧은 바탕 세트(〔 〕 표시의 기준). @typedef {{ group: ReadingGroup, short: ReadingGroup | null, label: string }} ReadingOption */
 /**
  * 독서 카드 한 장 — 고를 수 있는 독서 한 벌(ADR-038 §3 「대안 세트·트랙 전환」). `refs`는 그 독서의 모든 항목이고, `differs`는 다른
@@ -1210,12 +1211,12 @@ function lectionaryTabs(path, active, here = null, form = "readings", fixed = []
 }
 
 /**
- * 아침기도나 저녁기도 탭의 모델(ADR-060 §1). 머리는 기도의 이름을 제목으로, 그 아래 줄에 그날의 이름과 전례색, 성무일과의 해다(ADR-057 §3).
- * 이름과 색은 소속교회와 세례명을 넣지 않은 그날의 기본 독서의 것이다(`day`). 해는 그 기도에 쓴 줄의 해이고, 해가 정해지지 않은 줄(주요축일, 12월 26-28일, 부활주일, 전일과 전야)에는 없다.
+ * 아침기도나 저녁기도 탭의 모델(ADR-060 §1). 머리는 그날의 이름과 전례색, 성무일과의 해다(ADR-057 §3). 이름과 색은 소속교회와 세례명을 넣지 않은
+ * 그날의 기본 독서의 것이다(`day`). 12월 25일의 이름은 감사성찬례(성탄 낮)가 아니라 축일의 이름 「성탄대축일」이다(`dayTitleOf`, ADR-083 §3). 해는 그 기도에 쓴 줄의 해이고, 해가 정해지지 않은 줄(주요축일, 12월 26-28일, 부활주일, 전일과 전야)에는 없다.
  * 아침과 저녁이 탭으로 나뉘어, 아침은 해 1의 줄이고 저녁은 성탄 전일인 12월 24일도 탭마다 제 줄의 해를 보인다. 저녁이 전일이나 전야의 줄이면 그
  * 이름을 적는다. 그날의 줄과 다른 독서가 나오는 까닭을 알리려는 것이다. 날짜 이동과 「오늘」은 같은 탭으로 간다.
- * 낮기도와 밤기도(ADR-071 §1, ADR-068 §1)는 독서 표를 쓰지 않아 머리의 아랫줄이 그날의 이름과 전례색뿐이고(해와 전야의 이름이 없다), 표를
- * 받지 못했어도 실패가 아니다. 늘 예식문이다.
+ * 낮기도와 밤기도(ADR-071 §1, ADR-068 §1)는 독서 표를 쓰지 않아 머리가 그날의 이름과 전례색뿐이고(해와 전야의 이름이 없다), 표를 받지 못했어도
+ * 실패가 아니다. 늘 예식문이다.
  * @param {LectionaryModel} day  그날의 기본 독서의 모델(전례일도 독서 세트도 고르지 않은 것)
  * @param {"morning" | "midday" | "evening" | "compline"} tab
  * @param {OfficeDay | null} office  그날의 아침기도와 저녁기도. 성무일과 독서 표를 받지 못했으면 null
@@ -1228,7 +1229,7 @@ function buildOfficeTabModel(day, tab, office, loaded, form = "readings") {
   const prayer = office && !fixed ? office[tab] : null;
   const row = prayer ? prayer.row : null;
   return {
-    date: day.date, tab, dayName: day.dayName,
+    date: day.date, tab, dayName: dayTitleOf(day),
     colors: day.colors, colorAlt: day.colorAlt, ownColor: day.ownColor, colorsOr: day.colorsOr,
     cycle: row && row.cycle ? OFFICE_CYCLE_LABEL[row.cycle] : null,
     eveName: row && row.eve ? row.title : null,
@@ -1620,6 +1621,32 @@ const EUCHARIST_ORDER = ["d1225-성탄-밤", "d1225-성탄-새벽", "d1225-성�
  * 하나로 적는다. 전례독서 화면의 제목은 고른 감사성찬례의 이름 그대로다.
  */
 const EUCHARIST_FEAST_NAME = "성탄대축일";
+/** 감사성찬례를 고르는 한 줄(「밤 · 새벽 · 낮」)에 적는 짧은 이름(ADR-083 §3). 축일의 이름이 제목에 있어 줄에서는 뺀다. */
+const EUCHARIST_SHORT_NAME = Object.freeze({ "d1225-성탄-밤": "밤", "d1225-성탄-새벽": "새벽", "d1225-성탄-낮": "낮" });
+
+/**
+ * 그날의 이름 — 전례독서 화면의 제목(ADR-083 §3, 사용자 결정 2026-12-25). 한 축일에 드리는 감사성찬례(`EUCHARIST_ORDER`)를 고른 화면은 축일의
+ * 이름(「성탄대축일」)이고, 그 밖에는 고른 전례일의 이름(`dayName`)이다. 문서 제목과 화면 읽기 프로그램의 알림은 고른 감사성찬례의 이름(`dayName`)을
+ * 그대로 쓴다. 방문 기록에서 어느 감사성찬례를 읽었는지 구별한다.
+ * @param {LectionaryModel} m @returns {string}
+ */
+function dayTitleOf(m) {
+  return EUCHARIST_ORDER.includes(m.selected.observance.id) ? EUCHARIST_FEAST_NAME : m.dayName;
+}
+
+/**
+ * 감사성찬례를 고르는 한 줄의 자리(ADR-083 §3, 사용자 결정 2026-12-25). 전례독서 목록에 한 축일의 감사성찬례(`EUCHARIST_ORDER`)가 둘 이상
+ * 있으면 그것들을 드리는 차례로 낸다. 이 줄이 목록에서 그 줄들을 대신하고(`buildChoices`), 그 밖의 후보는 목록의 줄로 남는다. 없으면 null이다.
+ * @param {LectionaryModel} m @returns {FeastEucharist[] | null}
+ */
+function feastEucharistsOf(m) {
+  const rows = m.choices.filter((c) => EUCHARIST_ORDER.includes(c.candidate.observance.id));
+  if (rows.length < 2) return null;
+  return rows.map((c) => {
+    const id = c.candidate.observance.id;
+    return { id, short: EUCHARIST_SHORT_NAME[/** @type {keyof typeof EUCHARIST_SHORT_NAME} */ (id)] ?? c.name, name: c.name, href: c.href, active: c.active };
+  });
+}
 
 /**
  * 목록에서 `EUCHARIST_ORDER`에 든 것끼리만 그 차례로 바꿔 놓는다. 다른 것의 자리는 그대로다(성탄 평일 격자는 맨 끝 그대로).
@@ -2543,20 +2570,19 @@ function buildColors(m) {
 }
 
 /**
- * 네 기도 탭의 머리(ADR-057 §3): 제목은 기도의 이름(「아침기도」)이고, 그 아래 줄에 그날의 이름, 전례색, 성무일과의 해를 적는다(사용자 결정
- * 2026-12-25). 감사성찬례의 해와 본기도, 다른 전례일의 줄은 싣지 않는다. 저녁이 전일이나 전야의 줄이면 그 이름을 한 줄 적는다.
+ * 아침기도와 저녁기도 탭의 머리(ADR-057 §3): 그날의 이름, 전례색, 성무일과의 해. 감사성찬례의 해와 본기도, 다른 전례일의 줄은 싣지 않는다.
+ * 저녁이 전일이나 전야의 줄이면 그 이름을 한 줄 적는다.
  * @param {OfficeTabModel} o
  * @param {boolean} [marks]  안내(ⓘ)에 기호의 뜻을 적는가. 예식문을 그릴 때만이다(받지 못했으면 화면에 기호가 없다)
  */
 function buildOfficeHeader(o, marks = false) {
   const head = el("header", { className: "lect-head" });
   const row = el("div", { className: "lect-head-row" });
-  row.appendChild(el("h2", { className: "lect-day" }, OFFICE_NAME[o.tab]));
+  row.appendChild(el("h2", { className: "lect-day" }, o.dayName || "—"));
   const info = buildTabInfo(OFFICE_INFO, marks);
   row.appendChild(info.button);
   head.appendChild(row);
   const meta = el("p", { className: "lect-meta" });
-  if (o.dayName) meta.appendChild(el("span", { className: "lect-meta-day" }, o.dayName));
   meta.appendChild(buildColors(o));
   if (o.cycle) meta.appendChild(el("span", { className: "lect-meta-item" }, o.cycle));
   head.appendChild(meta);
@@ -2654,8 +2680,10 @@ function buildHeader(m, eu = null) {
   // 이름은 고른 전례일의 것이다(사용자 결정 2026-11-04 — 그전엔 다른 전례일을 골라도 기본 독서의 이름이라 제목과 본문이 어긋났다).
   // 처음에는 그날의 기본 독서(initialCandidate)를 고른 것이라, 고유 독서가 없는 축일의 날은 평일 이름이다(11.6 레오나드 날은
   // 「연중 31주 금요일」, 2026-11-03). 조건부 세트를 고르면 그 조건의 이름이다(conditionTitle). 색은 그대로 headerColors.
+  // 한 축일에 드리는 감사성찬례(12.25의 밤, 새벽, 낮)를 고른 화면은 축일의 이름이고, 고른 감사성찬례는 전례색 줄 아래의 한 줄이다(ADR-083 §3,
+  // 사용자 결정 2026-12-25)
   const lines = headLinesOf(m);
-  const title = el("h2", { className: "lect-day" }, lines.title);
+  const title = el("h2", { className: "lect-day" }, dayTitleOf(m) || lines.title);
   const info = eu ? buildTabInfo(EUCHARIST_INFO, eu.marks, eu.infoOpen, isRiteAlwaysDay(m.date)) : null;
   if (eu && info) {
     const row = el("div", { className: "lect-head-row lect-head-row--rite" });
@@ -2673,6 +2701,8 @@ function buildHeader(m, eu = null) {
     meta.appendChild(el("span", { className: item.kind === "cycle" ? "lect-meta-item" : `lect-meta-item lect-${item.kind}` }, item.text));
   }
   head.appendChild(meta);
+  const feast = feastEucharistsOf(m);
+  if (feast) head.appendChild(buildFeastEucharists(feast));
 
   for (const note of lines.notes) head.appendChild(el("p", { className: "lect-day-note" }, note));
   if (lines.names.length) {
@@ -2742,13 +2772,32 @@ async function switchEucharistRite(on) {
 }
 
 /**
+ * 감사성찬례를 고르는 한 줄(ADR-083 §3, 사용자 결정 2026-12-25): 「밤 · 새벽 · 낮」. 테두리와 바탕이 없는 글 링크이고, 고른 것만 본문 색의 굵은
+ * 글이다. 아래의 1형식, 2형식 칩과 달리 칩처럼 보이지 않게 한다. 누르는 높이는 44px이다. 화면 읽기 프로그램에는 온전한 이름(「성탄 밤」)과 고른
+ * 것(`aria-current`)을 알린다. 누르면 같은 자리의 링크로 포커스가 돌아온다(`data-focus-key`).
+ * @param {FeastEucharist[]} picks @returns {HTMLElement}
+ */
+function buildFeastEucharists(picks) {
+  const nav = el("nav", { className: "lect-eucharists", "aria-label": `${EUCHARIST_FEAST_NAME} 감사성찬례` });
+  picks.forEach((p, i) => {
+    if (i) nav.appendChild(el("span", { className: "lect-eucharist-sep", "aria-hidden": "true" }, "·"));
+    const a = el("a", { className: "lect-eucharist", href: p.href, "aria-label": p.name, "data-focus-key": `eucharist:${p.id}` }, p.short);
+    if (p.active) a.setAttribute("aria-current", "page");
+    nav.appendChild(a);
+  });
+  return nav;
+}
+
+/**
  * 전례독서 목록 — 다른 후보를 제목 아래에 한 줄씩 링크로 그린다(사용자 결정 2026-11-04, ADR-038 §3 「전례일 스위처」).
  * 기념만 하거나 생략하는 후보는 링크가 아니라 이름 줄의 글이다. 고른 후보는 제목이라 줄이 없고, 후보가 하나뿐이면 고를 것이 없어 그리지 않는다. 이름은 밑줄 링크이고 뒤에 상태 표시(「· 저녁」)가 온다.
  * 누른 줄은 제목으로 올라가 사라지므로 포커스는 후보가 아니라 줄의 자리로 돌려준다(WCAG 2.4.3). 후보가 둘이면 Enter를 거듭 눌러 오갈 수 있다.
  * @param {LectionaryModel} m @returns {HTMLElement | null}
  */
 function buildChoices(m) {
-  const others = m.choices.filter((c) => !c.active);
+  // 감사성찬례를 고르는 한 줄이 있으면 그 감사성찬례들은 목록에 다시 적지 않는다(ADR-083 §3)
+  const inLine = !!feastEucharistsOf(m);
+  const others = m.choices.filter((c) => !c.active && !(inLine && EUCHARIST_ORDER.includes(c.candidate.observance.id)));
   if (!others.length) return null;
   const nav = el("nav", { className: "lect-choices", "aria-label": "이날의 다른 전례" });
   others.forEach((c, i) => {
