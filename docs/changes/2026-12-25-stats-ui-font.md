@@ -24,3 +24,7 @@ title: "fix: 독서 통계 화면의 글을 UI 글꼴로 (anglican-kr/common-bib
 ## 갱신한 문서
 
 - `DESIGN.md`: 「독서 통계」 부품에 화면 전체가 UI 글꼴이라는 줄.
+
+## 리뷰 반영
+
+PR 뒤 리뷰(`/code-review high --fix --include-pre-existing`) 1회차, important 0. 고친 것 없음. CSS 한 줄이라 그 회차로 마쳤다.
