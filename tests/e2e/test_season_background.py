@@ -343,9 +343,10 @@ def test_dark_large_popover_dividers_stay_visible(browser):
         ctx.close()
 
 
-@pytest.mark.parametrize("scheme,expected", [("light", "rgb(255, 255, 255)"), ("dark", "color(srgb 0.227")])
-def test_reduced_transparency_makes_every_floating_layer_opaque(browser, scheme, expected):
-    """투명도 줄이기를 켜면 떠 있는 층이 모두 불투명하고 흐림이 없다. 다크는 그 절기의 바탕보다 조금 밝은 색이다(ADR-088 §4)."""
+@pytest.mark.parametrize("scheme,white", [("light", 50), ("dark", 10)])
+def test_reduced_transparency_makes_every_floating_layer_opaque(browser, scheme, white):
+    """투명도 줄이기를 켜면 떠 있는 층이 모두 불투명하고 흐림이 없다. 두 테마 모두 투명할 때처럼 그 절기의 바탕에 흰색을 섞은 색이다(라이트 50%,
+    다크 10%, ADR-088 §4, §6, 이슈 #1201)."""
     ctx = _context(browser, scheme, viewport=MOBILE_VIEWPORT)
     page = ctx.new_page()
     try:
@@ -355,6 +356,9 @@ def test_reduced_transparency_makes_every_floating_layer_opaque(browser, scheme,
         # 바탕이 정해지며 시작한 색 전환(transition)이 끝난 뒤에 읽는다. 도중에는 두 색 사이의 oklab 값이다. 첫 화면이 일찍 걷히면(ADR-101,
         # 글꼴 스타일시트를 기다리지 않는다) 그 도중에 읽게 된다
         page.evaluate("() => Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => null)))")
+        expected = page.evaluate("""(white) => { const p = document.createElement("div");
+          p.style.background = `color-mix(in srgb, #ffffff ${white}%, var(--bg))`; document.body.append(p);
+          const c = getComputedStyle(p).backgroundColor; p.remove(); return c; }""", white)
         looks = page.evaluate("""() => {
           document.getElementById("audio-bar").hidden = false;
           return ["#tab-bar", "#tab-search", "#audio-bar", "#verse-select-bar"].map((sel) => {
@@ -363,7 +367,7 @@ def test_reduced_transparency_makes_every_floating_layer_opaque(browser, scheme,
           });
         }""")
         for sel, color, blur in looks:
-            assert color.startswith(expected) and "/" not in color and blur == "none", (sel, color, blur)
+            assert color == expected and "/" not in color and blur == "none", (sel, color, expected, blur)
     finally:
         ctx.close()
 
