@@ -618,6 +618,31 @@ test("A3 2026-12-25 · 12-24 — 12.25 는 성탄 낮(초기 · 미결12)이고 
   same(night.collects.map((c) => c.id), [279]);
 });
 
+test("dayTitleOf, feastEucharistsOf: 12.25 의 그날 이름은 「성탄대축일」이고, 감사성찬례는 「밤 · 새벽 · 낮」 한 줄로 고른다. 기도 탭도 같은 이름이다(ADR-083 §3, 사용자 결정 2026-12-25)", { skip: SKIP }, () => {
+  const picks = (m) => (ctx.feastEucharistsOf(m) || []).map((p) => `${p.short}|${p.name}|${p.active ? "고름" : ""}`);
+  for (const obs of [null, "d1225-성탄-밤", "d1225-성탄-새벽", "d1225-성탄-낮"]) {
+    const m = model("2026-12-25", obs ? { ...NONE, obs } : NONE);
+    assert.strictEqual(ctx.dayTitleOf(m), "성탄대축일", obs);
+    const chosen = obs || "d1225-성탄-낮";
+    same(picks(m), [["밤", "d1225-성탄-밤"], ["새벽", "d1225-성탄-새벽"], ["낮", "d1225-성탄-낮"]]
+      .map(([s, i]) => `${s}|성탄 ${s}|${i === chosen ? "고름" : ""}`));
+    // 문서 제목과 알림이 쓰는 이름은 고른 감사성찬례의 이름 그대로다
+    assert.strictEqual(m.dayName, `성탄 ${{ "d1225-성탄-밤": "밤", "d1225-성탄-새벽": "새벽", "d1225-성탄-낮": "낮" }[chosen]}`);
+  }
+  // 기도 탭은 그날의 기본 독서(성탄 낮)로 만들지만 이름은 축일의 이름이다
+  for (const tab of ["morning", "midday", "evening", "compline"]) {
+    assert.strictEqual(ctx.buildOfficeTabModel(model("2026-12-25"), tab, null, false).dayName, "성탄대축일", tab);
+  }
+  // 다른 날은 그대로다: 성 토요일과 부활밤은 목록의 줄이고, 평일과 12.24 는 고른 전례일의 이름이다
+  for (const d of ["2026-04-04", "2026-12-24", "2026-11-26"]) {
+    const m = model(d);
+    assert.strictEqual(ctx.feastEucharistsOf(m), null, d);
+    assert.strictEqual(ctx.dayTitleOf(m), m.dayName, d);
+    assert.strictEqual(ctx.buildOfficeTabModel(m, "morning", null, false).dayName, m.dayName, d);
+  }
+  assert.strictEqual(ctx.dayTitleOf(model("2026-04-04", { ...NONE, obs: "t-부활밤" })), "부활밤");
+});
+
 test("eveningLiturgyId: 해 질 때 먼저 여는 저녁 전례는 성 토요일의 부활밤이다(ADR-074 §5). 12.24 에는 없다(ADR-083)", { skip: SKIP }, () => {
   assert.strictEqual(ctx.eveningLiturgyId(resolve("2026-12-24").candidates), null);
   assert.strictEqual(ctx.eveningLiturgyId(resolve("2027-03-27").candidates), "t-부활밤");

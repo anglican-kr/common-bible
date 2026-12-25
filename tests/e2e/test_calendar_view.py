@@ -205,7 +205,8 @@ def test_cell_opens_the_lectionary_of_the_day_and_the_tab_returns_to_its_month(d
     _cell(page, "2026-12-25").click()
     page.wait_for_url(f"{BASE}/lectionary/2026-12-25?rite=1")
     page.wait_for_selector(".lect-day", timeout=20_000)
-    assert page.inner_text(".lect-day") == "성탄 낮"
+    assert page.inner_text(".lect-day") == "성탄대축일"   # 그날의 이름이고, 고른 감사성찬례(성탄 낮)는 그 아래 한 줄이다(ADR-083 §3)
+    assert page.inner_text(".lect-eucharist[aria-current]") == "낮"
     assert page.locator("#page-title .title-home-btn").count() == 0   # 성서 목록의 입구는 상단 바의 「성서」 탭이다(ADR-043 §3)
     assert page.get_attribute("#page-title .lect-date time", "datetime") == "2026-12-25"
     assert page.get_attribute("#tab-bar [data-tab='calendar']", "aria-current") == "page"
@@ -616,13 +617,13 @@ def test_calendar_tab_steps_from_another_tab_to_the_reading_its_day_and_today(mo
     page.wait_for_selector(".lect-day", timeout=20_000)
     page.locator("#page-title a.lect-datenav-btn[aria-label='다음날']").click()
     page.wait_for_url("**/lectionary/2026-12-25*")
-    page.wait_for_selector(".lect-day:has-text('성탄 낮')", timeout=20_000)
+    page.wait_for_selector(".lect-eucharist[aria-current][aria-label='성탄 낮']", timeout=20_000)
     reading = page.url
     page.locator("#tab-bar [data-tab='home']").click()
     page.wait_for_url(f"{BASE}/")
     tab()
     page.wait_for_url(reading)
-    page.wait_for_selector(".lect-day:has-text('성탄 낮')", timeout=20_000)
+    page.wait_for_selector(".lect-eucharist[aria-current][aria-label='성탄 낮']", timeout=20_000)
     tab()
     page.wait_for_url(f"{BASE}/calendar/list/2026-12-25")
     page.wait_for_selector(".cal-month:has-text('2026년 12월')")
@@ -840,7 +841,7 @@ def test_desktop_header_calendar_entry_goes_where_the_tab_goes(desktop_context):
     page.wait_for_selector(".home")
     page.locator("#header-calendar").click()
     page.wait_for_url("**/lectionary/2026-12-25")
-    page.wait_for_selector(".lect-day:has-text('성탄 낮')", timeout=20_000)
+    page.wait_for_selector(".lect-eucharist[aria-current][aria-label='성탄 낮']", timeout=20_000)
     page.locator("#header-calendar").click()
     page.wait_for_url(f"{BASE}/calendar/2026-12")
     page.wait_for_selector(".cal-month:has-text('2026년 12월')")
