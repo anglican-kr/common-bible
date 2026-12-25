@@ -201,7 +201,7 @@ function renderStats() {
   const srList = el("ul", {});
   const heading = el("h2", { className: "stats-heading", id: "stats-bible-heading" }, "성서 읽기");
   // 묶음의 문장(사용자 결정 2026-12-25). 제목이 아니라 문단이라 스크린 리더는 묶음 이름 다음에 읽는다
-  const epigraph = el("p", { className: "stats-epigraph" }, "독서는 하느님 앞에 선 우리를 드러내는 여정입니다.");
+  const epigraph = el("p", { className: "stats-epigraph" }, "성서 읽기는 하느님 앞에 선 우리를 드러내는 여정입니다.");
   const section = el("section", { className: "stats-section", "aria-labelledby": "stats-bible-heading" },
     heading, epigraph, card, numbers,
     el("div", { className: "sr-only" }, el("h3", {}, "책마다 이번 회차에 읽은 비율"), srList));
