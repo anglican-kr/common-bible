@@ -47,3 +47,11 @@ title: "feat: 저장하는 그림을 피드 크기로, 그림 안의 십자가�
 - `docs/design/reading-grid.md`: §21 「정한 것」, 「글」, 「그림」, 「한 장의 크기」, 「그림 안의 십자가」, 「이름」, 「단추와 넘기기」, 「사용자에게 물을 것」
 - `docs/topics/bookmark.md`: 「완독한 그림의 저장과 공유」
 - `docs/architecture.md`: 모듈 지도의 `art-export.js`, `stats.js`
+
+## 리뷰 반영
+
+### PR 뒤 리뷰(`/code-review high --fix --include-pre-existing --include-nits`, 2026-12-25)
+
+- 글 띠에 「대한성공회」를 두던 첫 구현의 1회차: important 지적 없음. 시작 화면의 십자가가 바뀌면 잉크 상자도 다시 재라고 경로 비교 시험의 문구에 적었다.
+- 지금 모양(피드 4:5, 그림 안의 십자가, 이름 칸)의 1회차: 지적 없음. 반복을 마친다.
+
