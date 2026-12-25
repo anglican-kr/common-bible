@@ -1047,6 +1047,17 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
   color: var(--text-secondary);
 }
 
+/* 「성서 읽기」 묶음의 문장. 묶음 이름과 같은 왼쪽 여백, 그림 카드와는 묶음 이름과 카드 사이의 간격을 둔다 */
+.stats-epigraph {
+  margin: 0 0 var(--space-2);
+  padding: 0 var(--space-4);
+  font-size: var(--font-sm);
+  line-height: var(--leading-snug);
+  color: var(--text-secondary);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
 .stats-card {
   background: var(--bg-card);
   border-radius: var(--radius-xl);
@@ -1138,6 +1149,7 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 @media (max-width: 359px) {
   .stats-numbers { padding-inline: var(--space-3); }
   .stats-heading { padding-inline: var(--space-3); }
+  .stats-epigraph { padding-inline: var(--space-3); }
 }
 
 /* ── 북마크 모아 읽기 (reading view, ADR-035) ── */

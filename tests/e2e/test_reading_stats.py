@@ -253,6 +253,37 @@ def test_no_read_cells_says_reading_reveals_the_picture(browser):
         ctx.close()
 
 
+def test_the_epigraph_sits_between_the_heading_and_the_picture_and_fits_320px(browser):
+    """「성서 읽기」 묶음의 문장은 묶음 이름과 그림 카드 사이의 문단이다(사용자 결정 2026-12-25). 320px의 가장 큰 글자에서 여러 줄로
+    접혀도 옆으로 넘치지 않는다. 그림을 받지 못한 화면에서도 보인다."""
+    ctx = browser.new_context(viewport={"width": 320, "height": 568}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True)
+    doc = {"reading": {"counts": {"dev": {"gen": [1] * 50}}}}
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))});"
+                        "localStorage.setItem('bible-font-size', '24');")
+    _route_art(ctx, {"fail": "list"})
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        _enter_stats(page)
+        page.wait_for_selector(".stats-retry:not([hidden])")
+        got = page.evaluate("""() => {
+            const p = document.querySelector('.stats-section > .stats-epigraph');
+            const r = p.getBoundingClientRect();
+            return { tag: p.tagName, text: p.textContent,
+                     prev: p.previousElementSibling?.className, next: p.nextElementSibling?.className,
+                     lines: Math.round(r.height / parseFloat(getComputedStyle(p).lineHeight)),
+                     left: r.left, right: r.right, width: document.documentElement.clientWidth,
+                     overflow: p.scrollWidth > p.clientWidth,
+                     pageOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth }; }""")
+        assert got["tag"] == "P" and got["text"] == "독서는 하느님 앞에 선 우리를 드러내는 여정입니다.", got
+        assert got["prev"] == "stats-heading" and "stats-grid-card" in got["next"], got
+        assert got["lines"] >= 2, got   # 가장 큰 글자의 320px에서는 접힌다: 접힌 채 넘치지 않음을 본다
+        assert got["left"] >= 0 and got["right"] <= got["width"], got
+        assert not got["overflow"] and not got["pageOverflow"], got
+    finally:
+        ctx.close()
+
+
 def test_reopening_keeps_the_picture_and_offline_shows_the_kept_one(browser):
     """다시 열어도 같은 그림이고 다시 받지 않는다. 오프라인에서도 기기에 저장한 그림이 보인다(설계 §8)."""
     ctx, art = _context(browser, reading={"counts": {"dev": {"gen": [1] * 50}}}, workers="allow")
