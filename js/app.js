@@ -769,9 +769,6 @@ window.addEventListener("DOMContentLoaded", () => {
   // observer tells what follows the bar (`onBarResize`) when its size changes.
   watchBar();
 
-  // iOS opens the Home Screen app one of two ways each launch; in the one that draws the page under the status bar it blurs
-  // that strip (known-issues §126). On dev, reload once to see whether that opens the other way (ADR-087), keeping the
-  // screen like an update's reload and waiting for what an update's reload waits for.
   // dev 주소에서 시험 기록을 심은 동안(ADR-110): 통계 화면 맨 위에 「시험 기록」을 보인다(css `html[data-dev-seed]`)
   if (window.appHelpers.isDevHost(location.hostname)) {
     let seeded = false;
@@ -779,6 +776,9 @@ window.addEventListener("DOMContentLoaded", () => {
     document.documentElement.toggleAttribute("data-dev-seed", seeded);
   }
 
+  // iOS opens the Home Screen app one of two ways each launch; in the one that draws the page under the status bar it blurs
+  // that strip (known-issues §126). On dev, reload once to see whether that opens the other way (ADR-087), keeping the
+  // screen like an update's reload and waiting for what an update's reload waits for.
   if (window.appHelpers.isDevHost(location.hostname)) {
     window.appBars.watchStatusBarMode(() => {
       window.dispatchEvent(new Event("route:before-redraw"));

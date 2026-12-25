@@ -1483,7 +1483,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         devSeed.note = r === "restored" ? "원래 기록으로 되돌렸습니다." : r === "none" ? "되돌릴 기록이 없습니다." : r;
       }
     } catch {
-      devSeed.note = what === "plant" ? "만들지 못했습니다. 인터넷 연결을 확인해 주세요." : "되돌리지 못했습니다. 다시 눌러 주세요.";
+      // 표시를 남긴 뒤 멈췄으면 기록이 반쯤 바뀌었고 연결과 동기화가 막혀 있다: 되돌리게 한다
+      devSeed.note = what === "restore" ? "되돌리지 못했습니다. 다시 눌러 주세요."
+        : devSeeded() ? "만들다가 멈췄습니다. ‘되돌리기’를 눌러 주세요." : "만들지 못했습니다. 인터넷 연결을 확인해 주세요.";
     } finally {
       devSeed.busy = false;
       renderDevSeed();

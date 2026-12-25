@@ -114,8 +114,15 @@ const META_STORE = "meta";
 const ART_PREFIX = "art:";
 
 /** @param {SeedEnv} env */
-function isSeeded(env) {
+function markerSet(env) {
   try { return env.storage.getItem(DEV_SEED_KEY) !== null; } catch { return false; }
+}
+
+/** The refusal for the device as it is now, or null. @param {SeedEnv} env @returns {string | null} */
+function refusalNow(env) {
+  let syncOn = false;
+  try { syncOn = env.storage.getItem("bible-drive-sync") === "1"; } catch { /* none */ }
+  return seedRefusal({ hostname: env.hostname, syncOn, connected: env.connected(), idb: !!(env.idb && env.db) });
 }
 
 /**
@@ -157,26 +164,37 @@ function firstPicture(json) {
  * @param {SeedEnv} env @returns {Promise<string | null>}
  */
 async function plantSeed(env) {
-  let syncOn = false;
-  try { syncOn = env.storage.getItem("bible-drive-sync") === "1"; } catch { /* none */ }
-  const refusal = seedRefusal({ hostname: env.hostname, syncOn, connected: env.connected(), idb: !!(env.idb && env.db) });
+  const refusal = refusalNow(env);
   if (refusal) return refusal;
   const I = /** @type {NonNullable<SeedEnv["idb"]>} */ (env.idb);
   const db = /** @type {IdbSpec} */ (env.db);
   const [books, list] = await Promise.all([env.loadBooks(), env.loadArtList()]);
   const first = firstPicture(list);
   if (!first) throw new Error("art list");
-  if (!(await readBackup(env))) {
-    /** @type {SeedBackup} */
-    const backup = {
-      reading: JSON.parse(JSON.stringify(env.store.loadReading())),
-      log: await readAll(env, LOG_STORE, () => true),
-      art: await readAll(env, META_STORE, (k) => typeof k === "string" && k.startsWith(ART_PREFIX)),
-      at: env.now(),
-    };
-    await I.withStore(db, META_STORE, "readwrite", async (store) => { store.put(backup, SEED_BACKUP_KEY); });
-  }
+  // 보관본이 있고 표시도 있으면 이미 심은 기기다: 처음의 실제 기록을 지킨다. 표시 없이 남은 보관본은 지금의 기록보다 낡았다(보관한 뒤
+  // 표시를 남기지 못했다): 지금의 기록으로 바꾼다. 확인과 쓰기를 한 트랜잭션에서 해, 두 탭이 함께 눌러도 하나만 쓴다.
+  const seeded = markerSet(env);
+  /** @type {SeedBackup} */
+  const backup = {
+    reading: JSON.parse(JSON.stringify(env.store.loadReading())),
+    log: await readAll(env, LOG_STORE, () => true),
+    art: await readAll(env, META_STORE, (k) => typeof k === "string" && k.startsWith(ART_PREFIX)),
+    at: env.now(),
+  };
+  await I.withStore(db, META_STORE, "readwrite", async (store) => {
+    const kept = await I.request(store.get(SEED_BACKUP_KEY));
+    if (!kept || !seeded) store.put(backup, SEED_BACKUP_KEY);
+  });
   env.storage.setItem(DEV_SEED_KEY, String(env.now()));
+  // 받는 동안 다른 탭에서 연결했으면 심지 않는다. 아직 기록은 그대로이므로 표시와 이번 보관본만 거둔다.
+  const late = refusalNow(env);
+  if (late) {
+    if (!seeded) {
+      env.storage.removeItem(DEV_SEED_KEY);
+      await I.withStore(db, META_STORE, "readwrite", async (store) => { store.delete(SEED_BACKUP_KEY); });
+    }
+    return late;
+  }
   await I.withStore(db, LOG_STORE, "readwrite", async (store) => { store.clear(); });
   const reading = seedReading({ books, deviceId: env.store.getDeviceId(), first, now: env.now() });
   if (env.store.saveReading(reading) !== "saved") throw new Error("save");
@@ -194,6 +212,11 @@ async function restoreSeed(env) {
   if (!env.idb || !env.db) return SEED_TEXT.noDb;
   const I = env.idb, db = env.db;
   const backup = await readBackup(env);
+  // 표시 없이 남은 보관본은 심기 전의 낡은 기록이다(심지 못하고 멈춘 경우). 지금의 실제 기록을 덮지 않고 보관본만 지운다.
+  if (backup && !markerSet(env)) {
+    await I.withStore(db, META_STORE, "readwrite", async (store) => { store.delete(SEED_BACKUP_KEY); });
+    return "none";
+  }
   if (!backup) {
     env.storage.removeItem(DEV_SEED_KEY);
     return "none";
@@ -232,4 +255,4 @@ function seedEnv() {
   };
 }
 
-export { seedEnv, DEV_SEED_KEY, SEED_BACKUP_KEY, SEED_HOSTS, SEED_DAYS, SEED_SECONDS, SEED_TEXT, seedRefusal, seedReading, isSeeded, plantSeed, restoreSeed };
+export { seedEnv, DEV_SEED_KEY, SEED_BACKUP_KEY, SEED_HOSTS, SEED_DAYS, SEED_SECONDS, SEED_TEXT, seedRefusal, seedReading, plantSeed, restoreSeed };

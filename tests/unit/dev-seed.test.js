@@ -275,3 +275,31 @@ test("restoreSeed: 읽기 기록을 저장하지 못하면 표시와 보관본�
   assert.ok(t.storage.getItem(fns.DEV_SEED_KEY) !== null);
   assert.ok(t.idb.stores.meta.has(fns.SEED_BACKUP_KEY));
 });
+
+test("plantSeed: 표시 없이 남은 보관본은 낡았으므로 지금의 기록으로 바꾼다", async () => {
+  const t = env();
+  t.idb.stores.meta.set(fns.SEED_BACKUP_KEY, { reading: { counts: {} }, log: [], art: [], at: 1 });
+  assert.equal(await fns.plantSeed(t.env), null);
+  assert.deepEqual(plain(t.idb.stores.meta.get(fns.SEED_BACKUP_KEY).reading), plain(REAL_READING));
+});
+
+test("plantSeed: 받는 동안 다른 탭에서 연결하면 심지 않고 표시와 보관본을 거둔다", async () => {
+  let on = false;
+  const t = env();
+  t.env.connected = () => on;
+  t.env.loadArtList = async () => { on = true; return { first: FIRST }; };
+  assert.equal(await fns.plantSeed(t.env), fns.SEED_TEXT.synced);
+  assert.equal(t.saves.length, 0);
+  assert.equal(t.storage.getItem(fns.DEV_SEED_KEY), null);
+  assert.equal(t.idb.stores.meta.has(fns.SEED_BACKUP_KEY), false);
+  assert.equal(t.idb.stores["reading-log"].size, REAL_LOG.length);
+});
+
+test("restoreSeed: 표시 없이 남은 보관본은 지금의 기록을 덮지 않고 지우기만 한다", async () => {
+  const t = env();
+  t.idb.stores.meta.set(fns.SEED_BACKUP_KEY, { reading: { counts: {} }, log: [], art: [], at: 1 });
+  assert.equal(await fns.restoreSeed(t.env), "none");
+  assert.equal(t.saves.length, 0);
+  assert.equal(t.idb.stores.meta.has(fns.SEED_BACKUP_KEY), false);
+  assert.equal(t.idb.stores["reading-log"].size, REAL_LOG.length);
+});
