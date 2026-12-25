@@ -971,6 +971,66 @@ def test_liquid_move_stays_inside_the_bar_and_ends_on_the_tab(mobile_context):
     assert all(abs(a - b) <= 0.6 for a, b in zip(st["ind"], st["tab"])), st
 
 
+def test_circle_travels_first_then_wobbles_with_the_icon_on_one_timeline(mobile_context):
+    """원이 먼저 목적지로 가고(그동안 새 아이콘은 그대로), 닿은 순간부터 원의 출렁임과 새 아이콘의 튀어 오름이 같은 시간선에서 함께 돌고 함께
+    끝난다. 원이 처음 지나친 마루에서 아이콘이 가장 크다(이슈 #1206)."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE_URL}/")
+    wait_app_ready(page)
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='home'][aria-current='page']", timeout=10_000)
+    page.wait_for_timeout(500)
+    travel, wobble = page.evaluate("""() => { const cs = getComputedStyle(document.documentElement);
+        return ['--tab-liquid-travel', '--tab-liquid-wobble'].map((n) => parseFloat(cs.getPropertyValue(n))); }""")
+    page.click("#tab-bar .tab-item[data-tab='calendar']")
+    page.wait_for_function("() => document.querySelector('#tab-bar .tab-indicator').getAnimations().some((a) => !(a instanceof CSSTransition))")
+    page.evaluate("() => Promise.all(document.getAnimations().filter((a) => !(a instanceof CSSTransition)).map((a) => a.ready))")
+    timing = page.evaluate("""() => { const own = (e) => e.getAnimations().filter((a) => !(a instanceof CSSTransition) && !(a instanceof CSSAnimation));
+        const ind = own(document.querySelector('#tab-bar .tab-indicator'))[0];
+        const icon = own(document.querySelector("#tab-bar [data-tab='calendar'] .tab-icon"))[0];
+        const fill = own(document.querySelector("#tab-bar [data-tab='calendar'] .icon-fill"))[0];
+        return [ind, icon, fill].map((a) => a && [a.startTime, a.effect.getComputedTiming().endTime]); }""")
+    assert all(t is not None for t in timing), timing
+    assert len({round(t[0], 3) for t in timing}) == 1 and len({round(t[1], 3) for t in timing}) == 1, timing
+    assert abs(timing[0][1] - (travel + wobble)) < 1, timing
+    state = """(t) => { const own = (e) => e.getAnimations().filter((a) => !(a instanceof CSSTransition) && !(a instanceof CSSAnimation));
+      const bar = document.querySelector('#tab-bar'); const ind = bar.querySelector('.tab-indicator');
+      const tab = bar.querySelector("[data-tab='calendar']"); const glyph = tab.querySelector('.tab-icon');
+      for (const e of [ind, glyph, tab.querySelector('.icon-fill'), tab.querySelector('.icon-regular')]) for (const a of own(e)) { a.pause(); a.currentTime = t; }
+      const m = new DOMMatrixReadOnly(getComputedStyle(ind).transform); const g = new DOMMatrixReadOnly(getComputedStyle(glyph).transform);
+      const wrap = tab.querySelector('.tab-icon-wrap'); const rest = wrap.offsetLeft + tab.offsetLeft + (wrap.offsetWidth - ind.offsetWidth) / 2;
+      return { x: m.m41, rest, icon: g.a, fill: +getComputedStyle(tab.querySelector('.icon-fill')).opacity }; }"""
+    for t in range(0, int(travel), 20):   # 이동: 아이콘은 그대로이고 새 탭의 Fill은 아직 없다
+        st = page.evaluate(state, t)
+        assert abs(st["icon"] - 1) < 1e-3 and st["fill"] < 0.01, (t, st)
+    crest = travel + wobble * 0.3
+    st = page.evaluate(state, crest)   # 원이 처음 지나친 마루에서 아이콘이 가장 크다
+    assert st["x"] > st["rest"] + 0.5 and st["icon"] > 1.12 and st["fill"] > 0.9, st
+    trough = travel + wobble * 0.6
+    st = page.evaluate(state, trough)   # 되돌아온 골에서 조금 작다
+    assert st["x"] < st["rest"] and st["icon"] < 1, st
+    st = page.evaluate(state, travel + wobble - 1)
+    assert abs(st["icon"] - 1) < 0.01 and abs(st["x"] - st["rest"]) < 0.5, st
+
+
+def test_rapid_taps_only_wobble_the_last_tab(mobile_context):
+    """원이 옮겨 가는 동안 다른 탭을 누르면 원은 그 자리에서 새 목적지로 이어 가고, 앞 탭의 아이콘 움직임은 그만둔다(이슈 #1206)."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE_URL}/")
+    wait_app_ready(page)
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='home'][aria-current='page']", timeout=10_000)
+    page.wait_for_timeout(500)
+    page.click("#tab-bar .tab-item[data-tab='calendar']")
+    page.wait_for_timeout(100)
+    page.click("#tab-bar .tab-item[data-tab='bible']")
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='bible'][aria-current='page']", timeout=10_000)
+    page.wait_for_function("""() => document.querySelector("#tab-bar [data-tab='bible'] .tab-icon").getAnimations()
+        .some((a) => !(a instanceof CSSTransition))""", timeout=5_000)
+    moving = page.evaluate("""() => [...document.querySelectorAll('#tab-bar .tab-item')].map((t) => [t.dataset.tab,
+        [t.querySelector('.tab-icon'), t.querySelector('.icon-fill'), t.querySelector('.icon-regular')]
+          .some((e) => e && e.getAnimations().some((a) => !(a instanceof CSSTransition) && a.playState === 'running'))])""")
+    assert dict(moving) == {"home": False, "bible": True, "calendar": False, "notes": False}, moving
+
+
 def test_no_liquid_move_when_motion_is_reduced(browser):
     """움직임 줄이기에서는 원과 아이콘이 움직이지 않고 원은 바로 고른 탭에 선다(이슈 #1206)."""
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True,
