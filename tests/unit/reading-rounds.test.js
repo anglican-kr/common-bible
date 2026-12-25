@@ -28,7 +28,7 @@ vm.runInContext(
    ${extractBlock("ROUNDS_FLOW", SOURCE)}
    this.fns = { ROUND_KEY_RE, PICTURE_ID_RE, ROUND_DONE_MAX, currentRound, roundPicture, roundDone, roundsToFinish, withRoundDone,
      pickPicture, parseArtList, parseArtPicture, justFinished, pickMarkerState, storedPicture, choosePicture, PICK_WAIT_MS, SYNC_WAIT_MS,
-     ART_MAX_CELLS };`,
+     ART_MAX_CELLS, roundLogEntries };`,
   ctx,
   { filename: "reading-rounds.js" },
 );
@@ -450,4 +450,25 @@ test("choosePicture: 이미 동기화한 시도(synced)는 다시 동기화하�
   const o = await fns.choosePicture(w.deps, { synced: true });
   assert.equal(o.kind, "picture");
   assert.deepEqual(w.events.filter((e) => e === "sync").length, 1, "올리기의 한 번만");
+});
+
+// ── 한 회차의 읽은 때의 기록(설계 §21, §13, 이슈 #1235) ──
+
+test("roundLogEntries: 앞 회차를 마친 시각보다 늦고 이 회차를 마친 시각 이하인 건, 같은 건은 하나, 형식이 틀린 건은 뺀다", () => {
+  const logs = [
+    [100, "gen", 1, 60],
+    [200, "gen", 2, 60, 0, "0-3", 31],
+    [200, "gen", 2, 60, 0, "0-3", 31],
+    [300, "gen", 3, 60],
+    [400, "gen", 4, 60],
+    ["x", "gen", 5, 60], [500, "", 5, 60], [500, "gen", 0, 60], [500, "gen", 5, -1], [500, "gen", 5], null, "e",
+  ];
+  const keys = (r) => plain(r).map((e) => e[0]);
+  assert.deepEqual(keys(fns.roundLogEntries({ round: 2, done: 300, prevDone: 100, logs })), [200, 300], "100 < t <= 300, 같은 건은 한 번");
+  assert.deepEqual(keys(fns.roundLogEntries({ round: 2, done: null, prevDone: 100, logs })), [200, 300, 400], "아직 마치지 않은 회차는 끝이 없다");
+  assert.deepEqual(keys(fns.roundLogEntries({ round: 1, done: 200, prevDone: null, logs })), [100, 200], "1회차는 시작이 없다");
+  assert.deepEqual(keys(fns.roundLogEntries({ round: 1, done: null, prevDone: null, logs })), [100, 200, 300, 400]);
+  assert.equal(fns.roundLogEntries({ round: 2, done: null, prevDone: null, logs }), null, "앞 회차를 마친 시각이 없으면 정할 수 없다");
+  assert.equal(fns.roundLogEntries({ round: 0, done: null, prevDone: null, logs }), null);
+  assert.equal(fns.roundLogEntries({ round: 1, done: -5, prevDone: null, logs }), null);
 });

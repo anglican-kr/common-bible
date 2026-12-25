@@ -9,8 +9,10 @@
 // 3.1)도 같은 함수로 만든다.
 // 순수 블록(`EXPORT_CALC`)은 독서 기간과 읽은 시간을 세는 규칙, 글, 크기, 파일 이름을 계산하고, 만든 PNG를 넘길 곳을 정한다(`deliverPng`,
 // 공유 창과 내려받기는 인자로 받는다). 저장소, DOM, 시계를 읽지 않는다.
-// Leaf module: no imports. The caller (stats.js) hands in the reading record's round times, the read log, the books, the
+// Imports reading-rounds.js `roundLogEntries` alone (the round's entries, shared with the grid's read dates). The caller (stats.js) hands in the reading record's round times, the read log, the books, the
 // grid's RGBA bitmap (reading-grid.js `paintCells` with every cell read) and the picture's title, artist and year.
+
+import { roundLogEntries } from "./reading-rounds.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
 /**
@@ -41,14 +43,12 @@ function isSpanTime(x) { return typeof x === "number" && Number.isSafeInteger(x)
 
 /**
  * 한 회차의 독서 기간과 읽은 시간을 읽은 기록(`reading.log`와 사용자 자료 DB의 건)에서 센다(설계 §21 「세는 규칙」).
- * - 그 회차의 읽기는 앞 회차를 마친 시각(`prevDone`)보다 늦고 이 회차를 마친 시각(`done`) 이하에 센 건이다. 건이 어느 회차의 칸을
- *   칠했는지는 묻지 않는다. 그래서 모든 건이 한 회차에만 들어가고, 앞 회차 동안 더 읽어 둔 장은 앞 회차의 시간이다.
- * - 2회차부터 앞 회차를 마친 시각이 없으면(이 기능 전에 마친 회차, 옛 버전 기기가 마치고 아직 적지 않은 회차) 시작을 알 수 없다.
+ * - 그 회차의 건은 reading-rounds.js `roundLogEntries`가 정한다(앞 회차를 마친 시각보다 늦고 이 회차를 마친 시각 이하, 같은 건은
+ *   한 번, 형식이 틀린 건은 빼고). 누른 칸의 읽은 날도 같은 함수를 쓴다(설계 §13). 앞 회차를 마친 시각이 없으면 시작을 알 수 없다.
  * - 1회차는 시작의 경계가 없다. 그 회차를 마칠 때까지 통독에 드는 모든 장(전례 구분을 뺀 책)에 건이 하나라도 있어야 읽은 기록이 그 회차를
  *   다 담았다고 본다. 한 장이라도 건이 없으면 그 장은 읽은 기록이 생기기 전(2026-12-05 무렵)에 읽은 것이라 시작도 시간도 알 수 없다.
  *   모든 장에 건이 있어도 그 회차가 읽은 기록이 생긴 뒤에 시작했다는 보장은 아니다(기록 전에 읽은 장을 기록 뒤에 다시 읽었으면 그 앞의
  *   읽기는 빠진다). 어림으로 받아들인다.
- * - 같은 건이 둘(DB와 옛 필드)이면 한 번만 센다. 형식이 틀린 건은 건너뛴다.
  * - 시간은 건마다 `LOG_ENTRY_MAX_SEC`까지 더한다. 합이 0이면 알 수 없다.
  * @param {{ round: number, done: number | null, prevDone: number | null, logs: Iterable<unknown>, books: ReadonlyArray<BookEntry> }} a
  * @returns {RoundSpan | null} 그 회차를 마친 시각이 없으면 null
@@ -56,27 +56,16 @@ function isSpanTime(x) { return typeof x === "number" && Number.isSafeInteger(x)
 function roundSpan({ round, done, prevDone, logs, books }) {
   if (!Number.isSafeInteger(round) || round < 1 || !isSpanTime(done)) return null;
   const unknown = { round, done, start: null, seconds: null };
-  if (round >= 2 && !isSpanTime(prevDone)) return unknown;
-  const lower = round >= 2 ? /** @type {number} */ (prevDone) : -1;
-  /** @type {Set<string>} */
-  const seen = new Set();
+  const entries = roundLogEntries({ round, done, prevDone, logs });
+  if (!entries || !entries.length) return unknown;
   /** @type {Set<string>} */
   const chapters = new Set();
-  let start = Infinity, seconds = 0, count = 0;
-  for (const e of logs) {
-    if (!Array.isArray(e) || e.length < 4) continue;
-    const [t, bookId, chapter, d] = e;
-    if (!isSpanTime(t) || typeof bookId !== "string" || bookId === "" || !Number.isSafeInteger(chapter) || chapter < 1 || !isSpanTime(d)) continue;
-    if (t <= lower || t > done) continue;
-    const key = JSON.stringify(e);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    count++;
+  let start = Infinity, seconds = 0;
+  for (const [t, bookId, chapter, d] of entries) {
     if (t < start) start = t;
     seconds += Math.min(d, LOG_ENTRY_MAX_SEC);
     if (round === 1) chapters.add(`${bookId}:${chapter}`);
   }
-  if (!count) return unknown;
   if (round === 1) {
     for (const book of books) {
       if (book.division === "liturgical") continue;
