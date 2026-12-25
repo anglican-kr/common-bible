@@ -67,6 +67,7 @@ ADR-083 §3(그 전에는 「전례독서 화면의 제목은 고른 감사성�
 - 리뷰가 찾은 도구의 빈틈(이 PR 밖): `npm run typecheck`와 유닛은 한 파일 안의 같은 이름 함수 두 개를 잡지 못한다. 구현 중에 기존 `eucharistPicksOf`와 같은 이름을 쓴 함수가 typecheck를 통과하고 화면을 깨뜨렸다(그림을 찍다가 찾아 이름을 바꿨다). 파일을 모듈로 읽는 검사(`node --check`)는 잡는다.
 - `/code-review high --fix --include-pre-existing` 1회차(바뀐 범위): important와 이전부터 있던 문제는 없었다.
 - PM의 그림 검토: 누르는 폭을 44px로 넓혔다(위 「확정 · 근거」). 바뀐 시험과 12.25를 여는 e2e 7개가 통과했다.
+- `/code-review high --fix --include-pre-existing` 2회차(누르는 폭을 고친 뒤): important와 이전부터 있던 문제는 없었다.
 - 앞 범위(기도 탭의 제목을 기도의 이름으로)의 리뷰에서 고친 주제 문서의 함수 이름(`buildOfficeInfo` → `buildTabInfo`)은 남겼다.
 
 ## 갱신한 문서
