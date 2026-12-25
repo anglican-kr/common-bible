@@ -4,7 +4,7 @@
 // 독서 통계 화면(`/stats`, 홈 탭, ADR-102 §1, §8, §9, 설계 docs/design/reading-grid.md §12, §13). 프로필 메뉴의 「독서 통계」가 연다.
 // 휴대폰은 설정 화면과 같이 ‹ 단추가 메뉴가 열린 홈으로 돌아가고, 큰 화면도 패널이 아니라 화면이며 ‹ 단추가 들어온 화면으로 돌아간다
 // (ADR-092 §3, profile-menu.js `makeBackButton`). 지금은 「성서 읽기」 한 묶음이다. 「기도와 독서」는 뒤 단계에서 그 위에 같은 카드로 더한다.
-// 「성서 읽기」는 절 격자의 그림, 그 아래의 도구 줄(칸을 누른 결과의 한 줄과 확대 단추 셋), 상태의 한 줄(상태와 「다시 시도」), 완독 직후의
+// 「성서 읽기」는 절 격자의 그림, 그 아래의 도구(확대 단추 셋과 그 아래 칸을 누른 결과의 한 줄), 상태의 한 줄(상태와 「다시 시도」), 완독 직후의
 // 그림 제목과 「그림 저장」 단추(이슈 #1228, art-export.js), 숫자, 스크린 리더에만 읽히는 책마다의 목록이다. 그림을 정하는 차례는 reading-rounds.js `choosePicture`, 격자의 계산과 그리기,
 // 확대와 옮기기는 reading-grid.js가 맡는다(ADR-102 §8). 이 파일은 칸의 절 번호를 그리는 데 필요한 장 파일을 받고 칸을 누른 결과를 쓴다.
 // Cross-module dependencies: window.appHelpers (el, clearNode, _$, icon, ICON_PATHS), window.setTitle, window.hideAudioBar,
@@ -272,7 +272,7 @@ function renderStats() {
   // 포커스를 받아 방향 키로 옮기고 +, -, 0으로 확대, 축소, 전체 보기를 한다(ADR-102 §8, reading-grid.js `mountGridCanvas`)
   const canvas = /** @type {HTMLCanvasElement} */ (el("canvas", { className: "stats-grid", role: "img", "aria-label": "성서 읽기 그림.", tabindex: "0" }));
   const box = el("div", { className: "stats-grid-box" }, canvas);
-  // 그림 아래의 도구 줄: 칸을 누른 결과의 한 줄과 확대 단추 셋(ADR-102 §8, WCAG 2.5.1). 한 줄은 상태의 한 줄과 따로 두고, 스크린 리더에는
+  // 그림 아래의 도구: 확대 단추 셋과 그 아래 칸을 누른 결과의 한 줄(ADR-102 §8, WCAG 2.5.1, 한 줄의 자리는 늘 비워 둔다). 한 줄은 상태의 한 줄과 따로 두고, 스크린 리더에는
   // #a11y-announce로 알린다(이 줄은 라이브 영역이 아니다. 두 번 읽히지 않게)
   const cellLineEl = el("p", { className: "stats-cell-line" });
   cellLineEl.hidden = true;
@@ -281,7 +281,7 @@ function renderStats() {
   const zoomIn = zoomBtn(ZOOM_TEXT.in, ICON_PATHS.magnifyingGlassPlus);
   const zoomOut = zoomBtn(ZOOM_TEXT.out, ICON_PATHS.magnifyingGlassMinus);
   const zoomFit = zoomBtn(ZOOM_TEXT.fit, ICON_PATHS.cornersIn);
-  const tools = el("div", { className: "stats-grid-tools" }, cellLineEl, el("div", { className: "stats-zoom" }, zoomIn, zoomOut, zoomFit));
+  const tools = el("div", { className: "stats-grid-tools" }, el("div", { className: "stats-zoom" }, zoomIn, zoomOut, zoomFit), cellLineEl);
   const statusText = el("span", { className: "stats-status-text" });
   const retry = /** @type {HTMLButtonElement} */ (el("button", { type: "button", className: "stats-retry" }, RETRY_TEXT));
   retry.hidden = true;

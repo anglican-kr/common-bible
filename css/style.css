@@ -1110,32 +1110,30 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 /* 그림 아래의 도구 줄: 왼쪽에 칸을 누른 결과의 한 줄, 오른쪽 끝에 확대 단추 셋(ADR-102 §8). 한 줄이 단추 옆에 한 줄로 들어가지 않으면
    한 줄 전체가 단추 아래의 줄로 내려간다(wrap-reverse: 먼저 오는 한 줄이 아래 줄). 단추는 그림 바로 아래에 그대로 있다 */
 .stats-grid-tools {
+  /* 확대 단추 줄 아래에 누른 칸의 한 줄을 늘 제 줄로 둔다. 칸을 누르기 전에도 한 줄의 높이를 비워 두어, 누를 때마다 그 아래의 상태 줄과
+     숫자 카드가 밀리지 않는다(PM의 기본값 2026-12-25, 사용자 확인 대기, 이슈 #1235) */
   display: flex;
-  flex-wrap: wrap-reverse;
-  align-items: center;
-  gap: var(--space-1) var(--space-3);
+  flex-direction: column;
+  gap: var(--space-1);
   margin-top: var(--space-2);
 }
 .stats-cell-line {
-  /* 글의 한 줄 폭(max-content)으로 자리를 재고, 혼자 한 줄이 되어서도 넘치면 낱말 사이에서 줄을 바꾼다 */
-  flex: 1 1 auto;
-  width: max-content;
-  max-width: 100%;
-  min-width: 0;
+  min-height: calc(var(--font-sm) * var(--leading-tight));
   margin: 0;
   font-size: var(--font-sm);
   line-height: var(--leading-tight);
   color: var(--text);
   font-variant-numeric: tabular-nums;
-  /* 「읽/음」처럼 낱말 가운데서 끊지 않는다 */
+  /* 「읽/음」처럼 낱말 가운데서 끊지 않는다. 가장 큰 글자의 좁은 화면에서 긴 자리만 두 줄이 된다 */
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
+/* 누르기 전과 격자 밖을 누른 뒤: 글은 없고 자리는 남는다 */
+.stats-cell-line[hidden] { display: block; visibility: hidden; }
 .stats-zoom {
   display: flex;
-  flex: none;
   gap: var(--space-1);
-  margin-left: auto;
+  align-self: flex-end;
 }
 .stats-zoom-btn {
   display: grid;

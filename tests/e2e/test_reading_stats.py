@@ -1018,8 +1018,8 @@ def test_a_theme_change_keeps_the_zoom_and_place(browser):
 
 
 def test_on_a_small_phone_the_cell_line_drops_whole_below_the_buttons_and_clears_the_tab_bar(browser):
-    """320×568의 가장 큰 글자: 누른 칸의 한 줄이 단추 옆에 한 줄로 들어가지 않으면 한 줄 전체가 단추 아래로 내려가고 낱말 가운데에서
-    끊기지 않는다. 끝까지 스크롤하면 단추, 그 한 줄, 숫자 카드가 떠 있는 탭 바 위로 다 올라온다."""
+    """320×568의 가장 큰 글자: 누른 칸의 한 줄은 늘 단추 아래의 제 줄에 있고(이슈 #1235) 낱말 가운데에서 끊기지 않는다. 끝까지
+    스크롤하면 단추, 그 한 줄, 숫자 카드가 떠 있는 탭 바 위로 다 올라온다."""
     ctx = browser.new_context(viewport={"width": 320, "height": 568}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True)
     doc = {"reading": {"counts": {"dev": {"ps": [1] * 150}}}}
     ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))});"
@@ -1049,7 +1049,7 @@ def test_on_a_small_phone_the_cell_line_drops_whole_below_the_buttons_and_clears
             const lineH = parseFloat(getComputedStyle(line).lineHeight) || 20;
             return { below: l.top >= z.bottom - 0.5, beside: l.top < z.bottom && l.bottom > z.top, oneLine: l.height < lineH * 1.5, words }; }""")
         assert all(w["boxes"] == 1 for w in got["words"]), got
-        assert got["below"] or (got["beside"] and got["oneLine"]), got
+        assert got["below"] and not got["beside"], got
         page.evaluate("() => window.scrollTo(0, document.scrollingElement.scrollHeight)")
         page.wait_for_timeout(500)
         clear = page.evaluate("""() => { const bar = document.querySelector('#tab-dock').getBoundingClientRect().top;
@@ -1345,7 +1345,9 @@ def _spoken_date(sec):
 def test_a_pressed_cell_shows_the_day_it_was_first_read_this_round(browser):
     """칸을 누르면 이번 회차에 그 칸을 처음 읽은 날을 붙인다(이슈 #1235, 설계 §13, PM의 기본값). 이번 회차의 건은 1회차를 마친 때보다 늦게 센
     건이고(완독한 그림의 독서 기간과 같은 규칙), 사용자 자료 DB와 옛 필드의 건을 함께 읽는다. 1회차의 건은 날이 이르러도 쓰지 않는다. 이번
-    회차의 건이 없는 읽은 칸은 「읽음」만이고, 읽지 않은 칸에는 날을 붙이지 않는다. 스크린 리더에는 「…년 …월 …일에 읽음」으로 알린다."""
+    회차의 건이 없는 읽은 칸은 「읽음」만이고, 읽지 않은 칸에는 날을 붙이지 않는다. 스크린 리더에는 「…년 …월 …일에 읽음」으로 알린다.
+    한 줄은 단추 아래의 제 줄이고 누르기 전에도 그 자리를 비워 두어, 날이 붙은 칸과 붙지 않은 칸을 번갈아 눌러도 그림, 단추, 숫자 카드의
+    자리가 그대로다."""
     now = int(time.time())
     d1 = now - 30 * 86400
     early, later = d1 + 3 * 86400, d1 + 10 * 86400
@@ -1370,8 +1372,16 @@ def test_a_pressed_cell_shows_the_day_it_was_first_read_this_round(browser):
         def tap(i):
             page.touchscreen.tap(b["x"] + (i % COLS + 0.5) * cw, b["y"] + (i // COLS + 0.5) * cw)
 
+        def place():
+            return page.evaluate("""() => Object.fromEntries(['.stats-grid', '.stats-zoom', '.stats-numbers'].map((s) => {
+                const r = document.querySelector(s).getBoundingClientRect(); return [s, [r.top + scrollY, r.bottom + scrollY]]; }))""")
+
+        before = place()
+        places = []
+
         def line_is(text):
             page.wait_for_function("(t) => document.querySelector('.stats-cell-line')?.textContent === t", arg=text)
+            places.append(place())
 
         tap(_cell_of("gen", 1, 0))
         line_is(f"창세기 1:1 · {_local_date(early)} 읽음")
@@ -1383,5 +1393,8 @@ def test_a_pressed_cell_shows_the_day_it_was_first_read_this_round(browser):
         line_is("창세기 1:10 · 읽음")
         tap(_cell_of("gen", 2, 0))
         line_is("창세기 2:1 · 아직 읽지 않음")
+        tap(_cell_of("gen", 1, 0))
+        line_is(f"창세기 1:1 · {_local_date(early)} 읽음")
+        assert all(p == before for p in places), (before, places)
     finally:
         ctx.close()
