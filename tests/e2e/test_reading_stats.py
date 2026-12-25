@@ -1068,3 +1068,58 @@ def test_a_safari_trackpad_pinch_zooms_about_the_pointer(browser):
         _wait_cell(page, f"Math.abs(c - {fit * 2}) < 0.02")
     finally:
         ctx.close()
+
+
+def _place_of(i):
+    """칸 번호의 책 이름과 장(설계 §3의 차례)."""
+    for b in BOOKS:
+        n = sum(UNITS[b["id"]])
+        if i < n:
+            for c, units in enumerate(UNITS[b["id"]], start=1):
+                if i < units:
+                    return b["name_ko"], c
+                i -= units
+        i -= n
+    raise IndexError(i)
+
+
+def test_keys_alone_pick_the_middle_cell_with_a_cross(browser):
+    """키보드만으로 칸을 고른다(ADR-102 §8, PM의 기본값 2026-12-25): 그림에 키보드 포커스가 있고 확대한 동안 가운데 칸에 십자 표시가 있고,
+    Enter나 Space로 그 칸을 고르면 누른 때와 같은 한 줄과 알림이 나온다. 전체 보기에서는 고르지 않는다. 마우스로 누르면 십자 표시가 사라진다."""
+    ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1] * 50}}}, phone=False)
+    try:
+        _wait_picture(page)
+        page.focus(ZOOM_IN)
+        page.keyboard.press("Shift+Tab")
+        assert page.evaluate("() => document.activeElement?.classList.contains('stats-grid')")
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(200)
+        assert page.locator(".stats-cell-line").is_hidden(), "the whole view: Enter picks nothing"
+        assert page.get_attribute(GRID, "data-cross") is None
+        fit = _cell(page)
+        page.keyboard.press("+")
+        page.keyboard.press("+")
+        page.keyboard.press("+")
+        _wait_cell(page, f"Math.abs(c - {fit * 8}) < 0.05")
+        page.wait_for_timeout(300)
+        page.wait_for_function(f"() => document.querySelector('{GRID}').dataset.cross === '1'")
+        for key in ("ArrowDown", "ArrowRight"):
+            page.keyboard.press(key)
+        page.wait_for_timeout(100)
+        b = _grid_box(page)
+        s = _cell(page)
+        ox, oy = _origin(page)
+        i = int((b["height"] / 2 - oy) // s) * COLS + int((b["width"] / 2 - ox) // s)
+        name, chapter = _place_of(i)
+        page.keyboard.press("Enter")
+        page.wait_for_function("(p) => (document.querySelector('.stats-cell-line')?.textContent || '').startsWith(p)", arg=f"{name} {chapter}:")
+        page.wait_for_function("(p) => (document.getElementById('a11y-announce')?.textContent || '').startsWith(p)", arg=f"{name} {chapter}장 ")
+        first = page.locator(".stats-cell-line").text_content()
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press(" ")
+        page.wait_for_function("(t) => document.querySelector('.stats-cell-line')?.textContent !== t", arg=first)
+        page.mouse.click(b["x"] + 10, b["y"] + 10)
+        page.wait_for_timeout(200)
+        assert page.get_attribute(GRID, "data-cross") is None
+    finally:
+        ctx.close()

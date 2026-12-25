@@ -29,7 +29,7 @@ vm.runInContext(
    this.fns = { GRID_COLS, UNITS_FORMAT, UNIT_MAX, UNREAD_STYLE, UNREAD_FADE, gridLayout, cellXY, cellIndexAt, chapterOfCell, boundarySegments, bookBoundaries,
      chapterBoundaries, readCells, readTally, parseHexColor, coverColor, paintCells, allCells, gridDrawSize, GRID_MAX_WIDTH,
      GRID_MAX_CELL, GRID_ZOOM_STEP, GRID_TIERS, fitScale, maxScale, fitView, clampView, isZoomed, canZoomIn, zoomAt, panBy, pinchStep, resizeView,
-     visibleCells, cellAtPoint, gridTiers, segmentsIn, bookLabelBoxes };`,
+     visibleCells, cellAtPoint, centerCell, gridTiers, segmentsIn, bookLabelBoxes };`,
   ctx,
   { filename: "reading-grid.js" },
 );
@@ -531,4 +531,12 @@ test("bookLabelBoxes: 책의 칸 가운데 넓이가 가장 큰 직사각형(가
   // Several full rows win over the partial rows: cells 2-22 on a 5-wide grid → rows 1-3 full.
   const tall = fns.gridLayout({ format: 1, units: { aa: [1, 1], bb: [20, 1] } }, BOOKS, 5);
   assert.deepEqual(plain(fns.bookLabelBoxes(tall))[1], { x: 0, y: 1, w: 5, h: 3 });
+});
+
+test("centerCell: 그림 가운데의 칸(키보드로 고를 칸), 격자 밖이면 -1", () => {
+  const g = small();
+  assert.equal(fns.centerCell(fns.fitView(BOX, g), BOX, g), 7, "(50, 30) / 20 → (2, 1)");
+  assert.equal(fns.centerCell({ scale: 40, ox: -100, oy: -60 }, BOX, g), 13, "(150, 90) / 40 → (3, 2)");
+  // The empty end of the last row under the middle: (4, 2) has no cell.
+  assert.equal(fns.centerCell({ scale: 40, ox: -150, oy: -60 }, BOX, g), -1);
 });

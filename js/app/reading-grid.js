@@ -454,6 +454,14 @@ function cellAtPoint(view, layout, px, py) {
 }
 
 /**
+ * 그림 가운데의 칸(키보드로 칸을 고를 때, ADR-102 §8). 격자 밖이면 -1이다.
+ * @param {GridView} view @param {GridBox} box @param {GridLayout} layout @returns {number}
+ */
+function centerCell(view, box, layout) {
+  return cellAtPoint(view, layout, box.cssWidth / 2, box.cssHeight / 2);
+}
+
+/**
  * 칸의 화면 크기에서 더 그리는 것(ADR-102 §8): 책 경계선과 책 이름(4px 이상), 칸 사이의 틈(14px 이상), 장 경계선과 절 번호(16px 이상).
  * @param {number} scale @returns {{ books: boolean, gaps: boolean, verses: boolean }}
  */
@@ -574,6 +582,9 @@ function mountGridCanvas(canvas, hooks = {}) {
   // The scale the running button zoom ends at: a press meanwhile steps on from there, so two quick presses zoom ×4.
   let animEnd = 0;
   let reported = "";
+  // The picture has the keyboard's focus (:focus-visible): a cross marks the middle cell, which Enter or Space picks while
+  // zoomed. A pointer on the picture takes the cross away.
+  let keyFocus = false;
 
   const box = () => ({ cssWidth: size.cssWidth, cssHeight: size.cssHeight });
   const readColors = () => {
@@ -743,6 +754,41 @@ function mountGridCanvas(canvas, hooks = {}) {
         ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
       }
     }
+    drawCross(ctx);
+  };
+
+  /**
+   * The keyboard's cross (ADR-102 §8, PM의 기본값 2026-12-25): a ring round the middle cell and four short arms out of it,
+   * drawn while the picture has the keyboard's focus and is zoomed.
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  const drawCross = (ctx) => {
+    const L = layout, v = view;
+    const on = !!L && !!v && keyFocus && isZoomed(v, box(), L) && centerCell(v, box(), L) >= 0;
+    if (on) canvas.dataset.cross = "1";
+    else delete canvas.dataset.cross;
+    if (!on || !L || !v) return;
+    const dpr = size.pxWidth / size.cssWidth, s = v.scale, i = centerCell(v, box(), L);
+    const px = Math.max(1, Math.round(dpr));
+    const x0 = Math.round((v.ox + (i % L.cols) * s) * dpr), y0 = Math.round((v.oy + Math.floor(i / L.cols) * s) * dpr);
+    const x1 = Math.round((v.ox + (i % L.cols + 1) * s) * dpr), y1 = Math.round((v.oy + (Math.floor(i / L.cols) + 1) * s) * dpr);
+    const arm = Math.max(6 * dpr, (x1 - x0) / 2), mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+    const path = () => {
+      ctx.beginPath();
+      ctx.rect(x0, y0, x1 - x0, y1 - y0);
+      ctx.moveTo(mx, y0); ctx.lineTo(mx, y0 - arm);
+      ctx.moveTo(mx, y1); ctx.lineTo(mx, y1 + arm);
+      ctx.moveTo(x0, my); ctx.lineTo(x0 - arm, my);
+      ctx.moveTo(x1, my); ctx.lineTo(x1 + arm, my);
+    };
+    path();
+    ctx.lineWidth = 4 * px;
+    ctx.strokeStyle = colors.halo;
+    ctx.stroke();
+    path();
+    ctx.lineWidth = 2 * px;
+    ctx.strokeStyle = colors.label;
+    ctx.stroke();
   };
 
   const schedule = () => { if (!frame) frame = requestAnimationFrame(paint); };
@@ -793,6 +839,7 @@ function mountGridCanvas(canvas, hooks = {}) {
   canvas.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     stopAnim();
+    if (keyFocus) { keyFocus = false; schedule(); }
     const p = point(e);
     pointers.set(e.pointerId, p);
     press = pointers.size === 1 ? { id: e.pointerId, x: p.x, y: p.y, moved: false } : null;
@@ -889,9 +936,22 @@ function mountGridCanvas(canvas, hooks = {}) {
   }, { passive: false });
 
   // ── 키보드(설계 §13 「접근성」): 그림에 포커스가 있을 때 방향 키로 옮기고 +, -로 확대와 축소, 0으로 전체 보기 ──
+  canvas.addEventListener("focus", () => {
+    keyFocus = canvas.matches(":focus-visible");
+    if (keyFocus) schedule();
+  });
+  canvas.addEventListener("blur", () => { if (keyFocus) { keyFocus = false; schedule(); } });
   canvas.addEventListener("keydown", (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey || !layout || !view) return;
+    // A key on the focused picture: the keyboard is in use, show the cross.
+    if (!keyFocus) { keyFocus = true; schedule(); }
     const b = box();
+    // Enter or Space picks the middle cell while zoomed (at the whole view a cell is about 2px, too small to aim with).
+    if ((e.key === "Enter" || e.key === " ") && isZoomed(view, b, layout)) {
+      e.preventDefault();
+      hooks.onPress?.(centerCell(view, b, layout));
+      return;
+    }
     const dx = b.cssWidth * 0.2, dy = b.cssHeight * 0.2;
     /** @type {Record<string, [number, number]>} */
     const moves = { ArrowLeft: [dx, 0], ArrowRight: [-dx, 0], ArrowUp: [0, dy], ArrowDown: [0, -dy] };
@@ -966,6 +1026,6 @@ function mountGridCanvas(canvas, hooks = {}) {
 export {
   GRID_COLS, GRID_MAX_WIDTH, GRID_MAX_CELL, GRID_ZOOM_STEP, GRID_TIERS, UNITS_FORMAT, UNIT_MAX, UNREAD_STYLE, UNREAD_FADE, gridLayout, cellXY, cellIndexAt,
   chapterOfCell, boundarySegments, bookBoundaries, chapterBoundaries, readCells, readTally, parseHexColor, coverColor, paintCells, allCells, gridDrawSize,
-  fitScale, maxScale, fitView, clampView, isZoomed, canZoomIn, zoomAt, panBy, pinchStep, resizeView, visibleCells, cellAtPoint, gridTiers, segmentsIn,
+  fitScale, maxScale, fitView, clampView, isZoomed, canZoomIn, zoomAt, panBy, pinchStep, resizeView, visibleCells, cellAtPoint, centerCell, gridTiers, segmentsIn,
   bookLabelBoxes, mountGridCanvas,
 };
