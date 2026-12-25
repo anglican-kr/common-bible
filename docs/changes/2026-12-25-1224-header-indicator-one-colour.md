@@ -36,7 +36,7 @@ title: "fix: 큰 화면 상단 바의 고른 탭 바탕을 쉬는 동안 둥근 
 
 - 픽셀은 찍은 화면 그림의 바이트를 브라우저로 넘겨 캔버스로 읽는다. CI의 시험 환경에는 이미지 라이브러리(Pillow)가 없어 처음 올린 판의 픽셀 시험 일곱이 모듈을 찾지 못해 실패했다. 이미지 주소를 쓰지 않고 Blob으로 넘기므로 페이지의 보안 정책에 걸리지 않는다.
 - 변이 검사: 쉬는 동안의 바탕을 오른쪽 12px만큼 좁히면(사용자가 본 모습) 새 시험이 모든 배율에서 실패한다.
-- PR 뒤 코드 리뷰(`/code-review high --fix --include-pre-existing`) 1회차에 important 지적이 없었다. 변경이 작아 PR 전 superpowers 리뷰는 생략했다(PM이 허용).
+- PR 뒤 코드 리뷰(`/code-review high --fix --include-pre-existing`) 1회차에 important 지적이 없었다. 변경이 작아 PR 전 superpowers 리뷰는 생략했다(PM이 허용). 픽셀 시험을 캔버스로 바꾼 뒤의 2회차에도 important 지적이 없었다.
 
 ## 갱신한 문서
 
