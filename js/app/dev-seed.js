@@ -171,8 +171,8 @@ async function plantSeed(env) {
   const [books, list] = await Promise.all([env.loadBooks(), env.loadArtList()]);
   const first = firstPicture(list);
   if (!first) throw new Error("art list");
-  // 보관본이 있고 표시도 있으면 이미 심은 기기다: 처음의 실제 기록을 지킨다. 표시 없이 남은 보관본은 지금의 기록보다 낡았다(보관한 뒤
-  // 표시를 남기지 못했다): 지금의 기록으로 바꾼다. 확인과 쓰기를 한 트랜잭션에서 해, 두 탭이 함께 눌러도 하나만 쓴다.
+  // 표시가 있으면 이미 심은 기기다: 보관본(처음의 실제 기록)을 지키고, 없으면 새로 만들지 않는다. 표시 없이 남은 보관본은 지금의 기록보다
+  // 낡았다(보관한 뒤 표시를 남기지 못했다): 지금의 기록으로 바꾼다.
   const seeded = markerSet(env);
   /** @type {SeedBackup} */
   const backup = {
@@ -181,10 +181,9 @@ async function plantSeed(env) {
     art: await readAll(env, META_STORE, (k) => typeof k === "string" && k.startsWith(ART_PREFIX)),
     at: env.now(),
   };
-  await I.withStore(db, META_STORE, "readwrite", async (store) => {
-    const kept = await I.request(store.get(SEED_BACKUP_KEY));
-    if (!kept || !seeded) store.put(backup, SEED_BACKUP_KEY);
-  });
+  // 표시만 있고 보관본이 없으면 지금의 기록은 이미 심은 것이라 보관하지 않는다(되돌리기는 「되돌릴 기록이 없습니다.」). 두 탭이 표시 없이
+  // 함께 누르면 둘 다 실제 기록을 쓰므로 어느 쪽이 남아도 같다.
+  if (!seeded) await I.withStore(db, META_STORE, "readwrite", async (store) => { store.put(backup, SEED_BACKUP_KEY); });
   env.storage.setItem(DEV_SEED_KEY, String(env.now()));
   // 받는 동안 다른 탭에서 연결했으면 심지 않는다. 아직 기록은 그대로이므로 표시와 이번 보관본만 거둔다.
   const late = refusalNow(env);

@@ -303,3 +303,10 @@ test("restoreSeed: 표시 없이 남은 보관본은 지금의 기록을 덮지 
   assert.equal(t.idb.stores.meta.has(fns.SEED_BACKUP_KEY), false);
   assert.equal(t.idb.stores["reading-log"].size, REAL_LOG.length);
 });
+
+test("plantSeed: 표시만 있고 보관본이 없으면 지금의(이미 심은) 기록을 보관하지 않는다", async () => {
+  const t = env({ storage: fakeStorage({ [fns.DEV_SEED_KEY]: "1" }) });
+  assert.equal(await fns.plantSeed(t.env), null);
+  assert.equal(t.idb.stores.meta.has(fns.SEED_BACKUP_KEY), false);
+  assert.equal(await fns.restoreSeed(t.env), "none");
+});
