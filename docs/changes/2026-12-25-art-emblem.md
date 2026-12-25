@@ -1,4 +1,5 @@
 ---
+pr: 1241
 date: 2026-12-25
 branch: feat/1228-art-emblem
 title: "feat: 저장하는 그림의 오른쪽 아래에 성공회 십자가와 대한성공회 (anglican-kr/common-bible#1228)"
