@@ -30,7 +30,7 @@ function load(DateImpl = Date) {
   vm.runInContext(
     `${BLOCK}
      this.fns = { OFFICE_MARK, ALL_OFFICES, DOT_OFFICES, BONUS_OFFICES, normalizeMarks, addOffice, officesOn, weekOf, weekDays,
-       weekLabel, weekMarksKey, monthOffices, sameDay, officeDayOf, officeTargetNames, rememberTargets, pruneTargets };`,
+       weekLabel, weekMarksKey, sameDay, officeDayOf, officeTargetNames, rememberTargets, pruneTargets };`,
     ctx,
     { filename: "office-log.js" },
   );
@@ -165,7 +165,6 @@ test("weekOf: 1970년 전과 0-99년의 날짜도 그날이 든 주다. 주가 9
   assert.equal(w.length, 7);
   assert.ok(w.includes("0099-06-15"), w.join());
   assert.deepEqual(plain(fns.weekOf("9999-12-31")), []);
-  assert.deepEqual(plain([...fns.monthOffices({ offices: { "0050-01-05": "m" } }, 50, 1)]), [["0050-01-05", ["morning"]]]);
 });
 
 test("weekOf: 형식에 맞지 않거나 달력에 없는 날이면 빈 배열", () => {
@@ -245,32 +244,6 @@ test("weekLabel: 달이 바뀌는 주는 달이 바뀐 날짜에 다시 달을 �
 test("weekDays: 날짜 숫자는 그날의 일이고 달이 바뀌면 1부터 다시 센다", () => {
   assert.deepEqual(fns.weekDays({}, "2026-12-31").map((d) => d.day), [27, 28, 29, 30, 31, 1, 2]);
   assert.deepEqual(fns.weekDays({}, "2028-03-01").map((d) => d.day), [27, 28, 29, 1, 2, 3, 4]); // 윤년의 2월 29일
-});
-
-// ── monthOffices ──
-
-test("monthOffices: 그 달의 기록이 있는 날만 날짜의 차례로, 다섯 기도를 모두 돌려준다", () => {
-  const reading = { offices: {
-    "2026-12-31": "c",
-    "2026-12-01": "dmv",
-    "2026-11-30": "e",
-    "2027-01-01": "e",
-    "2026-12-15": "xz",
-    "2026-12-16": "",
-    "2026-12-32": "e",
-    "2026-02-30": "e",
-  } };
-  const m = fns.monthOffices(reading, 2026, 12);
-  assert.deepEqual(plain([...m]), [
-    ["2026-12-01", ["morning", "midday", "evening"]],
-    ["2026-12-31", ["compline"]],
-  ]);
-  assert.deepEqual(plain([...fns.monthOffices(reading, 2026, 2)]), []);
-  assert.deepEqual(plain([...fns.monthOffices(reading, 2026, 11)]), [["2026-11-30", ["eucharist"]]]);
-  for (const [y, mo] of [[2026, 0], [2026, 13], [2026.5, 1], ["2026", 12]]) {
-    assert.equal(fns.monthOffices(reading, y, mo).size, 0, `${y}-${mo}`);
-  }
-  assert.equal(fns.monthOffices(undefined, 2026, 12).size, 0);
 });
 
 // ── sameDay ──

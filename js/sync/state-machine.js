@@ -759,6 +759,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     // The statistics screen, when it is on screen, draws the merged record (another device's reading or picture, 설계
     // reading-grid §12). After cheerIfDue: a round finished by the merge has its `done` by then.
     window.readingStats?.refresh?.();
+    // The calendar list marks the offices read on each day (ADR-103 §8): the days another device read.
+    window.calendarMarks?.refresh();
     // SyncSettings stores `MTimed<unknown>`; the apply* helpers expect
     // narrowed primitive types. Cast at the boundary — runtime guarantees
     // the value matches because saveSetting is the only writer.
