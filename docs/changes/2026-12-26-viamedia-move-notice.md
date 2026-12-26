@@ -1,5 +1,6 @@
 ---
 date: 2026-12-26
+pr: 1264
 branch: feat/viamedia-move-notice
 title: "feat: 앱의 새 주소 안내"
 ---
