@@ -256,6 +256,13 @@ test("selectionCitation: 데이터의 반쪽 절 — 둘 다 고르면 번호, �
     [[8, 8, "a"], [9, 9, "a"]]);
 });
 
+test("selectionCitation: 반쪽 하나만 실은 독서는 그 반쪽이다 — 이사 10:13-16의 18ㄴ, 욥 31장의 40ㄱ과 40ㄴ(#1103)", () => {
+  const all = (rows) => citeSpec(rows.map(([k]) => k), articleOf(rows));
+  assert.strictEqual(all([...poem("15", "15", "ab"), ...poem("16a", "16a", "ab"), ...poem("18b", "18b", "ab"), ...poem("16b", "16b", "ab")]), "15-16, 18ㄴ");
+  assert.strictEqual(all([["37/37"], ["40b/40b"]]), "37, 40ㄴ");
+  assert.strictEqual(all([["8/8"], ["38/38"], ["39/39"], ...poem("40a", "40a", "ab"), ["9/9"]]), "8-9, 38-39, 40ㄱ");
+});
+
 test("selectionCitation: 끌어 선택 복사는 반쪽 절 줄의 글자를 조금이라도 고르면 그 반쪽 — 두 반쪽이면 그 절", () => {
   const a = articleOf(ISA7);
   // 종전 장 본문 복사는 반쪽 절도 절 번호로 적었다 — 「7:7-8」 · 「7:8」 · 「7:8-9」

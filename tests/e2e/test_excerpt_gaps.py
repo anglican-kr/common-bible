@@ -229,3 +229,9 @@ def test_copying_only_moved_in_verses_cites_their_own_chapter(page):
     _open(page, "lectionary/2027-01-11?office=morning")
     assert page.evaluate(_COPY, ["6_c41", "7_c41"]).endswith("— 이사야 41:6-7 (공동번역성서)")
     assert page.evaluate(_COPY, ["19", "20"]).endswith("— 이사야 40:19-20 (공동번역성서)")
+
+
+def test_copying_a_reading_that_shows_one_half_verse_cites_the_half(page):
+    """욥 31:24-40에는 40ㄴ만 있다. 37절부터 끝까지 복사하면 출처는 40절 전체가 아니라 그 반쪽이다."""
+    _open(page, "lectionary/2026-09-11?office=morning")
+    assert page.evaluate(_COPY, ["37", "40b"]).endswith("— 욥기 31:37, 40ㄴ (공동번역성서)")

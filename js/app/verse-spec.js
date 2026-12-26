@@ -151,7 +151,7 @@ function selectedSpanVrefs(selected, article) {
  * ends ("7-8a,7-8b" → [7, 8]), and verses in a row join ("6,7-8a,…,9" → [6, 9]). The one unit smaller than a verse is a
  * data half verse (이사 7장의 8a와 8b는 9a를 사이에 두고 나뉘어 실린다): the spans of one half cite that half —
  * [8, 8, "a"], 「8ㄱ」 — and spans of both halves the verse (사용자 결정 2026-11-07); a drag copy picks a half with any
- * line of it. A half stands alone — no run starts or ends on one (나훔 1장에서 1절부터 2ㄱ까지는 「1, 2ㄱ」, 사용자 결정
+ * line of it. A lectionary excerpt can show one half only (욥 31:24-40 has 40ㄴ, #1103): that is the half too. A half stands alone — no run starts or ends on one (나훔 1장에서 1절부터 2ㄱ까지는 「1, 2ㄱ」, 사용자 결정
  * 2026-10-22). Numbers this translation does not have (the article's `data-absent`, 마르 9장의 44절과 46절) do not
  * break a run (「9:43-48」 — 사용자 결정 2026-10-14, verse-select since 2026-11-07).
  *
@@ -201,7 +201,8 @@ function selectionCitation(selected, article) {
   const items = [];
   for (const [n, { halves, sel, selHalves, verses }] of byNumber) {
     if (!sel.length) continue;
-    if (verses.size === 1 && !selHalves.has("") && selHalves.size < halves.size) {
+    // 반쪽 하나만 실은 독서(욥 31:24-40의 40ㄴ)도 그 반쪽이다. 장 전체에는 반쪽 하나만 있는 절이 없다
+    if (verses.size === 1 && !selHalves.has("") && (selHalves.size < halves.size || halves.size === 1)) {
       for (const part of selHalves) items.push([n, n, part]);
     } else {
       // 글자를 모두 뗀다 — 병합 절 「7-8a」「7-8b」는 「7-8」(끝 번호를 잃지 않게, Copilot 리뷰 9회차), 데이터의

@@ -34,3 +34,4 @@ pr: 1283
 ## 리뷰 반영
 
 - 독서에서 옮겨 실린 절만 복사하면 출처가 이 장의 번호로 적혔다(이사 41:6-7이 「이사야 40:6-7」). 성서 본문 화면의 복사처럼 본래 장으로 적는다(`copyCitation`의 `chapterRef`). e2e `test_copying_only_moved_in_verses_cites_their_own_chapter`.
+- 절의 반쪽 하나만 실은 독서(욥 31:24-40의 40ㄴ, 이사 10:13-16의 18ㄴ 등)를 복사하면 출처가 그 절 전체를 가리켰다. 그 반쪽으로 적는다(「40ㄴ」, `verse-spec.js selectionCitation`). 장 전체에는 반쪽 하나만 있는 절이 없어 성서 본문 화면의 출처는 그대로다. 유닛과 e2e를 더했다.
