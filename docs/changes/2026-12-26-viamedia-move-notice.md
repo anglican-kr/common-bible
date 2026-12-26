@@ -42,7 +42,11 @@ title: "feat: 앱의 새 주소 안내"
   - 저장 공간이 차는 등으로 일부 파일을 올리지 못한 동기화도 모두 올린 것으로 보고 이어진다고 말했다. 남은 파일이 없는 동기화만 센다.
   - 앱을 열자마자 구절을 검색하면, 결과가 와서 장으로 옮길 때 안내가 읽기도 전에 닫히고 7일을 셌다. 검색 결과를 기다리는 동안에는 열지 않는다.
   - 안내가 열린 채 글이 바뀌면 화면 읽기 프로그램에도 알린다.
+- **PR 뒤 코드 리뷰에서 고친 것**(4회차).
+  - 한 번 모두 올린 뒤에 바꾼 북마크가 아직 Drive에 없어도(연결이 끊긴 동안의 편집, 계속 실패하는 업로드) 이어진다고 말했다. 마지막으로 바꾼 뒤에 시작해 끝난 동기화만 센다.
+  - 릴리스 전 CSP 점검 도구가 안내에 가리지 않게 한다.
 - **고치지 않은 것.**
+  - 성서 목록이 보이는 화면에서 북마크 저장 창 등을 연 동안 다른 기기의 읽던 위치를 받으면, 뒤 화면을 다시 그리며 그 창이 닫힌다. 전부터 있던 문제이고 그대로 두기로 한 일이다(`docs/topics/sync.md`). 안내에만 예외를 두었다.
   - 절을 고른 채 설정에서 안내를 열고 Esc 키를 누르면 고른 절도 풀린다. 설정과 업데이트 모달에도 전부터 있던 문제다.
   - `data-version.json`만 받지 못하면 앱을 다시 열 때까지 안내와 설정의 줄이 보이지 않는다.
   - 작은 화면의 설정에서 연 안내가 열린 동안 동기화가 설정을 다시 그리면, 닫은 뒤 초점이 단추로 돌아오지 않는다.
@@ -52,7 +56,7 @@ title: "feat: 앱의 새 주소 안내"
 
 ## 검증
 
-- `node --test tests/unit/*.test.js`: 3,280건 통과(데이터 `7d2ca45`). `npm run typecheck`: 통과.
+- `node --test tests/unit/*.test.js`: 3,281건 통과(데이터 `7d2ca45`). `npm run typecheck`: 통과.
 - e2e(Chromium): `test_move_notice.py` 18건, `test_install_guide.py` 30건, `test_drive_sync.py` 60건 통과. `test_auto_update.py` 66건, `test_update_dialog.py` 17건, `test_settings.py`의 관련 시험 10건은 2회차 리뷰를 반영한 커밋에서 통과했다.
 - 320x568과 568x320에서 가장 큰 글자(24px)로 대화상자가 화면 안에 있고 단추를 모두 누를 수 있는 것, 다크 테마의 모습을 화면 사진으로 확인했다.
 - 전체 e2e는 돌리지 않았다. 바뀐 화면과 관련된 파일만 골랐다.
@@ -66,4 +70,5 @@ title: "feat: 앱의 새 주소 안내"
 - `docs/topics/cache-release.md`: `data-version.json`의 `moved_to`
 - `docs/architecture.md`: 모듈 지도, 저장소 키, ADR 색인, `<script src>`의 수
 - `docs/index.md`: 주제 표
+- `docs/decisions/041-settings-structure-and-lectionary-preferences.md`, `DESIGN.md`, `docs/topics/sync.md`: 설정의 줄, 모달, 다시 그리기의 예외
 - `tests/README.md`: 새 시험 파일 둘과 건수

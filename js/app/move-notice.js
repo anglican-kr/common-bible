@@ -3,6 +3,7 @@
 
 // 앱의 새 주소를 알리는 대화상자(ADR-113). 데이터의 `moved_to`가 켜고 끈다(data-fetch.js가 `window.appMovedTo`에 적는다).
 // 2.4.x에만 둔다. dev를 release/3.0에 합칠 때 이 파일과 부르는 곳(app.js, settings-ui.js, install.js, routing.js, drive-sync.js),
+// 이 안내만 쓰는 동기화의 판단(drive-sync.js의 `hasSynced`와 `_changedAt`, sync/state-machine.js의 `uploadedAll`),
 // data-fetch.js의 `moved_to`, sw.js와 types.d.ts의 줄, index.html의 `#move-modal`과 `<script>`, CSS, 시험을 뺀다(ADR-113 §6).
 
 /** @typedef {import("../types.js").SyncState} SyncState */

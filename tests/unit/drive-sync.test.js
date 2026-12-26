@@ -71,6 +71,7 @@ function loadDriveSync({ desktop = false, signedIn = true, finePointer = desktop
     isEnabled() { return this.authenticated; },
     getState() { return this.authenticated ? "IDLE" : "DISABLED"; },
     lastFullSync() { return { ...full }; },
+    uploadedAll() { return full.okStartedAt > 0; },
     enable() {}, disable() {}, signOut() { this.authenticated = false; },
     isHeld() { return false; }, getToken() { return null; }, getEmail() { return null; },
   };
@@ -394,4 +395,25 @@ test("읽던 위치: 로그인하지 않았으면 타이머를 잡지 않고, �
   out.machine.authenticated = false;
   out.clock.advance(20_000);
   assert.deepEqual(uploads(out, t2), []);
+});
+
+// ── hasSynced (새 주소 안내, ADR-113 §2) ────────────────────────────────────
+
+test("hasSynced: 올린 뒤에 바꾼 것이 있으면 그것까지 올린 동기화가 끝나야 참이다 — 연결이 없는 동안의 편집도 센다", () => {
+  const h = loadDriveSync();
+  h.clock.advance(1_000);
+  assert.equal(h.driveSync.hasSynced(), false, "아직 올린 동기화가 없다");
+  h.full.okStartedAt = h.clock.now();
+  h.clock.advance(1_000);
+  assert.equal(h.driveSync.hasSynced(), true);
+  h.driveSync.scheduleUpload();
+  assert.equal(h.driveSync.hasSynced(), false, "편집이 이 기기에만 있다");
+  h.clock.advance(5_000);
+  assert.equal(h.driveSync.hasSynced(), false, "올리기가 실패했다");
+  h.full.okStartedAt = h.clock.now();
+  assert.equal(h.driveSync.hasSynced(), true);
+  h.clock.advance(1_000);
+  h.machine.authenticated = false;
+  h.driveSync.scheduleUpload();
+  assert.equal(h.driveSync.hasSynced(), false, "토큰이 없는 동안의 편집");
 });

@@ -246,9 +246,9 @@ export interface SyncMachine {
   // When the last cycle that could upload (not a receive-only pull) started and ended, and when the last such cycle that
   // ended done started (Date.now() ms, 0 when none has). drive-sync.js times the reading position's sync with it
   // (ADR-079 §1).
+  lastFullSync: () => { startedAt: number; endedAt: number; okStartedAt: number };
   // The last cycle that could upload and ended done left no file to upload (js/app/move-notice.js, ADR-113 §2).
   uploadedAll: () => boolean;
-  lastFullSync: () => { startedAt: number; endedAt: number; okStartedAt: number };
   // Sync stopped for the rest of the page: the account could not be settled (no sub, or remembering it failed).
   isHeld: () => boolean;
   getToken: () => string | null;
@@ -860,7 +860,7 @@ export interface DriveSyncFacade {
   getStatus: () => SyncState;
   // Sync stopped for the rest of the page (state-machine.js isHeld).
   isHeld: () => boolean;
-  // A sync since the page loaded put everything on this device on Drive (state-machine.js uploadedAll).
+  // A sync since the page loaded put everything on this device on Drive (state-machine.js uploadedAll), with no change since.
   hasSynced: () => boolean;
   // Off production only (drive-sync.js): the token the dev host's 「드라이브 확인」 sends (js/app/drive-check.js).
   getAccessToken?: () => string | null;

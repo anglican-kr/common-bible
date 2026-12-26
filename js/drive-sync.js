@@ -279,6 +279,8 @@ window.addEventListener("pageshow", (e) => {
 // ── Upload debounce ────────────────────────────────────────────────────────────
 /** @type {ReturnType<typeof setTimeout> | null} */
 let _uploadTimer = null;
+// When scheduleUpload was last called, signed in or not: what changed before it is on Drive only once a later sync ends.
+let _changedAt = 0;
 
 function _clearUploadTimer() {
   if (_uploadTimer !== null) clearTimeout(_uploadTimer);
@@ -408,6 +410,7 @@ async function deleteRemoteFile() {
  * @param {string} [reason]
  */
 function scheduleUpload(reason) {
+  _changedAt = Date.now();
   const state = _machine.getState();
   window.syncDebugLog?.log({ kind: "ACTION", event: "LOCAL_CHANGE", reason: reason ?? "edit", syncState: state, willUpload: _machine.isAuthenticated() });
   if (!_machine.isAuthenticated()) return;
@@ -423,8 +426,9 @@ function isAuthenticated() { return _machine.isAuthenticated(); }
 function getUserEmail()    { return _machine.getEmail(); }
 function getStatus()       { return _machine.getState(); }
 function isHeld()          { return _machine.isHeld(); }
-// A sync on this page put everything on this device on Drive (a receive-only one, or one that left files, does not count).
-function hasSynced()       { return _machine.uploadedAll(); }
+// A sync on this page put everything on this device on Drive (a receive-only one, or one that left files, does not count),
+// and nothing has changed since it started: an edit made offline, or whose upload keeps failing, is on this device only.
+function hasSynced()       { return _machine.uploadedAll() && _machine.lastFullSync().okStartedAt > _changedAt; }
 
 window.driveSync = {
   initDriveSync,

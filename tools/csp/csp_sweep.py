@@ -34,6 +34,8 @@ INIT = """(() => {
   });
   // 설치 안내 넛지가 화면을 덮지 않게(e2e conftest와 같은 값)
   try { localStorage.setItem('bible-install-nudge', JSON.stringify({ visits: 0, nextShow: 9999, neverShow: true })); } catch (_) {}
+  // 새 주소 안내(ADR-113)도 덮지 않게. 방금 닫은 것으로 적으면 7일 동안 뜨지 않는다
+  try { localStorage.setItem('bible-move-notice-at', String(Date.now())); } catch (_) {}
 })();"""
 
 DIRECTIVE = re.compile(r"\b(default-src|script-src(?:-elem|-attr)?|style-src(?:-elem|-attr)?|img-src|font-src|connect-src|"
