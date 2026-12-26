@@ -523,7 +523,7 @@ E2E는 의도적으로 CI에서 제외한다. 본문 텍스트가 있는 환경�
 
 ## 8. 빌드, 배포, 릴리스
 
-배포 대상은 운영 도메인 `bible.anglican.kr`과 개발 도메인 `dev.anglican.kr` 둘이고, 같은 nginx 호스트에서 가상 호스트로 나뉜다. 앱이 옮겨 갈 `viamedia.anglican.kr`은 같은 호스트에 있으나 아직 배포 대상이 아니다. 2026-12-26에 복제한 운영 빌드의 사본을 제공하고, 배포 스크립트가 바꾸지 않는다(#1245). 각 문서 루트는 `/var/www/{bible,dev}` 심볼릭 링크가 가리키는 앱 빌드 디렉터리이고, 배포와 롤백은 심볼릭 링크 교체 한 번으로 끝난다(원자적). 데이터는 앱과 따로 배포한다([ADR-061](decisions/061-separate-app-and-data-deploys.md)). nginx가 `/data/` 아래의 JSON과 `/sitemap.xml`을 사이트의 데이터 링크(`/var/www/data-{dev,prod}`)가 가리키는 데이터 빌드(`/var/www/data-<커밋>`)에서, `/data/audio/`를 `/var/www/audio`에서 내준다.
+배포 대상은 운영 도메인 `bible.anglican.kr`과 개발 도메인 `dev.anglican.kr` 둘이고, 같은 nginx 호스트에서 가상 호스트로 나뉜다. 앱이 옮겨 갈 `viamedia.anglican.kr`은 같은 호스트에 있으나 아직 배포 대상이 아니다. 2026-12-26에 복제한 운영 빌드(2.4.2)의 사본을 제공하고, 배포 스크립트가 바꾸지 않는다(#1245). 그 사본은 이 주소를 운영으로 인식하도록 `js/drive-sync.js`와 `js/sync/debug-log.js`를 고친 것이라, 2.4.2를 다시 복제하면 두 파일도 다시 고쳐야 Google 로그인이 된다. 각 문서 루트는 `/var/www/{bible,dev}` 심볼릭 링크가 가리키는 앱 빌드 디렉터리이고, 배포와 롤백은 심볼릭 링크 교체 한 번으로 끝난다(원자적). 데이터는 앱과 따로 배포한다([ADR-061](decisions/061-separate-app-and-data-deploys.md)). nginx가 `/data/` 아래의 JSON과 `/sitemap.xml`을 사이트의 데이터 링크(`/var/www/data-{dev,prod}`)가 가리키는 데이터 빌드(`/var/www/data-<커밋>`)에서, `/data/audio/`를 `/var/www/audio`에서 내준다.
 
 릴리스 단계(`release.py`)는 앱 저장소에 남아 있고, 빌드와 배포 단계(`build-deploy.sh`, `deploy.sh`)는 `common-bible-server` 저장소로 옮겼다(ADR-020).
 
@@ -577,7 +577,7 @@ OAuth 측면 (가장 큰 공격 표면):
 - **OAuth 클라이언트 ID의 호스트 격리**: 개발용 클라이언트 ID는 Google Cloud Console에서 `dev.anglican.kr`만, 운영용 클라이언트 ID는 `bible.anglican.kr`과 `viamedia.anglican.kr`만 허용된 출처(Authorized origin)와 리디렉션 URI로 등록한다(사용자 결정 2026-12-26). 앱은 `js/drive-sync.js`의 `_PROD_HOSTS`로 어느 것을 쓸지 고른다. `localhost`는 의도적으로 등록하지 않는다. 사용자 PC의 악성 프록시가 같은 포트를 차지하고 PKCE 흐름을 가로챌 가능성을 막기 위해서다.
 - **PKCE `state` 값(nonce)**: 10분 동안만 유효하다. 콜백 URL은 성공이든 실패든 곧바로 `replaceState`로 지운다(성공이나 검증된 오류는 돌아갈 주소로, 검증되지 않은 오류는 경로만 남긴다). 그래서 어떤 라우터나 로거도 콜백 URL을 보지 못한다.
 - **갱신 토큰(refresh token)**: 브라우저 내장 암호화 API(webcrypto)의 AES-GCM 알고리즘으로 암호화하고, 암호화 키는 꺼낼 수 없는 상태로 저장한다(`extractable: false`). 평문은 IndexedDB에 한 번도 저장되지 않는다.
-- **디버그 로그 마스킹**: `sync/debug-log.js`의 `mask()`가 토큰은 지문(djb2 8자리)으로만, 이메일은 첫 글자와 `***`와 도메인만, fileId는 끝 8자만, 긴 ETag는 앞 16자만, 페이로드는 크기만 남긴다. 로그는 메모리에만 둔다(최근 200개와 오류 20개. 운영 호스트에서는 콘솔에 출력하지 않는다).
+- **디버그 로그 마스킹**: `sync/debug-log.js`의 `mask()`가 토큰은 지문(djb2 8자리)으로만, 이메일은 `[email]`로만(ADR-077 §5), fileId는 끝 8자만, 페이로드는 크기만 남긴다. 로그는 메모리에만 둔다(최근 200개와 오류 20개. 운영 호스트에서는 콘솔에 출력하지 않는다).
 - **연결 해제**: 「파일도 삭제」는 자격 증명(IndexedDB의 갱신 토큰, 켬 표지, 계정 키)을 네트워크 작업보다 먼저 지운다. 그래서 지우는 도중에 앱을 닫아도 「연결 해제됨」인데 자격 증명이 남는 일이 없다. 구글의 토큰 취소는 호출하지 않는다(ADR-081 §6). §4.3을 본다.
 - **방문 기록의 주소와 위치**: 방문 기록에는 소속교회, 세례명, 위치를 짐작할 값을 싣지 않는다(`masked-address.js`의 `pageViewAddress`). 전례독서의 고른 값을 빼고([ADR-041](decisions/041-settings-structure-and-lectionary-preferences.md) §8), 가까운 성당 찾기의 성당 화면은 식별자 없이 `/churches`와 제목 「가까운 성당 찾기」로 싣는다([ADR-111](decisions/111-church-finder.md) §9). 성당 찾기에서 받은 위치는 그 모듈의 메모리에만 있고 저장소, 주소, 동기화, 방문 기록에 적지 않는다(ADR-111 §1). 휴대폰의 성당 화면은 제목 표시줄에 성당의 이름을 보이지만 문서 제목(Google 태그의 기록이 읽는다)은 「가까운 성당 찾기」 그대로다.
 - **BFF 보안 강화**: `/oauth/token`은 POST만 받고(그 밖의 요청은 405), IP당 `limit_req` 60r/m에 `burst` 100, 본문 4k 상한을 둔다. 들어온 `Cookie`와 `Authorization`은 떼고 넘긴다(`common-bible-server/nginx/`의 예시).
