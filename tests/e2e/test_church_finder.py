@@ -192,8 +192,8 @@ def test_region_list_without_position(browser):
 
 
 def test_church_screen_links_do_not_carry_the_position(browser):
-    """성당 화면(와이어프레임): 제목 표시줄의 이름, 교구와 교무구와 거리, 주소와 전화와 홈페이지, 「지도 앱에서 열기」. 지도 앱에는
-    성당의 자리만 넘기고 내 위치는 넘기지 않는다. ‹ 단추가 찾기 화면으로, 다시 홈으로 돌아간다."""
+    """성당 화면(와이어프레임): 제목 표시줄의 이름, 교구와 교무구와 거리, 주소와 전화와 홈페이지, 「지도에서 열기」의 「네이버 지도」와
+    「카카오맵」(사용자 의견 2026-12-26). 지도 사이트에는 성당의 주소만 넘기고 내 위치는 넘기지 않는다. ‹ 단추가 찾기 화면으로, 다시 홈으로 돌아간다."""
     ctx = _context(browser)
     page = ctx.new_page()
     _open(page, "/")
@@ -212,13 +212,23 @@ def test_church_screen_links_do_not_carry_the_position(browser):
     assert page.locator("a.church-fact-link[href^='tel:']").get_attribute("href") == "tel:020000101"
     # 바깥 페이지는 링크가 아니라 단추로 연다: 구글 애널리틱스의 이탈 클릭 기록에 성당의 주소가 실리지 않는다(ADR-111 §9)
     assert page.locator(".church-card a[href^='http']").count() == 0
-    # 「지도 앱에서 열기」: 아이폰은 Apple 지도에 성당의 좌표와 이름을 넘긴다. 내 위치(37.5045, 127.024)는 넘기지 않는다
-    page.click("button.church-action")
+    # 「네이버 지도」와 「카카오맵」: 기기와 상관없이 같은 웹 주소에 성당의 주소(상세주소를 뗀 것)를 검색어로 넘긴다. 좌표와 내 위치는 넘기지 않는다
+    group = page.locator(".church-open")
+    assert group.get_attribute("role") == "group"
+    assert page.locator(".church-open-title").inner_text() == "지도에서 열기"
+    assert page.locator(".church-open .church-action").all_inner_texts() == ["네이버 지도", "카카오맵"]
+    assert [b.get_attribute("aria-label") for b in page.locator(".church-open .church-action").all()] == [
+        "네이버 지도에서 열기, 새 창", "카카오맵에서 열기, 새 창"]
+    page.click(".church-action[data-site='naver']")
+    page.click(".church-action[data-site='kakao']")
     page.click("button.church-fact-link")
     opened = page.evaluate("window.__opened")
-    assert opened[0][0].startswith("https://maps.apple.com/?ll=37.501,127.025&q=")
-    assert not re.search(r"37\.5045|127\.024(?!\d)", opened[0][0])
-    assert opened[1][0] == "https://garam.example"
+    q = "%EC%84%9C%EC%9A%B8%20%E2%97%8B%E2%97%8B%EA%B5%AC%20%EA%B0%80%EB%9E%8C%EB%A1%9C%2012"   # 「서울 ○○구 가람로 12」
+    assert opened[0][0] == f"https://map.naver.com/p/search/{q}"
+    assert opened[1][0] == f"https://map.kakao.com/link/search/{q}"
+    for url, *_ in opened[:2]:
+        assert not re.search(r"37\.50|127\.02", url)
+    assert opened[2][0] == "https://garam.example"
     assert all(o[1] == "_blank" and "noopener" in o[2] and "noreferrer" in o[2] for o in opened)
     page.click("#page-title .title-back-btn")
     page.wait_for_selector(".church-relocate")
@@ -406,6 +416,10 @@ def test_small_screen_largest_font_fits(browser):
     page.click(".church-row[data-church='tstccc']")
     page.wait_for_selector(".church-card")
     assert page.evaluate(overflow) <= 0
+    # 「네이버 지도」와 「카카오맵」은 한 줄에 들어가지 않으면 위아래로 쌓이고, 둘 다 글이 잘리지 않고 누르는 영역이 44px 이상이다
+    boxes = page.evaluate("""() => [...document.querySelectorAll('.church-open .church-action')].map((b) => {
+      const r = b.getBoundingClientRect(); return { w: r.width, h: r.height, fits: b.scrollWidth <= b.clientWidth }; })""")
+    assert len(boxes) == 2 and all(b["h"] >= 44 and b["w"] >= 44 and b["fits"] for b in boxes), boxes
     ctx.close()
 
 

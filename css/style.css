@@ -1226,6 +1226,12 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 .church-copy-status { display: block; font-size: var(--font-xs); color: var(--text-secondary); }
 .church-copy-status:empty { display: none; }
 .church-fact-value:focus-visible,
+/* 「지도에서 열기」: 작은 제목과 나란히 놓인 두 단추(「네이버 지도」, 「카카오맵」). 둘이 한 줄에 들어가지 않으면(좁은 화면의 큰 글자) 위아래로 쌓인다 */
+.church-open { display: flex; flex-direction: column; gap: var(--space-2); }
+.church-open-title { margin: 0; padding: 0 var(--space-1); font-size: var(--font-xs); font-weight: 600; line-height: var(--leading-tight); color: var(--text-secondary); }
+.church-card--screen .church-open-title { padding: 0 var(--space-4); }
+.church-open-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.church-open-buttons .church-action { flex: 1 1 7.5rem; width: auto; }
 .church-action:focus-visible,
 .church-locate-btn:focus-visible,
 .church-retry:focus-visible,

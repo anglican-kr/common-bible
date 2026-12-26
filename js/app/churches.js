@@ -77,7 +77,9 @@ const TEXT = /** @type {const} */ ({
   address: "주소",
   tel: "전화",
   web: "홈페이지",
-  mapApp: "지도 앱에서 열기",
+  openIn: "지도에서 열기",
+  naverMap: "네이버 지도",
+  kakaoMap: "카카오맵",
   copied: "주소를 복사했습니다.",
   copyFailed: "주소를 복사하지 못했습니다.",
   consentTitle: "위치 정보 이용 동의",
@@ -227,17 +229,26 @@ function dioceseLine(c) {
 }
 
 /**
- * 「지도 앱에서 열기」의 주소(와이어프레임 2026-12-18): 기기의 지도 앱에 그 성당의 자리를 넘기고, PC에서는 지도 웹 페이지를 새 창으로 연다. 아이폰과
- * 아이패드는 Apple 지도(좌표가 있으면 좌표와 이름, 없으면 주소), Android는 `geo:` 주소(기기가 고른 지도 앱), PC는 네이버 지도의 웹 주소에 주소를
- * 검색어로 넣는다. 내 위치는 싣지 않는다(ADR-111 §5). 주소가 없으면 빈 글이다.
- * @param {Church} c @param {"ios" | "android" | "desktop"} os @returns {string}
+ * 지도 사이트에서 찾을 검색어: 성당의 주소에서 상세주소(쉼표 뒤의 층, 호, 건물 이름)와 끝의 괄호(참고항목)를 뗀 도로명과 건물 번호까지다. 도로명주소는
+ * 상세주소를 쉼표 뒤에 적는다. 뒷부분이 붙으면 검색이 그 글자까지 맞추려다 빗나갈 수 있다(2026-12-26, 네이버 지도에서 네 곳을 확인했고 줄여도 같은
+ * 곳을 찾는다).
+ * @param {string} address @returns {string}
  */
-function mapAppHref(c, os) {
-  if (!c.address) return "";
-  const at = c.lat !== undefined && c.lng !== undefined ? `${c.lat},${c.lng}` : "";
-  if (os === "ios") return at ? `https://maps.apple.com/?ll=${at}&q=${encodeURIComponent(c.name)}` : `https://maps.apple.com/?q=${encodeURIComponent(c.address)}`;
-  if (os === "android") return at ? `geo:${at}?q=${at}(${encodeURIComponent(c.name)})` : `geo:0,0?q=${encodeURIComponent(c.address)}`;
-  return `https://map.naver.com/p/search/${encodeURIComponent(c.address)}`;
+function mapSearchQuery(address) {
+  return address.split(",")[0].replace(/\s*\([^)]*\)\s*$/, "").trim();
+}
+
+/**
+ * 「네이버 지도」와 「카카오맵」 단추가 여는 웹 주소(사용자 의견 2026-12-26, 와이어프레임의 「지도 앱에서 열기」를 대신한다). 모든 기기에서 같은 웹
+ * 주소이고 성당의 주소로 찾는다. 앱 전용 주소(`nmap://`, `kakaomap://`)는 앱이 없는 기기에서 열리지 않아 쓰지 않는다. 좌표는 길 가운데인 것이 많아
+ * 넘기지 않는다. 내 위치는 싣지 않는다(ADR-111 §5). 카카오맵의 주소는 공식 안내(https://apis.map.kakao.com/web/guide/#bigmapurl 「지도 검색결과
+ * 바로가기」, `/link/search/검색어`)를 따른다. 주소가 없으면 빈 글이다.
+ * @param {Church} c @param {"naver" | "kakao"} site @returns {string}
+ */
+function mapSearchHref(c, site) {
+  const q = c.address ? mapSearchQuery(c.address) : "";
+  if (!q) return "";
+  return site === "naver" ? `https://map.naver.com/p/search/${encodeURIComponent(q)}` : `https://map.kakao.com/link/search/${encodeURIComponent(q)}`;
 }
 
 /**
@@ -819,7 +830,7 @@ function buildFoot() {
 
 /**
  * The church (와이어프레임 「성당을 눌렀을 때」): the diocese and deanery line with the distance, the address, telephone and
- * homepage rows, and 「지도 앱에서 열기」. The large layout's card carries the name; the phone shows it in the title bar.
+ * homepage rows, and 「네이버 지도」 and 「카카오맵」 under 「지도에서 열기」. The large layout's card carries the name; the phone shows it in the title bar.
  * @param {Church} c @param {boolean} withName
  */
 function buildChurch(c, withName) {
@@ -862,24 +873,31 @@ function buildChurch(c, withName) {
     rows.append(fact(ICON_PATHS.globe, TEXT.web, web));
   }
   if (rows.childNodes.length) box.append(rows);
-  const href = mapAppHref(c, window.appSettings.detectOS());
-  if (href) {
-    const btn = el("button", { type: "button", className: "church-action", "data-href": href }, el("span", {}, TEXT.mapApp));
+  // 「네이버 지도」와 「카카오맵」을 나란히(사용자 의견 2026-12-26). 한 번 눌러 바로 연다. 위의 작은 제목 「지도에서 열기」는 PM의 기본값이다
+  /** @type {Array<["naver" | "kakao", string]>} */
+  const sites = [["naver", TEXT.naverMap], ["kakao", TEXT.kakaoMap]];
+  const buttons = sites.flatMap(([site, label]) => {
+    const href = mapSearchHref(c, site);
+    if (!href) return [];
+    const btn = el("button", { type: "button", className: "church-action", "data-site": site, "data-href": href, "aria-label": `${label}에서 열기, 새 창` }, label);
     btn.addEventListener("click", () => openOutside(href));
-    box.append(btn);
+    return [btn];
+  });
+  if (buttons.length) {
+    const id = `church-open-${c.id}`;
+    box.append(el("div", { className: "church-open", role: "group", "aria-labelledby": id },
+      el("p", { className: "church-open-title", id }, TEXT.openIn), el("div", { className: "church-open-buttons" }, ...buttons)));
   }
   return box;
 }
 
 /**
- * Open a page of another site in a new window, without telling it where it came from, or hand a `geo:` address to the device's
- * map app. The controls that do this (the homepage, 「지도 앱에서 열기」) are buttons, not links: Google Analytics' enhanced
- * measurement records a click on a link to another site with the link's address (outbound clicks), and these addresses name
- * the church (ADR-111 §9).
+ * Open a page of another site in a new window, without telling it where it came from. The controls that do this (the
+ * homepage, 「네이버 지도」, 「카카오맵」) are buttons, not links: Google Analytics' enhanced measurement records a click on a link
+ * to another site with the link's address (outbound clicks), and these addresses name the church (ADR-111 §9).
  * @param {string} url
  */
 function openOutside(url) {
-  if (url.startsWith("geo:")) { location.href = url; return; }
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
@@ -912,5 +930,5 @@ function makeFinderBack(churchId) {
 
 export {
   renderChurches, forgetChurchPosition, setChurchMap, FINDER_TITLE,
-  parseChurches, distanceKm, formatDistance, nearestFirst, groupByRegion, dioceseLine, mapAppHref, telHref, locationFailNotice,
+  parseChurches, distanceKm, formatDistance, nearestFirst, groupByRegion, dioceseLine, mapSearchQuery, mapSearchHref, telHref, locationFailNotice,
 };
