@@ -82,8 +82,15 @@ def test_아이폰_홈_화면_앱에서는_Safari로_연다(browser):
         page.goto(BASE)
         page.wait_for_selector(DIALOG)
         for link in ("#move-modal-link", "#move-modal-open"):
-            assert page.locator(link).get_attribute("href") == "x-safari-https://viamedia.anglican.kr/?from=bible"
-            assert page.locator(link).get_attribute("target") is None
+            # 길게 눌러 복사하면 어디서나 열리는 주소다. Safari로 넘기는 것은 누를 때다
+            assert page.locator(link).get_attribute("href") == f"{NEW}/?from=bible"
+            page.evaluate("""() => { window.moveNotice.open(); window.__to = [];
+              navigation.addEventListener('navigate', (e) => { window.__to.push(e.destination.url); e.preventDefault(); }, { once: true }); }""")
+            page.click(link)
+            page.wait_for_function("() => window.__to.length === 1")
+            assert page.evaluate("() => window.__to") == ["x-safari-https://viamedia.anglican.kr/?from=bible"]
+            assert len(ctx.pages) == 1, "앱 안의 화면을 따로 열지 않는다"
+            assert page.locator("#move-modal").is_hidden()
     finally:
         ctx.close()
 

@@ -80,7 +80,8 @@ function isIOSDevice() {
 //   2. "Version/X.Y" — Safari's marketing version, which tracks iOS major.
 //      Fallback for iPadOS desktop-class UA (masquerades as Mac).
 //   3. iPad-masking with no Version/ token (e.g. CriOS on iPad in desktop
-//      mode) — assume 17 (modern), since older iPadOS Chrome did not mask.
+//      mode, or a Home Screen app) — ask for a feature new in Safari 17:
+//      17 when it is there, 16 when it is not.
 function getIOSMajor() {
   const ua = navigator.userAgent;
   const osMatch = ua.match(/OS (\d+)_/);
@@ -89,7 +90,7 @@ function getIOSMajor() {
   if (!isIPadMask) return 0;
   const verMatch = ua.match(/Version\/(\d+)/);
   if (verMatch) return parseInt(verMatch[1], 10);
-  return 17; // best-effort: modern iPadOS without Version/ token
+  return typeof URL.canParse === "function" ? 17 : 16;
 }
 
 // The value of the hand-off mark on the current address, or null.

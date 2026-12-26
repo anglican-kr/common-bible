@@ -97,7 +97,7 @@ test("newAddressUrl: 아이폰의 홈 화면 앱에서는 Safari로 연다. 앱 
   const safari = "x-safari-https://viamedia.anglican.kr/?from=bible";
   assert.equal(newAddressUrl(web, true, 17), safari);
   assert.equal(newAddressUrl(web, true, 26), safari);
-  assert.equal(newAddressUrl(web, true, 16), web, "iOS 16은 이 주소를 열지 못한다");
+  assert.equal(newAddressUrl(web, true, 16), "https://viamedia.anglican.kr/", "iOS 16은 Safari로 넘기지 못한다. 앱 안의 화면에서는 설치할 수 없으므로 설치 안내를 부르는 표시도 뺀다");
   assert.equal(newAddressUrl(web, false, 17), web, "브라우저 탭에서는 새 탭이 열린다");
   assert.equal(newAddressUrl(web, true, 0), web, "안드로이드와 데스크톱");
 });

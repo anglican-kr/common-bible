@@ -94,6 +94,7 @@ function loadInstallState(opts = {}) {
     readyState = "complete",
     nudgeNeverShow = false,
     sessionSetThrows = false,
+    canParse = true,   // `URL.canParse` came with Safari 17
   } = opts;
   const clock = { now: 1_000_000 };
 
@@ -146,7 +147,8 @@ function loadInstallState(opts = {}) {
   const ctx = {
     Object, Array, Set, Map, JSON, console, Error, Promise,
     Boolean, Number, String,
-    URL, RegExp, parseInt, encodeURIComponent,
+    URL: canParse ? URL : class extends URL { static canParse = undefined; },
+    RegExp, parseInt, encodeURIComponent,
     window: windowStub,
     navigator: windowStub.navigator,
     location: locationStub,
@@ -168,6 +170,7 @@ function loadInstallState(opts = {}) {
 
   return {
     install: ctx.install,
+    getIOSMajor: ctx.getIOSMajor,
     detectInAppBrowser: ctx.detectInAppBrowser,
     externalBrowserUrl: ctx.externalBrowserUrl,
     maybeLeaveInAppBrowser: ctx.maybeLeaveInAppBrowser,
@@ -394,10 +397,17 @@ test("detectPlatform: iPadOS desktop-class UA + CriOS + Version/16 → 'ios-lega
   assert.equal(h.install.detectPlatform(), "ios-legacy");
 });
 
-test("detectPlatform: iPadOS desktop-class UA + CriOS without Version/ → assumes ≥17 → 'ios-other'", () => {
+test("getIOSMajor: iPad 홈 화면 앱의 UA에는 Version/이 없다. Safari 17의 기능이 있는지로 가른다", () => {
+  const ipad = {
+    userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+    platform: "MacIntel", maxTouchPoints: 5, standaloneNavigator: true,
+  };
+  assert.equal(loadInstallState(ipad).getIOSMajor(), 17);
+  assert.equal(loadInstallState({ ...ipad, canParse: false }).getIOSMajor(), 16);
+});
+
+test("detectPlatform: iPadOS desktop-class UA + CriOS without Version/, Safari 17 feature → 'ios-other'", () => {
   // Some Chrome iOS builds on iPad omit the Version/ token altogether.
-  // Best-effort fallback: assume modern (17+) since older iPadOS Chrome
-  // did not mask UA as desktop.
   const h = loadInstallState({
     userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 CriOS/120.0 Safari/604.1",
     platform: "MacIntel",

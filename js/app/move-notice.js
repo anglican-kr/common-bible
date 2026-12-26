@@ -4,7 +4,7 @@
 // 앱의 새 주소를 알리는 대화상자(ADR-113). 데이터의 `moved_to`가 켜고 끈다(data-fetch.js가 `window.appMovedTo`에 적는다).
 // 2.4.x에만 둔다. dev를 release/3.0에 합칠 때 이 파일과 부르는 곳(app.js, settings-ui.js, install.js, routing.js, drive-sync.js),
 // 이 안내만 쓰는 동기화의 판단(drive-sync.js의 `hasSynced`와 `_changedAt`, sync/state-machine.js의 `uploadedAll`),
-// data-fetch.js의 `moved_to`, sw.js와 types.d.ts의 줄, index.html의 `#move-modal`과 `<script>`, CSS, 시험을 뺀다(ADR-113 §6).
+// install.js의 `getIOSMajor` 내보내기, data-fetch.js의 `moved_to`, sw.js와 types.d.ts의 줄, index.html의 `#move-modal`과 `<script>`, CSS, 시험을 뺀다(ADR-113 §6).
 
 /** @typedef {import("../types.js").SyncState} SyncState */
 
@@ -63,7 +63,10 @@ function moveNoticeKind(syncOn, status, synced) {
  * @returns {string}
  */
 function newAddressUrl(web, standalone, iosMajor) {
-  return standalone && iosMajor >= 17 ? web.replace(/^https:/, "x-safari-https:") : web;
+  if (!standalone || !iosMajor) return web;
+  if (iosMajor >= 17) return web.replace(/^https:/, "x-safari-https:");
+  // Stuck in that view, which cannot install: leave out the mark that opens 3.0's install guide on the first visit.
+  return web.replace(/\?from=bible$/, "");
 }
 
 /** @returns {string | null} */
@@ -192,9 +195,9 @@ for (const id of ["move-modal-link", "move-modal-open"]) {
   const link = /** @type {HTMLAnchorElement} */ (_$(id));
   const web = link.getAttribute("href") ?? "";
   const url = newAddressUrl(web, install.isStandalone(), getIOSMajor());
-  if (url === web) continue;
-  link.href = url;
-  link.removeAttribute("target");   // another app opens it, not a new window
+  if (url.startsWith("https:")) { link.href = url; continue; }
+  // At the tap, not in `href`: a long press copies the link, and the Safari form opens nowhere else.
+  link.addEventListener("click", (e) => { e.preventDefault(); location.href = url; });
 }
 for (const id of ["move-modal-close", "move-scrim", "move-modal-later", "move-modal-link", "move-modal-open"]) {
   _$(id).addEventListener("click", close);
