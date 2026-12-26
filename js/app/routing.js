@@ -719,15 +719,21 @@ function redrawIfSyncedSettingsChanged() {
   const drawing = route({ keepNonBlocking: true });
   const seq = _routeSeq;
   // 작은 화면의 검색 결과는 입력창까지 새로 그린다. 쓰던 검색어와 포커스를 새 입력창으로 옮긴다.
-  // In a timeout, not after `drawing`: the bar is rebuilt within the microtasks before it (the book list is cached), while
-  // the results may take seconds, and what the user types meanwhile must not be overwritten.
-  if (oldField !== null) setTimeout(() => {
-    const field = inPageField();
-    if (_routeSeq !== seq || field === null || field === oldField) return;
-    field.value = oldField.value;
-    field.dispatchEvent(new Event("input"));   // shows or hides its ⊗
-    if (typing) field.focus({ preventScroll: true });
-  }, 0);
+  // As soon as the new bar is in the page, not after `drawing`: the results may take seconds, and what the user types
+  // meanwhile must not be overwritten. The bar itself waits for the network when the book list had failed to load.
+  if (oldField !== null) {
+    const rebuilt = new MutationObserver(() => {
+      const field = inPageField();
+      if (field === oldField || field === null) return;   // null: the old one is gone, the new one is on its way
+      rebuilt.disconnect();
+      if (_routeSeq !== seq) return;
+      field.value = oldField.value;
+      field.dispatchEvent(new Event("input"));   // shows or hides its ⊗
+      if (typing) field.focus({ preventScroll: true });
+    });
+    rebuilt.observe($app, { childList: true });
+    void drawing.then(() => rebuilt.disconnect());
+  }
   // Not when another route took over, nor when this one moved on (/deuterocanon → /old_testament)
   return drawing.then(() => { if (_routeSeq === seq && location.pathname === pathname) keepListTop(); });
 }

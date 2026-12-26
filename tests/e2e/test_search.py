@@ -2017,6 +2017,35 @@ def test_synced_redraw_keeps_the_typed_query_on_a_phone(mobile_context):
     assert page.evaluate("() => document.activeElement.id") == "search-inpage-input"
 
 
+def test_synced_redraw_keeps_the_typed_query_while_the_book_list_loads(browser):
+    """성서 목록(`books.json`)을 받지 못한 채 연 검색 화면은 다시 그릴 때 목록을 다시 받는다. 받는 동안 쓴 검색어도 새 입력창에 남는다."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    offline = [True]
+    held = []
+    try:
+        page.route("**/data/books.json", lambda route: route.abort() if offline[0] else held.append(route))
+        page.goto(f"{BASE_URL}/search?q={quote('사랑')}")
+        page.wait_for_selector("#search-inpage-input")
+        offline[0] = False
+        page.locator("#search-inpage-input").fill("사랑과")
+        page.evaluate("""() => {
+            window.__field = document.getElementById('search-inpage-input');
+            localStorage.setItem('bible-parish', 'jqdnsv');
+            window.redrawIfSyncedSettingsChanged();
+        }""")
+        page.wait_for_timeout(300)
+        assert held, "성서 목록을 다시 받는다"
+        page.locator("#search-inpage-input").fill("사랑과 평화")
+        held[0].continue_()
+        page.wait_for_function("() => !window.__field.isConnected && document.getElementById('search-inpage-input')")
+        assert page.input_value("#search-inpage-input") == "사랑과 평화"
+        assert page.evaluate("() => document.activeElement.id") == "search-inpage-input"
+    finally:
+        ctx.close()
+
+
 _SWATCH_CODES = "els => els.map(e => e.className.match(/lit-swatch--(\\w+)/)[1])"
 
 

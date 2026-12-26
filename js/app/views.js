@@ -966,6 +966,7 @@ function focusPendingBook() {
 
 /** @param {BooksData} books */
 function renderResumeBanner(books) {
+  clearNode($resumeBannerSlot);   // a redraw without a route still has the old banner here
   const pos = loadReadingPosition();
   if (!pos) return;
   const lastBook = books.find((b) => b.id === pos.bookId);
@@ -1001,7 +1002,6 @@ function renderResumeBanner(books) {
   });
   wrapper.appendChild(closeBtn);
 
-  clearNode($resumeBannerSlot);
   $resumeBannerSlot.appendChild(wrapper);
   applyResumeBannerCompactness(wrapper);
   _observeResumeBanner(wrapper);

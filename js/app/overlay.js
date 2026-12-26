@@ -85,6 +85,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   // `keepNonBlocking`: the same address is being redrawn (synced settings changed what the screen shows), so an open
   // overlay that does not block the app (the small layout's drop-down calendar) stays open over the redrawn screen.
   // 다른 기기에서 받은 설정으로 다시 그릴 때 열어 둔 달력이 접혔다(코드 리뷰 2026-11-28, ADR-058 §3).
+  // A blocking one mid-dismiss finishes its exit animation too: the redraw waits for the last window to close, so it always
+  // lands during that animation (routing.js `redrawIfSyncedSettingsChanged`, ADR-041 §8).
   // `keepFollowsAudio`: the audio engine is moving the screen to the next chapter, so a `followsAudio` sheet (the player
   // sheet) stays open over it. 재생 모듈이 소리를 따라 화면을 옮길 때 플레이어 시트가 닫히지 않게 한다(ADR-073 §3).
   /** @param {{ keepNonBlocking?: boolean, keepFollowsAudio?: boolean }} [opts] */
@@ -94,7 +96,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       if (!panel.isConnected) { _overlayRegistry.splice(i, 1); continue; }
       // Also when it is mid-dismiss: its own exit animation finishes and settles it. onNavigateAway would cut that short.
       if (keepFollowsAudio && followsAudio && (controller.isOpen || !panel.hidden)) continue;
-      if (keepNonBlocking && !blocking() && (controller.isOpen || !panel.hidden)) continue;
+      if (keepNonBlocking && (!blocking() || !controller.isOpen) && (controller.isOpen || !panel.hidden)) continue;
       if (controller.isOpen) controller.close();
       if (panel.hidden) continue;
       if (onNavigateAway) onNavigateAway();
