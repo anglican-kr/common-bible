@@ -4089,17 +4089,20 @@ a.scope-pill-main:active,
 /* ── Update dialog (ADR-075) ──
    새 버전의 릴리스 노트와 단추. 설치 안내 모달과 같은 카드이고, 노트만 안에서 스크롤해 제목과 단추는 늘 보인다. 높이의 상한은
    아래 known-issues §94의 묶음에 있다. */
-#update-scrim {
+#update-scrim,
+#move-scrim {
   display: none;
   position: fixed;
   inset: 0;
   z-index: 60;
   background: rgba(0, 0, 0, 0.45);
 }
-#update-scrim:not([hidden]) {
+#update-scrim:not([hidden]),
+#move-scrim:not([hidden]) {
   display: block;
 }
-#update-modal {
+#update-modal,
+#move-modal {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   display: none;
   flex-direction: column;
@@ -4116,20 +4119,24 @@ a.scope-pill-main:active,
   box-shadow: var(--shadow-4);
   padding: var(--space-6) var(--space-6) var(--space-4);
 }
-#update-modal:not([hidden]) {
+#update-modal:not([hidden]),
+#move-modal:not([hidden]) {
   display: flex;
 }
-#update-modal-title {
+#update-modal-title,
+#move-modal-title {
   margin: 0;
   padding-right: 2.5rem; /* the × button */
   font-size: var(--font-lg);
   font-weight: 700;
 }
 /* The title takes the focus when the dialog opens (tabindex="-1", app.js): it is not a control, so no ring. */
-#update-modal-title:focus {
+#update-modal-title:focus,
+#move-modal-title:focus {
   outline: none;
 }
-#update-modal-close {
+#update-modal-close,
+#move-modal-close {
   position: absolute;
   top: 0.25rem;
   right: 0.25rem;
@@ -4146,7 +4153,8 @@ a.scope-pill-main:active,
   cursor: pointer;
 }
 @media (hover: hover) {
-  #update-modal-close:hover { color: var(--text); }
+  #update-modal-close:hover,
+  #move-modal-close:hover { color: var(--text); }
 }
 /* 노트 칸은 엷고 가는 회색 테두리의 둥근 상자이고, 글이 길면 이 안에서 스크롤한다(사용자 요청 2026-12-11). 스크롤 바는 가늘게
    보인다. iOS Safari는 스크롤 바를 꾸미지 못해(::-webkit-scrollbar는 display: none만 받는다) 스크롤하는 동안 시스템의 것이 보인다. */
@@ -4201,7 +4209,8 @@ a.scope-pill-main:active,
   align-self: flex-start;
   font-size: var(--font-sm);
 }
-#update-modal-actions {
+#update-modal-actions,
+#move-modal-actions {
   display: flex;
   gap: var(--space-2);
   flex-wrap: wrap;
@@ -4229,6 +4238,58 @@ a.scope-pill-main:active,
 }
 @media (hover: hover) {
   #update-modal-update:hover {
+    background: var(--accent-light);
+    border-color: var(--accent-light);
+  }
+}
+
+/* ── 앱의 새 주소 안내 (ADR-113) ──
+   업데이트 모달과 같은 카드다. 위의 규칙을 함께 쓰고, 글과 단추만 따로 정한다. 강조한 단추는 연결됐으면 「이동」, 아니면
+   「동기화 연결」이다(ADR-113 §2). 높이의 상한은 아래 known-issues §94의 묶음에 있다. */
+#move-modal-title {
+  word-break: keep-all;
+}
+#move-modal p {
+  margin: 0;
+  font-size: var(--font-sm);
+  line-height: var(--leading-normal);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+#move-modal-link {
+  align-self: flex-start;
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+#move-modal-actions > * {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--font-sm);
+  text-decoration: none;
+  cursor: pointer;
+}
+#move-modal-actions > [hidden] {
+  display: none;
+}
+#move-modal[data-kind="connected"] #move-modal-open,
+#move-modal-connect {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+@media (hover: hover) {
+  #move-modal[data-kind="connected"] #move-modal-open:hover,
+  #move-modal-connect:hover {
     background: var(--accent-light);
     border-color: var(--accent-light);
   }
@@ -9314,6 +9375,7 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
 #bm-confirm-modal,
 #bm-import-modal,
 #update-modal,
+#move-modal,
 #diag-modal {
   --dialog-gap-top: max(var(--space-4), env(safe-area-inset-top, 0px));
   --dialog-gap-bottom: max(var(--space-4), env(safe-area-inset-bottom, 0px));

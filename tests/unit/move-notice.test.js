@@ -1,0 +1,156 @@
+// ── Unit tests for js/app/move-notice.js (ADR-113) ──────────────────────────
+// Run with: node --test tests/unit/move-notice.test.js
+//
+// The MOVE_NOTICE block: when the notice is due, which text it shows, and maybeShow — the one automatic show per page
+// load. The dialog itself (buttons, link, focus, sizes) is covered by tests/e2e/test_move_notice.py.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SOURCE = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../js/app/move-notice.js"), "utf8");
+const BLOCK = SOURCE.slice(SOURCE.indexOf("// ── BEGIN MOVE_NOTICE ──"), SOURCE.indexOf("// ── END MOVE_NOTICE ──"));
+
+const DAY = 86_400_000;
+const NOW = 1_800_000_000_000;
+const KEY = "bible-move-notice-at";
+
+function load(opts = {}) {
+  const {
+    movedTo = "https://viamedia.anglican.kr", stored = {}, onLine = true, visibilityState = "visible", reopened = false,
+    platform = "ios-safari", busy = false, playerSheet = false, updateOpen = false, setThrows = false, loadVersion = async () => "2.4.3",
+  } = opts;
+  const items = { ...stored };
+  const state = { opened: 0, timers: [], whenClear: [], updateOpen, busy, items };
+  const ctx = {
+    Number, String, Date: { now: () => NOW },
+    navigator: { onLine },
+    localStorage: {
+      getItem: (k) => (k in items ? items[k] : null),
+      setItem: (k, v) => { if (setThrows) throw new Error("full"); items[k] = String(v); },
+      removeItem: (k) => { delete items[k]; },
+    },
+    document: {
+      visibilityState,
+      getElementById: (id) => (id === "update-modal" ? { hidden: !state.updateOpen } : null),
+    },
+    window: {
+      loadVersion,
+      tabHistory: { reopenedForUpdate: () => reopened },
+      install: { detectPlatform: () => platform },
+      userBusy: () => state.busy || state.updateOpen,
+      appOverlay: { whenNoOverlayOpen: (fn) => { state.whenClear.push(fn); }, anyOverlayShown: () => playerSheet },
+    },
+    setTimeout: (fn, ms) => { state.timers.push({ fn, ms }); },
+    open: () => { state.opened++; },
+  };
+  // loadVersion() decides whether the notice is on.
+  const real = ctx.window.loadVersion;
+  ctx.window.loadVersion = async () => { const v = await real(); ctx.window.appMovedTo = movedTo; return v; };
+  vm.createContext(ctx);
+  vm.runInContext(`${BLOCK}\nglobalThis.api = { moveNoticeDue, moveNoticeKind, maybeShow, active };`, ctx, { filename: "move-notice.js" });
+  return {
+    ...ctx.api, state,
+    /** Run the timers waiting now, and what they await. */
+    async tick() {
+      for (const t of state.timers.splice(0)) await t.fn();
+    },
+  };
+}
+
+test("due: 적힌 때가 없거나 7일이 지났거나 미래면 연다", () => {
+  const { moveNoticeDue } = load();
+  assert.equal(moveNoticeDue(NOW, null), true);
+  assert.equal(moveNoticeDue(NOW, "abc"), true);
+  assert.equal(moveNoticeDue(NOW, String(NOW)), false);
+  assert.equal(moveNoticeDue(NOW, String(NOW - 7 * DAY + 1)), false);
+  assert.equal(moveNoticeDue(NOW, String(NOW - 7 * DAY)), true);
+  assert.equal(moveNoticeDue(NOW, String(NOW + 1)), true, "기기의 시각이 뒤로 갔다");
+});
+
+test("kind: 로그인에서 막 돌아온 화면도 연결된 것으로 본다", () => {
+  const { moveNoticeKind } = load();
+  for (const s of ["DISABLED", "IDLE", "SYNCING", "OFFLINE"]) assert.equal(moveNoticeKind(true, s), "connected", s);
+  for (const s of ["NEEDS_CONSENT", "ERROR"]) assert.equal(moveNoticeKind(true, s), "connect", s);
+  assert.equal(moveNoticeKind(false, "DISABLED"), "connect");
+});
+
+test("maybeShow: 1.5초 뒤, 데이터 버전을 받은 다음에 연다", async () => {
+  let answer = () => {};
+  const h = load({ loadVersion: () => new Promise((r) => { answer = r; }) });
+  h.maybeShow();
+  assert.deepEqual(h.state.timers.map((t) => t.ms), [1500]);
+  const done = h.tick();
+  await Promise.resolve();
+  assert.equal(h.state.opened, 0, "아직 켜졌는지 모른다");
+  answer("2.4.3");
+  await done;
+  assert.equal(h.state.opened, 1);
+});
+
+for (const [why, opts] of [
+  ["안내가 꺼져 있다", { movedTo: null }],
+  ["닫은 지 7일이 되지 않았다", { stored: { [KEY]: String(NOW - DAY) } }],
+  ["연결이 없다", { onLine: false }],
+  ["화면이 가려졌다", { visibilityState: "hidden" }],
+  ["업데이트로 다시 불러온 화면이다", { reopened: true }],
+  ["인앱브라우저다", { platform: "in-app" }],
+  ["다른 창이 열려 있거나 하던 일이 있다", { busy: true }],
+  ["플레이어 시트가 열려 있다(userBusy는 세지 않는다)", { playerSheet: true }],
+  ["닫은 때를 저장할 수 없다", { setThrows: true }],
+]) {
+  test(`maybeShow: 열지 않는다 — ${why}`, async () => {
+    const h = load(opts);
+    h.maybeShow();
+    await h.tick();
+    assert.equal(h.state.opened, 0);
+    assert.equal(h.state.timers.length + h.state.whenClear.length, 0, "다음에 앱을 열 때 다시 본다");
+  });
+}
+
+test("maybeShow: 저장할 수 있는지 본 흔적을 남기지 않는다", async () => {
+  const fresh = load();
+  fresh.maybeShow();
+  await fresh.tick();
+  assert.deepEqual(fresh.state.items, {});
+  const old = String(NOW - 8 * DAY);
+  const again = load({ stored: { [KEY]: old } });
+  again.maybeShow();
+  await again.tick();
+  assert.deepEqual(again.state.items, { [KEY]: old });
+});
+
+test("maybeShow: 업데이트 모달이 열려 있으면 닫힌 뒤 1.5초 뒤에 다시 판단한다", async () => {
+  const h = load({ updateOpen: true });
+  h.maybeShow();
+  await h.tick();
+  assert.equal(h.state.opened, 0);
+  assert.equal(h.state.whenClear.length, 1);
+  h.state.updateOpen = false;
+  h.state.whenClear.splice(0)[0]();
+  assert.equal(h.state.opened, 0, "「업데이트」를 눌렀으면 곧 다시 불러온다");
+  assert.deepEqual(h.state.timers.map((t) => t.ms), [1500]);
+  await h.tick();
+  assert.equal(h.state.opened, 1);
+});
+
+test("maybeShow: 업데이트 모달을 닫고 다른 일을 시작했으면 열지 않는다", async () => {
+  const h = load({ updateOpen: true });
+  h.maybeShow();
+  await h.tick();
+  h.state.updateOpen = false;
+  h.state.busy = true;
+  h.state.whenClear.splice(0)[0]();
+  await h.tick();
+  assert.equal(h.state.opened, 0);
+});
+
+test("maybeShow: loadVersion이 실패하면 열지 않는다", async () => {
+  const h = load({ loadVersion: async () => { throw new Error("network"); } });
+  h.maybeShow();
+  await h.tick();
+  assert.equal(h.state.opened, 0);
+});

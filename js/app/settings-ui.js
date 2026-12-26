@@ -1763,6 +1763,20 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     {
       const systemSection = makeSection("시스템");
 
+      // 앱의 새 주소 안내(ADR-113 §4). 데이터가 켜고 끄므로, 데이터 버전을 읽기 전에 그렸으면 읽은 뒤에 보인다.
+      const moveRow = el("div", { className: "settings-row" });
+      moveRow.appendChild(el("span", { className: "settings-label" }, "새 주소"));
+      const moveBtn = el("button", { className: "settings-action-btn", type: "button", "aria-label": "새 주소 안내 열기" }, "안내");
+      moveBtn.addEventListener("click", () => {
+        dismiss();
+        window.moveNotice?.open();
+      });
+      moveRow.appendChild(moveBtn);
+      const showMoveRow = () => { moveRow.hidden = !window.moveNotice?.active(); };
+      showMoveRow();
+      if (window.appVersion == null) loadVersion().then(showMoveRow);
+      systemSection.appendChild(moveRow);
+
       if (showInstall) {
         const installRow = el("div", { className: "settings-row" });
         installRow.appendChild(el("span", { className: "settings-label" }, "앱 설치"));

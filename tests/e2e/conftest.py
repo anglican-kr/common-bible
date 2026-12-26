@@ -37,7 +37,7 @@ CLEAR_APP_STORAGE = """
     'bible-bookmarks-v2', 'bible-sync-meta',
     'bible-lectionary-track', 'bible-lectionary-cards-folded',
     'bible-start-page', 'bible-lectionary-alt-show', 'bible-baptismal-saint', 'bible-parish',
-    'bible-offline-save', 'bible-keep-awake-minutes', 'bible-auto-update',
+    'bible-offline-save', 'bible-keep-awake-minutes', 'bible-auto-update', 'bible-move-notice-at',
     'bible-audio-heard',
     'bible-sync-account',
     'bible-drive-files', 'bible-sync-doc-hash',
@@ -72,6 +72,12 @@ def _office_body_pin(request):
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "real_office_body: 설정 「전례/예식문 보기」의 처음 값(켬)을 그대로 쓴다(conftest의 독서만 고정을 끈다)")
+
+
+def without_moved_to(route):
+    """앱의 새 주소 안내(ADR-113)를 끈 데이터 버전 파일(저장소의 파일은 형식 번호만 담는다). 안내를 켠 데이터로 시험해도 대화상자가 다른 시험의 화면을 가리지 않게 한다.
+    안내를 보는 시험(`test_move_notice.py`)은 제 컨텍스트에 이 주소의 `route`를 다시 등록한다. 나중에 등록한 것이 먼저 적용된다."""
+    route.fulfill(json={"format": 1})
 
 
 # 스크린 리더에 알리는 글을 차례대로 window.__said에 모은다 — `page.evaluate(RECORD_ANNOUNCEMENTS)`.
@@ -362,6 +368,7 @@ def browser(browser, browser_name):
             guard_analytics(ctx)
         if _PIN["readings"]:
             ctx.add_init_script(PIN_READINGS_DEFAULT)
+        ctx.route("**/data/data-version.json", without_moved_to)
         return ctx
 
     browser.new_context = guarded_new_context

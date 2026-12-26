@@ -59,8 +59,13 @@ async function loadVersion() {
   return versionPromise;
 }
 
+// 앱의 새 주소(ADR-113 §1). 데이터의 `moved_to`가 이 값과 글자까지 같을 때만 안내를 켠다. 데이터 저장소의 시험
+// (tests/test_deploy_files.py)도 이 값만 받는다.
+const NEW_ADDRESS = "https://viamedia.anglican.kr";
+
 /** @returns {Promise<string>} */
 async function fetchVersion() {
+  window.appMovedTo = null;
   try {
     const [res, dataInfo] = await Promise.all([fetch("/version.json"), fetchDataInfo()]);
     const data = await res.json();
@@ -75,6 +80,7 @@ async function fetchVersion() {
       build: buildNumber(data.build) ?? 0,
       dataBuild: dataInfo?.build ?? 0,
     };
+    if (dataInfo?.movedTo && dataInfo.movedTo !== location.origin) window.appMovedTo = dataInfo.movedTo;
     // 형식 확인(ADR-063 §5): 서버의 데이터를 이 앱이 읽지 못하면 새 앱으로 바꾼다(app.js).
     if (dataInfo?.format != null && !readsDataFormat(data.data_formats, dataInfo.format)) window.requireAppUpdate?.();
   } catch {
@@ -102,7 +108,8 @@ function buildNumber(n) {
  * null (the repo's copy carries the format only, data builds made before ADR-063 have no version and those made
  * before ADR-070 no build; the version is a date, YYYY.MM.DD, and the build a positive integer). The service worker
  * fetches this file network first (ADR-063 §3), so it names the data the server has now.
- * @returns {Promise<{ format: number | null, commit: string | null, version: string | null, build: number | null } | null>}
+ * @returns {Promise<{ format: number | null, commit: string | null, version: string | null, build: number | null,
+ *   movedTo: string | null } | null>}  `movedTo`: the app's new address (ADR-113 §1), null for any other value
  */
 async function fetchDataInfo() {
   try {
@@ -115,6 +122,7 @@ async function fetchDataInfo() {
       commit: typeof info.commit === "string" ? info.commit : null,
       version: typeof info.version === "string" && /^\d{4}\.\d{2}\.\d{2}$/.test(info.version) ? info.version : null,
       build: buildNumber(info.build),
+      movedTo: info.moved_to === NEW_ADDRESS ? NEW_ADDRESS : null,
     };
   } catch {
     return null;

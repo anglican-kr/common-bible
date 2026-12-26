@@ -170,7 +170,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 
 ### 로드 방식
 
-`index.html`이 `<script src>` 태그 35개(로컬 JS)를 의존성이 있는 순서대로 **명시적으로 나열**한다(ADR-019 §"채택 방식"). 이 밖에 Google 태그 외부 스크립트(`async`) 1개와 JSON-LD 데이터 블록 1개가 있다. 진입점 하나를 두고 ESM `import` 그래프가 불러오게 하는 구조가 **아니다**. 모듈 대부분이 자기 `<script>` 태그를 가지며, 브라우저는 태그를 만나는 순서대로 불러온다. 예외는 아래 열이다. `bookmark-*` 6개는 태그 없이 `bookmark.js`의 `import`를 따라, 읽기 기록 모듈 `reading-progress.js`는 `routing.js`, `views.js`, `bookmark-tree.js`의 `import`를 따라, 오디오 재생 모듈 `audio-engine.js`와 플레이어 시트 `audio-sheet.js`는 `audio-player.js`의, 타이머 `audio-timer.js`는 세 모듈의 `import`를 따라 부팅할 때 불러온다. 교회력 넷(`liturgical-engine.js`, `office-engine.js`, `lectionary.js`, `calendar.js`)은 부팅할 때 싣지 않고, `/calendar`와 `/lectionary`에 처음 갈 때 `routing.js`의 `import()`로 불러온다(ADR-038 §2 「구현」).
+`index.html`이 `<script src>` 태그 42개(로컬 JS)를 의존성이 있는 순서대로 **명시적으로 나열**한다(ADR-019 §"채택 방식"). 이 밖에 Google 태그 외부 스크립트(`async`) 1개와 JSON-LD 데이터 블록 1개가 있다. 진입점 하나를 두고 ESM `import` 그래프가 불러오게 하는 구조가 **아니다**. 모듈 대부분이 자기 `<script>` 태그를 가지며, 브라우저는 태그를 만나는 순서대로 불러온다. 예외는 아래 열이다. `bookmark-*` 6개는 태그 없이 `bookmark.js`의 `import`를 따라, 읽기 기록 모듈 `reading-progress.js`는 `routing.js`, `views.js`, `bookmark-tree.js`의 `import`를 따라, 오디오 재생 모듈 `audio-engine.js`와 플레이어 시트 `audio-sheet.js`는 `audio-player.js`의, 타이머 `audio-timer.js`는 세 모듈의 `import`를 따라 부팅할 때 불러온다. 교회력 넷(`liturgical-engine.js`, `office-engine.js`, `lectionary.js`, `calendar.js`)은 부팅할 때 싣지 않고, `/calendar`와 `/lectionary`에 처음 갈 때 `routing.js`의 `import()`로 불러온다(ADR-038 §2 「구현」).
 
 | 로드 모드                                | 파일 수 | 비고                                                                                                                 |
 | ---------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -209,6 +209,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `js/app/storage.js`                | localStorage 헬퍼, UI 공유 상수, 북마크 두 사본을 수정 시각을 올리지 않고 고쳐 쓰는 `rewriteBookmarks`, 전례독서 트랙 기억(`bible-lectionary-track`)과 독서 카드 접힘 기억(`bible-lectionary-cards-folded`), 마지막 캘린더 보기(`bible-calendar-last-view`), 자동 업데이트 스위치(`bible-auto-update`), 디버그 모드 스위치(`bible-debug`. 바뀌면 `watchDebug`로 다른 모듈과 탭에 알린다, [ADR-077](decisions/077-debug-switch-and-diagnostics.md) §1), 해 질 때 저녁기도의 위치(`bible-sunset-place`), 오디오의 들은 구간(`bible-audio-heard`) | ~960    |
 | `js/app/settings-ui.js`            | 설정 팝오버와 모바일 설정 화면(섹션 다섯, ADR-041), 외관 적용, 인용과 주석 토글, 화면 꺼짐 방지(시간 슬라이더, 마지막 사용 뒤의 화면 켜 두기 요청과 해제, [ADR-065](decisions/065-keep-screen-awake.md)), Drive 줄(연결, 해제, 끝나지 않은 삭제를 알리는 `.settings-drive-note`), 「자동 업데이트」 스위치와 끄면 보이는 「업데이트 지금 확인」 줄([ADR-067](decisions/067-auto-update.md) §3), 「디버그 모드」 스위치와 켠 동안의 「진단 정보 보내기」, 「재생 기록 지우기」, 보내기 전의 동의 창(`#diag-modal`. 보내거나 복사하면 「디버그 모드」를 끈다, [ADR-077](decisions/077-debug-switch-and-diagnostics.md) §2, §4). 로그인 상태가 바뀌면 두 화면을 모두 다시 그린다 | ~1955   |
 | `js/app/install.js`                | PWA 설치 감지, 인앱브라우저 자동 전환, 안내 모달, 설치 안내 넛지                                                                                                                                          | ~845    |
+| `js/app/move-notice.js` | 앱의 새 주소를 알리는 대화상자와 저절로 뜨는 때([ADR-113](decisions/113-move-notice.md)). 2.4.x에만 둔다 | ~130 |
 | `js/app/search.js`                 | 검색 워커 연결, 결과 그리기, 이력 패널, 시트([ADR-033](decisions/033-search-options.md)). 쪽 링크는 포커스 키를 달고(라우터가 포커스를 돌려준다. ADR-031 §5), 쪽이 바뀌면 라이브 영역이 말로 알린다. 결과 건수 줄은 `h2`다 | ~1,595  |
 | `js/app/reading-context.js`        | 현재 책과 장, 절 선택 모드의 공유 상태                                                                                                                                        | ~35     |
 | `js/app/verse-spec.js`             | 절 스펙의 파싱, 비교, 직렬화, 병합. 북마크에 저장하는 표기 `verseNumberSpec`, 옛 버전 표기를 옮기는 `wholeVerseSpec`(ADR-010 「옛 저장값」), `verseInstanceKey`, 바깥에서 들어온 절 범위를 검사하는 `isWellFormedSpec`(가져오기 파일과 주소가 함께 쓴다. ADR-040). 다른 모듈에 의존하지 않는다(leaf. ADR-034). ADR-038 §3의 렌더 기반이다            | ~455    |
@@ -441,6 +442,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `localStorage` | `bible-offline-save` | 설정 「오프라인 저장」의 스위치(`1`이면 켬, [ADR-045](decisions/045-offline-save.md) §7) | 로컬 전용 |
 | `localStorage` | `bible-debug` | 설정 「디버그 모드」의 스위치(켬 `1`, 끔 `0`. 키가 없으면 dev 호스트는 켬, 운영은 끔, [ADR-077](decisions/077-debug-switch-and-diagnostics.md) §1) | 로컬 전용 |
 | `localStorage` | `bible-auto-update` | 설정 「자동 업데이트」의 스위치(켬이면 키가 없고 끔이면 `0`, [ADR-067](decisions/067-auto-update.md) §3) | 로컬 전용 |
+| `localStorage` | `bible-move-notice-at` | 새 주소 안내를 마지막으로 닫은 때(밀리초, [ADR-113](decisions/113-move-notice.md) §3) | 로컬 전용 |
 | `localStorage` | `bible-sunset-place` | 설정 「해 질 때 저녁기도」의 위치 `{lat, lon, zone}`(위도와 경도는 소수 첫째 자리, `zone`은 저장할 때의 시간대 이름. 끄면 키를 지운다, [ADR-074](decisions/074-evening-prayer-at-sunset.md) §4). 운영자 서버, Google Analytics, Drive로 보내지 않는다 | 로컬 전용 |
 | `localStorage` | `bible-keep-awake-minutes` | 설정 「화면 꺼짐 방지」의 분(5, 10, 15, 30, 60, 120. 끔이면 키를 지운다, [ADR-065](decisions/065-keep-screen-awake.md) §3) | 로컬 전용 |
 | `sessionStorage` | `bible-drive-redirect-state-pkce` | PKCE `{nonce, verifier, returnTo, ts, flow}` (10분 TTL) | 임시 |
@@ -679,6 +681,7 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 | [087](decisions/087-status-bar-blur-reload.md) | 홈 화면 앱이 페이지를 상태 표시줄 밑까지 그리는 방식(위쪽 안전 영역이 0보다 크고 창이 화면 높이)으로 열려 iOS가 상태 표시줄 자리를 흐리게 하면, dev에서만 앱을 연 한 번에 한해 페이지를 다시 불러와 방식이 바뀌는지 시험한다. 쓰던 것이 있으면 기다리고 보던 화면은 되살린다(시험 중, `js/app/bars.js`의 `watchStatusBarMode`) |
 | [088](decisions/088-seasonal-visual-system.md) | 화면의 바탕은 그 절기의 옅은 색 한 가지이고, 히어로가 있는 홈만 위에서 그 색이 더 짙다. 설정의 스위치로 끄면 모든 화면이 종이 색이다. 루브릭 색(적갈색)은 읽는 글의 표지와 지시문에만 쓰고, 고른 탭과 단추는 본문 색으로 그린다. 테마색 네 가지와 설정 「색상」을 없앤다. 다크 테마의 바탕은 차콜이다. 시작 화면은 홈의 맨 위 색으로 시작한다. ADR-028 §6과 ADR-007 §1, §2의 색을 대체한다(구현 대기) |
 | [089](decisions/089-next-version-branch.md) | 다음 버전의 작업은 `release/3.0`에 모으고 dev는 운영 중인 버전을 유지보수한다. GitHub 이슈와 관련한 작업은 `release/3.0`에서 시작해 그 브랜치로 PR을 연다. dev의 수정은 머지 커밋으로 `release/3.0`에 합치고, 3.0을 배포할 때 dev를 `release/3.0`의 커밋으로 앞당긴다. dev.anglican.kr에는 실행 단추로 dev나 `release/3.0`을 골라 배포한다. ADR-051 §1과 §2의 작업을 모으는 브랜치를 대체한다 |
+| [113](decisions/113-move-notice.md) | 앱의 새 주소(`viamedia.anglican.kr`)를 대화상자로 알린다. 데이터의 `moved_to`가 켜고 끄며, 동기화를 연결했는지에 따라 글과 단추가 다르다. 닫으면 7일 뒤에 다시 뜨고 설정에는 늘 줄이 있다. 3.0에는 두지 않는다 |
 
 026의 처음 버전(1.6.0 노트와 캘린더 설계)은 개발을 멈춘 `release/1.6.0` 브랜치에 있고, 위 표의 026은 2026-12-07에 다시 쓴 버전이다. 데이터 저장소의 ADR(002, 003, 006, 039 전례시편 DSL, 073 웹 성경에서 주석과 병행 들여오기)은 그 저장소의 `docs/decisions/`에 있다.
 

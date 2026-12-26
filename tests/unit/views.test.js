@@ -88,17 +88,18 @@ function extractBlock(name, source = VIEWS_SOURCE) {
 //   - `window` — stub object so `window.booksPromise` / `window.appVersion`
 //     reads/writes work.
 
-function loadDataFetching() {
+function loadDataFetching({ origin = "https://bible.anglican.kr" } = {}) {
   const fetchCalls = [];
   /** @type {(url: string) => Promise<any>} */
   let fetchImpl = async (_url) => ({
     ok: true,
     json: async () => ({}),
   });
-  const windowStub = { booksPromise: undefined, appVersion: null, appBuild: undefined };
+  const windowStub = { booksPromise: undefined, appVersion: null, appBuild: undefined, appMovedTo: undefined };
 
   const ctx = {
     Promise, Object, Array, Set, Map, JSON, console, Error,
+    location: { origin },
     window: windowStub,
     fetch: async (url) => {
       fetchCalls.push(url);
@@ -490,6 +491,34 @@ test("loadVersion: the data build's data-version.json names the data version too
     : { ok: true, json: async () => ({ version: "2.2.11", data_formats: [1], app_commit: "f3da15e" }) }));
   await h.loadVersion();
   assert.deepEqual({ ...h.windowStub.appBuild }, { app: "f3da15e", data: "c03e052", dataVersion: "2026.11.29", build: 0, dataBuild: 0 });
+});
+
+test("loadVersion: moved_to turns the move notice on, for the one known address only (ADR-113 §1)", async () => {
+  const at = async (moved_to, origin) => {
+    const h = loadDataFetching(origin ? { origin } : {});
+    h.setFetch(async (url) => ({ ok: true, json: async () => (url === "/data/data-version.json"
+      ? { format: 1, ...(moved_to === undefined ? {} : { moved_to }) }
+      : { version: "2.4.3", data_formats: [1] }) }));
+    await h.loadVersion();
+    return h.windowStub.appMovedTo;
+  };
+  const NEW = "https://viamedia.anglican.kr";
+  assert.strictEqual(await at(NEW), NEW);
+  assert.strictEqual(await at(NEW, "https://dev.anglican.kr"), NEW, "켜고 끄는 것을 dev에서 확인한다");
+  assert.strictEqual(await at(NEW, NEW), null, "이미 새 주소다");
+  for (const other of [undefined, null, "", `${NEW}/`, "http://viamedia.anglican.kr", "https://example.com", 1, [NEW]]) {
+    assert.strictEqual(await at(other), null, String(other));
+  }
+});
+
+test("loadVersion: version.json that cannot be read leaves the move notice off (ADR-113 §1)", async () => {
+  const h = loadDataFetching();
+  h.setFetch(async (url) => {
+    if (url === "/data/data-version.json") return { ok: true, json: async () => ({ format: 1, moved_to: "https://viamedia.anglican.kr" }) };
+    throw new TypeError("network");
+  });
+  await h.loadVersion();
+  assert.strictEqual(h.windowStub.appMovedTo, null);
 });
 
 test("loadVersion: mirrors the build numbers of version.json and data-version.json (ADR-070 §4)", async () => {

@@ -111,6 +111,7 @@ const _reloadApp = () => location.reload();
 const _machine = window.createSyncMachine({
   onStateChange: (state) => {
     window.syncDebugLog?.log({ kind: "TRANSITION", event: "STATE_CHANGE", state });
+    window.moveNotice?.refresh();   // its text depends on whether sync is connected (ADR-113 §2)
   },
   reloadApp: _reloadApp,
 });
