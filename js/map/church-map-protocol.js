@@ -24,7 +24,7 @@
 // new URL(location.href).origin is the site that served this document. The app and the map are one site, so moving
 // the app to another domain needs no change here.
 (() => {
-  /** Message types. App → map: CONNECT (window), INIT, SELECT, FIT, USER_LOCATION. Map → app: READY (window), LOADED, PICK, MOVED, ERROR. */
+  /** Message types. App → map: CONNECT (window), INIT, SELECT, FIT, USER_LOCATION. Map → app: READY (window), LOADED, BACKGROUND, PICK, MOVED, ERROR. */
   const TYPES = Object.freeze({
     READY: "church-map:ready",
     CONNECT: "church-map:connect",
@@ -33,6 +33,7 @@
     FIT: "church-map:fit",
     USER_LOCATION: "church-map:user-location",
     LOADED: "church-map:loaded",
+    BACKGROUND: "church-map:background",
     PICK: "church-map:pick",
     MOVED: "church-map:moved",
     ERROR: "church-map:error",
