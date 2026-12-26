@@ -399,6 +399,55 @@ test("adoptDeviceSettings: 2.4.x로 되돌린 동안 켠 위치는 보내지 않
   assert.equal(localStorage.getItem("bible-sunset-place"), JSON.stringify(PLACE));
 });
 
+test("adoptDeviceSettings: 저장 공간이 차서 문서에 저장하지 못한 위치도 다음에 열 때 다시 저장한다(ADR-112 §2)", () => {
+  const { store, localStorage } = load();
+  const write = localStorage.setItem;
+  const fill = () => {
+    localStorage.setItem = (k, v) => {
+      if (k === "bible-bookmarks-v2") throw Object.assign(new Error("full"), { name: "QuotaExceededError" });
+      write.call(localStorage, k, v);
+    };
+  };
+  const raw = JSON.stringify(PLACE);
+  store.saveSetting("sunsetPlace", false);   // 전에 끈 것이 문서에 있다
+  store.adoptDeviceSettings();
+  fill();
+  localStorage.setItem("bible-sunset-place", raw);
+  store.saveSetting("sunsetPlace", PLACE);
+  store.adoptDeviceSettings();
+  assert.equal(localStorage.getItem("bible-sunset-place"), raw, "켠 것이 꺼지지 않는다");
+  localStorage.setItem = write;
+  store.adoptDeviceSettings();
+  assert.deepEqual(plain(store.loadLocal().settings.sunsetPlace.v), PLACE);
+  assert.equal(localStorage.getItem("bible-sunset-place"), raw);
+  // 저장하지 못한 뒤 2.4.x가 바꾼 위치는 보내지 않는다(§3)
+  fill();
+  localStorage.setItem("bible-sunset-place", JSON.stringify({ ...PLACE, lat: 35.2 }));
+  store.saveSetting("sunsetPlace", { ...PLACE, lat: 35.2 });
+  localStorage.setItem = write;
+  localStorage.setItem("bible-sunset-place", JSON.stringify({ ...PLACE, lat: 33.5 }));
+  store.adoptDeviceSettings();
+  assert.deepEqual(plain(store.loadLocal().settings.sunsetPlace.v), PLACE);
+});
+
+test("adoptDeviceSettings: 브라우저가 키 하나를 거절해도 나머지 키에는 문서의 값을 쓴다(ADR-112 §2)", () => {
+  const { store, localStorage } = load({
+    "bible-bookmark-sort": "title", "bible-sunset-place": JSON.stringify(PLACE),
+    "bible-bookmarks-v2": JSON.stringify(doc({ settings: { bookmarkSort: { v: "modified", _u: 5 }, sunsetPlace: { v: false, _u: 5 } } })),
+  });
+  const write = localStorage.setItem;
+  localStorage.setItem = (k, v) => {
+    if (k === "bible-bookmark-sort") throw Object.assign(new Error("full"), { name: "QuotaExceededError" });
+    write.call(localStorage, k, v);
+  };
+  store.adoptDeviceSettings();
+  assert.equal(localStorage.getItem("bible-sunset-place"), "false", "다른 기기에서 끈 위치를 계속 쓰지 않는다");
+  localStorage.setItem = write;
+  store.adoptDeviceSettings();
+  assert.equal(localStorage.getItem("bible-bookmark-sort"), "modified");
+  assert.equal(store.loadLocal().settings.bookmarkSort._u, 5, "쓰지 못한 키의 옛 값을 고른 값으로 세지 않는다");
+});
+
 test("adoptDeviceSettings: 동기화로 받은 값은 다음에 열 때 이 기기에서 고른 값으로 세지 않는다(ADR-112 §2)", () => {
   const { store, localStorage } = load();
   store.adoptDeviceSettings();

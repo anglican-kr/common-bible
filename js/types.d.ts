@@ -645,6 +645,8 @@ export interface SyncStoreV2 {
   migrateLegacyIfNeeded: () => void;
   /** Moves settings an earlier version kept on the device only into the document at time 0; one the document already holds goes to the device key (ADR-112 §2). */
   adoptDeviceSettings: () => void;
+  /** Saves the choices of the ADR-112 settings that only the device keys hold (made under 2.4.x, or refused by a full storage); returns the ones refused again (ADR-112 §2). */
+  takeKeyChoices: () => Set<SettingKey>;
   /** Merges two docs; equal times go by the tie rule, which looks at the two copies only. The third argument is unused. */
   mergeDocs: (local: SyncDoc, remote: SyncDoc, deviceId?: string) => SyncDoc;
   /** `local` merged with every source, the same result in any order of `sources`; a folder's expand state is `local`'s alone. */

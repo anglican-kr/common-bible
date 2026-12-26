@@ -603,8 +603,9 @@ function saveSetting(key, value) {
   doc.settings[key] = /** @type {SyncDoc["settings"][SettingKey]} */ ({ v: value, _u: _after(Date.now(), doc.settings?.[key]?._u) });
   const outcome = saveLocal(doc);
   // The caller has written the key. Not noted when the document refused the value: the next start then saves it again
-  // (_takeKeyChoices) instead of writing the document's older value over it.
+  // (takeKeyChoices) instead of writing the document's older value over it.
   if (outcome === "saved" && _ADDED_SETTINGS.includes(key)) _noteAddedSettings([key]);
+  else if (outcome === "full" && key === "sunsetPlace") _noteUnsavedPlace();
   return outcome;
 }
 
@@ -1241,27 +1242,43 @@ function _noteAddedSettings(keys = _ADDED_SETTINGS) {
   } catch {}
 }
 
+// What _ADDED_SEEN_KEY holds for a place this version kept in its key and a full storage refused to the document: it was
+// turned on under 「동기화를 켜면 Google Drive에도」, so the next start may save it. One 2.4.x wrote does not match (ADR-112 §3).
+/** @param {string} raw @returns {string} */
+function _unsavedPlaceNote(raw) { return `unsaved:${_cyrb53(raw)}`; }
+
+function _noteUnsavedPlace() {
+  try {
+    const raw = localStorage.getItem(_SETTING_LS_KEYS.sunsetPlace);
+    if (raw === null) return;   // turned off: the missing key says it (takeKeyChoices)
+    localStorage.setItem(_ADDED_SEEN_KEY, JSON.stringify({ ..._notedSettings(), sunsetPlace: _unsavedPlaceNote(raw) }));
+  } catch {}
+}
+
 // A key that is not as this version last noted it holds a choice the document lacks: 2.4.x, which the app was rolled
 // back to, writes only the key, and a full storage may have refused the document (saveSetting). That choice is this
 // device's latest, so it is saved as one made now. Else the document's older value would come back over it, a location
 // turned off included. A location turned on there is not taken: 2.4.x says it stays on the device (ADR-112 §3). A key
 // with nothing noted (the first start of this version) has nothing to compare. Returns the keys the document refused
-// again: they stay as they are, not noted, for the next start.
+// again: they stay as they are, not noted, for the next start. A sync cycle calls it too, before it reads the document:
+// the merge writes the document's values to the keys (applyToLegacyKeys), and would undo such a choice.
 /** @returns {Set<SettingKey>} */
-function _takeKeyChoices() {
+function takeKeyChoices() {
   /** @type {Set<SettingKey>} */
   const refused = new Set();
   const seen = _notedSettings();
   if (!seen) return refused;
   /** @param {SettingKey} key @param {unknown} v */
   const take = (key, v) => { if (saveSetting(key, v) !== "saved") refused.add(key); };
+  const differing = _ADDED_SETTINGS.filter((key) => Object.hasOwn(seen, key) && localStorage.getItem(_SETTING_LS_KEYS[key]) !== seen[key]);
+  if (!differing.length) return refused;
   const settings = _load(false).settings;
-  for (const key of _ADDED_SETTINGS) {
+  for (const key of differing) {
     const raw = localStorage.getItem(_SETTING_LS_KEYS[key]);
-    if (!Object.hasOwn(seen, key) || raw === seen[key]) continue;
     const held = settings?.[key]?.v;
     if (key === "sunsetPlace") {
-      if (raw === null && held) take(key, false);
+      if (raw === null) { if (held) take(key, false); }
+      else if (seen[key] === _unsavedPlaceNote(raw)) take(key, _legacySettingValue(raw));
     } else if (key === "autoUpdate") {
       const on = raw !== "0" && raw !== "false";
       if (held == null || !!held !== on) take(key, on);
@@ -1274,7 +1291,8 @@ function _takeKeyChoices() {
 
 // The settings ADR-112 added, written from the document to the device keys. 2.4.x merges them into its document without
 // writing the keys, and a cycle writes them only when it merges something: after the update the device went on using its
-// old values. A key already saying the same is left alone: none is 「자동 업데이트」 on, or no place.
+// old values. A key already saying the same is left alone: none is 「자동 업데이트」 on, or no place. Each key is written on its
+// own, as in applyToLegacyKeys: one the browser refuses keeps its old value for the next start.
 /** @param {SyncDoc} doc @param {readonly SettingKey[]} keys */
 function _writeAddedSettings(doc, keys) {
   for (const key of keys) {
@@ -1283,7 +1301,7 @@ function _writeAddedSettings(doc, keys) {
     const raw = localStorage.getItem(_SETTING_LS_KEYS[key]);
     if (raw === null && ((key === "autoUpdate" && s.v) || (key === "sunsetPlace" && !s.v))) continue;
     const text = _settingText(key, s.v);
-    if (raw !== text) localStorage.setItem(_SETTING_LS_KEYS[key], text);
+    if (raw !== text) try { localStorage.setItem(_SETTING_LS_KEYS[key], text); } catch {}
   }
 }
 
@@ -1293,7 +1311,7 @@ function _writeAddedSettings(doc, keys) {
 function adoptDeviceSettings() {
   try {
     if (!_accountWritable()) return;
-    const refused = _takeKeyChoices();
+    const refused = takeKeyChoices();
     const settled = _ADDED_SETTINGS.filter((key) => !refused.has(key));
     const doc = _load(false);
     _writeAddedSettings(doc, settled);
@@ -1623,7 +1641,7 @@ window.syncStoreV2 = {
   mergeReading, sameReading, loadReading, saveReading, unknownReadingFields,
   PICK_KEY: _PICK_KEY, loadPickMarker, savePickMarker, clearPickMarker, withdrawPick, dropStalePick,
   isLogEntry, mergeLog, splitLog, dropLogEntry,
-  migrateLegacyIfNeeded, adoptDeviceSettings,
+  migrateLegacyIfNeeded, adoptDeviceSettings, takeKeyChoices,
   mergeDocs, mergeAll, remoteChanges, dataHash, docHashMatches, renewDeviceId,
   validateRemote,
   bookmarkTreeFromFlat, applyToLegacyKeys,

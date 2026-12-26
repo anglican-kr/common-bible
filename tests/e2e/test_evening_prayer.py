@@ -3,7 +3,7 @@
   ② 저녁 전례와 성탄 감사성찬례: 해 질 때부터 부활밤을, 12월 25일 0시부터 5시 전까지 성탄 밤을, 7시부터 10시 전까지 성탄 새벽을 감사성찬례
      탭에서 먼저 연다(ADR-074 §5, ADR-083 §2)
   ③ 설정 줄 「해 질 때 저녁기도」: 켜고 끌 때 위치를 받고 지우는 일, 이름 옆의 글, 알림, 받지 못한 까닭마다의 글과 ⓘ 안내의 허용 방법,
-     위치를 기기 밖으로 보내지 않는지
+     위치를 방문 기록으로 보내지 않는지, 다른 기기에서 끈 것을 받은 뒤 늦게 온 위치를 버리는지(ADR-112 §3)
 브라우저의 시간대는 서울로 두고 시계를 서울 시각으로 고정한다. 위치는 설정을 켠 기기처럼 저장소에 넣는다.
 실데이터(data/ 서브모듈)가 필요해 로컬에서만 돈다(CLAUDE.md 「테스트」).
 """
@@ -1131,6 +1131,35 @@ def test_위치를_다시_확인하는_동안_다른_기기에서_끄면_실패�
         assert page.locator(NOTICE).is_hidden()
         assert page.locator(SWITCH).is_checked() is False
         assert _caption(page) == "오후 5시부터"
+    finally:
+        ctx.close()
+
+
+def test_켜는_동안_다른_기기의_위치를_받으면_실패를_알리지_않는다(browser):
+    """켜려고 위치를 기다리는 동안 동기화가 다른 기기의 위치를 받으면 스위치는 이미 켜져 있다. 그 뒤 위치를 받지 못해도 「다시 켜 주세요」를 띄우지
+    않는다(ADR-112 §3)."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        page.goto(f"{BASE}/gen/1")
+        _open_settings(page)
+        page.evaluate("""() => {
+          navigator.geolocation.getCurrentPosition = (_ok, fail) => { window.__failGeo = () => fail({ code: 3 }); };
+        }""")
+        page.locator(SWITCH).focus()
+        page.keyboard.press("Space")
+        page.wait_for_function("() => typeof window.__failGeo === 'function'")
+        page.evaluate("""(place) => {
+          const store = window.syncStoreV2, doc = store.loadLocal();
+          doc.settings.sunsetPlace = { v: place, _u: Date.now() };
+          store.saveLocal(doc);
+          store.applyToLegacyKeys(doc);
+          window.__failGeo();
+        }""", SEOUL_PLACE)
+        page.wait_for_timeout(300)
+        assert page.locator(NOTICE).is_hidden()
+        assert page.locator(SWITCH).is_checked() is True
+        assert _caption(page) == "오후 5시 14분부터"
     finally:
         ctx.close()
 

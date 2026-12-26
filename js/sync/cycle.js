@@ -686,7 +686,9 @@
     const deviceName = DF.ownName("device", deviceId);
 
     // Read now, not before the requests: an edit saved while they ran must reach the merge, as deps.apply writes the
-    // whole doc. No await separates this read from that write.
+    // whole doc. No await separates this read from that write. A choice a full storage kept out of the doc goes in first:
+    // the merge writes the doc's older value over its key (ADR-112 §2).
+    V2.takeKeyChoices();
     const local = V2.loadLocal();
     /** @type {SyncDoc} */
     let doc = local;

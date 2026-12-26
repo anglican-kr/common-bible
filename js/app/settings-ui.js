@@ -1021,7 +1021,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         if (turn !== _sunsetAsking) return;
         done();
         // Turned off on another device while asking, as below: no place is kept, so the notice would be wrong.
-        if (refresh && !loadSunsetPlace()) return;
+        // Or, while turning it on, a place came from another device: the switch is on, so 「다시 켜 주세요」 would be wrong too.
+        if (refresh === !loadSunsetPlace()) return;
         const notice = sunsetFailNotice(err, refresh);
         const shown = onScreen();
         const otherDialog = [...document.querySelectorAll("[aria-modal='true']")].some((d) =>

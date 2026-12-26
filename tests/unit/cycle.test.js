@@ -3573,3 +3573,23 @@ test("S3. a new place or another setting from another device uploads nothing her
   assert.equal(B.doc().settings.sunsetPlace.v.lat, 33.5);
   assert.equal(uploads(B).length, 0);
 });
+
+test("S5. a sort order the full storage kept out of the document is not undone by the next merge", async () => {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  const B = loadDevice({ world, name: "B" });
+  const store = A.ctx.syncStoreV2, ls = A.ctx.localStorage;
+  const choose = (v) => { ls.setItem("bible-bookmark-sort", v); store.saveSetting("bookmarkSort", v); };
+  choose("title");
+  await A.run();
+  A.refuse("bible-bookmarks-v2");
+  choose("modified");
+  A.allow("bible-bookmarks-v2");   // 북마크를 지워 공간이 생겼다
+  addBookmark(B, "b1", T0);
+  await B.run();
+  await A.run();
+  assert.ok(A.doc().bookmarks.items.b1);
+  assert.equal(ls.getItem("bible-bookmark-sort"), "modified");
+  assert.equal(A.doc().settings.bookmarkSort.v, "modified");
+  assert.equal(world.body(A.name("settings")).data.bookmarkSort.v, "modified");
+});
