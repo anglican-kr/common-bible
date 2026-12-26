@@ -1033,7 +1033,7 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 /* ── 가까운 성당 찾기(ADR-111 §8, 설계 church-finder §9, DESIGN.md 「가까운 성당 찾기」) ──
    배치는 2026-12-17, 12-18의 와이어프레임이다. 휴대폰: 한 열. 지도(지도 모듈이 있을 때), 「위치 찾기」 카드(위치를 찾은 뒤에는 「지금 위치에서
    가까운 순」 줄), 목록, 목록 아래의 작은 글이다. 성당 화면은 교구와 교무구와 거리의 줄, 주소와 전화와 홈페이지의 카드, 「지도 앱에서 열기」다.
-   큰 화면: 왼쪽에 카드와 목록, 오른쪽에 지도와 고른 성당(위에 붙어 따라온다). 카드의 모양은 설정과 독서 통계의 카드와 같다. */
+   큰 화면: 왼쪽에 카드와 목록, 오른쪽에 지도와 고른 성당(위에 붙어 따라온다). 카드의 모양은 설정과 독서 여정의 카드와 같다. */
 .church-view {
   font-family: var(--font-ui);
   word-break: keep-all;
@@ -1325,7 +1325,7 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 #church-consent-title:focus { outline: none; }
 #church-consent-body { font-size: var(--font-sm); line-height: var(--leading-normal); margin: 0 0 var(--space-3); word-break: keep-all; overflow-wrap: anywhere; }
 
-/* ── 독서 통계(ADR-102 §1, §8, §9, 설계 reading-grid §12, §13, DESIGN.md 「독서 통계의 격자」) ──
+/* ── 독서 여정(ADR-102 §1, §8, §9, 설계 reading-grid §12, §13, DESIGN.md 「독서 여정의 격자」) ──
    한 열: 묶음 이름 「성서 읽기」, 그림의 카드(그림, 그 아래 한 줄, 완독한 그림의 제목), 숫자의 카드. 설정 화면의 묶음과 같은 모양이다
    (묶음 이름은 카드 위, 카드의 모서리와 안쪽 여백). 그림의 폭은 카드의 안쪽 폭이고 720px을 넘지 않는다(reading-grid.js `gridDrawSize`). */
 :root {

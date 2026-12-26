@@ -45,7 +45,7 @@ const bibleBooks = books.filter((b) => b.division !== "liturgical");
 
 test("bible-units.json이 앱의 검사를 통과하고, 73권을 books.json의 차례로 담는다", { skip: SKIP }, () => {
   assert.ok(fs.existsSync(UNITS_PATH), "data/bible-units.json is missing (data#123 added it)");
-  assert.ok(layout, "gridLayout rejected data/bible-units.json — the stats screen would show 「통계를 불러오지 못했습니다.」");
+  assert.ok(layout, "gridLayout rejected data/bible-units.json — the stats screen would show 「독서 여정을 불러오지 못했습니다.」");
   assert.equal(layout.cols, 157);
   assert.deepEqual([...layout.books.map((b) => b.id)], bibleBooks.map((b) => b.id));
   assert.equal(layout.books.length, 73);

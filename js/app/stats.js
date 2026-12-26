@@ -1,7 +1,7 @@
 // @ts-check
 "use strict";
 
-// 독서 통계 화면(`/stats`, 홈 탭, ADR-102 §1, §8, §9, 설계 docs/design/reading-grid.md §12, §13). 프로필 메뉴의 「독서 통계」가 연다.
+// 독서 여정 화면(`/stats`, 홈 탭, ADR-102 §1, §8, §9, 설계 docs/design/reading-grid.md §12, §13). 프로필 메뉴의 「독서 여정」이 연다.
 // 휴대폰은 설정 화면과 같이 ‹ 단추가 메뉴가 열린 홈으로 돌아가고, 큰 화면도 패널이 아니라 화면이며 ‹ 단추가 들어온 화면으로 돌아간다
 // (ADR-092 §3, profile-menu.js `makeBackButton`). 「성서 읽기」 한 묶음이다. 기도와 독서의 기록은 캘린더 목록에 표시한다(ADR-103 §8).
 // 「성서 읽기」는 절 격자의 그림, 그 아래의 도구(확대 단추 셋과 그 아래 칸을 누른 결과의 한 줄), 상태의 한 줄(상태와 「다시 시도」), 완독 직후의
@@ -48,7 +48,7 @@ const STATUS_TEXT = /** @type {const} */ ({
   "sync-failed": "동기화한 뒤에 그림을 받습니다.",
   "fetch-failed": "그림을 받지 못했습니다.",
   "no-pictures": "준비된 그림이 없습니다.",
-  "units-failed": "통계를 불러오지 못했습니다.",
+  "units-failed": "독서 여정을 불러오지 못했습니다.",
 });
 const RETRY_TEXT = "다시 시도";
 // 완독 직후의 그림 저장(이슈 #1228, 설계 §21 「단추와 넘기기」). 단추의 글은 PM의 기본값(사용자 확인 대기)
@@ -273,7 +273,7 @@ function readingKey() {
 function renderStats() {
   if (_screen) closeScreen(_screen);
   const $app = _$("app");
-  window.setTitle("독서 통계");
+  window.setTitle("독서 여정");
   // 들어온 화면으로 돌아가는 ‹ 단추(ADR-092 §3). 휴대폰에서 메뉴로 들어왔으면 메뉴가 열린 홈, 큰 화면이면 들어온 화면, 주소로 바로 열었으면
   // 메뉴가 열린 홈이다(profile-menu.js `makeBackButton`, `wireMenuScreen`)
   _$("page-title").appendChild(makeBackButton("/stats"));
@@ -323,7 +323,7 @@ function renderStats() {
   const section = el("section", { className: "stats-section", "aria-labelledby": "stats-bible-heading" },
     heading, epigraph, card, numbers,
     el("div", { className: "sr-only" }, el("h3", {}, "책마다 이번 회차에 읽은 비율"), srList));
-  const root = el("div", { className: "stats-view", role: "region", "aria-label": "독서 통계", tabindex: "-1" }, section);
+  const root = el("div", { className: "stats-view", role: "region", "aria-label": "독서 여정", tabindex: "-1" }, section);
   $app.appendChild(root);
 
   /** @type {StatsScreen} */

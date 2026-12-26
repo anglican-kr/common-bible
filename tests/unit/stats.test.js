@@ -89,7 +89,7 @@ test("STATUS_TEXT: 설계 §12 「상태마다 보이는 것」의 글", () => {
   assert.equal(fns.STATUS_TEXT["sync-failed"], "동기화한 뒤에 그림을 받습니다.");
   assert.equal(fns.STATUS_TEXT["fetch-failed"], "그림을 받지 못했습니다.");
   assert.equal(fns.STATUS_TEXT["no-pictures"], "준비된 그림이 없습니다.");
-  assert.equal(fns.STATUS_TEXT["units-failed"], "통계를 불러오지 못했습니다.");
+  assert.equal(fns.STATUS_TEXT["units-failed"], "독서 여정을 불러오지 못했습니다.");
   assert.equal(fns.STATUS_TEXT.empty, "성서를 읽으면 그림이 드러납니다.");
   assert.equal(fns.RETRY_TEXT, "다시 시도");
 });
