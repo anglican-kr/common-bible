@@ -1,6 +1,7 @@
 ---
 date: 2026-12-26
 branch: feat/sync-sort-sunset-update
+pr: 1257
 title: "feat: 북마크 정렬, 자동 업데이트, 저녁기도 설정 동기화"
 ---
 
