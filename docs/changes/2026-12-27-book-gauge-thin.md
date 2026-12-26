@@ -44,3 +44,4 @@ pr: 1280
 
 - 2px 판의 1회차(`/code-review high --fix --include-pre-existing --include-nits`): important 0건. 사소한 지적 하나(ADR-099 「검토한 대안」에 남은 옛 굵기 숫자)를 고쳤다.
 - 1px로 바꾼 뒤의 1회차(같은 명령): important 0건. 사소한 지적 하나(ADR-099 §5에 남은 세로 마스크 서술)를 고쳤다. important가 없어 마쳤다.
+- 읽은 장만으로 바꾼 뒤의 1회차(같은 명령): important 0건. 사소한 지적 하나(`views.js`의 줄 만드는 곳 주석에 남은 위쪽 풀림 서술)를 고쳤다. important가 없어 마쳤다.

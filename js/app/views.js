@@ -834,7 +834,7 @@ function buildBookListItem(b, reading, lastRead) {
     mark.appendChild(document.createTextNode(rate.shown));
     if (!mobile) mark.appendChild(el("span", { className: "sr-only" }, `, ${rate.spoken}`));
     a.appendChild(mark);
-    // The ink over the row's line is one element with one background (bookGaugeImage); style.css fades its top.
+    // The ink over the row's line is one element with one background (bookGaugeImage), 1px like the line (style.css).
     // Custom properties, so forced colors can take the hard-edged image instead.
     // Set through CSSOM: the CSP has no 'unsafe-inline' for style attributes.
     const gauge = el("span", { className: "book-row-gauge", "aria-hidden": "true" });
