@@ -1,5 +1,6 @@
 ---
 date: 2026-12-26
+pr: 1269
 branch: feat/install-guide-entry
 title: "feat: 옮겨 온 사용자에게 설치 안내, 프로필 메뉴의 「앱 설치」"
 ---
