@@ -6,7 +6,7 @@
   ④ 태블릿: 720px 한 열(구약 다섯 칸, 신약 세 칸, 성시 다섯 칸), 터치라 줄 44px
   ⑤ 배치는 화면의 폭으로 고른다: 오른쪽 패널이 화면을 좁히면 태블릿의 배치
   ⑥ 폭 320px에 가장 큰 글자, 외경을 따로 보이는 외경 탭
-  ⑦ 장별 독서 표시: 다 읽은 장이 있는 책은 줄의 선 위에 읽은 장을 짙게 칠한 이어진 선과 줄 끝의 독서율, 읽지 않은 책은 1px 선(이슈 #1134)
+  ⑦ 장별 독서 표시: 다 읽은 장이 있는 책은 줄의 선 위에 읽은 장만 짙게 칠한 선과 줄 끝의 독서율, 읽지 않은 책은 1px 선(이슈 #1134)
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
@@ -353,9 +353,9 @@ def _ink(page, book_id):
     return [[img.getpixel((x, y)) for x in range(img.width)] for y in range(img.height)]
 
 
-def test_짙은_선은_줄의_선과_같은_1px이고_좌우_끝이_부드럽게_풀리며_띄엄띄엄_읽어도_끊기지_않는다(browser):
-    """사용자 결정(2026-12-24): 장마다 나눈 칸이 아니라 이어진 선이고 좌우 끝은 부드럽게 풀린다. 세 장마다 한 장을 읽은 사무엘상도
-    점선이 아니라 짙어졌다 옅어지는 선이다. 굵기는 줄의 선과 같은 1px이다(사용자 결정 2026-12-27)."""
+def test_짙은_선은_줄의_선과_같은_1px이고_읽은_장만_칠하며_끝이_부드럽게_풀린다(browser):
+    """읽은 구간의 끝은 부드럽게 풀리고(사용자 결정 2026-12-24, 2026-12-25), 굵기는 줄의 선과 같은 1px이다. 세 장마다 한 장을 읽은
+    사무엘상은 읽은 장 사이가 바탕 선이다(사용자 결정 2026-12-27: 읽은 장만, 선의 길이가 독서율과 맞게)."""
     doc = {"reading": {"counts": {"dev-e2e": {"gen": [1] * 12, "1sam": [1 if i % 3 == 0 else 0 for i in range(31)]}}}}
     seed = f"try {{ localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))}); }} catch (_) {{}}"
     ctx = browser.new_context(viewport=PHONE, device_scale_factor=2, has_touch=True, is_mobile=True, user_agent=IPHONE_UA)
@@ -386,10 +386,14 @@ def test_짙은_선은_줄의_선과_같은_1px이고_좌우_끝이_부드럽게
         inside, outside = round(w * (0.24 - 0.015)) - 2, round(w * (0.24 + 0.015)) + 2
         assert bottom[inside] < bottom[x] + 15, (bottom[inside], bottom[x])
         assert bottom[outside] > line - 10, (bottom[outside], line)
-        # 사무엘상: 읽은 장 사이에서도 바탕 선 색까지 옅어지지 않는다(끊기지 않는다)
+        # 사무엘상: 읽은 장(1, 4, 7장 …) 사이의 가운데(2장과 3장의 경계)는 바탕 선이다(잇지 않는다)
         sam = _ink(page, "1sam")
         sam_bottom = sam[len(sam) - 5]
-        assert max(sam_bottom[4: len(sam_bottom) * 9 // 10]) < line - 20, (sam_bottom, line)
+        sw = len(sam_bottom)
+        gaps = [sam_bottom[round(sw * (3 * k + 2) / 31)] for k in range(10)]
+        reads = [sam_bottom[round(sw * (3 * k + 0.5) / 31)] for k in range(1, 10)]
+        assert min(gaps) > line - 10, (gaps, line)
+        assert max(reads) < line - 40, (reads, line)   # 읽은 장의 가운데는 짙다
     finally:
         ctx.close()
 

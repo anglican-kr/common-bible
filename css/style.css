@@ -7071,10 +7071,10 @@ html.home-view #app-header { background: var(--home-top); }
   font-weight: 400;
   color: var(--text-secondary);
 }
-/* A started book's reading line (ADR-099 §5, 사용자 결정 2026-12-24: 이어진 선, 수묵의 농담). The ink (views.js bookGaugeImage:
-   dark over the chapters read, fading across both ends) is drawn over the row's own 1px line, as thick as it (사용자 결정
-   2026-12-27: 1px), so a started book differs from the others only in the line's colour and its fades. One element and
-   one background per book. */
+/* A started book's reading line (ADR-099 §5). The ink (views.js bookGaugeImage: dark over the chapters read and nothing
+   between them, 사용자 결정 2026-12-27: 읽은 장만; each end fading across the run's end) is drawn over the row's own 1px
+   line, as thick as it (사용자 결정 2026-12-27: 1px), so a started book differs from the others only in the line's colour.
+   One element and one background per book. */
 .book-row.has-progress {
   position: relative;
   isolation: isolate;
