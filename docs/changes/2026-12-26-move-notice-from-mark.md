@@ -1,5 +1,6 @@
 ---
 date: 2026-12-26
+pr: 1268
 branch: feat/move-notice-from-mark
 title: "feat: 새 주소를 Safari로 열고 옮겨 온 표시를 붙이기"
 ---
