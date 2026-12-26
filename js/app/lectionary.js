@@ -3640,8 +3640,9 @@ function buildReadingSection(slot, chapters, o = {}) {
  * 「송가 이름 + 절」이다(자체 리뷰 2026-10-13). 반절로 그린 절은 「35하」 「21상」으로 적고 그 자리에서 구간을 나눈다
  * (「24-34, 35하」 — `halfVerseRanges`, 2026-10-22). 고른 절과 그 구간은 장 본문 복사, 절 선택 복사와 같은 함수
  * (verse-spec.js selectionCitation)가 정한다. 데이터의 반쪽 절 하나는 「7:7, 8ㄱ」처럼 적는다(사용자 결정 2026-11-07).
+ * 다른 장에서 옮겨 실린 절만 골랐으면 본래 장으로 적는다(「이사야 41:6-7」, `chapterRef`). 장 본문 복사와 같다.
  * 번역 표기는 성서가 「(공동번역성서)」, 전례시편 · 송가가 「(대한성공회 기도서)」(사용자 결정 2026-10-13 — `citationSource`).
- * @param {HTMLElement} unit @param {Array<{ article: HTMLElement, ranges: import("../types.js").VerseRun[], atStart: boolean, atEnd: boolean }>} runs
+ * @param {HTMLElement} unit @param {Array<{ article: HTMLElement, ranges: import("../types.js").VerseRun[], atStart: boolean, atEnd: boolean, chapterRef: number | null }>} runs
  */
 function copyCitation(unit, runs) {
   const canticle = unit.getAttribute("data-canticle");
@@ -3651,7 +3652,7 @@ function copyCitation(unit, runs) {
   /** @type {Array<{ ch: string, a: number, b: number, aHalf: string, bHalf: string, part: string, chEnd: string | null }>} */
   const pieces = [];
   runs.forEach((r, i) => {
-    const ch = r.article.getAttribute("data-chapter") || "";
+    const ch = r.chapterRef != null ? String(r.chapterRef) : r.article.getAttribute("data-chapter") || "";
     const prevRun = runs[i - 1];
     // 반절로 그린 절(`trimHalfVerses`가 `data-halves`에 적은 「35b」)은 「35하」로 적고, 그 자리에서 구간을 나눈다
     const halves = new Map((r.article.getAttribute("data-halves") || "").split(",").filter(Boolean)
@@ -3659,7 +3660,7 @@ function copyCitation(unit, runs) {
     halfVerseRanges(r.ranges, halves).forEach(({ a, b, aHalf, bHalf, part = "" }, j) => {
       const prev = pieces[pieces.length - 1];
       // 데이터의 반쪽 절에서는 장을 넘어 잇지 않는다. 구간은 반쪽 절에서 시작하거나 끝나지 않는다(「1, 2ㄱ」).
-      const continues = !!prevRun && j === 0 && !!prev && prevRun.atEnd && r.atStart && a === 1 && !prev.bHalf && !aHalf
+      const continues = !!prevRun && r.chapterRef == null && prevRun.chapterRef == null && j === 0 && !!prev && prevRun.atEnd && r.atStart && a === 1 && !prev.bHalf && !aHalf
         && !prev.part && !part && prev.b === Number(prevRun.article.getAttribute("data-chapter-last"));
       if (continues && prev) { prev.b = b; prev.bHalf = bHalf; prev.chEnd = ch; } else pieces.push({ ch, a, b, aHalf, bHalf, part, chEnd: null });
     });

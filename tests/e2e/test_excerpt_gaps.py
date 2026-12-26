@@ -206,3 +206,26 @@ def test_readings_follow_the_order_of_the_chapter_view(page, path, slot, chapter
         assert [k for k in whole if k in got] == got
     else:
         assert whole[start:start + len(got)] == got
+
+
+# 고른 줄만 끌어 선택해 복사하고, 복사된 글을 돌려준다
+_COPY = """
+(keys) => {
+  const lines = [...document.querySelectorAll(".lect-reading[data-slot='first'] .verse[data-vkey]")]
+    .filter((l) => keys.includes(l.getAttribute('data-vkey').split('/')[0]));
+  const range = document.createRange();
+  range.setStart(lines[0], 0);
+  range.setEnd(lines.at(-1), lines.at(-1).childNodes.length);
+  const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+  const dt = new DataTransfer();
+  lines[0].dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: dt }));
+  return dt.getData('text/plain');
+}
+"""
+
+
+def test_copying_only_moved_in_verses_cites_their_own_chapter(page):
+    """독서에서 다른 장에서 옮겨 실린 절만 복사하면 출처는 본래 장이다. 이 장의 절과 함께 복사하면 이 장의 절만 적는다(ADR-038 §3)."""
+    _open(page, "lectionary/2027-01-11?office=morning")
+    assert page.evaluate(_COPY, ["6_c41", "7_c41"]).endswith("— 이사야 41:6-7 (공동번역성서)")
+    assert page.evaluate(_COPY, ["19", "20"]).endswith("— 이사야 40:19-20 (공동번역성서)")
