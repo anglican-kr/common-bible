@@ -18,8 +18,8 @@ import { fontList, offlineNoteFor, chooseFont, initFonts } from "./fonts.js";
 //   - diagnostics.js (import() at the first 「보내기」): the report and the share sheet (ADR-077 §4)
 //   - drive-check.js (import() at the first 「드라이브 확인」 on a dev host): the Drive check the report carries
 //   - window.appStorage: load/save × Settings + FONT_SIZES
-//   - app.js (still global, will modularize): announce, openInstallModal,
-//     openDriveDisconnectModal, clearAllCaches, parsePath, route, install
+//   - app.js (still global, will modularize): announce,
+//     openDriveDisconnectModal, clearAllCaches, parsePath, route
 //   - sync layer: window.driveSync, window.syncDebugLog
 //   - DOM anchors: $title (sync via window when needed)
 
@@ -2167,8 +2167,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     if (keepAwake.supported) for (const node of makeKeepAwakeRows()) appearanceSection.appendChild(node);
     appendSection(target, appearanceSection);
 
-    // ── Section: 시스템 (install, offline save, drive sync, update, cache) ──
-    const showInstall = !!window.install && window.install.detectPlatform() !== "installed";
+    // ── Section: 시스템 (key shortcuts, offline save, drive sync, update, cache) ──
     const showCache = "caches" in window;
     const showOffline = showCache && !!window.offlineSave;
     const showDrive = !!window.driveSync;
@@ -2177,19 +2176,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     {
       const systemSection = makeSection("시스템");
 
-      if (showInstall) {
-        const installRow = el("div", { className: "settings-row" });
-        installRow.appendChild(el("span", { className: "settings-label" }, "앱 설치"));
-        const installBtn = el("button", { className: "settings-action-btn", "aria-label": "앱으로 설치 안내 열기" }, "안내");
-        installBtn.addEventListener("click", () => {
-          dismiss();
-          openInstallModal();
-        });
-        installRow.appendChild(installBtn);
-        systemSection.appendChild(installRow);
-      }
-
-      // 「앱 설치」 바로 아래(ADR-092 §5). 「앱 설치」가 없으면(설치했거나 설치할 수 없는 브라우저) 그 자리, 곧 섹션의 맨 위다. 모든 기기에 둔다(ADR-091 §8). 기기마다 따로라 동기화하지 않는다(사용자 결정 2026-12-23).
+      // 섹션의 맨 위(ADR-092 §5). 「앱 설치」는 프로필 메뉴에 있다(ADR-092 §2). 모든 기기에 둔다(ADR-091 §8). 기기마다 따로라 동기화하지 않는다(사용자 결정 2026-12-23).
       for (const node of makeKeyShortcutsRows()) systemSection.appendChild(node);
 
       // 「백업 & 동기화」 위, 「키보드 단축키」 아래(ADR-045 §2).
@@ -2403,7 +2390,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         outside.attach();
       },
       // 팝오버에서 바꾼 소속교회가 뒤에 열린 화면(전례독서, 캘린더 목록)의 내용을 바꾸면 닫은 뒤 다시 그린다. 포커스가 프로필 단추로
-      // 돌아온 다음에 그리도록 한 차례 미루고, 닫으면서 다른 창(앱 설치 안내, 동기화 해제 확인)을 열었으면 그 창이 닫힌 뒤에 그린다.
+      // 돌아온 다음에 그리도록 한 차례 미루고, 닫으면서 다른 창(동기화 해제 확인)을 열었으면 그 창이 닫힌 뒤에 그린다.
       // 다시 그리는 route()가 열린 창을 모두 닫기 때문이다(ADR-041 §6, PR #542 리뷰)
       onClose: () => {
         openedAt = null;

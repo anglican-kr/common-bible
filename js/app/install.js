@@ -201,6 +201,42 @@ function dropHandOffQuery() {
   } catch {}
 }
 
+// 옛 주소(bible.anglican.kr)의 새 주소 안내가 붙이는 표시(ADR-008 「트레이드오프와 주의 사항」 6, 2.4.x의 ADR-113 §2). 새 주소는 옮겨 오는
+// 모든 사용자에게 첫 방문이라, 이 표시가 없으면 설치 안내가 뜨지 않는다.
+const MOVED_PARAM = "from";
+const MOVED_VALUE = "bible";
+// This tab came with the mark and the install guide has not been closed yet.
+const MOVED_KEY = "bible-moved";
+
+/**
+ * Whether the user came from the old address's notice; the mark leaves the address, so a shared URL does not carry it.
+ * The tab remembers it until the guide is closed (`forgetMoved`): on a first visit the new service worker reloads the
+ * page when it takes it (app.js `reloadOnControllerChange`), on a slow network after the guide has opened. Inside an
+ * in-app browser the mark stays, so the URL handed to the device browser carries it. Called at module load, before
+ * routing reads the URL.
+ * @returns {boolean}
+ */
+function takeMovedMark() {
+  if (detectInAppBrowser() && !install.isStandalone()) return false;
+  try {
+    const u = new URL(location.href);
+    if (u.searchParams.get(MOVED_PARAM) === MOVED_VALUE) {
+      u.searchParams.delete(MOVED_PARAM);
+      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+      try { sessionStorage.setItem(MOVED_KEY, "1"); } catch { /* this page load still knows */ }
+      return true;
+    }
+    return sessionStorage.getItem(MOVED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+// The user closed the install guide: a later reload of this tab follows the usual visit count.
+function forgetMoved() {
+  try { sessionStorage.removeItem(MOVED_KEY); } catch {}
+}
+
 // The hand-off URL for this page load, or null when we stay: not an in-app
 // browser, no known way out, already handed off once (the mark, or this tab
 // session's record). Judged once per page load so the nudge and the hand-off
@@ -383,6 +419,7 @@ const install = (() => {
 // ── END INSTALL_STATE ──
 
 dropHandOffQuery();
+const movedFromBible = takeMovedMark();
 
 // Tag the document so CSS can distinguish a real browser tab from a
 // standalone PWA. CSS @media (display-mode: browser) is unreliable on Safari,
@@ -749,6 +786,7 @@ const installOverlay = createOverlay({
     document.body.dataset.scrollY = String(scrollY);
   },
   onClose: () => {
+    forgetMoved();
     const neverShowCb = /** @type {HTMLInputElement | null} */ (document.getElementById("install-never-show"));
     if (neverShowCb && neverShowCb.checked) {
       const state = _loadNudgeState();
@@ -815,7 +853,8 @@ function maybeShowInstallNudge() {
     // a second visit. Shared links are first visits, and in-app storage is
     // often wiped before a second one is counted.
     if (!failedHandOff && state.visits > 1 && state.visits < state.nextShow) return;
-  } else if (state.visits < state.nextShow) {
+  } else if (state.visits < state.nextShow && !movedFromBible) {
+    // Someone who moved here from the old address installs the app again: the first visit too.
     return;
   }
 
@@ -847,8 +886,8 @@ function showInAppGuide() {
 }
 // ── END NUDGE ──
 
-// Window facade for legacy callers (settings-ui reads `window.install`,
-// app.js bootstrap calls bare `maybeShowInstallNudge()` / `openInstallModal`).
+// Window facade for legacy callers (profile-menu reads `window.install` and `window.openInstallModal`,
+// app.js bootstrap calls bare `maybeShowInstallNudge()`).
 // `const` destructure does not auto-register on window — must be explicit.
 window.install = install;
 window.openInstallModal = openInstallModal;

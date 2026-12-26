@@ -9,7 +9,7 @@
 // 배지와 알림은 그 기능을 만들 때 「독서 통계」 위에 넣는다(#1015).
 // Cross-module dependencies: window.appHelpers (el, clearNode, versionFooter, isSmallLayout, isModifiedClick),
 // window.appBars (barShift), window.appOverlay (createOverlay), window.driveSync (sign-in state), window.openSettings,
-// window.openProfileEdit.
+// window.openProfileEdit, window.install and window.openInstallModal (install.js, 「앱 설치」).
 
 import { currentView, isConnected, onProfileChange } from "./profile.js";
 // The editor the menu's 「편집」 opens (window.openProfileEdit, window.renderProfileView).
@@ -45,13 +45,15 @@ function aboutLines(footer) {
 }
 
 /**
- * 메뉴의 줄 묶음, 위에서부터(ADR-092 §2, ADR-102 §1): 연결하지 않았으면 「프로필 편집」(머리 줄의 「편집」이 없다), 그다음 「독서 통계」,
+ * 메뉴의 줄 묶음, 위에서부터(ADR-092 §2, ADR-102 §1): 설치할 수 있으면 「앱 설치」, 연결하지 않았으면 「프로필 편집」(머리 줄의 「편집」이 없다), 그다음 「독서 통계」,
  * 「설정」. 배지와 알림(#1015)은 「독서 통계」 위에 들어온다.
  * @param {boolean} connected
- * @returns {Array<{ href: string, label: string }>}
+ * @param {boolean} [installable]  설치하지 않은 브라우저다
+ * @returns {Array<{ href: string, label: string } | { install: true, label: string }>}
  */
-function menuRows(connected) {
+function menuRows(connected, installable = false) {
   return [
+    ...(installable ? [{ install: /** @type {const} */ (true), label: "앱 설치" }] : []),
     ...(connected ? [] : [{ href: "/profile", label: "프로필 편집" }]),
     { href: "/stats", label: "독서 통계" },
     { href: "/settings", label: "설정" },
@@ -211,7 +213,17 @@ function fillMenu(panel) {
     "/stats": { d: ICON_PATHS.chartBar, wire: wireStats },
     "/settings": { d: ICON_PATHS.gear, wire: (link) => wireMenuScreen(link, "/settings", (byKeyboard) => window.openSettings?.(byKeyboard)) },
   };
-  const rows = menuRows(email !== null).map(({ href, label }) => {
+  const installable = !!window.install && window.install.detectPlatform() !== "installed";
+  const rows = menuRows(email !== null, installable).map((item) => {
+    const { label } = item;
+    if ("install" in item) {
+      // 화면이 아니라 안내 창을 연다(ADR-008 §3). 메뉴를 먼저 닫아, 안내를 닫으면 포커스가 프로필 단추로 돌아온다.
+      const btn = el("button", { className: "profile-menu-item", type: "button", "aria-haspopup": "dialog" },
+        icon(ICON_PATHS.downloadSimple, "profile-menu-icon"), el("span", { className: "profile-menu-label" }, label));
+      btn.addEventListener("click", () => { closeProfileMenu(); window.openInstallModal?.(); });
+      return btn;
+    }
+    const { href } = item;
     const kind = rowKinds[href];
     const row = el("a", { className: "profile-menu-item", href }, icon(kind.d, "profile-menu-icon"), el("span", { className: "profile-menu-label" }, label));
     kind.wire(row);

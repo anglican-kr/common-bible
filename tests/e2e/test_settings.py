@@ -1207,8 +1207,8 @@ def test_offline_save_row_sits_above_backup_and_shows_the_total(browser):
         _open(page)
         pop = open_settings(page)
         system = pop.locator(".settings-section", has=page.locator("h2", has_text="시스템"))
-        # 브라우저 탭이라 「앱 설치」가 맨 위에 있고, 「키보드 단축키」(ADR-092 §5) 아래가 「오프라인 저장」이다(ADR-045 §2)
-        assert system.locator(".settings-label").all_inner_texts()[:4] == ["앱 설치", "키보드 단축키", "오프라인 저장", "백업 & 동기화"]
+        # 「키보드 단축키」(ADR-092 §5)가 맨 위이고, 그 아래가 「오프라인 저장」이다(ADR-045 §2)
+        assert system.locator(".settings-label").all_inner_texts()[:3] == ["키보드 단축키", "오프라인 저장", "백업 & 동기화"]
         switch = system.get_by_role("switch", name=OFFLINE_SWITCH)
         assert switch.is_checked() is False
         page.wait_for_function("() => /MB$/.test(document.querySelector('.settings-popover .offline-caption').textContent)")
@@ -2335,8 +2335,8 @@ def test_debug_send_leaves_the_text_to_select_when_copying_is_refused(browser):
 
 
 @pytest.mark.parametrize("width", [320, 390])
-def test_key_shortcuts_switch_is_right_under_app_install(browser, width):
-    """「키보드 단축키」(2026-12-23부터 12-24까지는 「‘/’와 ‘?’로 검색, 스페이스 재생」) 스위치는 「시스템」의 「앱 설치」 바로 아래에 있고
+def test_key_shortcuts_switch_tops_system(browser, width):
+    """「키보드 단축키」(2026-12-23부터 12-24까지는 「‘/’와 ‘?’로 검색, 스페이스 재생」) 스위치는 「시스템」의 맨 위에 있고(「앱 설치」는 프로필 메뉴로 옮겼다)
     처음에는 켜져 있다. 이름 아래의 설명 글은 없고, 무엇을 끄는지는 이름 뒤의 ⓘ 목록이 알린다(사용자 결정 2026-12-24, #1122). 키보드를
     붙였는지 가려낼 수 없어 모든 기기에 둔다(ADR-091 §8, ADR-092 §5). 이름은 폭 320px에서도 ⓘ와 함께 한 줄이고, 스위치는 오른쪽 가운데이며
     줄이 넘치지 않는다."""
@@ -2349,7 +2349,7 @@ def test_key_shortcuts_switch_is_right_under_app_install(browser, width):
         system = page.locator(".settings-view .settings-section", has=page.locator("h2", has_text="시스템"))
         labels = system.locator(".settings-label:visible").all_inner_texts()
         at = labels.index("키보드 단축키")
-        assert labels[:2] == ["앱 설치", "키보드 단축키"], labels
+        assert at == 0, labels
         switch = system.get_by_role("switch", name="키보드 단축키")
         assert switch.is_checked() is True
         row = switch.locator("xpath=ancestor::div[contains(@class, 'settings-row')]")
@@ -2455,8 +2455,8 @@ def test_key_shortcuts_switch_follows_another_tab(browser):
         ctx.close()
 
 
-def test_key_shortcuts_switch_tops_system_when_installed(browser):
-    """설치한 앱에서는 「앱 설치」 줄이 없어 「키보드 단축키」가 그 자리, 곧 「시스템」의 맨 위다. 카드의 첫 줄이라 위에 구분선이 없고
+def test_key_shortcuts_row_fits_the_top_of_the_card(browser):
+    """설치한 앱에서도 「키보드 단축키」가 「시스템」의 맨 위다. 카드의 첫 줄이라 위에 구분선이 없고
     카드의 둥근 모서리 안에 있다(ADR-092 §5)."""
     ctx = browser.new_context(viewport={"width": 390, "height": 800}, user_agent=IPHONE_UA, is_mobile=True, has_touch=True)
     ctx.add_init_script(CLEAR_APP_STORAGE + "\nObject.defineProperty(navigator, 'standalone', { get: () => true });")   # iOS 홈 화면 앱

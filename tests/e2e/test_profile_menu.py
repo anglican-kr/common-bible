@@ -77,8 +77,8 @@ def test_menu_for_someone_not_connected(browser):
         assert menu.get_attribute("role") == "dialog"
         assert menu.get_by_role("button", name="Google 계정 연결").is_visible()
         assert menu.locator(".profile-connect-note").inner_text() == "북마크와 읽기 기록을 여러 기기에서 이어 봅니다"
-        # 연결하지 않아도 이름은 정한다: 「설정」 위의 「프로필 편집」(ADR-094 §3). 「독서 통계」는 「설정」 바로 위(ADR-102 §1).
-        assert menu.locator(".profile-menu-item").all_inner_texts() == ["프로필 편집", "독서 통계", "설정"]
+        # 브라우저 탭이라 「앱 설치」가 맨 위다(ADR-092 §2). 연결하지 않아도 이름은 정한다: 「설정」 위의 「프로필 편집」(ADR-094 §3). 「독서 통계」는 「설정」 바로 위(ADR-102 §1).
+        assert menu.locator(".profile-menu-item").all_inner_texts() == ["앱 설치", "프로필 편집", "독서 통계", "설정"]
         for gone in ("알림", "편집"):
             assert menu.get_by_text(gone, exact=True).count() == 0, gone
         assert menu.locator(".profile-menu-about").inner_text().startswith("© 대한성공회, Via Media")
@@ -90,6 +90,32 @@ def test_menu_for_someone_not_connected(browser):
         b, m = _box(page, HOME_BTN), _box(page, MENU)
         assert b["y"] + b["height"] <= m["y"] <= b["y"] + b["height"] + 12, (b, m)
         assert abs((b["x"] + b["width"]) - (m["x"] + m["width"])) <= 1, (b, m)
+    finally:
+        ctx.close()
+
+
+def test_앱_설치는_메뉴를_닫고_안내를_열며_닫으면_포커스가_프로필_단추로_온다(browser):
+    """설정에서 옮긴 줄이다(사용자 지시 2026-12-26). 다른 줄과 같은 모양이고, 설치한 앱에는 없다."""
+    ctx, page = _phone(browser)
+    try:
+        page.locator(HOME_BTN).click()
+        row = page.locator(MENU).get_by_role("button", name="앱 설치", exact=True)
+        same = "(e) => { const c = getComputedStyle(e), r = e.getBoundingClientRect(); return [c.fontSize, c.fontFamily, c.color, c.borderTopWidth, r.left, r.width]; }"
+        page.evaluate(f"() => Promise.all(document.querySelector('{MENU}').getAnimations().map((a) => a.finished))")
+        assert row.evaluate(same) == page.locator(f"{MENU} .profile-menu-item[href='/settings']").evaluate(same)
+        row.click()
+        page.wait_for_selector("#install-modal:not([hidden])")
+        assert page.locator(MENU).is_hidden()
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#install-modal", state="hidden")
+        page.wait_for_function("() => document.activeElement?.classList.contains('profile-btn')")
+    finally:
+        ctx.close()
+    ctx, page = _phone(browser, script="\nObject.defineProperty(navigator, 'standalone', { get: () => true });")
+    try:
+        page.locator(HOME_BTN).click()
+        page.wait_for_selector(MENU)
+        assert page.locator(f"{MENU} .profile-menu-item").all_inner_texts() == ["프로필 편집", "독서 통계", "설정"]
     finally:
         ctx.close()
 

@@ -204,21 +204,17 @@ def test_화면을_다시_그리는_설정을_바꿔도_팝오버는_열린_채_
 
 
 def test_설정이_여는_창은_팝오버_위에_뜨고_닫으면_포커스가_그_줄로_돌아온다(browser):
-    """앱 설치 안내처럼 설정의 줄이 여는 창은 팝오버를 닫지 않고 그 위에 뜬다. 그 창을 누르거나 Esc로 닫아도 팝오버는 남고, 포커스는 그 줄의
+    """캐시 초기화 확인처럼 설정의 줄이 여는 창은 팝오버를 닫지 않고 그 위에 뜬다. 그 창을 누르거나 Esc로 닫아도 팝오버는 남고, 포커스는 그 줄의
     단추로 돌아온다(#1131)."""
     ctx, page = _page(browser, {"width": 1280, "height": 800})
     _open(page)
-    btn = page.locator(SETTINGS).get_by_role("button", name="앱으로 설치 안내 열기")
-    if btn.count() == 0:
-        ctx.close()
-        pytest.skip("this browser reports the app as installed: no install row")
-    btn.click()
-    page.locator("#install-modal").wait_for(state="visible")
+    page.locator(SETTINGS).get_by_role("button", name="캐시 초기화").click()
+    page.locator("#bm-confirm-modal").wait_for(state="visible")
     assert page.locator(SETTINGS).is_visible()
     page.keyboard.press("Escape")
-    page.locator("#install-modal").wait_for(state="hidden")
+    page.locator("#bm-confirm-modal").wait_for(state="hidden")
     assert page.locator(SETTINGS).is_visible()
-    assert page.evaluate("() => document.activeElement?.getAttribute('aria-label')") == "앱으로 설치 안내 열기"
+    assert page.evaluate("() => document.activeElement?.getAttribute('aria-label')") == "캐시 초기화"
     ctx.close()
 
 
