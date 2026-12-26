@@ -27,7 +27,7 @@ const ctx = vm.createContext({ Object, Array, Number, String, Math, Map, Set, JS
 vm.runInContext(
   `${extractBlock("CHURCHES_MODEL", SOURCE)}
    this.fns = { FINDER_TITLE, NO_ADDRESS_GROUP, TEXT, parseChurches, distanceKm, formatDistance, nearestFirst, groupByRegion, dioceseLine,
-     mapSearchQuery, mapSearchHref, telHref, locationFailNotice, regionOf, missingPointCount, shownCount };`,
+     mapSearchQuery, mapSearchHref, telHref, locationFailNotice, regionOf, missingPointCount, shownCount, mapOpenView };`,
   ctx,
   { filename: "churches.js" },
 );
@@ -153,6 +153,24 @@ test("shownCount: 휴대폰은 5곳, 큰 화면은 10곳씩 늘고 전체를 넘
   assert.deepEqual([1, 2, 3].map((n) => fns.shownCount(n, false, 12)), [5, 10, 12]);
   assert.deepEqual([1, 2, 3].map((n) => fns.shownCount(n, true, 25)), [10, 20, 25]);
   assert.equal(fns.shownCount(1, false, 0), 0);
+});
+
+test("mapOpenView: 성당을 보고 돌아온 찾기 화면의 지도는 사용자가 마지막에 둔 자리로 연다(사용자 지시 2026-12-27)", () => {
+  // 지어낸 자리들
+  const moved = { point: { lat: 36.1, lng: 127.2 }, zoom: 12, searchHere: true };
+  const ranked = { point: { lat: 35.3, lng: 128.4 }, zoom: 11 };
+  // 옮긴 자리가 목록의 기준(「이 지도에서 다시 찾기」를 누른 자리)보다 먼저다. 목록의 기준은 그대로이고, 단추는 보이던 대로
+  assert.deepEqual(plain(fns.mapOpenView(moved, ranked, true)),
+    { view: { center: { lat: 36.1, lng: 127.2 }, zoom: 12 }, searchHere: true, restored: true });
+  // 「이 지도에서 다시 찾기」를 누른 뒤 옮기지 않았으면 그 자리이고 단추는 없다
+  assert.deepEqual(plain(fns.mapOpenView({ ...ranked, searchHere: false }, ranked, true)),
+    { view: { center: { lat: 35.3, lng: 128.4 }, zoom: 11 }, searchHere: false, restored: true });
+  // 기억한 자리가 없으면 목록의 기준, 그것도 없으면 처음 자리(나라 전체)
+  assert.deepEqual(plain(fns.mapOpenView(null, ranked, true)), { view: { center: { lat: 35.3, lng: 128.4 }, zoom: 11 }, searchHere: false, restored: false });
+  assert.deepEqual(plain(fns.mapOpenView(null, null, true)), { view: null, searchHere: false, restored: false });
+  // 고른 성당이 있는 화면(휴대폰의 성당 화면, 큰 화면에서 성당을 연 주소)은 그 성당을 보이므로 기억한 자리로 열지 않는다
+  assert.equal(fns.mapOpenView(moved, null, false).restored, false);
+  assert.equal(fns.mapOpenView(moved, null, false).view, null);
 });
 
 test("nearestFirst: 거리가 같으면 이름순이다", () => {
