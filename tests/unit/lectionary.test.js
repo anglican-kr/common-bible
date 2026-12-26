@@ -1116,10 +1116,39 @@ test("buildLectionaryModel: 세트와 본기도가 짝지어진 날 — 세트�
   assert.strictEqual(first.collects[first.collectIndex].id, 234);   // 세트 1(기본)의 짝 — 교차 조합은 없다
 });
 
-test("selectVerses: 다른 장에서 옮겨 실린 절(chapter_ref)은 번호가 걸려도 뺀다 — 이사 40 의 41:6-7(자체 리뷰 2026-10-13)", () => {
-  const ch = { verses: [1, 2, 3, 4, 5, 6, 7].map((n) => ({ number: n, text: `40:${n}` }))
-    .concat([{ number: 6, chapter_ref: 41, text: "41:6" }, { number: 7, chapter_ref: 41, text: "41:7" }, { number: 8, text: "40:8" }]) };
-  same(ctx.selectVerses(ch, "1-8").verses.map((v) => v.text), ["40:1", "40:2", "40:3", "40:4", "40:5", "40:6", "40:7", "40:8"]);
+/** 장 파일의 절: 숫자는 그 절, "16a"는 반쪽 절, "41:6"은 다른 장에서 옮겨 실린 절. */
+const printedChapter = (...labels) => ({ verses: labels.map((label) => {
+  const m = /^(?:(\d+):)?(\d+)([a-z]?)$/.exec(String(label));
+  return { number: Number(m[2]), ...(m[1] ? { chapter_ref: Number(m[1]) } : {}), ...(m[3] ? { part: m[3] } : {}), text: String(label) };
+}) });
+const printed = (chapter, spec) => ctx.selectVerses(chapter, spec).verses.map((v) => v.text).join(" ");
+const from = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+
+test("selectVerses: 구간의 처음 절부터 끝 절까지 공동번역이 실은 차례로 잇는다. 사이에 옮겨 실린 절도 그 자리에 있다(ADR-038 §3, #1103)", () => {
+  const isa40 = printedChapter(...from(1, 19), "41:6", "41:7", ...from(20, 31));
+  same(printed(isa40, "18-21"), "18 19 41:6 41:7 20 21");
+  same(printed(isa40, "1-11"), from(1, 11).join(" "));   // 그 자리를 지나지 않는 독서에는 없다(6, 7은 40장의 절이다)
+  same(printed(isa40, "10-19"), from(10, 19).join(" "));   // 끝 절 뒤에 실린 절도 없다
+  same(printed(isa40, "20-22"), "20 21 22");
+  const jer15 = printedChapter(...from(9, 11), ...from(13, 19), 12, 20, 21);
+  same(printed(jer15, "15-21"), "15 16 17 18 19 12 20 21");
+  same(printed(jer15, "10,16-21"), "10 16 17 18 19 12 20 21");   // 건너뛴 11-15절은 들어오지 않는다
+  same(printed(printedChapter(5, 6, 9, 8, 7, 10, 11), "6-7,10-11"), "6 9 8 7 10 11");   // 아모 5:6-7, 10-11
+  same(printed(printedChapter(...from(1, 10), ...from(21, 25), ...from(11, 20)), "1-16"), [...from(1, 10), ...from(21, 25), ...from(11, 16)].join(" "));   // 욥 29:1-16
+  same(printed(printedChapter(15, "16a", "18b", "16b", 17, "18a", 19), "15-16"), "15 16a 18b 16b");   // 이사 10:13-16
+});
+
+test("selectVerses: 구간의 절이라도 그 구간 밖에 따로 실린 절은 뺀다 — 욥 31장의 38, 39, 40ㄱ은 8절 뒤의 글이다(#1103)", () => {
+  const job31 = printedChapter(...from(1, 8), 38, 39, "40a", ...from(9, 37), "40b");
+  same(printed(job31, "24-40"), [...from(24, 37), "40b"].join(" "));
+  same(printed(job31, "1-23"), [...from(1, 8), 38, 39, "40a", ...from(9, 23)].join(" "));
+  same(printed(job31, "38-40"), "38 39 40a");   // 옮겨 실린 절에서 시작하는 구간은 그 자리다
+  same(printed(job31, "all"), job31.verses.map((v) => v.text).join(" "));
+  const jer15 = printedChapter(...from(9, 11), ...from(13, 19), 12, 20, 21);
+  same(printed(jer15, "10-14"), "10 11 13 14");   // 12절은 19절 뒤에 실린다
+  // 이어져 있으면 차례만 바뀐 것이라 모두 있다
+  same(printed(printedChapter(1, 13, ...from(2, 8), 14, 11, 9, 10, 12), "1-14"), "1 13 2 3 4 5 6 7 8 14 11 9 10 12");   // 아모 6:1-14
+  same(printed(printedChapter(...from(1, 7), 15, 16, 17, ...from(8, 14), 18), "1-18"), [...from(1, 7), 15, 16, 17, ...from(8, 14), 18].join(" "));
 });
 
 test("selectVerses: 번호 체계가 둘인 장(다니 3) — 그리스어에만 있는 번호를 덮으면 그리스어, 아니면 히브리(자체 리뷰 2026-10-13)", () => {
@@ -2241,7 +2270,7 @@ test("excerptGapRuns: 이 번역에 없는 절 번호와 옮겨 실린 절은 �
 test("excerptGapRuns: 번역이 절의 자리를 옮겨 적은 장은 장 데이터의 차례를 따른다", () => {
   // 이사 38:1-6, 21-22, 7-8: 데이터의 차례가 6, 21, 22, 7이라 이어진다
   same(ctx.excerptGapRuns(gapPicks(38, [...upTo(1, 6), 21, 22, ...upTo(7, 20)], [...upTo(1, 6), 21, 22, 7, 8])), [upTo(0, 9)]);
-  // 아모 5:6-7, 10-15: 6절과 7절 사이에 적힌 9, 8절을 버렸으므로 7절 앞에서 나누고, 7절 뒤의 10절은 이어진다
+  // 6절과 7절 사이에 적힌 9, 8절을 버리면 7절 앞에서 나누고, 7절 뒤의 10절은 이어진다(독서는 9, 8절도 싣는다, `selectVerses`)
   same(ctx.excerptGapRuns(gapPicks(5, [5, 6, 9, 8, 7, 10, 11], [6, 7, 10, 11])), [[0], [1, 2, 3]]);
   // 아모 5:1-17처럼 모두 고르면 번호가 뛰어도 나누지 않는다
   same(ctx.excerptGapRuns(gapPicks(5, [5, 6, 9, 8, 7, 10], [5, 6, 9, 8, 7, 10])), [upTo(0, 5)]);

@@ -1443,12 +1443,64 @@ function slotStartAt(minutes, rite, eveningStart, monthDay) {
 }
 
 /**
+ * 장이 실은 차례에서 제 번호의 자리에 있는 절(ADR-003의 「물리적 장 순서」): 번호가 줄지 않고 이어지는 가장 긴 줄기다. 나머지는 번역이 자리를
+ * 옮겨 실은 절이다. 줄기가 여럿이면(아모 5장의 6, 9, 8, 7, 10은 9, 8, 7 가운데 어느 것도 된다) 고른 절이 많은 쪽이다. 다른 장에서 옮겨 실린
+ * 절은 줄기에 들지 않는다.
+ * @param {ReadonlyArray<import("../types.js").BibleVerse>} all @param {(i: number) => boolean} isPicked
+ * @returns {Set<number>} `all`의 차례
+ */
+function versesInPlace(all, isPicked) {
+  const at = (/** @type {number} */ i) => all[i].number + (all[i].part ? /** @type {string} */ (all[i].part).charCodeAt(0) / 1000 : 0);
+  /** @type {number[]} */
+  const best = [];
+  /** @type {number[]} */
+  const before = [];
+  let last = -1;
+  all.forEach((v, i) => {
+    best[i] = 0;
+    before[i] = -1;
+    if (v.chapter_ref != null) return;
+    for (let k = 0; k < i; k++) if (best[k] > best[i] && at(k) <= at(i)) { best[i] = best[k]; before[i] = k; }
+    best[i] += isPicked(i) ? 1.001 : 1;
+    if (last < 0 || best[i] > best[last]) last = i;
+  });
+  /** @type {Set<number>} */
+  const place = new Set();
+  for (let i = last; i >= 0; i = before[i]) place.add(i);
+  return place;
+}
+
+/**
+ * 구간 하나(「15-21」)에서 그릴 절 — 장이 실은 차례로 그 구간을 이어 읽는 것과 같게 한다(ADR-038 §3 「독서 렌더」, 사용자 결정 2026-12-27).
+ * - 구간의 절 사이에 옮겨 실린 절도 그 자리에 싣는다: 이사 40:12-23의 19절 뒤 41:6-7, 예레 15:15-21의 19절 뒤 12절.
+ * - 구간의 절이라도 구간 밖의 절을 사이에 두고 떨어져 실린 절은 뺀다: 욥 31:24-40의 38, 39, 40ㄱ은 8절 뒤에 실려 31:1-23의 글이다.
+ * @param {ReadonlyArray<import("../types.js").BibleVerse>} all @param {number[]} picked  구간이 덮는 절의 차례(`all`), 오름차순
+ * @returns {number[]}
+ */
+function printedRange(all, picked) {
+  if (picked.length < 2) return picked;
+  const own = new Set(picked);
+  const place = versesInPlace(all, (i) => own.has(i));
+  /** @type {number[][]} */
+  const groups = [[picked[0]]];
+  for (let k = 1; k < picked.length; k++) {
+    let split = false;
+    for (let i = picked[k - 1] + 1; i < picked[k] && !split; i++) split = place.has(i);
+    if (split) groups.push([picked[k]]);
+    else groups[groups.length - 1].push(picked[k]);
+  }
+  const lowest = (/** @type {number[]} */ g) => Math.min(...g.map((i) => all[i].number));
+  const [main] = groups.sort((a, b) => b.length - a.length || lowest(a) - lowest(b));
+  return Array.from({ length: main[main.length - 1] - main[0] + 1 }, (_, i) => main[0] + i);
+}
+
+/**
  * 장 JSON 에서 `verseSpec` 이 덮는 절만 — 병합 절(`range_end`)은 범위 안 어느 번호든 걸리면 포함.
  * 인스턴스 키는 **장 전체**에서 계산해 발췌에서도 같은 절이 같은 id 를 받게 한다(ADR-035 개정 2026-07-27).
  *
  * 번호만으로 고르면 안 되는 절 둘(2026-10-13 자체 리뷰):
- * - **다른 장에서 옮겨 실린 절**(`chapter_ref` — 이사 40 의 19절 뒤 41:6-7)은 이 장의 ref 가 아니다 — 뺀다.
- *   「이사 40:1-11」(대림 2주일 나해)이 11절 뒤에 41:6-7 을 달고 있었다.
+ * - **번역이 자리를 옮겨 실은 절**(이사 40 의 19절 뒤 41:6-7, 예레 15 의 19절 뒤 12절)은 성서 본문 화면의 차례를 따른다(`printedRange`). 다른 장에서
+ *   옮겨 실린 절(`chapter_ref`)의 번호는 이 장의 번호가 아니다 — 「이사 40:1-11」이 41:6-7 을 달고 있었다.
  * - **번호 체계가 둘인 장**(다니 3 — 그리스어 추가 본문 `lxx_only` 24~90 ∧ 히브리 뒷부분 24~33 · `alt_ref` 91~100).
  *   spec 이 그리스어에만 있는 번호(히브리 최대 번호보다 큰 `lxx_only` 번호)를 덮으면 그리스어 체계 — `lxx_only` 는
  *   제 번호로, 히브리 절은 `alt_ref`(불가타 번호)로 고른다. 아니면 히브리 체계 — `lxx_only` 를 뺀다. 「다니 3:25, 34-43」
@@ -1466,22 +1518,20 @@ function selectVerses(chapter, verseSpec) {
   const hasLxx = all.some((v) => v.lxx_only);
   const hebrewMax = hasLxx ? all.reduce((mx, v) => (v.lxx_only ? mx : Math.max(mx, v.range_end || v.number)), 0) : 0;
   const greek = hasLxx && all.some((v) => v.lxx_only && v.number > hebrewMax && specCoversVerse(verseSpec, v.number));
-  /** @type {import("../types.js").BibleVerse[]} */
-  const verses = [];
-  /** @type {string[]} */
-  const selKeys = [];
-  all.forEach((v, i) => {
-    if (v.chapter_ref != null) return;
-    if (v.lxx_only && !greek) return;
+  /** @param {string} spec @returns {number[]} */
+  const covered = (spec) => all.flatMap((v, i) => {
+    if (v.chapter_ref != null) return [];
+    if (v.lxx_only && !greek) return [];
     const start = greek && !v.lxx_only && v.alt_ref != null ? v.alt_ref : v.number;
     const end = start === v.number && v.range_end != null ? v.range_end : start;
-    let inSpec = false;
-    for (let x = start; x <= end && !inSpec; x++) if (specCoversVerse(verseSpec, x)) inSpec = true;
-    if (!inSpec) return;
-    verses.push(v);
-    selKeys.push(keys[i]);
+    for (let x = start; x <= end; x++) if (specCoversVerse(spec, x)) return [i];
+    return [];
   });
-  return { verses, keys: selKeys };
+  // 자리를 옮겨 실은 절이 없는 장(대부분)과 번호 체계가 둘인 장은 번호로 고른 그대로다
+  const moved = !hasLxx && all.some((v, i) => v.chapter_ref != null || (i > 0 && v.number < all[i - 1].number));
+  const at = !moved ? covered(verseSpec) : verseSpec === "all" ? all.map((_, i) => i)
+    : [...new Set(verseSpec.split(",").flatMap((range) => printedRange(all, covered(range))))].sort((x, y) => x - y);
+  return { verses: at.map((i) => all[i]), keys: at.map((i) => keys[i]) };
 }
 
 /**

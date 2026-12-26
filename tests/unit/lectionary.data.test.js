@@ -464,6 +464,46 @@ test("A3 절 발췌 — 옮겨 실린 절(이사 40 의 41:6-7)과 다니 3 의 
   same(keysOf("dan", 3, "14-20,24-25,28"), ["14", "15", "16", "17", "18", "19", "20", "24_91", "25_92", "28_95"]);
 });
 
+test("독서표의 독서는 성서 본문 화면의 차례다 — 번호로만 고른 것과 달라지는 독서는 이것뿐이고, 새로 생기면 멈춘다(사용자 결정 2026-12-27, #1103)", { skip: SKIP }, () => {
+  // 옮겨 실린 절을 지나는 독서와 거기서 더해지거나(+) 빠지는(-) 절. 자료가 바뀌어 달라지면 화면의 차례를 확인하고 고친다
+  const MOVED = {
+    "isa 40:12-23": "+6_c41 +7_c41", "hos 14:1-10": "+14_c13", "hos 14:2-10": "+14_c13",
+    "jer 14:7-10,19-22": "+11", "jer 15:10,16-21": "+12", "jer 15:15-21": "+12", "amos 5:6-7,10-15": "+9 +8", "joel 4:12-20": "+21",
+    "isa 10:5-7,13-16": "+18b", "isa 33:17-22": "+23a", "jonah 2:1-10": "+11", "job 29:1-16": "+21 +22 +23 +24 +25", "job 29:1-20": "+21 +22 +23 +24 +25",
+    "job 31:1-23": "+38 +39 +40a", "job 31:24-40": "-38 -39 -40a",
+  };
+  /** @type {Map<string, any>} */
+  const chapters = new Map();
+  const bible = (b, c) => {
+    const file = path.join(ROOT, "data", "bible", `${b}-${c}.json`);
+    if (!chapters.has(file)) chapters.set(file, fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null);
+    return chapters.get(file);
+  };
+  const found = {};
+  const walk = (/** @type {any} */ x) => {
+    if (Array.isArray(x)) { x.forEach(walk); return; }
+    if (!x || typeof x !== "object") return;
+    if (Array.isArray(x.refs) && x.bookId) for (const ref of x.refs) {
+      const data = bible(x.bookId, ref.chapter);
+      if (!data?.verses || data.verses.some((v) => v.lxx_only)) continue;   // 다니 3장의 두 번호 체계는 아래 시험이 본다
+      const all = plain(ctx.selectVerses(data, "all").keys);
+      assert.strictEqual(all.length, data.verses.length);
+      const got = plain(ctx.selectVerses(data, ref.verseSpec).keys);
+      same(got, all.filter((k) => got.includes(k)), `${x.bookId} ${ref.chapter}:${ref.verseSpec} 의 차례`);
+      const byNumber = all.filter((_, i) => {
+        const v = data.verses[i];
+        return ref.verseSpec === "all" || (v.chapter_ref == null
+          && Array.from({ length: (v.range_end ?? v.number) - v.number + 1 }, (_, k) => v.number + k).some((n) => ctx.specCoversVerse(ref.verseSpec, n)));
+      });
+      const diff = [...got.filter((k) => !byNumber.includes(k)).map((k) => `+${k}`), ...byNumber.filter((k) => !got.includes(k)).map((k) => `-${k}`)];
+      if (diff.length) found[`${x.bookId} ${ref.chapter}:${ref.verseSpec}`] = diff.join(" ");
+    }
+    Object.values(x).forEach(walk);
+  };
+  for (const f of ["eucharist-readings.json", "commons.json", "office-readings.json"]) walk(read(f));
+  same(found, MOVED);
+});
+
 test("A3 데이터의 다니 3 참조는 RCL(NRSV) 계열 독서표와 같은 본문을 고르고, 새 참조가 생기면 멈춘다(사용자 결정 2026-10-13 — 「RCL 과 일치하면 완결」)", { skip: SKIP }, () => {
   // RCL 은 NRSV 번호를 쓴다(CCT RCL 서문 §10) — 다니 3 은 히브리 번호, 그리스어 추가 본문은 따로 「Song of the Three」(1~68,
   // 그리스어 3:24~51 = NRSV 1~28). 잉글랜드 CW 평일 성찬 독서표가 같은 두 날을 이렇게 적는다:

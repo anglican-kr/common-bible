@@ -17,6 +17,14 @@
   2027-05-16 복음 요한 15:26-27, 16:4하-15(장을 넘고 반절): 16장의 글 위에 단락 간격
   2027-12-08 저녁기도 서신 묵시 1:17-2:7: 1장 끝에서 2장 1절로 이어지므로 간격이 없다
 
+
+번역이 절의 자리를 옮겨 실은 장을 지나는 독서는 성서 본문 화면과 같은 차례다(사용자 결정 2026-12-27, 이슈 #1103):
+
+  2027-01-11 아침기도 구약 이사 40:12-23: 19절 뒤에 41:6-7. 2027-01-13의 이사 41:1-16에는 6-7절이 없다
+  2027-03-05 제1독서 호세 14:2-10: 5절 뒤에 13:14
+  2026-09-10, 11 아침기도 구약 욥 31장: 38, 39, 40ㄱ은 31:1-23의 8절 뒤에 있고 31:24-40은 24절부터다
+  2027-10-10 제1독서 아모 5:6-7, 10-15(둘째 트랙): 6, 9, 8, 7, 10. 건너뛴 자리가 없다
+
 실데이터(data/ 서브모듈)가 필요하다. 로컬 전용이다(CLAUDE.md 「테스트」).
 """
 import pytest
@@ -162,3 +170,39 @@ def test_no_doubled_breaks_in_gapped_readings(page):
         doubled = page.evaluate("""() => [...document.querySelectorAll('.lect-reading :is(.paragraph-break, .stanza-break)')]
             .filter((n) => n.previousElementSibling?.matches('.paragraph-break, .stanza-break')).length""")
         assert doubled == 0, path
+
+
+# 장마다 절의 차례(인스턴스 키, 줄이 여럿인 절은 한 번). 독서 칸과 성서 본문 화면을 같은 함수로 읽는다
+_ORDER = """
+(sel) => { const root = [...document.querySelectorAll(sel)].find((s) => s.getClientRects().length); const out = {};
+  for (const art of root.matches('article') ? [root] : root.querySelectorAll('article.chapter-text')) {
+    out[art.dataset.chapter ?? ''] = [...art.querySelectorAll('.verse[data-vkey]')].map((l) => l.getAttribute('data-vkey').split('/')[0]).filter((k, i, a) => k !== a[i - 1]);
+  }
+  return out; }
+"""
+
+
+@pytest.mark.parametrize("path, slot, chapter, expected", [
+    ("lectionary/2027-01-11?office=morning", "first", "isa/40", [*range(12, 20), "6_c41", "7_c41", *range(20, 24)]),
+    ("lectionary/2027-01-13?office=morning", "first", "isa/41", [*range(1, 6), *range(8, 17)]),
+    ("lectionary/2027-10-10?track=2", "first", "amos/5", [6, 9, 8, 7, *range(10, 16)]),
+    ("lectionary/2027-03-05", "first", "hos/14", [2, 3, 4, 5, "14_c13", 6, 7, 8, 9, 10]),
+    ("lectionary/2026-09-10?office=morning", "first", "job/31", [*range(1, 9), 38, 39, "40a", *range(9, 24)]),
+    ("lectionary/2026-09-11?office=morning", "first", "job/31", [*range(24, 38), "40b"]),
+], ids=["isaiah-40", "isaiah-41", "amos-5", "hosea-14", "job-31-first", "job-31-second"])
+def test_readings_follow_the_order_of_the_chapter_view(page, path, slot, chapter, expected):
+    """번역이 자리를 옮겨 실은 절이 있는 독서는 성서 본문 화면의 그 장에서 이어진 한 토막과 같다(#1103)."""
+    _open(page, path)
+    num = chapter.split("/")[1]
+    got = page.evaluate(_ORDER, f".lect-reading[data-slot='{slot}']")[num]
+    assert got == [str(k) for k in expected]
+    if "6_c41" in got:   # 옮겨 실린 절의 번호는 본래 장과 함께 보인다
+        assert page.locator(".lect-reading [data-chapter-ref='41'] .verse-num").first.get_attribute("data-v") == "41:6"
+    page.goto(f"{BASE}/{chapter}")
+    page.wait_for_selector("#app article .verse[data-vkey]", timeout=20_000)
+    whole = list(page.evaluate(_ORDER, "#app article.chapter-text").values())[0]
+    start = whole.index(got[0])
+    if chapter == "job/31" and got[-1] == "40b" or chapter == "isa/41":
+        assert [k for k in whole if k in got] == got
+    else:
+        assert whole[start:start + len(got)] == got
