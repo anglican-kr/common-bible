@@ -560,7 +560,7 @@ test("listRowOf: 글의 차례 — 소재일과 축성일 한 줄, 이름 줄, �
   assert.strictEqual(r.level, "major");
   assert.strictEqual(r.isToday, true);
   assert.ok(r.label.startsWith("오늘, 12월 7일 월요일, 성 니콜라, 대한성공회 수호성인, 백색, 암브로스(밀라노의 주교), 소재일, 서울산성당 축성"), r.label);
-  same(r.readings, [{ name: "감사성찬례", note: null, refs: ["이사 61:1-3", "시편 96", "마태 9:35-38"] }]);
+  same(r.readings, [{ name: "감사성찬례", note: null, refs: ["이사 61:1-3", "시편 96", "마태 9:35-38"], office: "eucharist", read: false }]);
   assert.ok(r.label.endsWith("서울산성당 축성, 감사성찬례 이사 61:1-3, 시편 96, 마태 9:35-38"), r.label);
 });
 
@@ -591,7 +591,7 @@ test("listRowOf: 트랙이 있는 주일은 「감사성찬례」 아래에 트�
   const r = ctx.listRowOf(headModel("2026-10-11", resolved, { dayName: "연중 28주일", slots: [{ label: "열왕하 5:14-17" }], track: 2 }), "2026-01-01", "연중 28주");
   assert.strictEqual(r.title, "연중 28주일");   // 주일 이름은 주간 라벨과 달라 그대로다
   assert.strictEqual(r.isSunday, true);
-  same(r.readings, [{ name: "감사성찬례", note: "복음 주제", refs: ["열왕하 5:14-17"] }]);
+  same(r.readings, [{ name: "감사성찬례", note: "복음 주제", refs: ["열왕하 5:14-17"], office: "eucharist", read: false }]);
   assert.ok(r.label.includes("감사성찬례 복음 주제 열왕하 5:14-17"), r.label);
 });
 
@@ -636,12 +636,12 @@ test("listRowOf: 감사성찬례가 둘 이상인 날은 모두 적고, 「감�
   });
   const r = ctx.listRowOf(m, "2026-01-01", "성주간", null, [eve]);
   same(r.readings, [
-    { name: "감사성찬례", note: "성 토요일", refs: ["욥기 14:1-14", "마태 27:57-66"] },
-    { name: "감사성찬례", note: "부활밤", refs: ["로마 6:3-11", "마태 28:1-10"] },
+    { name: "감사성찬례", note: "성 토요일", refs: ["욥기 14:1-14", "마태 27:57-66"], office: "eucharist", read: false },
+    { name: "감사성찬례", note: "부활밤", refs: ["로마 6:3-11", "마태 28:1-10"], office: "eucharist", read: false },
   ]);
   assert.ok(r.label.endsWith("감사성찬례 성 토요일 욥기 14:1-14, 마태 27:57-66, 감사성찬례 부활밤 로마 6:3-11, 마태 28:1-10"), r.label);
   // 감사성찬례가 하나뿐인 날은 이름을 적지 않는다. 트랙 이름은 이름 뒤에 잇는다
-  same(ctx.listRowOf(m, "2026-01-01", "성주간").readings, [{ name: "감사성찬례", note: null, refs: ["욥기 14:1-14", "마태 27:57-66"] }]);
+  same(ctx.listRowOf(m, "2026-01-01", "성주간").readings, [{ name: "감사성찬례", note: null, refs: ["욥기 14:1-14", "마태 27:57-66"], office: "eucharist", read: false }]);
   same(ctx.listRowOf({ ...m, track: 1 }, "2026-01-01", "성주간", null, [eve]).readings[0].note, "성 토요일 · 연속 독서");
   // 독서가 없는 감사성찬례는 줄을 두지 않고, 남은 하나에는 이름을 적지 않는다
   same(ctx.listRowOf(m, "2026-01-01", "성주간", null, [{ ...eve, slots: [] }]).readings.map((x) => x.note), [null]);
@@ -731,14 +731,30 @@ test("listRowOf: 아침기도와 저녁기도의 장절을 감사성찬례 아�
   const m = headModel("2026-10-15", plainDay("2026-10-15"), { slots: [{ label: "묵시 14:14-19" }, { label: "시편 96" }], track: null });
   const r = ctx.listRowOf(m, "2026-01-01", "연중 28주", office);
   same(r.readings, [
-    { name: "감사성찬례", note: null, refs: ["묵시 14:14-19", "시편 96"] },
-    { name: "아침기도", note: null, refs: ["시편 [120], 121, 122, 123", "즈가 11:4-17"] },
-    { name: "저녁기도", note: null, refs: ["시편 [59, 60]", "1고린 3:10-23", "루가 18:31-43"] },
+    { name: "감사성찬례", note: null, refs: ["묵시 14:14-19", "시편 96"], office: "eucharist", read: false },
+    { name: "아침기도", note: null, refs: ["시편 [120], 121, 122, 123", "즈가 11:4-17"], office: "morning", read: false },
+    { name: "저녁기도", note: null, refs: ["시편 [59, 60]", "1고린 3:10-23", "루가 18:31-43"], office: "evening", read: false },
   ]);
   // 링크 이름에 보이는 글을 모두 싣는다(WCAG 2.5.3)
   assert.match(r.label, /아침기도 시편 \[120\], 121, 122, 123, 즈가 11:4-17, 저녁기도 시편 \[59, 60\], 1고린 3:10-23, 루가 18:31-43$/);
   // 줄 전체는 여전히 그날 전례독서 화면으로 가는 링크 하나다. 탭은 시각으로 고른다(ADR-066 §2)
   assert.strictEqual(r.href, "/lectionary/2026-10-15?office=auto");
+});
+
+test("listRowOf: 그날 읽은 기도의 장절에 표시하고 링크 이름에 「읽음」을 싣는다. 감사성찬례가 여럿이면 모두다(ADR-103 §8)", () => {
+  const cell = (label) => ({ slot: "psalm", bookId: "lps", label, refs: [] });
+  const office = { date: "2026-10-15", cycle: 2, morning: { row: null, readings: [cell("시편 1")] }, evening: { row: null, readings: [cell("시편 4")] } };
+  const m = headModel("2026-10-15", plainDay("2026-10-15"), { slots: [{ label: "묵시 14:14-19" }], track: null });
+  const r = ctx.listRowOf(m, "2026-01-01", "연중 28주", office, [], ["eucharist", "evening"]);
+  same(r.readings.map((x) => [x.office, x.read]), [["eucharist", true], ["morning", false], ["evening", true]]);
+  assert.strictEqual(r.read, "eucharist evening");
+  assert.match(r.label, /감사성찬례 읽음 묵시 14:14-19, 아침기도 시편 1, 저녁기도 읽음 시편 4$/);
+  const none = ctx.listRowOf(m, "2026-01-01", "연중 28주", office);
+  assert.strictEqual(none.read, "");
+  assert.ok(!none.label.includes("읽음"));
+  const day = headModel("2026-12-25", resolvedOf("2026-12-25", [cand(obs("d1225-성탄-낮", "성탄 낮", { rank: "principal_feast" }))]), { dayName: "성탄 낮", slots: [{ label: "이사 52:7-10" }] });
+  const night = { ...day, slots: [{ label: "이사 9:1-6" }] };
+  same(ctx.listRowOf(day, "2026-01-01", "성탄 후 주간", null, [night], ["eucharist"]).readings.map((x) => x.read), [true, true]);
 });
 
 test("listRowOf: 성무일과 독서 표를 받지 못했거나 그 기도의 독서가 없으면 그 줄을 뺀다(ADR-056 §5)", () => {

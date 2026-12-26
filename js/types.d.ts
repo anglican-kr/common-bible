@@ -2572,6 +2572,8 @@ declare global {
     readingProgress?: ReadingProgressFacade;
     // The statistics screen (js/app/stats.js): refresh draws the reading record again while the screen is shown.
     readingStats?: { refresh: () => void };
+    // The marks of the offices read in the calendar list (js/app/calendar.js, ADR-103 §8): refresh reads the record again.
+    calendarMarks?: { refresh: () => void };
     /** The home's 읽던 위치 and 최근 북마크, redrawn when what they show changed (home.js, #1223). */
     homeScreen?: { refresh: () => void; seeAllFallback: () => HTMLElement | null };
 

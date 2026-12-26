@@ -41,6 +41,7 @@ import {
   CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER, EUCHARIST_FEAST_NAME,
 } from "./lectionary.js";
 import { preloadOffice, isOfficeLoaded, findOffice } from "./office-engine.js";
+import { DOT_OFFICES, officesOn } from "./office-log.js";
 
 const {
   _$, el, clearNode, HEADER_ICON_PATHS, SCROLL_ANCHORING, focusSpotOf, restoreFocusSpot, headerIcon,
@@ -80,12 +81,13 @@ const PAGE_TITLE = LITURGICAL_VIEWS.calendar.title;
  *   hrefs: { prev: string | null, next: string | null, today: string, view: string },
  * }} CalendarMonth
  */
-/** 목록 줄의 장절 한 줄 — 「감사성찬례」와 그 아래 작은 글(감사성찬례가 둘 이상인 날의 전례일 이름, 트랙 이름), 장절들(ADR-060 §2). @typedef {{ name: string, note: string | null, refs: string[] }} ListReading */
+/** 목록 줄의 장절 한 줄 — 「감사성찬례」와 그 아래 작은 글(감사성찬례가 둘 이상인 날의 전례일 이름, 트랙 이름), 장절들, 어느 기도인지, 그날 읽었는지(ADR-060 §2). @typedef {{ name: string, note: string | null, refs: string[], office: DotOffice, read: boolean }} ListReading */
+/** 목록이 읽은 표시를 두는 기도(ADR-103 §8). @typedef {import("./office-log.js").DotOffice} DotOffice */
 /**
  * 목록 줄 하나 — 순수 함수 `listRowOf` 의 반환.
  * @typedef {{
  *   date: string, day: number, weekday: string, isSunday: boolean, week: string, href: string, isToday: boolean, level: "major" | "minor" | "",
- *   title: string, subtitle: string | null, embers: string[], feasts: string[], colors: { code: string, name: string, or: boolean }[], meta: string[], lines: string[], readings: ListReading[], label: string,
+ *   title: string, subtitle: string | null, embers: string[], feasts: string[], colors: { code: string, name: string, or: boolean }[], meta: string[], lines: string[], readings: ListReading[], read: string, label: string,
  * }} ListRow
  */
 /**
@@ -644,9 +646,11 @@ function rowTitleOf(title, all, week) {
  * @param {string} week  그날이 속한 주의 이름(`weekLabelOf`)
  * @param {OfficeDay | null} [office]  그날의 아침기도와 저녁기도
  * @param {LectionaryModel[]} [more]  그날 따로 드리는 다른 감사성찬례의 모델(`otherEucharistIdsOf`). 저마다 그 전례일을 처음 연 화면이다. 줄의 차례는 `byEucharistTime`이 정한다
+ * @param {DotOffice[]} [read]  그날 읽은 기도(office-log.js). 그 기도의 장절 앞에 읽은 표시를 둔다(ADR-103 §8). 감사성찬례가 여럿인 날은 기록이 어느 것인지
+ *   구별하지 않아(ADR-103 §1) 모두에 둔다
  * @returns {ListRow}
  */
-function listRowOf(m, today, week, office = null, more = []) {
+function listRowOf(m, today, week, office = null, more = [], read = []) {
   const { date } = m;
   const head = headLinesOf(m);
   const p = /** @type {{ y: number, m: number, d: number }} */ (parseDate(date));
@@ -691,11 +695,11 @@ function listRowOf(m, today, week, office = null, more = []) {
     const slots = x.slots || [];
     const own = named ? (x.choices.find((c) => c.candidate === x.selected && c.active)?.name ?? shortName(String(x.selected.observance.name || ""))) : null;
     const note = [own ? rowTextOf(own) : null, x.track ? TRACK_NAME[x.track] : null].filter(Boolean).join(" · ") || null;
-    return { name: "감사성찬례", note, refs: slots.map((s) => s.label).filter(Boolean) };
+    return { name: "감사성찬례", note, refs: slots.map((s) => s.label).filter(Boolean), office: "eucharist", read: read.includes("eucharist") };
   });
   for (const key of /** @type {const} */ (["morning", "evening"])) {
     const refs = office ? office[key].readings.map((r) => r.label).filter(Boolean) : [];
-    if (refs.length) readings.push({ name: OFFICE_NAME[key], note: null, refs });
+    if (refs.length) readings.push({ name: OFFICE_NAME[key], note: null, refs, office: key, read: read.includes(key) });
   }
   const level = rowLevelOf(m);
   return {
@@ -703,11 +707,11 @@ function listRowOf(m, today, week, office = null, more = []) {
     level,
     title, subtitle, embers, feasts,
     colors: dayColors.map((c) => ({ code: c.code, name: COLOR_LABEL[c.code] || c.code, or: c.or })),
-    meta, lines, readings,
-    // 보이는 글을 모두 싣는다(WCAG 2.5.3). 색은 막대뿐이라 이름으로 싣는다.
+    meta, lines, readings, read: read.join(" "),
+    // 보이는 글을 모두 싣는다(WCAG 2.5.3). 색은 막대뿐이라 이름으로 싣고, 읽은 표시는 「읽음」으로 싣는다.
     label: [
       isToday ? "오늘" : null, `${p.m}월 ${p.d}일 ${CAL_WEEKDAY_FULL[weekday]}`, title, subtitle, colorNamesText, ...embers, ...feasts, ...meta, ...lines,
-      ...readings.map((r) => [r.name, r.note, r.refs.join(", ")].filter(Boolean).join(" ")),
+      ...readings.map((r) => [r.name, r.note, r.read ? "읽음" : null, r.refs.join(", ")].filter(Boolean).join(" ")),
     ].filter(Boolean).join(", "),
   };
 }
@@ -2381,7 +2385,8 @@ function buildRowMeta(row) {
 
 /**
  * 장절(ADR-060 §2) — 「감사성찬례」를 왼쪽에, 장절을 오른쪽에 둔다. 장절 하나는 중간에서 줄을 바꾸지 않는다. 링크 안이라 목록 요소(`dl`)를
- * 쓰지 않고 글자로 둔다. 읽는 차례는 링크 이름(`row.label`)이 맡는다.
+ * 쓰지 않고 글자로 둔다. 읽는 차례는 링크 이름(`row.label`)이 맡는다. 그날 읽은 기도의 이름 앞에는 홈의 이번 주 줄과 같은 색의 점을 두고(ADR-103 §8),
+ * 읽지 않은 기도의 이름도 같은 자리에서 시작한다(CSS). 미리 보기는 칸의 설명이라 점의 이름 「읽음」이 읽힌다.
  * @param {ListReading[]} readings
  */
 function buildRowReadings(readings) {
@@ -2389,6 +2394,7 @@ function buildRowReadings(readings) {
   for (const r of readings) {
     const name = el("span", { className: "cal-row-office" }, r.name);
     if (r.note) name.appendChild(el("span", { className: "cal-row-track" }, r.note));
+    if (r.read) name.prepend(el("span", { className: "cal-row-read", "data-office": r.office, role: "img", "aria-label": "읽음" }));
     const refs = el("span", { className: "cal-row-refs" });
     // 가운뎃점은 앞 장절에 붙여 줄 머리에 오지 않게 하고, 그 뒤의 빈칸에서 줄을 바꾼다. 장절과 가운뎃점 사이는 줄을 바꾸지 않는 빈칸이다.
     // 보통 빈칸이면 한 줄보다 긴 장절이 그 안에서 줄을 바꿀 때 가운뎃점만 다음 줄로 넘어간다(코드 리뷰 2026-11-29)
@@ -2443,7 +2449,7 @@ function buildRow(row) {
   const a = el("a", { className: rowClassOf(row).join(" "), href: row.href, "aria-label": row.label });
   if (row.isToday) a.setAttribute("aria-current", "date");
   fillRow(a, row);
-  const li = el("li", { "data-date": row.date, "data-week": row.week });
+  const li = el("li", { "data-date": row.date, "data-week": row.week, "data-read": row.read });
   if (row.isSunday) li.dataset.sunday = "";
   li.appendChild(a);
   return li;
@@ -2918,7 +2924,12 @@ function startListScroll(list) {
     const moved = window.scrollY - before;
     restY += moved;
     lastY += moved;
-    if (snapTo !== null) snapTo += moved;
+    if (snapTo !== null) {
+      snapTo += moved;
+      // 맞추는 스크롤을 시작한 바로 그 프레임에 줄이 더해지면, Chrome이 그 스크롤을 첫 스크롤 사건 전에 멈추고 `scrollend`부터 보낸다. 움직이지 않은
+      // 스크롤로 보고 그만두지 않고 `snapTop`이 옮겨 둔 끝으로 이어 가게 한다
+      if (moved) snapScrolled = true;
+    }
     if (cutY !== null) cutY += moved;
     return result;
   };
@@ -3229,12 +3240,48 @@ function drawList(anchor, today, rowOf, isStale) {
   return list;
 }
 
+/** 읽은 표시를 그리는 읽기 기록(ADR-103 §4). 저장소의 문서를 줄마다 풀지 않게, 화면을 그릴 때와 `refreshReadMarks`가 한 번 받아 둔다. @type {import("../types.js").ReadingRecord} */
+let readingNow = {};
+function takeReading() { readingNow = window.syncStoreV2?.loadReading() ?? {}; }
+/** 그날 읽은 기도 가운데 목록에 줄이 있는 것(감사성찬례, 아침기도, 저녁기도). @param {string} date */
+function readOn(date) {
+  const read = /** @type {string[]} */ (officesOn(readingNow, date));
+  return DOT_OFFICES.filter((office) => read.includes(office));
+}
+
+/**
+ * 캘린더를 보는 동안 읽은 날의 기록이 바뀌면(다른 기기에서 동기화, 같은 기기의 다른 탭) 표시가 달라진 줄의 장절과 링크 이름만 바꾼다. 읽은 표시의
+ * 자리는 늘 비워 두므로 줄의 높이가 그대로이고 스크롤이 움직이지 않는다. 월간 표는 미리 보기를 열 때 `readingNow`를 읽는다.
+ */
+function refreshReadMarks() {
+  const list = activeList;
+  if (!list?.root.isConnected) return;
+  takeReading();
+  if (list.kind !== "list") return;
+  for (const li of /** @type {NodeListOf<HTMLElement>} */ (list.root.querySelectorAll("li[data-date]"))) {
+    const date = /** @type {string} */ (li.dataset.date);
+    if (li.dataset.read === readOn(date).join(" ")) continue;
+    const row = list.rowOf(date);
+    const link = li.querySelector(":scope > a.cal-row");
+    if (!row || !link) continue;
+    li.dataset.read = row.read;
+    link.setAttribute("aria-label", row.label);
+    link.querySelector(".cal-row-readings")?.replaceWith(buildRowReadings(row.readings));
+  }
+}
+window.calendarMarks = { refresh: refreshReadMarks };
+// 읽기 기록은 동기화 문서(`bible-bookmarks-v2`)에 있다. 키가 null이면 저장소를 비운 것이다
+window.addEventListener("storage", (e) => { if (e.key === null || e.key === "bible-bookmarks-v2") refreshReadMarks(); });
+// 뒤로-앞으로 캐시에서 되살린 페이지는 그동안의 storage 이벤트를 받지 못했다
+window.addEventListener("pageshow", (e) => { if (e.persisted) refreshReadMarks(); });
+
 /**
  * 그날의 목록 줄을 만드는 함수(ADR-060 §2). 목록과 월간 표(칸의 독서와 미리 보기, ADR-093 §2, §3)가 같이 쓴다. 캘린더 묶음과 독서 묶음을 받은 뒤에 부른다.
  * @param {string} today  "YYYY-MM-DD"
  * @returns {(date: string) => ListRow | null}
  */
 function listRowOn(today) {
+  takeReading();
   return (date) => {
     const resolved = resolveDate(date);
     const m = resolved && lectionaryModelOf(resolved, { obs: null, track: null, set: null, collect: null });
@@ -3246,7 +3293,7 @@ function listRowOn(today) {
     // 그날 따로 드리는 다른 감사성찬례는 그 전례일을 처음 연 화면의 독서다(ADR-060 §2). 12.25와 성 토요일에만 있다
     const more = otherEucharistIdsOf(m).flatMap((obs) => lectionaryModelOf(resolved, { obs, track: null, set: null, collect: null }) || []);
     // 줄을 더할 때마다 다시 본다. 처음에 받지 못한 표를 뒤에서 받았으면 그 뒤에 더하는 줄부터 싣는다
-    return listRowOf(m, today, weekLabelOf(resolved, sundayOf, mondayOf), isOfficeLoaded() ? findOffice(date) : null, more);
+    return listRowOf(m, today, weekLabelOf(resolved, sundayOf, mondayOf), isOfficeLoaded() ? findOffice(date) : null, more, readOn(date));
   };
 }
 

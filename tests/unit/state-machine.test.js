@@ -2900,7 +2900,7 @@ test("페이지의 첫 사이클을 시작하기 전에 한 번 오래된 고르
   assert.equal(typeof calls[0], "number");
 });
 
-test("병합한 결과를 저장한 뒤 통계 화면을 다시 그린다(readingStats.refresh, 설계 §12)", async () => {
+test("병합한 결과를 저장한 뒤 통계 화면과 캘린더 목록의 읽은 표시를 다시 그린다(readingStats.refresh, 설계 §12, calendarMarks.refresh, ADR-103 §8)", async () => {
   const order = [];
   const h = loadMachine({
     initialRefreshToken: "rt-x",
@@ -2908,9 +2908,10 @@ test("병합한 결과를 저장한 뒤 통계 화면을 다시 그린다(readin
   });
   h.ctx.readingProgress = { cheerIfDue: () => order.push("cheer") };
   h.ctx.readingStats = { refresh: () => order.push("stats") };
+  h.ctx.calendarMarks = { refresh: () => order.push("calendar") };
   h.machine.enable();
   await h.drain(8);
-  assert.deepEqual(order.slice(0, 2), ["cheer", "stats"]);
+  assert.deepEqual(order.slice(0, 3), ["cheer", "stats", "calendar"]);
 });
 
 test("syncOnce: 새 기기 식별자를 만든 사이클(rerun)은 올린 것이 없어 그다음 사이클의 결과를 기다린다", async () => {

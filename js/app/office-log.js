@@ -22,9 +22,9 @@
 // ── BEGIN OFFICE_LOG ──
 /** 탭과 글자(설계 §4). 감사성찬례 탭은 `"eucharist"`다. */
 const OFFICE_MARK = Object.freeze({ eucharist: "e", morning: "m", midday: "d", evening: "v", compline: "c" });
-/** 하루의 차례로 늘어놓은 다섯 기도. `officesOn`과 `monthOffices`가 이 차례로 돌려준다. */
+/** 하루의 차례로 늘어놓은 다섯 기도. `officesOn`이 이 차례로 돌려준다. */
 const ALL_OFFICES = Object.freeze(/** @type {OfficeTab[]} */ (["eucharist", "morning", "midday", "evening", "compline"]));
-/** 이번 주 줄과 통계가 점으로 보이는 기도와 그 차례(ADR-103 §1). */
+/** 이번 주 줄과 캘린더 목록이 점으로 보이는 기도와 그 차례(ADR-103 §1). */
 const DOT_OFFICES = Object.freeze(/** @type {DotOffice[]} */ (["eucharist", "morning", "evening"]));
 /** 점 아래에 덤 표시로 보이는 기도와 그 차례(ADR-103 §1). */
 const BONUS_OFFICES = Object.freeze(/** @type {BonusOffice[]} */ (["midday", "compline"]));
@@ -188,27 +188,6 @@ function weekMarksKey(reading, today) {
 }
 
 /**
- * 그 달의 날짜마다 읽은 기도(다섯 기도 모두, ALL_OFFICES의 차례). 통계의 「기도와 독서」 달력이 쓴다. 기록이 없는 날은 넣지 않는다.
- * 날짜의 차례로 넣는다. 달이 형식에 맞지 않으면 빈 Map.
- * @param {ReadingRecord | undefined | null} reading @param {number} year @param {number} month 1-12
- * @returns {Map<string, OfficeTab[]>}
- */
-function monthOffices(reading, year, month) {
-  /** @type {Map<string, OfficeTab[]>} */
-  const out = new Map();
-  if (!Number.isInteger(year) || year < 0 || year > 9999 || !Number.isInteger(month) || month < 1 || month > 12) return out;
-  const prefix = String(year).padStart(4, "0") + "-" + String(month).padStart(2, "0") + "-";
-  const offices = reading && typeof reading === "object" ? reading.offices : undefined;
-  if (!offices || typeof offices !== "object" || Array.isArray(offices)) return out;
-  const dates = Object.keys(offices).filter((k) => k.startsWith(prefix) && _dayNumber(k) !== null).sort();
-  for (const date of dates) {
-    const on = officesOn(reading, date);
-    if (on.length) out.set(date, on);
-  }
-  return out;
-}
-
-/**
  * 화면의 날짜가 그 화면을 연 때의 그 기도의 날(`officeDayOf`)과 같으면 참(설계 §5 「기록하는 날」). 둘 다 "YYYY-MM-DD"이고, 형식에 맞지 않으면 거짓.
  * @param {string} date @param {string} openedDay @returns {boolean}
  */
@@ -356,6 +335,6 @@ function judgeOffice(visit) {
 
 export {
   OFFICE_MARK, ALL_OFFICES, DOT_OFFICES, BONUS_OFFICES, normalizeMarks,
-  addOffice, officesOn, weekOf, weekDays, weekLabel, weekMarksKey, monthOffices, sameDay, officeDayOf, officeTargetNames, rememberTargets, pruneTargets,
+  addOffice, officesOn, weekOf, weekDays, weekLabel, weekMarksKey, sameDay, officeDayOf, officeTargetNames, rememberTargets, pruneTargets,
   judgeOffice,
 };

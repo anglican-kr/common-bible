@@ -102,7 +102,7 @@
   /* 루브릭 색: 읽는 글의 표지(절 번호, 단락 기호, 응송과 계응의 표시, 꺾쇠, 예식문의 기호)와 지시문에만 쓴다(ADR-088 §5).
      기도서가 지시문을 붉은 글자로 인쇄한다(ADR-059 §5). 단추, 탭, 알림에는 쓰지 않는다. */
   --rubric: #a3402c;
-  /* 기도의 점(ADR-103 §5, 이슈 #1172): 홈 히어로의 이번 주 줄과 통계의 「기도와 독서」가 쓴다. 낮기도의 별표는 아침기도,
+  /* 기도의 점(ADR-103 §5, 이슈 #1172): 홈 히어로의 이번 주 줄과 캘린더 목록의 읽은 표시가 쓴다. 낮기도의 별표는 아침기도,
      밤기도의 별표는 저녁기도의 색이다. 다섯 절기의 히어로(아래쪽 절반), PC의 상자, 종이 위에서 3:1 이상이라 절기마다 바꾸지 않는다.
      감사성찬례는 라이트에서 루브릭 색과 같은 값이지만 그림 요소의 토큰이라 따로 둔다. */
   --office-eucharist: #a3402c;
@@ -2972,8 +2972,12 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   line-height: var(--leading-snug);
 }
 .cal-row-readings:first-child { margin-top: 0; }
+.cal-row-readings { --cal-read-indent: calc(8px + var(--space-2)); }
+/* 이름은 읽은 표시(.cal-row-read)의 자리만큼 늘 들여 쓴다. 읽은 날과 읽지 않은 날의 이름이 같은 자리에서 시작한다(ADR-103 §8, 사용자 결정 2026-12-27) */
 .cal-row-office {
+  position: relative;
   padding-top: 1px;
+  padding-inline-start: var(--cal-read-indent);
   font-size: var(--font-2xs);
   font-weight: 600;
   white-space: nowrap;
@@ -2985,6 +2989,22 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
   font-weight: 400;
   color: var(--text-tertiary);
 }
+/* 그날 읽은 기도의 점. 색은 홈의 이번 주 줄과 같은 토큰이다. 이름의 첫 줄 가운데에 둔다 */
+.cal-row-read {
+  position: absolute;
+  inset-inline-start: 1px;
+  top: calc(1px + (1em * var(--leading-snug) - 8px) / 2);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--office-eucharist);
+}
+.cal-row-read[data-office="morning"] { background: var(--office-morning); }
+.cal-row-read[data-office="evening"] { background: var(--office-evening); }
+/* 강제 색상에서는 바탕색이 페이지 색으로 칠해져 점이 사라진다. 홈의 점(.home-week-dot)처럼 글자의 시스템 색으로 그린다 */
+@media (forced-colors: active) {
+  .cal-row-read[data-office] { forced-color-adjust: none; background: CanvasText; }
+}
 .cal-row-refs { color: var(--text); word-break: keep-all; }
 /* 장절 하나는 한 덩어리로 줄을 옮긴다. 한 줄보다 긴 장절(마카상 1:10-15, 41-43, 54-57, 62-64)만 화면을 넘지 않게 그 안의 빈칸에서 바꾼다. */
 .cal-row-ref { display: inline-block; max-width: 100%; }
@@ -2993,7 +3013,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 .cal-row-reading { display: contents; }
 @container (max-width: 15rem) {
   .cal-row-readings { grid-template-columns: minmax(0, 1fr); }
-  .cal-row-readings .cal-row-refs { margin-bottom: var(--space-1); }
+  .cal-row-readings .cal-row-refs { margin-bottom: var(--space-1); padding-inline-start: var(--cal-read-indent); }
   .cal-row-track { display: inline; margin: 0 0 0 var(--space-1); }
 }
 /* 큰 화면에서 줄의 글 칸이 넓으면 감사성찬례, 아침기도, 저녁기도를 세 칸으로 나란히 적는다. 칸마다 이름을 위에, 장절을 아래에 적고, 넷째 칸부터(12.25)
@@ -3001,6 +3021,7 @@ html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-pad
 @container cal-row (min-width: 34rem) {
   .cal-row-readings { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2) var(--space-4); }
   .cal-row-reading { display: flex; flex-direction: column; gap: var(--space-0_5); min-width: 0; }
+  .cal-row-readings .cal-row-refs { padding-inline-start: var(--cal-read-indent); }
 }
 
 /* ── 날짜 고르기(ADR-038 §2 「날짜 고르기」, ADR-058 §3, DESIGN.md §6) ── */
