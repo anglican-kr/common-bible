@@ -2,6 +2,7 @@
 date: 2026-12-27
 branch: fix/lectionary-printed-order-1103
 title: "fix: 전례독서의 절을 성서 본문 화면과 같은 차례로 (anglican-kr/common-bible#1103)"
+pr: 1283
 ---
 
 ## 요약
