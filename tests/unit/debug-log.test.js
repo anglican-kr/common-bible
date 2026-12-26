@@ -16,8 +16,8 @@ import { stripEsmMarker } from "./harness.js";
 const SOURCE = stripEsmMarker(fs.readFileSync(
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../js/sync/debug-log.js"), "utf8"));
 
-function loadDebugLog() {
-  const ctx = { console, Date, Math, JSON, String, Number, Object, Array, location: { hostname: "bible.anglican.kr" } };
+function loadDebugLog({ hostname = "bible.anglican.kr", console: out = console } = {}) {
+  const ctx = { console: out, Date, Math, JSON, String, Number, Object, Array, location: { hostname } };
   vm.createContext(ctx);
   ctx.window = ctx;
   vm.runInContext(SOURCE, ctx, { filename: "debug-log.js" });
@@ -112,4 +112,16 @@ test("8. 정리의 줄은 무엇을 지웠는지(what)도 찍는다(4단계 계�
   assert.match(dump, /CLEANUP what:sync\.json reason:aged files:1\n/);
   assert.match(dump, /CLEANUP_HELD what:device reason:unknown_field\n/);
   assert.ok(!dump.includes("KlMnOp"), "파일 식별자는 찍지 않는다");
+});
+
+test("9. 운영 주소(bible, viamedia)는 콘솔에 찍지 않고, 다른 주소는 찍는다(#1245)", () => {
+  const printed = (/** @type {string} */ hostname) => {
+    let n = 0;
+    const L = loadDebugLog({ hostname, console: /** @type {any} */ ({ debug: () => { n++; } }) });
+    L.log({ kind: "ACTION", event: "CLEANUP", what: "device", files: 1 });
+    assert.match(L.dump(), /CLEANUP/, `${hostname}: 메모리의 기록은 늘 남는다`);
+    return n;
+  };
+  for (const host of ["bible.anglican.kr", "viamedia.anglican.kr"]) assert.equal(printed(host), 0, host);
+  for (const host of ["dev.anglican.kr", "localhost"]) assert.equal(printed(host), 1, host);
 });

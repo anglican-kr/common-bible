@@ -16,11 +16,13 @@
 //   6. js/sync/state-machine.js → window.createSyncMachine
 //   7. js/drive-sync.js (this file)
 
-// Prod hostname is the only allowlisted production origin. Any other host
-// (dev domain, forks, locally served bundles) routes to the dev Client ID,
-// which Google's Cloud Console restricts to its registered dev origins —
-// requests from unrecognized hosts fail at Google's origin check, not here.
-const _IS_PROD_HOST = location.hostname === "bible.anglican.kr";
+// The production hosts: the app's address and the one it moves to (#1245). Both are registered on the prod Client ID,
+// so an account finds the same Drive files on either. Any other host (dev domain, forks, locally served bundles)
+// routes to the dev Client ID, which Google's Cloud Console restricts to its registered dev origins — requests from
+// unrecognized hosts fail at Google's origin check, not here.
+// js/sync/debug-log.js holds the same list (drive-sync.test.js compares them).
+const _PROD_HOSTS = ["bible.anglican.kr", "viamedia.anglican.kr"];
+const _IS_PROD_HOST = _PROD_HOSTS.includes(location.hostname);
 const _CLIENT_ID = _IS_PROD_HOST
   ? "359209354241-do8kgvtcbnfvrge01f5hj29fee9cg195.apps.googleusercontent.com"
   : "359209354241-esbmeba2ku58depo9fgg08v52crfthot.apps.googleusercontent.com";

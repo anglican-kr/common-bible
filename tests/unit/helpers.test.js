@@ -1446,7 +1446,7 @@ test("versionFooter: the hosts that link the build's pre-release are sw.js's IS_
 
 test("isDevHost: sw.js의 IS_DEV 호스트만 dev다(설정의 화면 진단 단추, known-issues §93)", () => {
   for (const host of ["dev.anglican.kr", "localhost", "127.0.0.1"]) assert.equal(isDevHost(host), true, host);
-  for (const host of ["bible.anglican.kr", "", "dev.anglican.kr.evil.example", "anglican.kr"]) assert.equal(isDevHost(host), false, host);
+  for (const host of ["bible.anglican.kr", "viamedia.anglican.kr", "", "dev.anglican.kr.evil.example", "anglican.kr"]) assert.equal(isDevHost(host), false, host);
 });
 
 // ── roomBesidePanels (ADR-104, #1143, #1153) ─────────────────────
