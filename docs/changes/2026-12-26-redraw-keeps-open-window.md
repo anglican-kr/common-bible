@@ -1,5 +1,6 @@
 ---
 date: 2026-12-26
+pr: 1267
 branch: fix/redraw-keeps-open-window
 title: "fix: 동기화가 화면을 다시 그리며 쓰던 창을 닫지 않기"
 ---
