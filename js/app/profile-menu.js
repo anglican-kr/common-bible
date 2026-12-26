@@ -9,7 +9,7 @@
 // 배지와 알림은 그 기능을 만들 때 「독서 통계」 위에 넣는다(#1015).
 // Cross-module dependencies: window.appHelpers (el, clearNode, versionFooter, isSmallLayout, isModifiedClick),
 // window.appBars (barShift), window.appOverlay (createOverlay), window.driveSync (sign-in state), window.openSettings,
-// window.openProfileEdit.
+// window.openProfileEdit, window.install and window.openInstallModal (install.js, 「앱 설치」).
 
 import { currentView, isConnected, onProfileChange } from "./profile.js";
 // The editor the menu's 「편집」 opens (window.openProfileEdit, window.renderProfileView).

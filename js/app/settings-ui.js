@@ -18,8 +18,8 @@ import { fontList, offlineNoteFor, chooseFont, initFonts } from "./fonts.js";
 //   - diagnostics.js (import() at the first 「보내기」): the report and the share sheet (ADR-077 §4)
 //   - drive-check.js (import() at the first 「드라이브 확인」 on a dev host): the Drive check the report carries
 //   - window.appStorage: load/save × Settings + FONT_SIZES
-//   - app.js (still global, will modularize): announce, openInstallModal,
-//     openDriveDisconnectModal, clearAllCaches, parsePath, route, install
+//   - app.js (still global, will modularize): announce,
+//     openDriveDisconnectModal, clearAllCaches, parsePath, route
 //   - sync layer: window.driveSync, window.syncDebugLog
 //   - DOM anchors: $title (sync via window when needed)
 
@@ -2390,7 +2390,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
         outside.attach();
       },
       // 팝오버에서 바꾼 소속교회가 뒤에 열린 화면(전례독서, 캘린더 목록)의 내용을 바꾸면 닫은 뒤 다시 그린다. 포커스가 프로필 단추로
-      // 돌아온 다음에 그리도록 한 차례 미루고, 닫으면서 다른 창(앱 설치 안내, 동기화 해제 확인)을 열었으면 그 창이 닫힌 뒤에 그린다.
+      // 돌아온 다음에 그리도록 한 차례 미루고, 닫으면서 다른 창(동기화 해제 확인)을 열었으면 그 창이 닫힌 뒤에 그린다.
       // 다시 그리는 route()가 열린 창을 모두 닫기 때문이다(ADR-041 §6, PR #542 리뷰)
       onClose: () => {
         openedAt = null;

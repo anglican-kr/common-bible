@@ -205,22 +205,36 @@ function dropHandOffQuery() {
 // 모든 사용자에게 첫 방문이라, 이 표시가 없으면 설치 안내가 뜨지 않는다.
 const MOVED_PARAM = "from";
 const MOVED_VALUE = "bible";
+// This tab came with the mark and the install guide has not been closed yet.
+const MOVED_KEY = "bible-moved";
 
 /**
- * Whether the user came from the old address's notice; the mark leaves the address, so a shared or reloaded URL does not
- * carry it. Called at module load, before routing reads the URL.
+ * Whether the user came from the old address's notice; the mark leaves the address, so a shared URL does not carry it.
+ * The tab remembers it until the guide is closed (`forgetMoved`): on a first visit the new service worker reloads the
+ * page when it takes it (app.js `reloadOnControllerChange`), on a slow network after the guide has opened. Inside an
+ * in-app browser the mark stays, so the URL handed to the device browser carries it. Called at module load, before
+ * routing reads the URL.
  * @returns {boolean}
  */
 function takeMovedMark() {
+  if (detectInAppBrowser() && !install.isStandalone()) return false;
   try {
     const u = new URL(location.href);
-    if (u.searchParams.get(MOVED_PARAM) !== MOVED_VALUE) return false;
-    u.searchParams.delete(MOVED_PARAM);
-    history.replaceState(history.state, "", u.pathname + u.search + u.hash);
-    return true;
+    if (u.searchParams.get(MOVED_PARAM) === MOVED_VALUE) {
+      u.searchParams.delete(MOVED_PARAM);
+      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+      try { sessionStorage.setItem(MOVED_KEY, "1"); } catch { /* this page load still knows */ }
+      return true;
+    }
+    return sessionStorage.getItem(MOVED_KEY) === "1";
   } catch {
     return false;
   }
+}
+
+// The user closed the install guide: a later reload of this tab follows the usual visit count.
+function forgetMoved() {
+  try { sessionStorage.removeItem(MOVED_KEY); } catch {}
 }
 
 // The hand-off URL for this page load, or null when we stay: not an in-app
@@ -772,6 +786,7 @@ const installOverlay = createOverlay({
     document.body.dataset.scrollY = String(scrollY);
   },
   onClose: () => {
+    forgetMoved();
     const neverShowCb = /** @type {HTMLInputElement | null} */ (document.getElementById("install-never-show"));
     if (neverShowCb && neverShowCb.checked) {
       const state = _loadNudgeState();
@@ -871,8 +886,8 @@ function showInAppGuide() {
 }
 // ── END NUDGE ──
 
-// Window facade for legacy callers (settings-ui reads `window.install`,
-// app.js bootstrap calls bare `maybeShowInstallNudge()` / `openInstallModal`).
+// Window facade for legacy callers (profile-menu reads `window.install` and `window.openInstallModal`,
+// app.js bootstrap calls bare `maybeShowInstallNudge()`).
 // `const` destructure does not auto-register on window — must be explicit.
 window.install = install;
 window.openInstallModal = openInstallModal;

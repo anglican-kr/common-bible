@@ -120,6 +120,7 @@ function loadInstallState(opts = {}) {
   const sessionStorageStub = {
     getItem: (k) => { if (sessionThrows) throw new Error("denied"); return k in session ? session[k] : null; },
     setItem: (k, v) => { if (sessionThrows || sessionSetThrows) throw new Error("denied"); session[k] = String(v); },
+    removeItem: (k) => { if (sessionThrows) throw new Error("denied"); delete session[k]; },
   };
 
   const mq = makeMatchMedia();
@@ -1000,6 +1001,26 @@ test("moved: 옛 주소에서 옮겨 온 표시를 알아보고 주소에서 지
   assert.deepEqual(take("https://viamedia.anglican.kr/gen/1?v=3&from=bible#x"), [true, ["/gen/1?v=3#x"]]);
   assert.deepEqual(take("https://viamedia.anglican.kr/?from=other"), [false, []]);
   assert.deepEqual(take("https://viamedia.anglican.kr/"), [false, []]);
+});
+
+test("moved: 안내를 닫기 전에 다시 불러온 화면은 옮겨 온 것을 기억하고, 닫은 뒤에는 잊는다", () => {
+  const opts = { userAgent: UA.safari, platform: "iPhone" };
+  const first = loadInstallState({ ...opts, href: "https://viamedia.anglican.kr/?from=bible" });
+  assert.equal(first.takeMovedMark(), true);
+  const again = loadInstallState({ ...opts, href: "https://viamedia.anglican.kr/", sessionItems: first.session });
+  assert.equal(again.takeMovedMark(), true);
+  again.ctx.forgetMoved();
+  assert.equal(again.takeMovedMark(), false);
+  const blocked = loadInstallState({ ...opts, href: "https://viamedia.anglican.kr/?from=bible", sessionThrows: true });
+  assert.equal(blocked.takeMovedMark(), true, "저장소가 막혀도 이 화면에서는 안다");
+});
+
+test("moved: 인앱브라우저에서는 표시를 남겨 기기의 브라우저로 넘긴다", () => {
+  const h = loadInstallState({ userAgent: UA.kakaoIOS, platform: "iPhone", href: "https://viamedia.anglican.kr/?from=bible" });
+  assert.equal(h.takeMovedMark(), false);
+  assert.deepEqual(h.nav.replacedState, []);
+  assert.equal(h.handOffUrl(), "kakaotalk://web/openExternal?url="
+    + encodeURIComponent("https://viamedia.anglican.kr/?from=bible&openExternalBrowser=1"));
 });
 
 test("nudge: 옮겨 온 사용자에게는 첫 방문에도 연다. 설치했거나 「다시 보지 않기」를 골랐으면 열지 않는다", () => {

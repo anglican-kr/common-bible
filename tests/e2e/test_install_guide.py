@@ -273,6 +273,27 @@ def test_옮겨_온_사용자에게는_첫_방문에도_뜨고_주소에_표시�
         ctx.close()
 
 
+def test_옮겨_온_첫_방문에_서비스_워커가_화면을_다시_불러와도_안내가_다시_열린다(browser):
+    """첫 방문에는 서비스 워커가 설치를 마치고 페이지를 맡을 때 앱이 화면을 다시 불러온다(ADR-067 §4). 망이 느리면 안내가 열린 뒤이고, 표시는
+    이미 주소에 없다. 등록을 3초 늦춰 그 차례를 만든다."""
+    ctx = browser.new_context(user_agent=_IOS_SAFARI_UA, service_workers="allow")
+    ctx.add_init_script("""
+        const register = ServiceWorkerContainer.prototype.register;
+        ServiceWorkerContainer.prototype.register = function (...args) {
+          return new Promise((done) => setTimeout(done, 3000)).then(() => register.apply(this, args));
+        };
+    """)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/?from=bible")
+        page.wait_for_selector("#install-modal:not([hidden])", timeout=6000)
+        page.evaluate("() => { window.__first = true; }")
+        page.wait_for_function("() => !window.__first && !!navigator.serviceWorker.controller", timeout=30000)
+        page.wait_for_selector("#install-modal:not([hidden])", timeout=6000)
+    finally:
+        ctx.close()
+
+
 def test_nudge_shows_on_second_visit_android(browser):
     """Android 2번째 방문 시 설치 안내 모달이 자동으로 노출돼야 한다."""
     ctx = browser.new_context(user_agent=_ANDROID_UA)
