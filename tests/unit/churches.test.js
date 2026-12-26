@@ -27,7 +27,7 @@ const ctx = vm.createContext({ Object, Array, Number, String, Math, Map, Set, JS
 vm.runInContext(
   `${extractBlock("CHURCHES_MODEL", SOURCE)}
    this.fns = { FINDER_TITLE, NO_ADDRESS_GROUP, TEXT, parseChurches, distanceKm, formatDistance, nearestFirst, groupByRegion, dioceseLine,
-     mapAppHref, telHref, locationFailNotice, regionOf };`,
+     mapSearchQuery, mapSearchHref, telHref, locationFailNotice, regionOf };`,
   ctx,
   { filename: "churches.js" },
 );
@@ -177,15 +177,27 @@ test("dioceseLine: 「서울교구 강남교무구」. 교무구가 없으면 �
   assert.equal(fns.dioceseLine({ diocese: "", deanery: "" }), "");
 });
 
-test("mapAppHref: 아이폰은 Apple 지도에 성당의 좌표와 이름, Android는 geo: 주소, PC는 네이버 지도에 주소. 내 위치는 싣지 않고, 주소가 없으면 빈 글", () => {
-  const withAt = { name: "가람성당", address: "서울 ○○구 가람로 12", lat: 37.5, lng: 127.01 };
-  const noAt = { name: "들길성당", address: "충북 ○○시 들길 2" };
-  assert.equal(fns.mapAppHref(withAt, "ios"), `https://maps.apple.com/?ll=37.5,127.01&q=${encodeURIComponent("가람성당")}`);
-  assert.equal(fns.mapAppHref(noAt, "ios"), `https://maps.apple.com/?q=${encodeURIComponent("충북 ○○시 들길 2")}`);
-  assert.equal(fns.mapAppHref(withAt, "android"), `geo:37.5,127.01?q=37.5,127.01(${encodeURIComponent("가람성당")})`);
-  assert.equal(fns.mapAppHref(noAt, "android"), `geo:0,0?q=${encodeURIComponent("충북 ○○시 들길 2")}`);
-  assert.equal(fns.mapAppHref(withAt, "desktop"), `https://map.naver.com/p/search/${encodeURIComponent("서울 ○○구 가람로 12")}`);
-  assert.equal(fns.mapAppHref({ name: "나그네성당", address: "" }, "ios"), "");
+test("mapSearchQuery: 쉼표 뒤의 상세주소와 끝의 괄호를 떼고 도로명과 건물 번호까지 남긴다", () => {
+  assert.equal(fns.mapSearchQuery("경기 ○○시 가람로 7번길 5, 3층"), "경기 ○○시 가람로 7번길 5");
+  assert.equal(fns.mapSearchQuery("서울 ○○구 나루로 8, 405호"), "서울 ○○구 나루로 8");
+  assert.equal(fns.mapSearchQuery("서울 ○○구 다솜로 12 (다솜동)"), "서울 ○○구 다솜로 12");
+  assert.equal(fns.mapSearchQuery("서울 ○○구 마루로 3"), "서울 ○○구 마루로 3");
+  // 쉼표 없이 빈칸 뒤에 적은 상세주소도 뗀다. 「…번길」의 앞 숫자에서 끊지 않는다. 지번 주소는 그대로다
+  assert.equal(fns.mapSearchQuery("세종 ○○ 하늘8로 12 가람상가 306호"), "세종 ○○ 하늘8로 12");
+  assert.equal(fns.mapSearchQuery("제주 ○○시 바다로 34 지층"), "제주 ○○시 바다로 34");
+  assert.equal(fns.mapSearchQuery("경기 ○○시 가람로 7번길 5-2 2층"), "경기 ○○시 가람로 7번길 5-2");
+  assert.equal(fns.mapSearchQuery("충북 ○○군 ○○면 ○○리 27번지"), "충북 ○○군 ○○면 ○○리 27번지");
+  assert.equal(fns.mapSearchQuery(""), "");
+});
+
+test("mapSearchHref: 네이버 지도와 카카오맵의 검색 웹 주소. 모든 기기에서 같고, 주소만 싣고 좌표와 내 위치는 싣지 않는다. 주소가 없으면 빈 글", () => {
+  const c = { name: "가람성당", address: "경기 ○○시 가람로 19, 3층", lat: 37.5, lng: 127.01 };
+  const q = encodeURIComponent("경기 ○○시 가람로 19");
+  assert.equal(fns.mapSearchHref(c, "naver"), `https://map.naver.com/p/search/${q}`);
+  assert.equal(fns.mapSearchHref(c, "kakao"), `https://map.kakao.com/link/search/${q}`);
+  for (const site of ["naver", "kakao"]) assert.doesNotMatch(fns.mapSearchHref(c, site), /37\.5|127|%EA%B0%80%EB%9E%8C%EC%84%B1%EB%8B%B9/);
+  assert.equal(fns.mapSearchHref({ name: "나그네성당", address: "" }, "naver"), "");
+  assert.equal(fns.mapSearchHref({ name: "나그네성당", address: "" }, "kakao"), "");
 });
 
 test("telHref: 숫자만 남긴다", () => {
@@ -225,7 +237,8 @@ test("동의 모달과 단추의 글은 와이어프레임의 것이고, 지도�
   assert.equal(fns.TEXT.consentBody, "지금 위치는 가까운 성당을 찾는 데만 씁니다. 위치는 이 기기 안에서만 쓰고, 앱 운영자는 위치를 받거나 저장하지 않습니다.");
   assert.equal(fns.TEXT.consentOk, "동의하고 찾기");
   assert.equal(fns.TEXT.locate, "위치 찾기");
-  assert.equal(fns.TEXT.mapApp, "지도 앱에서 열기");
+  assert.equal(fns.TEXT.naverMap, "네이버 지도");
+  assert.equal(fns.TEXT.kakaoMap, "카카오맵");
   assert.equal(fns.FINDER_TITLE, "가까운 성당 찾기");
   assert.equal(fns.NO_ADDRESS_GROUP, "주소가 없는 성당");
   // 소속교회는 사람이 속한 공동체라 「교회」 그대로다(사용자 결정 2026-12-26)
