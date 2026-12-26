@@ -5,8 +5,8 @@
 // (settings-ui.js `initSettings`)에 같은 단추를 둔다. 메뉴는 하나이고 누른 단추 바로 아래에 연다. 휴대폰에서는 뒤를 옅게 덮고, 큰
 // 화면에서는 덮지 않는다. 메뉴의 「설정」과 「편집」(연결하지 않았으면 「프로필 편집」)은 휴대폰에서 그 화면(`/settings`, `/profile`)으로
 // 가는 링크이고, 큰 화면에서는 프로필 단추 아래에 팝오버를 연다(`window.openSettings`, `window.openProfileEdit`). 원의 사진과 머리
-// 줄의 이름은 profile.js `currentView`가 정한다. 「설정」 바로 위의 「독서 통계」는 휴대폰과 큰 화면 모두 화면(`/stats`)으로 간다(ADR-102 §1).
-// 배지와 알림은 그 기능을 만들 때 「독서 통계」 위에 넣는다(#1015).
+// 줄의 이름은 profile.js `currentView`가 정한다. 「설정」 바로 위의 「독서 여정」은 휴대폰과 큰 화면 모두 화면(`/stats`)으로 간다(ADR-102 §1).
+// 배지와 알림은 그 기능을 만들 때 「독서 여정」 위에 넣는다(#1015).
 // Cross-module dependencies: window.appHelpers (el, clearNode, versionFooter, isSmallLayout, isModifiedClick),
 // window.appBars (barShift), window.appOverlay (createOverlay), window.driveSync (sign-in state), window.openSettings,
 // window.openProfileEdit, window.install and window.openInstallModal (install.js, 「앱 설치」).
@@ -45,8 +45,8 @@ function aboutLines(footer) {
 }
 
 /**
- * 메뉴의 줄 묶음, 위에서부터(ADR-092 §2, ADR-102 §1): 설치할 수 있으면 「앱 설치」, 연결하지 않았으면 「프로필 편집」(머리 줄의 「편집」이 없다), 그다음 「독서 통계」,
- * 「설정」. 배지와 알림(#1015)은 「독서 통계」 위에 들어온다.
+ * 메뉴의 줄 묶음, 위에서부터(ADR-092 §2, ADR-102 §1): 설치할 수 있으면 「앱 설치」, 연결하지 않았으면 「프로필 편집」(머리 줄의 「편집」이 없다), 그다음 「독서 여정」,
+ * 「설정」. 배지와 알림(#1015)은 「독서 여정」 위에 들어온다.
  * @param {boolean} connected
  * @param {boolean} [installable]  설치하지 않은 브라우저다
  * @returns {Array<{ href: string, label: string } | { install: true, label: string }>}
@@ -55,7 +55,7 @@ function menuRows(connected, installable = false) {
   return [
     ...(installable ? [{ install: /** @type {const} */ (true), label: "앱 설치" }] : []),
     ...(connected ? [] : [{ href: "/profile", label: "프로필 편집" }]),
-    { href: "/stats", label: "독서 통계" },
+    { href: "/stats", label: "독서 여정" },
     { href: "/settings", label: "설정" },
   ];
 }
@@ -204,7 +204,7 @@ function fillMenu(panel) {
       el("p", { className: "profile-connect-note" }, "북마크와 읽기 기록을 여러 기기에서 이어 봅니다")));
   }
   // 줄의 차례는 `menuRows`가 정한다. 연결하지 않아도 이름은 정하므로(ADR-094 §3) 머리 줄의 「편집」 대신 「프로필 편집」 줄을 둔다.
-  // 「독서 통계」(ADR-102 §1)는 휴대폰과 큰 화면 모두 화면이다(`wireStats`). 큰 화면의 설정은 메뉴 자리의 팝오버다(ADR-092 §3). 휴대폰은
+  // 「독서 여정」(ADR-102 §1)은 휴대폰과 큰 화면 모두 화면이다(`wireStats`). 큰 화면의 설정은 메뉴 자리의 팝오버다(ADR-092 §3). 휴대폰은
   // 설정 화면으로 가고, 화면을 옮기는 route()가 메뉴를 닫는다. 메뉴에서 들어왔다는 표시를 방문 기록에 남겨 그 화면의 ‹ 단추가 메뉴가
   // 열린 홈으로 돌아온다(`enterScreen`, #1053)
   /** @type {Record<string, { d: string, wire: (link: HTMLElement) => void }>} */

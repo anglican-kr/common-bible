@@ -902,7 +902,7 @@ test("매니페스트: 16자리 매니페스트만 매니페스트로 받는다(
   assert.deepEqual(server.requests, ["/data/bible-manifest-v2.json", "/data/audio-manifest-v2.json"], "network first, no query");
 });
 
-// ── 독서 통계 격자의 데이터(ADR-102 §8, 설계 reading-grid §8 「앱: 서비스 워커」) ─────────────────────────────
+// ── 독서 여정 격자의 데이터(ADR-102 §8, 설계 reading-grid §8 「앱: 서비스 워커」) ─────────────────────────────
 // 그림 목록(art.json)과 그림(art/<식별자>.json)은 앱이 받아 사용자 자료 DB에 두므로 서비스 워커가 답하지 않는다. 장마다 절 항목 수
 // (bible-units.json)는 data-version.json처럼 네트워크를 먼저 쓰고 사본을 DATA_CACHE에 둔다.
 

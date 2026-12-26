@@ -198,7 +198,7 @@ const SIZE_LIST_PATH = "/data/bible-sizes.json";
 // would have none.
 const DATA_VERSION_PATH = "/data/data-version.json";
 
-// 독서 통계 격자의 장마다 절 항목 수(ADR-102 §3, 설계 reading-grid §3, §8 「앱: 서비스 워커」). data-version.json처럼 네트워크를 먼저
+// 독서 여정 격자의 장마다 절 항목 수(ADR-102 §3, 설계 reading-grid §3, §8 「앱: 서비스 워커」). data-version.json처럼 네트워크를 먼저
 // 쓰고 사본을 DATA_CACHE에 둔다. 오프라인에서는 사본을 쓰고, 「오프라인 저장」을 끄면 DATA_CACHE와 함께 지워져 다음에 온라인에서 다시 받는다.
 // 셸 캐시로 가면 데이터만 배포해 장의 절 항목 수가 바뀌어도 앱을 업데이트할 때까지 옛 값이 남는다.
 const BIBLE_UNITS_PATH = "/data/bible-units.json";

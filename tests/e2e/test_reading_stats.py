@@ -1,6 +1,6 @@
-"""E2E: 독서 통계 화면(ADR-102 §1, §3, §4, §8, §9, 설계 docs/design/reading-grid.md §12, §13, §15).
+"""E2E: 독서 여정 화면(ADR-102 §1, §3, §4, §8, §9, 설계 docs/design/reading-grid.md §12, §13, §15).
 
-프로필 메뉴의 「독서 통계」로 `/stats`에 들어가고 ‹ 단추로 돌아온다. 격자는 `canvas`의 픽셀로 본다: 이번 회차에 읽은 칸은 그림의 색,
+프로필 메뉴의 「독서 여정」으로 `/stats`에 들어가고 ‹ 단추로 돌아온다. 격자는 `canvas`의 픽셀로 본다: 이번 회차에 읽은 칸은 그림의 색,
 읽지 않은 칸은 가림 색이다. 그림은 공개 저장소의 합성 그림(`tests/fixtures/art/`)을 `page.route`로 대답하고, `bible-units.json`은
 실데이터다. 장 횟수는 동기화 문서(`bible-bookmarks-v2`)에 직접 넣는다. 드라이브와 동기화를 기다리는 정하기는 유닛 시험
 (reading-rounds.test.js `choosePicture`, state-machine.test.js `syncOnce`)이 본다(설계 §15).
@@ -134,19 +134,19 @@ def _close(a, b, tol=2):
 # ── 들어가고 돌아오기(ADR-092 §3, ADR-102 §1) ──
 
 def test_phone_menu_enters_stats_and_back_reopens_the_menu(browser):
-    """휴대폰: 메뉴의 「독서 통계」는 「설정」 바로 위다. 누르면 `/stats` 화면이 열리고 제목 표시줄은 「독서 통계」와 「홈」 ‹ 단추다.
-    ‹ 단추는 메뉴가 열린 홈으로 돌아오고 포커스가 「독서 통계」에 있다."""
+    """휴대폰: 메뉴의 「독서 여정」은 「설정」 바로 위다. 누르면 `/stats` 화면이 열리고 제목 표시줄은 「독서 여정」과 「홈」 ‹ 단추다.
+    ‹ 단추는 메뉴가 열린 홈으로 돌아오고 포커스가 「독서 여정」에 있다."""
     ctx, _ = _context(browser, reading={"counts": {"dev": {"gen": [1] * 50}}})
     try:
         page = ctx.new_page()
         _open_home(page)
         page.locator(".home-greeting .profile-btn").click()
         labels = page.locator(f"{MENU} .profile-menu-item .profile-menu-label").all_inner_texts()
-        assert labels[-2:] == ["독서 통계", "설정"]
+        assert labels[-2:] == ["독서 여정", "설정"]
         page.locator(STATS_ITEM).click()
         page.wait_for_selector(".stats-view")
         assert page.url.endswith("/stats")
-        assert page.locator("#page-title").inner_text().strip() == "독서 통계"
+        assert page.locator("#page-title").inner_text().strip() == "독서 여정"
         back = page.locator("#page-title .title-back-btn")
         assert back.get_attribute("aria-label") == "홈"
         assert page.locator(".stats-heading").inner_text() == "성서 읽기"
@@ -159,7 +159,7 @@ def test_phone_menu_enters_stats_and_back_reopens_the_menu(browser):
 
 
 def test_large_screen_opens_a_screen_and_back_returns_without_menu(browser):
-    """큰 화면: 패널이 아니라 화면이다. 제목 줄에 「독서 통계」와 「뒤로」 ‹ 단추가 있고, ‹ 단추는 들어온 화면으로 돌아가며 메뉴를 열지
+    """큰 화면: 패널이 아니라 화면이다. 제목 줄에 「독서 여정」과 「뒤로」 ‹ 단추가 있고, ‹ 단추는 들어온 화면으로 돌아가며 메뉴를 열지
     않는다. 그림의 폭은 720px을 넘지 않는다."""
     ctx, _ = _context(browser, phone=False)
     try:
@@ -168,7 +168,7 @@ def test_large_screen_opens_a_screen_and_back_returns_without_menu(browser):
         _enter_stats(page, phone=False)
         assert page.url.endswith("/stats")
         page.locator(MENU).wait_for(state="hidden")
-        assert page.locator("#page-title").inner_text().strip() == "독서 통계"
+        assert page.locator("#page-title").inner_text().strip() == "독서 여정"
         back = page.locator("#page-title .title-back-btn")
         assert back.get_attribute("aria-label") == "뒤로"
         _wait_picture(page)

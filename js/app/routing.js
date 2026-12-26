@@ -33,7 +33,7 @@ import { weekMarksKey } from "./office-log.js";
 import { toKey } from "./season.js";
 import { prefetchBodySlices } from "./fonts.js";
 import { chapterOrder } from "./audio-engine.js";
-// 독서 통계 화면(ADR-102 §1, 설계 reading-grid §12)
+// 독서 여정 화면(ADR-102 §1, 설계 reading-grid §12)
 import { renderStats } from "./stats.js";
 // 가까운 성당 찾기(ADR-111 §8). 교회의 자료는 그 화면을 처음 열 때 받는다
 import { renderChurches, forgetChurchPosition, FINDER_TITLE } from "./churches.js";
@@ -975,11 +975,11 @@ async function route(opts) {
       return;
     }
 
-    // 독서 통계(ADR-102 §1): 휴대폰과 큰 화면 모두 화면이다. 큰 화면에서도 설정처럼 팝오버를 열지 않는다
+    // 독서 여정(ADR-102 §1): 휴대폰과 큰 화면 모두 화면이다. 큰 화면에서도 설정처럼 팝오버를 열지 않는다
     if (view === "stats") {
       renderStats();
       dismissLaunchScreen();
-      updatePageMeta({ title: "독서 통계", description: "공동번역성서 독서 통계" });
+      updatePageMeta({ title: "독서 여정", description: "공동번역성서 독서 여정" });
       trackPageView(pageView);
       return;
     }

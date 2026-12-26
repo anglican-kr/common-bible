@@ -94,7 +94,7 @@ def test_plant_shows_the_finished_stats_and_restore_puts_everything_back(browser
         assert before_reading == REAL_READING and len(before_db["log"]) == 2
 
         _button(page, PLANT).click()
-        _caption(page, "완독 직후 상태로 만들었습니다. 프로필 메뉴의 ‘독서 통계’에서 확인해 주세요.")
+        _caption(page, "완독 직후 상태로 만들었습니다. 프로필 메뉴의 ‘독서 여정’에서 확인해 주세요.")
         assert page.evaluate(f"() => localStorage.getItem('{SEED_KEY}') !== null")
         assert page.evaluate("() => document.documentElement.hasAttribute('data-dev-seed')")
         seeded = _reading(page)
@@ -141,7 +141,7 @@ def test_planting_twice_keeps_the_first_real_record(browser):
         page = ctx.new_page()
         _open_settings(page)
         _button(page, PLANT).click()
-        _caption(page, "완독 직후 상태로 만들었습니다. 프로필 메뉴의 ‘독서 통계’에서 확인해 주세요.")
+        _caption(page, "완독 직후 상태로 만들었습니다. 프로필 메뉴의 ‘독서 여정’에서 확인해 주세요.")
         _button(page, PLANT).click()
         page.wait_for_function("() => !document.querySelector('.settings-view [data-dev-seed=\"plant\"]').disabled")
         _button(page, RESTORE).click()
@@ -228,7 +228,7 @@ def test_the_planted_record_saves_the_feed_picture_with_the_name_typed(browser):
         page = ctx.new_page()
         _open_settings(page)
         _button(page, PLANT).click()
-        _caption(page, "완독 직후 상태로 만들었습니다. 프로필 메뉴의 ‘독서 통계’에서 확인해 주세요.")
+        _caption(page, "완독 직후 상태로 만들었습니다. 프로필 메뉴의 ‘독서 여정’에서 확인해 주세요.")
         page.goto(f"{BASE_URL}/stats")
         page.wait_for_function("(t) => document.querySelector('.stats-status-text')?.textContent === t", arg=FINISHED_LINE, timeout=15_000)
         page.evaluate("() => { window.__texts = []; }")   # 그림은 이름을 고치고 잠시 뒤 미리 만든다

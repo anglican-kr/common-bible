@@ -1479,7 +1479,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       const env = mod.seedEnv();
       if (what === "plant") {
         const refusal = await mod.plantSeed(env);
-        devSeed.note = refusal ?? "완독 직후 상태로 만들었습니다. 프로필 메뉴의 ‘독서 통계’에서 확인해 주세요.";
+        devSeed.note = refusal ?? "완독 직후 상태로 만들었습니다. 프로필 메뉴의 ‘독서 여정’에서 확인해 주세요.";
       } else {
         const r = await mod.restoreSeed(env);
         devSeed.note = r === "restored" ? "원래 기록으로 되돌렸습니다." : r === "none" ? "되돌릴 기록이 없습니다." : r;
