@@ -139,13 +139,19 @@ def test_consent_finds_the_nearest_first_with_distances(browser):
     names = page.locator(".church-row-name").all_inner_texts()
     assert names[0] == "가람성당"
     assert page.locator(".church-row-dist").first.inner_text() == "400m"
-    # 거리를 모르는 성당(주소는 있는데 좌표가 없는 곳, 주소가 없는 곳)는 끝의 두 묶음에 있고 거리가 없다
-    assert page.locator(".church-group-title").all_inner_texts() == ["거리를 알 수 없는 성당", "주소가 없는 성당"]
+    # 거리를 모르는 성당(주소는 있는데 좌표가 없는 곳, 주소가 없는 곳)은 끝의 접힌 두 묶음에 있고 거리가 없다. 누르면 펼쳐진다
+    folds = page.locator(".church-fold")
+    assert folds.all_inner_texts() == ["거리를 알 수 없는 성당 1곳", "주소가 없는 성당 1곳"]
+    assert page.locator(".church-group .church-row").first.is_hidden()
+    for i in (0, 1):
+        assert folds.nth(i).get_attribute("aria-expanded") == "false"
+        folds.nth(i).click()
+        assert folds.nth(i).get_attribute("aria-expanded") == "true"
     assert page.locator(".church-group").first.locator(".church-row-name").all_inner_texts() == ["솔내성당"]
     assert "들녘기도소" in page.locator(".church-group").last.inner_text()
     assert page.locator(".church-group .church-row-dist").count() == 0
     # 묶음의 이름이 목록의 이름이다(빈칸이 든 이름이라 번호를 붙인 id로 잇는다)
-    assert page.locator(".church-group").last.locator("ul").get_attribute("aria-labelledby") == page.locator(".church-group-title").last.get_attribute("id")
+    assert page.locator(".church-group").last.locator("ul").get_attribute("aria-labelledby") == folds.last.get_attribute("id")
     assert "거리는 직선 거리입니다." in page.locator(".church-foot").inner_text()
     # 위치는 주소와 저장소에 적지 않는다
     assert page.url == f"{BASE_URL}/churches"
@@ -642,4 +648,75 @@ def test_going_back_while_the_data_loads_keeps_the_place_on_the_home(browser):
     _wait_until(page, f"Math.abs(window.scrollY - {before}) < 2")
     assert len(held) == 1
     held[0].abort()
+    ctx.close()
+
+
+def _near_names(page):
+    return page.locator(".church-list > .church-rows .church-row-name").all_inner_texts()
+
+
+def _locate(page):
+    page.click(".church-locate-btn")
+    page.click(f"{CONSENT} .confirm-btn--fill")
+    page.wait_for_selector(".church-relocate")
+
+
+def test_phone_shows_five_nearest_and_five_more_at_a_time(browser):
+    """휴대폰은 가까운 성당을 5곳만 보이고 「더보기」를 누를 때마다 5곳씩 더 보인다(사용자 결정 2026-12-27). 성당을 보고 돌아오면 펼친 만큼
+    그대로이고, 위치를 다시 찾으면 처음의 5곳이다. 위치를 찾기 전의 시도별 목록은 모두 보인다."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    _open(page)
+    page.wait_for_selector(".church-list")
+    assert page.locator(".church-row").count() == 13
+    assert page.locator(".church-more").count() == 0
+    _locate(page)
+    more = page.locator(".church-more")
+    assert len(_near_names(page)) == 5
+    assert more.inner_text() == "더보기" and more.get_attribute("aria-label") == "성당 5곳 더보기"
+    assert more.bounding_box()["height"] >= 44
+    first = _near_names(page)
+    more.click()
+    assert len(_near_names(page)) == 10 and _near_names(page)[:5] == first
+    # 남은 것이 5곳보다 적으면 그 수를 말한다
+    assert more.get_attribute("aria-label") == "성당 1곳 더보기"
+    # 성당을 보고 돌아와도 펼친 만큼이고, 펼친 묶음도 그대로다
+    page.locator(".church-fold").first.click()
+    page.locator(".church-list > .church-rows .church-row").nth(7).click()
+    page.wait_for_selector(".church-card")
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector(".church-list")
+    assert len(_near_names(page)) == 10
+    assert page.locator(".church-fold").first.get_attribute("aria-expanded") == "true"
+    # 다 보이면 단추가 없다
+    more.click()
+    assert len(_near_names(page)) == 11 and more.count() == 0
+    page.click(".church-relocate")
+    _wait_until(page, "document.querySelectorAll('.church-list > .church-rows .church-row').length === 5")
+    assert page.locator(".church-fold").first.get_attribute("aria-expanded") == "false"
+    ctx.close()
+
+
+def test_more_from_the_keyboard_goes_on_from_the_first_new_row(browser):
+    """「더보기」를 키보드로 누르면 포커스가 새로 나온 첫 성당으로 간다. 새 줄은 단추의 앞에 생기므로 그대로 두면 되돌아가야 한다."""
+    ctx = _context(browser, size={"width": 600, "height": 800})
+    page = ctx.new_page()
+    _open(page)
+    _locate(page)
+    page.focus(".church-more")
+    page.keyboard.press("Enter")
+    assert page.evaluate("""[...document.querySelectorAll('.church-list > .church-rows .church-row')].indexOf(document.activeElement)""") == 5
+    ctx.close()
+
+
+def test_large_layout_shows_ten_at_a_time(browser):
+    """태블릿과 PC는 10곳씩 보인다(사용자 결정 2026-12-27)."""
+    ctx = _context(browser, size={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    _open(page)
+    _locate(page)
+    assert len(_near_names(page)) == 10
+    page.click(".church-more")
+    assert len(_near_names(page)) == 11
+    assert page.locator(".church-more").count() == 0
     ctx.close()

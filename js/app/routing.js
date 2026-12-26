@@ -990,10 +990,14 @@ async function route(opts) {
       const drawn = renderChurches(parsed.churchId, opts?.keepNonBlocking === true);
       dismissLaunchScreen();
       updatePageMeta({ title: FINDER_TITLE, description: "가까운 성공회 교회 찾기" });
-      trackPageView(pageView, FINDER_TITLE);
       // A page an update reloaded has the list only once its data is in: the scroll is put back after that (`onRouteEnd`).
       // Any other route ends now: leaving while the data loads must not record this screen's scroll as the last one's.
-      if (window.tabHistory?.restoresScroll()) await drawn;
+      // The visit is sent once drawn: an update reloading the page before that would send it again (`saveForUpdate`'s `seen`).
+      if (window.tabHistory?.restoresScroll()) {
+        await drawn;
+        if (isStale()) return;
+      }
+      trackPageView(pageView, FINDER_TITLE);
       return;
     }
 

@@ -207,6 +207,8 @@ export function mapPoints(churches) {
  * @property {string} [configSrc] defaults to MAP_CONFIG
  * @property {boolean} [opened] the device remembers that "지도 보기" was pressed: load at once, without the notice
  * @property {boolean} [hasList] the screen has the list of churches, so the notices may point to it. Defaults to true
+ * @property {{ center: import("../types.js").ChurchMapLatLng, zoom: number } | null} [view] where the map opens when no church is
+ *   selected (the view 「이 지도에서 다시 찾기」 searched from). Defaults to the whole country
  * @property {() => void} [onOpenMap] "지도 보기" was pressed (the finder screen remembers it on the device)
  * @property {() => void} [onLocate] the round "위치 찾기" button on the map was pressed (the finder asks for consent)
  * @property {(view: { center: import("../types.js").ChurchMapLatLng, zoom: number }) => void} [onSearchHere]
@@ -245,6 +247,8 @@ export function mountChurchMap(slot, options) {
   let selected = options.selected && pointIds.has(options.selected) ? options.selected : null;
   /** @type {import("../types.js").ChurchMapToFrame | null} */
   let lastView = null;
+  // The view the map opens on, until it has gone to a church or to the position.
+  let openView = options.view ?? null;
 
   const root = document.createElement("div");
   root.className = "church-map";
@@ -408,7 +412,7 @@ export function mountChurchMap(slot, options) {
     // The frame's origin is opaque, so no target origin can name it: the port goes to the window that just said READY
     // from this frame, and every later message, the user's location included, travels only over it.
     frame.contentWindow?.postMessage({ type: TYPES.CONNECT }, "*", [channel.port2]);
-    if (clientId) post({ type: TYPES.INIT, churches: points, selected, clientId });
+    if (clientId) post({ type: TYPES.INIT, churches: points, selected, view: openView, clientId });
     if (lastView) post(lastView);
   }
 
@@ -479,15 +483,21 @@ export function mountChurchMap(slot, options) {
     select(id) {
       selected = id !== null && pointIds.has(id) ? id : null;
       // A frame that connects later (the map was still loading, 「다시 시도」) opens on this church and only marks the position.
-      // With no church on the map (one without coordinates was picked) it opens on the position.
-      if (lastView?.type === TYPES.USER_LOCATION) lastView = { ...lastView, keepView: selected !== null };
+      // With no church on the map (one without coordinates was picked) it opens on the view asked for, or on the position.
+      if (selected !== null) openView = null;
+      if (lastView?.type === TYPES.USER_LOCATION) lastView = { ...lastView, keepView: selected !== null || openView !== null };
       else if (selected !== null) lastView = null;
       // The map leaves the place the user moved it to, and 「이 지도에서 다시 찾기」 would still rank from there.
       if (selected !== null) searchHereBtn.hidden = true;
       post({ type: TYPES.SELECT, id: selected });
+      // A frame still drawing has an earlier church in its queue and would open there: send it on to the position.
+      if (selected === null && lastView && state !== "ready") post(lastView);
     },
     showNearby({ position, nearestIds, keepView = false }) {
-      if (!keepView) searchHereBtn.hidden = true;
+      if (!keepView) {
+        searchHereBtn.hidden = true;
+        openView = null;
+      }
       if (share) {
         const at = readLatLng(position);
         if (at) lastView = { type: TYPES.USER_LOCATION, position: at, keepView };
