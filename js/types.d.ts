@@ -81,7 +81,7 @@ export type EucharistBody = OfficeBody;
 /** 예식문의 독서 후 송가(ADR-059 §1, §3). 인쇄된 짝이거나 송가 배정표의 요일별 송가다. */
 export type OfficeCanticles = "printed" | "weekly";
 /**
- * 설정 「해 질 때 저녁기도」가 이 기기에만 저장한 위치(ADR-074 §4). 위도와 경도는 소수 첫째 자리로 줄였고, `zone`은 저장할 때의 시간대
+ * 설정 「해 질 때 저녁기도」가 저장하고 동기화하는 위치(ADR-074 §4, ADR-112 §3). 위도와 경도는 소수 첫째 자리로 줄였고, `zone`은 저장할 때의 시간대
  * 이름(`Intl.DateTimeFormat().resolvedOptions().timeZone`)이다.
  */
 export interface SunsetPlace { lat: number; lon: number; zone: string; }
@@ -146,7 +146,11 @@ export type SettingKey =
   | "officeBody"
   | "officeCanticles"
   | "baptismalSaint"
-  | "parish";
+  | "parish"
+  | "autoUpdate"
+  | "bookmarkSort"
+  | "bookmarkSortDir"
+  | "sunsetPlace";
 
 // Per-setting value type. All settings store one MTimed wrapper; the inner
 // value type is intentionally `unknown` so that store-v2 can index by a
@@ -639,6 +643,10 @@ export interface SyncStoreV2 {
   /** Before the page's first sync cycle: takes back the pick of a marker older than 30 s (or dated after now) and drops it. */
   dropStalePick: (nowMs: number) => void;
   migrateLegacyIfNeeded: () => void;
+  /** Moves settings an earlier version kept on the device only into the document at time 0; one the document already holds goes to the device key (ADR-112 §2). */
+  adoptDeviceSettings: () => void;
+  /** Saves the choices of the ADR-112 settings that only the device keys hold (made under 2.4.x, or refused by a full storage); returns the ones refused again (ADR-112 §2). */
+  takeKeyChoices: () => Set<SettingKey>;
   /** Merges two docs; equal times go by the tie rule, which looks at the two copies only. The third argument is unused. */
   mergeDocs: (local: SyncDoc, remote: SyncDoc, deviceId?: string) => SyncDoc;
   /** `local` merged with every source, the same result in any order of `sources`; a folder's expand state is `local`'s alone. */
@@ -717,6 +725,8 @@ export interface OwnFileEntry {
   /** dataHash of the data being sent, written before the upload. */
   sending?: string;
   deleteRequested?: boolean;
+  /** The settings file last sent says 「해 질 때 저녁기도」 is off, so it holds no place (ADR-112 §3). */
+  placeOff?: boolean;
   /** Device time (ms) this device last wrote the file; for the device info file. */
   writtenAt?: number;
 }
@@ -2212,7 +2222,7 @@ export interface AppStorage {
   /** 「화면 꺼짐 방지」를 켤 때의 분(ADR-065 §1, §7). 켜져 있으면 켜 둔 시간, 아니면 마지막으로 고른 시간이나 30분이다. */
   loadKeepAwakeChosen: () => number;
   saveKeepAwakeChosen: (minutes: number) => void;
-  /** 설정 「자동 업데이트」(ADR-067 §3). 처음에는 켬이고, 기기마다 따로라 동기화하지 않는다. */
+  /** 설정 「자동 업데이트」(ADR-067 §3). 처음에는 켬이고, 동기화한다(ADR-112 §1). */
   loadAutoUpdate: () => boolean;
   saveAutoUpdate: (on: boolean) => void;
   /** 설정 「키보드 단축키」(ADR-091 §8). 끄면 글자 키 하나로 된 단축키가 동작하지 않는다. 처음에는 켬이고, 기기마다 따로라 동기화하지 않는다. */

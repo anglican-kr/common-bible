@@ -43,7 +43,20 @@ const _SETTING_LS_KEYS = {
   officeCanticles: "bible-office-canticles",
   baptismalSaint:  "bible-baptismal-saint",
   parish:          "bible-parish",
+  autoUpdate:      "bible-auto-update",
+  bookmarkSort:    "bible-bookmark-sort",
+  bookmarkSortDir: "bible-bookmark-sort-dir",
+  sunsetPlace:     "bible-sunset-place",
 };
+// 2026-12-26까지 기기에만 두던 설정(ADR-112 §2). 앱을 열 때 문서에 값이 없으면 옮긴다(`adoptDeviceSettings`). `sunsetPlace`는 넣지 않는다:
+// 그때까지의 위치는 Drive로 보내지 않는다고 안내하고 받은 것이라, 사용자가 다시 켜거나 다시 확인할 때부터 보낸다(ADR-112 §3).
+/** @type {readonly SettingKey[]} */
+const _ADOPTED_SETTINGS = ["autoUpdate", "bookmarkSort", "bookmarkSortDir"];
+/** @type {readonly SettingKey[]} */
+const _ADDED_SETTINGS = [..._ADOPTED_SETTINGS, "sunsetPlace"];
+// 위 네 설정의 기기 키를 이 버전이 마지막으로 본 글자 `{[설정]: string | null}`(ADR-112 §2). 앱을 열 때 키가 이것과 다르면 2.4.x로 되돌린
+// 동안 이 기기에서 고른 값이다. 동기화하지 않는다.
+const _ADDED_SEEN_KEY = "bible-added-settings-seen";
 const _LR_KEY = "bible-last-read";
 
 /**
@@ -312,6 +325,10 @@ function _emptyDoc() {
       officeCanticles: { v: null, _u: 0 },
       baptismalSaint:  { v: null, _u: 0 },
       parish:          { v: null, _u: 0 },
+      autoUpdate:      { v: null, _u: 0 },
+      bookmarkSort:    { v: null, _u: 0 },
+      bookmarkSortDir: { v: null, _u: 0 },
+      sunsetPlace:     { v: null, _u: 0 },
     },
     lastRead: { v: null, _u: 0 },
   };
@@ -577,13 +594,19 @@ function loadBookmarks() {
 /**
  * @param {SettingKey} key
  * @param {unknown} value
+ * @returns {SaveOutcome}
  */
 function saveSetting(key, value) {
   const doc = _load(false);
   // Settings store wraps every value in MTimed<T>; the per-key value type
   // is intentionally permissive (number for fontSize, string for the rest).
   doc.settings[key] = /** @type {SyncDoc["settings"][SettingKey]} */ ({ v: value, _u: _after(Date.now(), doc.settings?.[key]?._u) });
-  saveLocal(doc);
+  const outcome = saveLocal(doc);
+  // The caller has written the key. Not noted when the document refused the value: the next start then saves it again
+  // (takeKeyChoices) instead of writing the document's older value over it.
+  if (outcome === "saved" && _ADDED_SETTINGS.includes(key)) _noteAddedSettings([key]);
+  else if (outcome === "full" && key === "sunsetPlace") _noteUnsavedPlace();
+  return outcome;
 }
 
 /** @param {LastReadValue} value */
@@ -1159,6 +1182,7 @@ function _docFromLegacyKeys(withList) {
 
   // Settings: _u = 0 so that any remote data wins on first sync.
   for (const [key, lsKey] of Object.entries(_SETTING_LS_KEYS)) {
+    if (key === "sunsetPlace") continue;   // 전에 저장한 위치는 옮기지 않는다(ADR-112 §3)
     const raw = localStorage.getItem(lsKey);
     if (raw !== null) {
       const v = _legacySettingValue(raw);
@@ -1186,6 +1210,120 @@ function migrateLegacyIfNeeded() {
     if (raw && _holdsNoBookmarks(doc)) return;   // the legacy key holds no list either
     saveLocal(doc);
     _getOrCreateMeta();
+  } catch {}
+}
+
+// The text a setting's device key holds for a synced value. 「자동 업데이트」 off is "0", as the switch writes it: 2.4.x reads
+// only "0" as off, so an app rolled back to it keeps the choice (ADR-112 §1).
+/** @param {string} key @param {unknown} v @returns {string} */
+function _settingText(key, v) {
+  if (key === "autoUpdate" && !v) return "0";
+  return typeof v === "string" ? v : JSON.stringify(v);
+}
+
+/** @returns {Record<string, unknown> | null} what _ADDED_SEEN_KEY holds, null when nothing is noted */
+function _notedSettings() {
+  try {
+    const seen = JSON.parse(localStorage.getItem(_ADDED_SEEN_KEY) ?? "null");
+    return _isRecord(seen) ? seen : null;
+  } catch { return null; }
+}
+
+// Notes the device keys of `keys`, settings ADR-112 added, as they are now (_ADDED_SEEN_KEY). The others keep their note.
+/** @param {readonly SettingKey[]} [keys] */
+function _noteAddedSettings(keys = _ADDED_SETTINGS) {
+  try {
+    const seen = _notedSettings() ?? {};
+    const next = Object.fromEntries(_ADDED_SETTINGS
+      .filter((key) => keys.includes(key) || Object.hasOwn(seen, key))
+      .map((key) => [key, keys.includes(key) ? localStorage.getItem(_SETTING_LS_KEYS[key]) : seen[key]]));
+    const now = JSON.stringify(next);
+    if (localStorage.getItem(_ADDED_SEEN_KEY) !== now) localStorage.setItem(_ADDED_SEEN_KEY, now);
+  } catch {}
+}
+
+// What _ADDED_SEEN_KEY holds for a place this version kept in its key and a full storage refused to the document: it was
+// turned on under 「동기화를 켜면 Google Drive에도」, so the next start may save it. One 2.4.x wrote does not match (ADR-112 §3).
+/** @param {string} raw @returns {string} */
+function _unsavedPlaceNote(raw) { return `unsaved:${_cyrb53(raw)}`; }
+
+function _noteUnsavedPlace() {
+  try {
+    const raw = localStorage.getItem(_SETTING_LS_KEYS.sunsetPlace);
+    if (raw === null) return;   // turned off: the missing key says it (takeKeyChoices)
+    localStorage.setItem(_ADDED_SEEN_KEY, JSON.stringify({ ..._notedSettings(), sunsetPlace: _unsavedPlaceNote(raw) }));
+  } catch {}
+}
+
+// A key that is not as this version last noted it holds a choice the document lacks: 2.4.x, which the app was rolled
+// back to, writes only the key, and a full storage may have refused the document (saveSetting). That choice is this
+// device's latest, so it is saved as one made now. Else the document's older value would come back over it, a location
+// turned off included. A location turned on there is not taken: 2.4.x says it stays on the device (ADR-112 §3). A key
+// with nothing noted (the first start of this version) has nothing to compare. Returns the keys the document refused
+// again: they stay as they are, not noted, for the next start. A sync cycle calls it too, before it reads the document:
+// the merge writes the document's values to the keys (applyToLegacyKeys), and would undo such a choice.
+/** @returns {Set<SettingKey>} */
+function takeKeyChoices() {
+  /** @type {Set<SettingKey>} */
+  const refused = new Set();
+  const seen = _notedSettings();
+  if (!seen) return refused;
+  /** @param {SettingKey} key @param {unknown} v */
+  const take = (key, v) => { if (saveSetting(key, v) !== "saved") refused.add(key); };
+  const differing = _ADDED_SETTINGS.filter((key) => Object.hasOwn(seen, key) && localStorage.getItem(_SETTING_LS_KEYS[key]) !== seen[key]);
+  if (!differing.length) return refused;
+  const settings = _load(false).settings;
+  for (const key of differing) {
+    const raw = localStorage.getItem(_SETTING_LS_KEYS[key]);
+    const held = settings?.[key]?.v;
+    if (key === "sunsetPlace") {
+      if (raw === null) { if (held) take(key, false); }
+      else if (seen[key] === _unsavedPlaceNote(raw)) take(key, _legacySettingValue(raw));
+    } else if (key === "autoUpdate") {
+      const on = raw !== "0" && raw !== "false";
+      if (held == null || !!held !== on) take(key, on);
+    } else if (raw !== null && raw !== _settingText(key, held)) {
+      take(key, _legacySettingValue(raw));
+    }
+  }
+  return refused;
+}
+
+// The settings ADR-112 added, written from the document to the device keys. 2.4.x merges them into its document without
+// writing the keys, and a cycle writes them only when it merges something: after the update the device went on using its
+// old values. A key already saying the same is left alone: none is 「자동 업데이트」 on, or no place. Each key is written on its
+// own, as in applyToLegacyKeys: one the browser refuses keeps its old value for the next start.
+/** @param {SyncDoc} doc @param {readonly SettingKey[]} keys */
+function _writeAddedSettings(doc, keys) {
+  for (const key of keys) {
+    const s = doc.settings?.[key];
+    if (!_hasValue(s)) continue;
+    const raw = localStorage.getItem(_SETTING_LS_KEYS[key]);
+    if (raw === null && ((key === "autoUpdate" && s.v) || (key === "sunsetPlace" && !s.v))) continue;
+    const text = _settingText(key, s.v);
+    if (raw !== text) try { localStorage.setItem(_SETTING_LS_KEYS[key], text); } catch {}
+  }
+}
+
+// Settings an earlier version kept on the device only (_ADOPTED_SETTINGS) move into the document at time 0, once: a
+// value chosen on any device since then wins, and a document that holds one is left alone and gives the device its value
+// (_writeAddedSettings). Runs at every start, after migrateLegacyIfNeeded; may not throw, for the same reason.
+function adoptDeviceSettings() {
+  try {
+    if (!_accountWritable()) return;
+    const refused = takeKeyChoices();
+    const settled = _ADDED_SETTINGS.filter((key) => !refused.has(key));
+    const doc = _load(false);
+    _writeAddedSettings(doc, settled);
+    let moved = false;
+    for (const key of _ADOPTED_SETTINGS) {
+      const raw = localStorage.getItem(_SETTING_LS_KEYS[key]);
+      if (raw === null || _hasValue(doc.settings[key])) continue;
+      doc.settings[key] = { v: _legacySettingValue(raw), _u: 0 };
+      moved = true;
+    }
+    if (moved) saveLocal(doc);
+    _noteAddedSettings(settled);
   } catch {}
 }
 
@@ -1477,7 +1615,7 @@ function applyToLegacyKeys(doc) {
   };
   for (const [key, lsKey] of Object.entries(_SETTING_LS_KEYS)) {
     const s = doc.settings?.[/** @type {SettingKey} */ (key)];
-    if (s?.v != null) write(lsKey, typeof s.v === "string" ? s.v : JSON.stringify(s.v));
+    if (s?.v != null) write(lsKey, _settingText(key, s.v));
   }
   if (doc.lastRead?.v != null) write(_LR_KEY, JSON.stringify(doc.lastRead.v));
   const { items, tombstones } = doc.bookmarks ?? { items: {}, tombstones: {} };
@@ -1488,6 +1626,7 @@ function applyToLegacyKeys(doc) {
   }
   const tree = bookmarkTreeFromFlat(alive);
   write(_LEGACY_BM_KEY, JSON.stringify(tree));
+  if (!blocked) _noteAddedSettings();
   return refused;
 }
 
@@ -1502,7 +1641,7 @@ window.syncStoreV2 = {
   mergeReading, sameReading, loadReading, saveReading, unknownReadingFields,
   PICK_KEY: _PICK_KEY, loadPickMarker, savePickMarker, clearPickMarker, withdrawPick, dropStalePick,
   isLogEntry, mergeLog, splitLog, dropLogEntry,
-  migrateLegacyIfNeeded,
+  migrateLegacyIfNeeded, adoptDeviceSettings, takeKeyChoices,
   mergeDocs, mergeAll, remoteChanges, dataHash, docHashMatches, renewDeviceId,
   validateRemote,
   bookmarkTreeFromFlat, applyToLegacyKeys,

@@ -4,7 +4,7 @@
 //
 //   {v: 2, gen, account, deviceId, firstConnected,
 //    logDbId: string | null   the user-data DB the read-log notes below were taken against (5단계 계획 해석 6)
-//    own:    {[name]: {id, version, md5, sent?, sending?, deleteRequested?, writtenAt?}}  this device's files
+//    own:    {[name]: {id, version, md5, sent?, sending?, deleteRequested?, placeOff?, writtenAt?}}  this device's files
 //    others: {[file id]: {name, md5, skipped?, deleteRequested?}}                        other files read (해석 9, 4단계 해석 4)
 //    base:   {[name]: dataHash of what was last merged or sent}                          (해석 1)
 //    forced: [name]   this device's files to upload whatever the hashes say                (해석 1)

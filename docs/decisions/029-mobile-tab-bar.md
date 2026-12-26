@@ -59,7 +59,7 @@ SPA 전환은 기존 전역 `<a>` 클릭 인터셉터(`views-routing.js`)가 맡
 - **정렬(2026-06-06).** 정렬 묶음(`role="group"`)에 **제목, 직접 정렬(수동), 추가된 날짜, 최근에 본 날짜, 수정한 날짜**의 `menuitemradio` 다섯이 있다(지금 고른 것에 앞쪽 체크 글리프, Apple Music의 정렬 묶음 방식).
   - 정렬은 **보여 주기만 한다**(`sortBookmarkNodes`가 store를 건드리지 않고 겉을 복사해 돌려준다). `renderBookmarkTree`·`_buildFolderItem`이 그리기 직전에 적용한다.
   - **`manual`은 저장한 순서(끌어서 바꾼 순서)를 지키고, 나머지는 폴더를 먼저 두고 묶음마다 키로 정렬한다**(제목은 ko 로케일, 날짜는 최신순).
-  - **정렬 설정은 기기마다 `localStorage`(`bible-bookmark-sort`)에 둔다.** Drive 동기화에서 뺀다(ADR-011은 북마크 객체만 동기화한다).
+  - **정렬 설정은 `localStorage`(`bible-bookmark-sort`)에 두고 동기화한다.** 동기화에서 빼던 것은 ADR-112가 대체했다(2026-12-26).
   - **「최근에 본 날짜」도 기기마다 `localStorage` 맵(`bible-bookmark-viewed`)이다.** 동기화 객체에 두면 열기만 해도 다시 동기화되고 수정 시각이 흐려지므로 따로 둔다(북마크 링크를 누를 때 `markBookmarkViewed`, 지울 때 `_forgetViewed`).
   - **「수정한 날짜」는 동기화 객체의 `updatedAt`이다**(북마크와 폴더를 편집하거나 이름을 바꿀 때 적고, 없으면 `createdAt`을 쓴다. 폴더를 만들 때도 `createdAt`을 더했다).
   - 순수 정렬 로직은 유닛(`BOOKMARK_SORT` 블록, `bookmark.test.js` 14 케이스)이, 메뉴 동작과 다시 그리기는 e2e가 맡는다.

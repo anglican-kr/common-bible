@@ -157,7 +157,7 @@ function buildBmViewActions(opts) {
   });
 
   // ── 정렬 group (menuitemradio, 현재 선택에 체크) ──
-  // Per-device sort preference (localStorage), so selecting one re-renders the
+  // A display-only sort preference (synced, ADR-112), so selecting one re-renders the
   // tree in place. Leading checkmark slot mirrors Apple Music's sort group.
   const sortGroup = el("div", { className: "title-action-menu-group", role: "group", "aria-label": "정렬" });
   /** @param {string} label @param {string} mode */

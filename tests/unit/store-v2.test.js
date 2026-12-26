@@ -269,6 +269,207 @@ test("절기 바탕색은 동기화하는 설정이다 — 끈 것과 다시 켠
   assert.equal(localStorage.getItem("bible-season-bg"), "true");
 });
 
+const PLACE = { lat: 37.6, lon: 127, zone: "Asia/Seoul" };
+
+test("북마크 정렬, 자동 업데이트, 해 질 때 저녁기도의 위치를 받으면 기기의 키에 쓴다(ADR-112 §1)", () => {
+  const { store, localStorage } = load({ "bible-sunset-place": JSON.stringify({ ...PLACE, lat: 33.5 }) });
+  store.applyToLegacyKeys(doc({ settings: {
+    autoUpdate: { v: false, _u: 1 }, bookmarkSort: { v: "title", _u: 1 }, bookmarkSortDir: { v: { title: "desc" }, _u: 1 }, sunsetPlace: { v: PLACE, _u: 1 },
+  } }));
+  assert.equal(localStorage.getItem("bible-auto-update"), "0", "2.4.x도 끔으로 읽는 값");
+  assert.equal(localStorage.getItem("bible-bookmark-sort"), "title");
+  assert.equal(localStorage.getItem("bible-bookmark-sort-dir"), '{"title":"desc"}');
+  assert.deepEqual(JSON.parse(localStorage.getItem("bible-sunset-place")), PLACE);
+  // 끈 것은 false라 받은 기기의 위치를 덮고, 30일이 지나도 문서에 남는다
+  const off = doc({ settings: { sunsetPlace: { v: false, _u: 2 } } });
+  store.applyToLegacyKeys(off);
+  assert.equal(localStorage.getItem("bible-sunset-place"), "false");
+  store.saveLocal(off);
+  store.sweepRetiredSettings(0);
+  assert.equal(store.loadLocal().settings.sunsetPlace.v, false);
+});
+
+test("adoptDeviceSettings: 전에 고른 정렬과 자동 업데이트를 시각 0으로 옮기고, 위치는 옮기지 않는다(ADR-112 §2, §3)", () => {
+  const { store, localStorage } = load({
+    "bible-auto-update": "0", "bible-bookmark-sort": "title", "bible-bookmark-sort-dir": '{"title":"desc"}', "bible-sunset-place": JSON.stringify(PLACE),
+  });
+  store.saveLastRead({ bookId: "gen", chapter: 1 });   // 이 버전 전부터 있던 문서
+  store.adoptDeviceSettings();
+  const s = plain(store.loadLocal().settings);
+  assert.deepEqual(s.autoUpdate, { v: 0, _u: 0 });
+  assert.deepEqual(s.bookmarkSort, { v: "title", _u: 0 });
+  assert.deepEqual(s.bookmarkSortDir, { v: { title: "desc" }, _u: 0 });
+  assert.equal(s.sunsetPlace?.v ?? null, null);
+  assert.equal(localStorage.getItem("bible-sunset-place"), JSON.stringify(PLACE), "기기의 값은 그대로다");
+  // 다른 기기에서 고른 값이 이긴다. 옮긴 값은 다른 기기의 빈 값에 지지 않는다
+  const merged = store.mergeDocs(store.loadLocal(), doc({ settings: { bookmarkSort: { v: "created", _u: 5 }, bookmarkSortDir: { v: null, _u: 0 } } }));
+  assert.equal(merged.settings.bookmarkSort.v, "created");
+  assert.deepEqual(plain(merged.settings.bookmarkSortDir.v), { title: "desc" });
+});
+
+test("adoptDeviceSettings: 문서에 값이 있으면 덮지 않고, 옮길 것이 없으면 저장하지 않는다(ADR-112 §2)", () => {
+  const { store, localStorage } = load({ "bible-bookmark-sort": "title" });
+  store.saveSetting("bookmarkSort", "viewed");
+  const text = localStorage.getItem("bible-bookmarks-v2");
+  store.adoptDeviceSettings();
+  assert.equal(localStorage.getItem("bible-bookmarks-v2"), text);
+  const fresh = load();
+  fresh.store.adoptDeviceSettings();
+  assert.equal(fresh.localStorage.getItem("bible-bookmarks-v2"), null);
+});
+
+test("adoptDeviceSettings: 2.4.x가 문서에만 합쳐 둔 값을 기기의 키에 쓴다(ADR-112 §2)", () => {
+  const { store, localStorage } = load({
+    "bible-bookmark-sort": "title", "bible-sunset-place": JSON.stringify(PLACE),
+    "bible-bookmarks-v2": JSON.stringify(doc({ settings: {
+      autoUpdate: { v: false, _u: 5 }, bookmarkSort: { v: "created", _u: 5 }, sunsetPlace: { v: false, _u: 5 },
+    } })),
+  });
+  store.adoptDeviceSettings();
+  assert.equal(localStorage.getItem("bible-auto-update"), "0");
+  assert.equal(localStorage.getItem("bible-bookmark-sort"), "created");
+  assert.equal(localStorage.getItem("bible-sunset-place"), "false");
+  // 키가 없는 것이 이미 같은 뜻이면 쓰지 않는다
+  const same = load({ "bible-bookmarks-v2": JSON.stringify(doc({ settings: { autoUpdate: { v: true, _u: 5 }, sunsetPlace: { v: false, _u: 5 } } })) });
+  same.store.adoptDeviceSettings();
+  assert.equal(same.localStorage.getItem("bible-auto-update"), null);
+  assert.equal(same.localStorage.getItem("bible-sunset-place"), null);
+});
+
+test("adoptDeviceSettings: 2.4.x로 되돌린 동안 이 기기에서 바꾼 값이 문서의 옛 값에 덮이지 않는다(ADR-112 §2)", () => {
+  // 3.0에서 고른 값. storage.js와 bookmark-core.js처럼 키를 먼저 쓰고 문서에 저장한다
+  const { store, localStorage } = load();
+  const choose = (/** @type {string} */ lsKey, /** @type {string} */ raw, /** @type {string} */ key, /** @type {unknown} */ v) => { localStorage.setItem(lsKey, raw); store.saveSetting(key, v); };
+  choose("bible-bookmark-sort", "title", "bookmarkSort", "title");
+  choose("bible-auto-update", "0", "autoUpdate", false);
+  choose("bible-sunset-place", JSON.stringify(PLACE), "sunsetPlace", PLACE);
+  store.adoptDeviceSettings();
+  // 2.4.x는 키만 바꾼다
+  localStorage.setItem("bible-bookmark-sort", "created");
+  localStorage.removeItem("bible-auto-update");
+  localStorage.removeItem("bible-sunset-place");
+  const before = plain(store.loadLocal().settings);
+  store.adoptDeviceSettings();
+  const s = plain(store.loadLocal().settings);
+  assert.equal(s.bookmarkSort.v, "created");
+  assert.equal(s.autoUpdate.v, true);
+  assert.equal(s.sunsetPlace.v, false, "끈 위치가 되살아나지 않고, 끈 것이 다른 기기로 간다");
+  for (const k of ["bookmarkSort", "autoUpdate", "sunsetPlace"]) assert.ok(s[k]._u > before[k]._u, `${k}: 새로 고른 값이다`);
+  assert.equal(localStorage.getItem("bible-sunset-place"), null);
+  const text = localStorage.getItem("bible-bookmarks-v2");
+  store.adoptDeviceSettings();
+  assert.equal(localStorage.getItem("bible-bookmarks-v2"), text, "다음에 열 때는 그대로다");
+});
+
+test("adoptDeviceSettings: 저장 공간이 차서 문서에 저장하지 못한 값이 다음에 열 때 옛 값으로 돌아가지 않는다(ADR-112 §2)", () => {
+  const { store, localStorage } = load();
+  const choose = (/** @type {string} */ raw) => { localStorage.setItem("bible-bookmark-sort", raw); store.saveSetting("bookmarkSort", raw); };
+  choose("title");
+  store.adoptDeviceSettings();
+  const write = localStorage.setItem;
+  localStorage.setItem = (k, v) => {
+    if (k === "bible-bookmarks-v2") throw Object.assign(new Error("full"), { name: "QuotaExceededError" });
+    write.call(localStorage, k, v);
+  };
+  choose("modified");
+  // 다른 설정을 저장하거나 앱을 다시 열어도 저장하지 못한 값으로 남는다
+  store.saveSetting("autoUpdate", false);
+  store.adoptDeviceSettings();
+  assert.equal(localStorage.getItem("bible-bookmark-sort"), "modified");
+  assert.equal(store.loadLocal().settings.bookmarkSort.v, "title");
+  // 공간이 생기면 다음에 열 때 문서에 저장한다
+  localStorage.setItem = write;
+  store.adoptDeviceSettings();
+  assert.equal(store.loadLocal().settings.bookmarkSort.v, "modified");
+  assert.equal(localStorage.getItem("bible-bookmark-sort"), "modified");
+});
+
+test("adoptDeviceSettings: 2.4.x로 되돌린 동안 켠 위치는 보내지 않고, 그동안 문서에만 합쳐진 값은 기기에 쓴다(ADR-112 §2, §3)", () => {
+  const { store, localStorage } = load({ "bible-bookmark-sort": "title" });
+  store.saveLastRead({ bookId: "gen", chapter: 1 });
+  store.adoptDeviceSettings();
+  localStorage.setItem("bible-sunset-place", JSON.stringify(PLACE));   // 2.4.x의 안내는 「이 기기에만 저장합니다」다
+  const d = store.loadLocal();
+  d.settings.bookmarkSort = { v: "viewed", _u: 7 };   // 2.4.x가 합친 다른 기기의 값. 이 기기의 키는 그대로다
+  store.saveLocal(d);
+  store.adoptDeviceSettings();
+  assert.equal(localStorage.getItem("bible-bookmark-sort"), "viewed");
+  assert.equal(store.loadLocal().settings.sunsetPlace?.v ?? null, null);
+  assert.ok(!localStorage.getItem("bible-bookmarks-v2").includes("Asia/Seoul"));
+  assert.equal(localStorage.getItem("bible-sunset-place"), JSON.stringify(PLACE));
+});
+
+test("adoptDeviceSettings: 저장 공간이 차서 문서에 저장하지 못한 위치도 다음에 열 때 다시 저장한다(ADR-112 §2)", () => {
+  const { store, localStorage } = load();
+  const write = localStorage.setItem;
+  const fill = () => {
+    localStorage.setItem = (k, v) => {
+      if (k === "bible-bookmarks-v2") throw Object.assign(new Error("full"), { name: "QuotaExceededError" });
+      write.call(localStorage, k, v);
+    };
+  };
+  const raw = JSON.stringify(PLACE);
+  store.saveSetting("sunsetPlace", false);   // 전에 끈 것이 문서에 있다
+  store.adoptDeviceSettings();
+  fill();
+  localStorage.setItem("bible-sunset-place", raw);
+  store.saveSetting("sunsetPlace", PLACE);
+  store.adoptDeviceSettings();
+  assert.equal(localStorage.getItem("bible-sunset-place"), raw, "켠 것이 꺼지지 않는다");
+  localStorage.setItem = write;
+  store.adoptDeviceSettings();
+  assert.deepEqual(plain(store.loadLocal().settings.sunsetPlace.v), PLACE);
+  assert.equal(localStorage.getItem("bible-sunset-place"), raw);
+  // 저장하지 못한 뒤 2.4.x가 바꾼 위치는 보내지 않는다(§3)
+  fill();
+  localStorage.setItem("bible-sunset-place", JSON.stringify({ ...PLACE, lat: 35.2 }));
+  store.saveSetting("sunsetPlace", { ...PLACE, lat: 35.2 });
+  localStorage.setItem = write;
+  localStorage.setItem("bible-sunset-place", JSON.stringify({ ...PLACE, lat: 33.5 }));
+  store.adoptDeviceSettings();
+  assert.deepEqual(plain(store.loadLocal().settings.sunsetPlace.v), PLACE);
+});
+
+test("adoptDeviceSettings: 브라우저가 키 하나를 거절해도 나머지 키에는 문서의 값을 쓴다(ADR-112 §2)", () => {
+  const { store, localStorage } = load({
+    "bible-bookmark-sort": "title", "bible-sunset-place": JSON.stringify(PLACE),
+    "bible-bookmarks-v2": JSON.stringify(doc({ settings: { bookmarkSort: { v: "modified", _u: 5 }, sunsetPlace: { v: false, _u: 5 } } })),
+  });
+  const write = localStorage.setItem;
+  localStorage.setItem = (k, v) => {
+    if (k === "bible-bookmark-sort") throw Object.assign(new Error("full"), { name: "QuotaExceededError" });
+    write.call(localStorage, k, v);
+  };
+  store.adoptDeviceSettings();
+  assert.equal(localStorage.getItem("bible-sunset-place"), "false", "다른 기기에서 끈 위치를 계속 쓰지 않는다");
+  localStorage.setItem = write;
+  store.adoptDeviceSettings();
+  assert.equal(localStorage.getItem("bible-bookmark-sort"), "modified");
+  assert.equal(store.loadLocal().settings.bookmarkSort._u, 5, "쓰지 못한 키의 옛 값을 고른 값으로 세지 않는다");
+});
+
+test("adoptDeviceSettings: 동기화로 받은 값은 다음에 열 때 이 기기에서 고른 값으로 세지 않는다(ADR-112 §2)", () => {
+  const { store, localStorage } = load();
+  store.adoptDeviceSettings();
+  const got = store.loadLocal();
+  Object.assign(got.settings, { bookmarkSort: { v: "title", _u: 7 }, autoUpdate: { v: false, _u: 7 }, sunsetPlace: { v: false, _u: 7 } });
+  store.saveLocal(got);
+  store.applyToLegacyKeys(got);
+  store.adoptDeviceSettings();
+  const s = store.loadLocal().settings;
+  for (const k of ["bookmarkSort", "autoUpdate", "sunsetPlace"]) assert.equal(s[k]._u, 7, k);
+  assert.equal(localStorage.getItem("bible-bookmark-sort"), "title");
+});
+
+test("처음 문서를 만들 때도 전에 저장한 위치는 옮기지 않는다(ADR-112 §3)", () => {
+  const { store, localStorage } = load({ "bible-sunset-place": JSON.stringify(PLACE), "bible-font-size": "20" });
+  store.migrateLegacyIfNeeded();
+  const s = storedDoc(localStorage).settings;
+  assert.equal(s.fontSize.v, 20);
+  assert.equal(s.sunsetPlace?.v ?? null, null);
+  assert.ok(!localStorage.getItem("bible-bookmarks-v2").includes("Asia/Seoul"));
+});
+
 test("없앤 설정 colorScheme은 문서에 그대로 남고, 기기의 옛 값도 바꾸지 않는다(ADR-088 §5)", () => {
   // 2.4까지의 앱이 드라이브에 쓴 값이다. 옛 버전의 기기와 함께 쓰거나 앞 버전으로 되돌리면 그 앱이 다시 읽는다.
   const { store, localStorage } = load({ "bible-color-scheme": "red" });

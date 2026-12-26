@@ -1386,3 +1386,28 @@ def test_auto_update_switch_follows_another_tab(browser):
         assert b.evaluate(f"() => {check_row_hidden}") is False
     finally:
         ctx.close()
+
+
+def test_sync_in_another_tab_that_keeps_auto_update_on_leaves_the_manual_check_dialog(browser):
+    """다른 탭의 동기화가 켬을 `true`로 적으면 이 탭에 storage 이벤트가 오지만, 켬 그대로이므로 직접 확인해 연 업데이트 알림을 닫지 않는다
+    (ADR-112 §1)."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 800}, user_agent=IPHONE_UA)
+    ctx.add_init_script(_NO_NUDGE + _SW_WAITING_STUB)
+    try:
+        a, b = ctx.new_page(), ctx.new_page()
+        for page in (a, b):
+            page.goto(f"{BASE}/settings")
+            page.wait_for_selector(".settings-view .settings-section")
+            page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
+        _check_now(b, "업데이트 발견")
+        b.wait_for_selector("#update-modal:not([hidden])", timeout=5_000)
+        b.evaluate("() => { window.addEventListener('storage', (e) => { if (e.key === 'bible-auto-update') window.__heard = e.newValue; }); }")
+        a.evaluate("""() => {
+          const doc = window.syncStoreV2.loadLocal();
+          doc.settings.autoUpdate = { v: true, _u: 1 };
+          window.syncStoreV2.applyToLegacyKeys(doc);
+        }""")
+        b.wait_for_function("() => window.__heard === 'true'")
+        assert b.locator("#update-modal:not([hidden])").count() == 1
+    finally:
+        ctx.close()

@@ -883,7 +883,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
   // 설정 「해 질 때 저녁기도」(ADR-074 §3)
   const SUNSET_LABEL = "해 질 때 저녁기도";
-  const SUNSET_INFO = "켜면 이 기기의 위치로 그날 해 지는 시각을 계산해, 그때부터 저녁기도를 먼저 보여줍니다. 성 토요일에는 그때부터 부활밤을 먼저 보여줍니다. 위치는 이 기기에만 저장합니다.";
+  const SUNSET_INFO = "켜면 이 기기의 위치로 그날 해 지는 시각을 계산해, 그때부터 저녁기도를 먼저 보여줍니다. 성 토요일에는 그때부터 부활밤을 먼저 보여줍니다. 위치는 이 기기에 저장하고, 동기화를 켜면 내 Google Drive에도 저장합니다.";
   const SUNSET_ASKING = "위치를 확인하는 중…";
   // 위치를 받지 못하면 까닭을 알림 창으로 알린다(사용자 결정 2026-12-24, #1105. ADR-074 §3). 거부는 허용하는 곳이 운영체제마다 달라
   // 고른다(sunset.js `LOCATION_DENIED_HOW`, 가까운 성당 찾기와 같은 글이다)
@@ -938,7 +938,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
   /**
    * The 「해 질 때 저녁기도」 switch row and its ⓘ description (ADR-074 §3). Turning it on asks for the location once and
-   * keeps it on this device only (§4); turning it off removes it. The caption beside the name tells when today's evening
+   * keeps it, synced as a setting (ADR-112 §3); turning it off removes it. The caption beside the name tells when today's evening
    * prayer opens. An open lectionary screen is not redrawn: the time only picks the tab a screen opens with (ADR-066 §3).
    * @returns {HTMLElement[]}
    */
@@ -1020,6 +1020,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       const fail = (err) => {
         if (turn !== _sunsetAsking) return;
         done();
+        // Turned off on another device while asking, as below: no place is kept, so the notice would be wrong.
+        // Or, while turning it on, a place came from another device: the switch is on, so 「다시 켜 주세요」 would be wrong too.
+        if (refresh === !loadSunsetPlace()) return;
         const notice = sunsetFailNotice(err, refresh);
         const shown = onScreen();
         const otherDialog = [...document.querySelectorAll("[aria-modal='true']")].some((d) =>
@@ -1040,6 +1043,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       if (!navigator.geolocation || !zone) { fail(); return; }
       navigator.geolocation.getCurrentPosition((pos) => {
         if (turn !== _sunsetAsking) return;
+        // Turned off on another device while asking (a sync removed the place): saving would turn it on again everywhere.
+        if (refresh && !loadSunsetPlace()) { done(); return; }
         saveSunsetPlace({ lat: pos.coords.latitude, lon: pos.coords.longitude, zone });
         done();
         if (!refresh) { announce(`${SUNSET_LABEL} 켜기`); return; }
@@ -1180,9 +1185,13 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   // ── 자동 업데이트 (ADR-067 §3) ──
   // Another tab of the app switched 「자동 업데이트」: follow it here too — the switch drawn here (through its own change
   // handler) and the update dialog (app.js `applyAutoUpdateSetting`). Saving the same value again fires no storage
-  // event, so the tabs do not answer each other.
+  // event, so the tabs do not answer each other. A sync there writes on as "true" over no key (store-v2.js
+  // applyToLegacyKeys): still on, so nothing follows; applied again it closed a dialog a manual check opened here.
   window.addEventListener("storage", (e) => {
     if (e.key !== null && e.key !== "bible-auto-update") return;
+    /** @param {string | null} raw as loadAutoUpdate reads it */
+    const onIn = (raw) => raw !== "0" && raw !== "false";
+    if (e.key !== null && onIn(e.oldValue) === onIn(e.newValue)) return;
     const on = loadAutoUpdate();
     let drawn = false;
     for (const node of document.querySelectorAll('[data-setting="auto-update"]')) {
@@ -1258,7 +1267,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
   /**
    * The 「자동 업데이트」 switch row (built like 「오프라인 저장」), its ⓘ description, and the manual check row right
-   * below, shown whether the switch is on or off (ADR-067 §3, 사용자 결정 2026-12-05). The setting stays on this device.
+   * below, shown whether the switch is on or off (ADR-067 §3, 사용자 결정 2026-12-05). The setting is synced (ADR-112 §1).
    * @returns {HTMLElement[]}
    */
   function makeAutoUpdateRows() {

@@ -217,6 +217,7 @@ async function wipeCaches() {
 
 // Apply saved settings on load
 window.syncStoreV2?.migrateLegacyIfNeeded();
+window.syncStoreV2?.adoptDeviceSettings();
 window.syncStoreV2?.sweepRetiredSettings();
 applyFontSize(loadFontSize());
 applyTheme(loadTheme());

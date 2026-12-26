@@ -1023,14 +1023,14 @@ function remoteChangeMerge() {
 const applying = ({ merged = remoteChangeMerge, had = true, before = localDoc("local").settings, seen = [] } = {}) =>
   (deps) => { seen.push(deps.apply(merged(), had, before)); return DONE; };
 
-function mergeSaveMachine({ outcome = "saved", v2 = {}, applyToLegacyKeys, had = true, merged } = {}) {
+function mergeSaveMachine({ outcome = "saved", v2 = {}, applyToLegacyKeys, had = true, merged, before } = {}) {
   const snackbar = [];
   const legacy = [];
   const applied = [];
   const rerenders = { count: 0 };
   const h = loadMachine({
     initialRefreshToken: "rt-x",
-    cycle: makeCycleStub([], applying({ had, merged, seen: applied })),
+    cycle: makeCycleStub([], applying({ had, merged, before, seen: applied })),
     overrideStubs: {
       V2: {
         saveLocal: () => outcome,
@@ -1277,6 +1277,52 @@ test("88b. 병합이 설정을 바꾸면 열린 설정 화면을 한 번 다시 
   assert.deepEqual(both.slice(both.indexOf("theme dark"), both.indexOf("theme dark") + 3), ["theme dark", "season false", "redraw"]);
   const plainKey = await count((d) => { d.settings.startPage = { v: "lectionary", _u: 9 }; });
   assert.equal(plainKey.length, base + 1, "적용할 함수가 없는 설정도 화면에는 보인다");
+});
+
+test("88c. 받은 자동 업데이트는 업데이트 알림에 적용하고, 값이 같은 위치는 바뀐 것으로 세지 않는다(ADR-112 §1)", async () => {
+  const place = () => ({ lat: 37.6, lon: 127, zone: "Asia/Seoul" });
+  const count = async (change, before) => {
+    const h = mergeSaveMachine({ had: true, before, merged: () => { const d = localDoc("merged"); change(d); return d; } });
+    const calls = [];
+    h.ctx.applyAutoUpdateSetting = () => { calls.push("auto"); };
+    h.ctx.rebuildDriveSyncSection = () => { calls.push("redraw"); };
+    h.machine.enable();
+    await h.drain(8);
+    return calls;
+  };
+  const base = (await count(() => {})).length;
+  const auto = await count((d) => { d.settings.autoUpdate = { v: false, _u: 9 }; });
+  assert.equal(auto.filter((c) => c === "auto").length, 1);
+  assert.equal(auto.length, base + 2);
+  // 위치는 객체라, 받은 사본과 기기의 사본은 내용이 같아도 다른 객체다
+  const held = { ...localDoc("x").settings, sunsetPlace: { v: place(), _u: 5 } };
+  assert.equal((await count((d) => { d.settings.sunsetPlace = { v: place(), _u: 5 }; }, held)).length, base);
+  assert.equal((await count((d) => { d.settings.sunsetPlace = { v: false, _u: 9 }; }, held)).length, base + 1);
+});
+
+test("88d. 더 늦은 시각이 없어도(시각 0으로 옮긴 값) 바뀐 자동 업데이트를 적용한다(ADR-112 §2)", async () => {
+  const h = mergeSaveMachine({ had: false, merged: () => { const d = localDoc("merged"); d.settings.autoUpdate = { v: 0, _u: 0 }; return d; } });
+  let applied = 0;
+  h.ctx.applyAutoUpdateSetting = () => { applied++; };
+  h.machine.enable();
+  await h.drain(8);
+  assert.equal(applied, 1);
+});
+
+test("88e. 켬과 끔이 그대로면(값이 없던 켬, 시각 0으로 옮긴 끔 0) 받은 자동 업데이트를 업데이트 알림에 다시 적용하지 않는다", async () => {
+  const count = async (was, v) => {
+    const before = { ...localDoc("x").settings, autoUpdate: was };
+    const h = mergeSaveMachine({ had: true, before, merged: () => { const d = localDoc("merged"); d.settings.autoUpdate = { v, _u: 9 }; return d; } });
+    let applied = 0;
+    h.ctx.applyAutoUpdateSetting = () => { applied++; };
+    h.machine.enable();
+    await h.drain(8);
+    return applied;
+  };
+  assert.equal(await count({ v: null, _u: 0 }, true), 0, "처음부터 켬: 직접 확인해 연 알림을 닫지 않는다");
+  assert.equal(await count({ v: 0, _u: 0 }, false), 0, "옮긴 끔: 「나중에」로 닫은 알림을 다시 띄우지 않는다");
+  assert.equal(await count({ v: null, _u: 0 }, false), 1);
+  assert.equal(await count({ v: 0, _u: 0 }, true), 1);
 });
 
 test("89. 병합 결과를 저장하면 readingProgress.cheerIfDue를 한 번 호출하고, 저장이 거절되면 호출하지 않는다", async () => {

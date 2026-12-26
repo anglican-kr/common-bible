@@ -4706,7 +4706,7 @@ async function renderLectionaryView(parsed) {
   // 탭(ADR-060 §1). 주소에 `office`가 없으면 감사성찬례다. `office=auto`면 기기의 시각으로 고르고(ADR-066), 아래에서 주소를 그 탭의 주소로
   // 고쳐 쓴다
   // 예식문 전체이면 11시부터 낮기도, 21시부터 밤기도다(ADR-071 §2, ADR-068 §2). 주소는 그 탭의 주소로 고쳐 쓴다(`renderFixedRite`)
-  // 해 지는 시각은 설정 「해 질 때 저녁기도」를 켠 기기에서만 저장한 위치로 계산하고, 아니면 17시다(ADR-074 §2). 위치는 이 기기 밖으로 보내지 않는다
+  // 해 지는 시각은 설정 「해 질 때 저녁기도」를 켠 기기에서만 저장한 위치로 계산하고, 아니면 17시다(ADR-074 §2). 위치는 동기화를 켠 사용자의 Drive에만 보낸다(ADR-112 §3)
   const now = new Date();
   const minutes = now.getHours() * 60 + now.getMinutes();
   const eveningStart = parsed.byTime ? eveningStartOf(loadSunsetPlace(), now, Intl.DateTimeFormat().resolvedOptions().timeZone).minutes : 0;
