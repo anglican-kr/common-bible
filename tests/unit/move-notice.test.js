@@ -21,12 +21,12 @@ const KEY = "bible-move-notice-at";
 function load(opts = {}) {
   const {
     movedTo = "https://viamedia.anglican.kr", stored = {}, onLine = true, visibilityState = "visible", reopened = false,
-    platform = "ios-safari", busy = false, playerSheet = false, updateOpen = false, setThrows = false, loadVersion = async () => "2.4.3",
+    platform = "ios-safari", busy = false, playerSheet = false, updateOpen = false, setThrows = false, kinds = ["connect"], loadVersion = async () => "2.4.3",
   } = opts;
   const items = { ...stored };
-  const state = { opened: 0, timers: [], whenClear: [], updateOpen, busy, items };
+  const state = { now: NOW, opened: 0, timers: [], whenClear: [], updateOpen, busy, items };
   const ctx = {
-    Number, String, Date: { now: () => NOW },
+    Number, String, Date: { now: () => state.now }, Promise,
     navigator: { onLine },
     localStorage: {
       getItem: (k) => (k in items ? items[k] : null),
@@ -46,6 +46,8 @@ function load(opts = {}) {
     },
     setTimeout: (fn, ms) => { state.timers.push({ fn, ms }); },
     open: () => { state.opened++; },
+    // The kinds the sync goes through, one per look; the last one stays.
+    currentKind: () => (kinds.length > 1 ? kinds.shift() : kinds[0]),
   };
   // loadVersion() decides whether the notice is on.
   const real = ctx.window.loadVersion;
@@ -56,7 +58,14 @@ function load(opts = {}) {
     ...ctx.api, state,
     /** Run the timers waiting now, and what they await. */
     async tick() {
-      for (const t of state.timers.splice(0)) await t.fn();
+      const running = state.timers.splice(0).map((t) => t.fn());
+      let done = false;
+      Promise.all(running).then(() => { done = true; });
+      // The waits for the first sync: each step moves the clock and runs the next one.
+      for (let i = 0; i < 200 && !done; i++) {
+        await new Promise((r) => { setImmediate(r); });
+        if (state.waits) for (const t of state.timers.splice(0)) { state.now += t.ms; t.fn(); }
+      }
     },
   };
 }
@@ -73,9 +82,12 @@ test("due: 적힌 때가 없거나 7일이 지났거나 미래면 연다", () =>
 
 test("kind: 로그인에서 막 돌아온 화면도 연결된 것으로 본다", () => {
   const { moveNoticeKind } = load();
-  for (const s of ["DISABLED", "IDLE", "SYNCING", "OFFLINE"]) assert.equal(moveNoticeKind(true, s), "connected", s);
-  for (const s of ["NEEDS_CONSENT", "ERROR"]) assert.equal(moveNoticeKind(true, s), "connect", s);
-  assert.equal(moveNoticeKind(false, "DISABLED"), "connect");
+  for (const s of ["DISABLED", "IDLE", "SYNCING", "OFFLINE"]) {
+    assert.equal(moveNoticeKind(true, s, true), "connected", s);
+    assert.equal(moveNoticeKind(true, s, false), "pending", `${s}: 아직 올리지 않은 것이 이어진다고 하지 않는다`);
+  }
+  for (const s of ["NEEDS_CONSENT", "ERROR"]) assert.equal(moveNoticeKind(true, s, true), "connect", s);
+  assert.equal(moveNoticeKind(false, "DISABLED", true), "connect");
 });
 
 test("maybeShow: 1.5초 뒤, 데이터 버전을 받은 다음에 연다", async () => {
@@ -146,6 +158,33 @@ test("maybeShow: 업데이트 모달을 닫고 다른 일을 시작했으면 열
   h.state.whenClear.splice(0)[0]();
   await h.tick();
   assert.equal(h.state.opened, 0);
+});
+
+test("maybeShow: 첫 동기화가 끝나기를 잠깐 기다린다", async () => {
+  const h = load({ kinds: ["pending", "pending", "connected"] });
+  h.state.waits = true;
+  h.maybeShow();
+  await h.tick();
+  assert.equal(h.state.opened, 1);
+  assert.equal(h.state.now - NOW, 500, "끝나자마자 연다");
+});
+
+test("maybeShow: 첫 동기화가 끝나지 않으면 4초만 기다리고 연다", async () => {
+  const h = load({ kinds: ["pending"] });
+  h.state.waits = true;
+  h.maybeShow();
+  await h.tick();
+  assert.equal(h.state.opened, 1);
+  assert.equal(h.state.now - NOW, 4000);
+});
+
+test("maybeShow: 데이터 버전이 10초 넘게 걸리면 읽는 도중이므로 다음에 앱을 열 때로 미룬다", async () => {
+  for (const [late, opened] of [[10_000, 1], [10_001, 0]]) {
+    const h = load({ loadVersion: async () => { h.state.now += late; return "2.4.3"; } });
+    h.maybeShow();
+    await h.tick();
+    assert.equal(h.state.opened, opened, String(late));
+  }
 });
 
 test("maybeShow: loadVersion이 실패하면 열지 않는다", async () => {

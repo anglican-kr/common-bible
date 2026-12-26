@@ -1774,7 +1774,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       moveRow.appendChild(moveBtn);
       const showMoveRow = () => { moveRow.hidden = !window.moveNotice?.active(); };
       showMoveRow();
-      if (window.appVersion == null) loadVersion().then(showMoveRow);
+      if (!window.appVersion) loadVersion().then(showMoveRow);   // "": the last read failed, so ask again
       systemSection.appendChild(moveRow);
 
       if (showInstall) {
@@ -1916,8 +1916,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     };
     drawVersion();
     // Drawn before loadVersion() finished (the app was opened or reloaded on /settings): fill the lines in when the
-    // version arrives instead of leaving them without one.
-    if (window.appVersion == null) loadVersion().then(drawVersion);
+    // version arrives instead of leaving them without one. Also when the last read failed ("").
+    if (!window.appVersion) loadVersion().then(drawVersion);
     aboutRow.appendChild(githubLink);
     target.appendChild(aboutRow);
   }

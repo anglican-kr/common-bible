@@ -858,6 +858,8 @@ export interface DriveSyncFacade {
   getStatus: () => SyncState;
   // Sync stopped for the rest of the page (state-machine.js isHeld).
   isHeld: () => boolean;
+  // A sync that uploads finished since the page loaded (js/app/move-notice.js, ADR-113 §2).
+  hasSynced: () => boolean;
   // Off production only (drive-sync.js): the token the dev host's 「드라이브 확인」 sends (js/app/drive-check.js).
   getAccessToken?: () => string | null;
 }

@@ -14,6 +14,9 @@ const { _$, SHEET_INERT_SELECTORS } = window.appHelpers;
 const MOVE_NOTICE_KEY = "bible-move-notice-at";   // when the notice was last closed (ms). This device only.
 const MOVE_NOTICE_AGAIN_MS = 7 * 24 * 60 * 60 * 1000;
 const MOVE_NOTICE_DELAY_MS = 1500;
+const MOVE_NOTICE_LATE_MS = 10_000;   // an answer later than this finds the user reading: leave it to the next start
+const MOVE_NOTICE_SYNC_WAIT_MS = 4000;
+const MOVE_NOTICE_SYNC_LOOK_MS = 250;
 
 /** @returns {boolean} the notice is on: the app has a new address and this is not it */
 function active() {
@@ -33,15 +36,18 @@ function moveNoticeDue(now, stored) {
 }
 
 /**
- * Which text to show. "connected": what is on this device is on Drive too. Judged by the switch and not by the token,
- * which is still on its way when the page has just come back from Google; a sign-in that has ended counts as not
- * connected.
+ * Which text and buttons to show. "connect": sync is off, or its sign-in has ended. Judged by the switch and not by the
+ * token, which is still on its way when the page has just come back from Google. "connected": what is on this device is
+ * on Drive too, as an upload finished on this page. "pending": connected, with nothing known to be uploaded yet (the
+ * first sync still runs, or keeps failing), so the notice does not promise that it carries over.
  * @param {boolean} syncOn
  * @param {SyncState | undefined} status
- * @returns {"connected" | "connect"}
+ * @param {boolean} synced  a sync that uploads finished since this page loaded
+ * @returns {"connected" | "pending" | "connect"}
  */
-function moveNoticeKind(syncOn, status) {
-  return syncOn && status !== "NEEDS_CONSENT" && status !== "ERROR" ? "connected" : "connect";
+function moveNoticeKind(syncOn, status, synced) {
+  if (!syncOn || status === "NEEDS_CONSENT" || status === "ERROR") return "connect";
+  return synced ? "connected" : "pending";
 }
 
 /** @returns {string | null} */
@@ -53,7 +59,7 @@ function lastClosed() {
 function canRemember() {
   try {
     const before = localStorage.getItem(MOVE_NOTICE_KEY);
-    localStorage.setItem(MOVE_NOTICE_KEY, before ?? "0");
+    localStorage.setItem(MOVE_NOTICE_KEY, before ?? String(Date.now()));   // as long as the value a close writes
     if (before === null) localStorage.removeItem(MOVE_NOTICE_KEY);
     return true;
   } catch {
@@ -63,8 +69,15 @@ function canRemember() {
 
 /** Open the notice by itself, once per page load (ADR-113 §3). Called by the app.js bootstrap. */
 function maybeShow() {
+  const began = Date.now();
   setTimeout(async () => {
     try { await window.loadVersion?.(); } catch { return; }
+    if (Date.now() - began > MOVE_NOTICE_LATE_MS) return;
+    // The first sync usually ends within seconds: wait, so the text does not change right after the notice opens.
+    const until = Date.now() + MOVE_NOTICE_SYNC_WAIT_MS;
+    while (active() && currentKind() === "pending" && Date.now() < until) {
+      await new Promise((resolve) => { setTimeout(() => resolve(undefined), MOVE_NOTICE_SYNC_LOOK_MS); });
+    }
     if (!active() || !moveNoticeDue(Date.now(), lastClosed())) return;
     if (navigator.onLine === false || document.visibilityState !== "visible") return;
     if (window.tabHistory?.reopenedForUpdate() || window.install?.detectPlatform() === "in-app") return;
@@ -85,6 +98,7 @@ const $data = _$("move-modal-data");
 
 const DATA_TEXT = {
   connected: "같은 Google 계정으로 로그인하면 북마크와 기록이 이어집니다.",
+  pending: "북마크와 기록을 옮기려면 동기화가 필요합니다.",
   connect: "북마크와 기록을 옮기려면 동기화가 필요합니다.",
 };
 
@@ -115,16 +129,23 @@ function syncSwitchOn() {
 // that loaded with the switch on is still getting its token in that state.
 let onSinceLoad = syncSwitchOn();
 
-/** Set the text and the buttons for the sync as it is now. drive-sync.js calls it when the sync state changes, too. */
-function refresh() {
+/** @returns {"connected" | "pending" | "connect"} for the sync as it is now */
+function currentKind() {
   const syncOn = syncSwitchOn();
   if (!syncOn) onSinceLoad = false;
   const status = window.driveSync?.getStatus();
-  const kind = moveNoticeKind(syncOn && (onSinceLoad || status !== "DISABLED"), status);
+  // Held: the account could not be settled, so this page syncs nothing more while its state stays "IDLE".
+  const held = window.driveSync?.isHeld() ?? false;
+  return moveNoticeKind(syncOn && !held && (onSinceLoad || status !== "DISABLED"), status, window.driveSync?.hasSynced() ?? false);
+}
+
+/** Set the text and the buttons for the sync as it is now. drive-sync.js calls it when the sync state changes, too. */
+function refresh() {
+  const kind = currentKind();
   const focused = document.activeElement;
   $modal.dataset.kind = kind;
   $data.textContent = DATA_TEXT[kind];
-  _$("move-modal-later").hidden = kind !== "connected";
+  _$("move-modal-later").hidden = kind === "connect";
   _$("move-modal-connect").hidden = kind !== "connect";
   // The focused button may be the one just hidden: keep the focus in the open window.
   if (overlay.isOpen && focused instanceof HTMLElement && focused.hidden && $modal.contains(focused)) _$("move-modal-title").focus();

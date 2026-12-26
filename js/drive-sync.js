@@ -423,6 +423,8 @@ function isAuthenticated() { return _machine.isAuthenticated(); }
 function getUserEmail()    { return _machine.getEmail(); }
 function getStatus()       { return _machine.getState(); }
 function isHeld()          { return _machine.isHeld(); }
+// A sync that uploads finished on this page (a receive-only one does not count).
+function hasSynced()       { return _machine.lastFullSync().okStartedAt > 0; }
 
 window.driveSync = {
   initDriveSync,
@@ -440,6 +442,7 @@ window.driveSync = {
   getUserEmail,
   getStatus,
   isHeld,
+  hasSynced,
 };
 
 // The access token, off production only: the dev host's 「드라이브 확인」 (settings 「디버그 모드」, js/app/drive-check.js) makes its own

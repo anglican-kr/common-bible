@@ -92,6 +92,28 @@ def test_연결하고_돌아오면_연결된_사용자의_안내가_이어서_�
         ctx.close()
 
 
+def test_올린_것이_없으면_이어진다고_하지_않는다(browser, fake_drive, fake_oauth):  # noqa: F811
+    """연결했지만 Drive가 계속 거절하면 옮겨도 북마크와 기록이 없다. 올리는 동기화가 끝나면 열린 채로 글이 바뀐다."""
+    fake_drive.fail_list = 500
+    ctx = _ctx(browser)
+    page = _wire(ctx.new_page(), fake_drive, fake_oauth)
+    try:
+        page.goto(BASE)
+        page.wait_for_selector(DIALOG)
+        page.click("#move-modal-connect")
+        page.wait_for_function("() => window.driveSync?.isAuthenticated() === true", timeout=15_000)
+        page.wait_for_selector(DIALOG)
+        assert page.locator("#move-modal-data").text_content() == "북마크와 기록을 옮기려면 동기화가 필요합니다."
+        assert page.locator(BUTTONS).all_text_contents() == ["나중에", "이동"]
+        fake_drive.fail_list = None
+        page.evaluate("() => window.driveSync.requestSync()")
+        page.wait_for_function(
+            "() => document.getElementById('move-modal-data').textContent === '같은 Google 계정으로 로그인하면 북마크와 기록이 이어집니다.'",
+            timeout=15_000)
+    finally:
+        ctx.close()
+
+
 def test_설정에서_연결해도_돌아오면_이어서_뜬다(browser, fake_drive, fake_oauth):  # noqa: F811
     """닫은 지 7일이 되지 않았어도, 안내에서 연결했으면 연결된 사용자의 안내가 새 주소로 잇는다(ADR-113 §3)."""
     ctx = _ctx(browser)
@@ -105,6 +127,15 @@ def test_설정에서_연결해도_돌아오면_이어서_뜬다(browser, fake_d
         page.wait_for_function("() => window.driveSync?.isAuthenticated() === true", timeout=15_000)
         page.wait_for_selector(DIALOG)
         assert page.locator(BUTTONS).count() == 2 and page.locator("#move-modal").get_attribute("data-kind") == "connected"
+        # 계정을 확인하지 못해 동기화를 멈춘 페이지는 연결된 것으로 보지 않는다
+        kinds = page.evaluate("""() => {
+          const real = window.driveSync.isHeld, kind = () => { window.moveNotice.refresh(); return document.getElementById('move-modal').dataset.kind; };
+          window.driveSync.isHeld = () => true;
+          const held = kind();
+          window.driveSync.isHeld = real;
+          return [held, kind()];
+        }""")
+        assert kinds == ["connect", "connected"]
         # 열린 채 연결이 끊기면 글과 단추가 따라 바뀌고, 사라진 단추의 초점은 제목으로 간다
         page.focus("#move-modal-later")
         page.evaluate("() => window.driveSync.signOut()")
@@ -271,6 +302,22 @@ def test_데이터가_늦게_와도_설정에_줄이_생긴다(browser):
         for route in held:
             route.fulfill(json={"format": 1, "moved_to": NEW})
         row.wait_for(state="visible", timeout=5000)
+    finally:
+        ctx.close()
+
+
+def test_앱을_열_때_버전을_받지_못했으면_설정을_열_때_다시_받는다(browser):
+    """받지 못한 버전은 빈 글자로 남는다. 설정을 그릴 때 다시 받아 줄을 보인다."""
+    ctx = _ctx(browser)
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('{KEY}', String(Date.now()));")
+    ctx.route("**/version.json", lambda r: r.abort())
+    page = ctx.new_page()
+    try:
+        page.goto(BASE)
+        page.wait_for_function("() => window.appVersion === ''")
+        page.wait_for_timeout(2500)   # 안내와 설치 안내가 저절로 다시 받는 때가 지난 뒤
+        ctx.unroute("**/version.json")
+        open_settings(page).locator(ROW).wait_for(state="visible", timeout=5000)
     finally:
         ctx.close()
 
