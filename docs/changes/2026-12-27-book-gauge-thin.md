@@ -28,3 +28,7 @@ pr: 1280
 - `docs/decisions/099-chapter-steps-picker-book-list.md`: 상태 줄, §5 바탕 선과 짙은 선의 굵기, 검토한 대안 둘
 - `DESIGN.md`: 성서 목록의 줄 항목의 솟은 높이
 - `docs/topics/routing.md`: 성서 목록의 선 설명
+
+## 리뷰 반영
+
+- 1회차(`/code-review high --fix --include-pre-existing --include-nits`): important 0건. 사소한 지적 하나(ADR-099 「검토한 대안」의 반원 안에 남은 옛 굵기 숫자)를 고쳤다. important가 없어 한 번으로 마쳤다.
