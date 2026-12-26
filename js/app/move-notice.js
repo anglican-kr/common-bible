@@ -8,6 +8,8 @@
 
 /** @typedef {import("../types.js").SyncState} SyncState */
 
+import { getIOSMajor, install } from "./install.js";
+
 const { _$, SHEET_INERT_SELECTORS } = window.appHelpers;
 
 // ── BEGIN MOVE_NOTICE ──
@@ -49,6 +51,19 @@ function moveNoticeDue(now, stored) {
 function moveNoticeKind(syncOn, status, synced) {
   if (!syncOn || status === "NEEDS_CONSENT" || status === "ERROR") return "connect";
   return synced ? "connected" : "pending";
+}
+
+/**
+ * Where the notice's links lead. iOS opens a link to another site from a Home Screen app in a browser view inside the
+ * app, whose share menu cannot add to the Home Screen; `x-safari-https:` opens Safari from iOS 17 (undocumented, the
+ * same as install.js `externalBrowserUrl`).
+ * @param {string} web  the link in index.html
+ * @param {boolean} standalone  this is the Home Screen app
+ * @param {number} iosMajor  0: not iOS
+ * @returns {string}
+ */
+function newAddressUrl(web, standalone, iosMajor) {
+  return standalone && iosMajor >= 17 ? web.replace(/^https:/, "x-safari-https:") : web;
 }
 
 /** @returns {string | null} */
@@ -173,6 +188,14 @@ function close() {
   return true;
 }
 
+for (const id of ["move-modal-link", "move-modal-open"]) {
+  const link = /** @type {HTMLAnchorElement} */ (_$(id));
+  const web = link.getAttribute("href") ?? "";
+  const url = newAddressUrl(web, install.isStandalone(), getIOSMajor());
+  if (url === web) continue;
+  link.href = url;
+  link.removeAttribute("target");   // another app opens it, not a new window
+}
 for (const id of ["move-modal-close", "move-scrim", "move-modal-later", "move-modal-link", "move-modal-open"]) {
   _$(id).addEventListener("click", close);
 }

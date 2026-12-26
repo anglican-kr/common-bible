@@ -54,7 +54,7 @@ function load(opts = {}) {
   const real = ctx.window.loadVersion;
   ctx.window.loadVersion = async () => { const v = await real(); ctx.window.appMovedTo = movedTo; return v; };
   vm.createContext(ctx);
-  vm.runInContext(`${BLOCK}\nglobalThis.api = { moveNoticeDue, moveNoticeKind, maybeShow, active };`, ctx, { filename: "move-notice.js" });
+  vm.runInContext(`${BLOCK}\nglobalThis.api = { moveNoticeDue, moveNoticeKind, newAddressUrl, maybeShow, active };`, ctx, { filename: "move-notice.js" });
   return {
     ...ctx.api, state,
     /** Run the timers waiting now, and what they await. */
@@ -89,6 +89,17 @@ test("kind: 로그인에서 막 돌아온 화면도 연결된 것으로 본다",
   }
   for (const s of ["NEEDS_CONSENT", "ERROR"]) assert.equal(moveNoticeKind(true, s, true), "connect", s);
   assert.equal(moveNoticeKind(false, "DISABLED", true), "connect");
+});
+
+test("newAddressUrl: 아이폰의 홈 화면 앱에서는 Safari로 연다. 앱 안의 화면에서는 홈 화면에 추가할 수 없다", () => {
+  const { newAddressUrl } = load();
+  const web = "https://viamedia.anglican.kr/?from=bible";
+  const safari = "x-safari-https://viamedia.anglican.kr/?from=bible";
+  assert.equal(newAddressUrl(web, true, 17), safari);
+  assert.equal(newAddressUrl(web, true, 26), safari);
+  assert.equal(newAddressUrl(web, true, 16), web, "iOS 16은 이 주소를 열지 못한다");
+  assert.equal(newAddressUrl(web, false, 17), web, "브라우저 탭에서는 새 탭이 열린다");
+  assert.equal(newAddressUrl(web, true, 0), web, "안드로이드와 데스크톱");
 });
 
 test("maybeShow: 1.5초 뒤, 데이터 버전을 받은 다음에 연다", async () => {

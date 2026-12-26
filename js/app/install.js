@@ -866,4 +866,4 @@ window.closeInstallModal = closeInstallModal;
 window.maybeShowInstallNudge = maybeShowInstallNudge;
 window.maybeLeaveInAppBrowser = maybeLeaveInAppBrowser;
 
-export { install, openInstallModal, closeInstallModal, maybeShowInstallNudge, maybeLeaveInAppBrowser };
+export { install, getIOSMajor, openInstallModal, closeInstallModal, maybeShowInstallNudge, maybeLeaveInAppBrowser };

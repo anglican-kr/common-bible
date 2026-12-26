@@ -65,10 +65,25 @@ def test_연결하지_않은_사용자의_글과_단추(browser):
         assert page.locator("#move-modal p").all_text_contents() == ["북마크와 기록을 옮기려면 동기화가 필요합니다."]
         assert page.locator(BUTTONS).all_text_contents() == ["이동", "동기화 연결"]
         for link in ("#move-modal-link", "#move-modal-open"):
-            assert page.locator(link).get_attribute("href") == NEW
+            assert page.locator(link).get_attribute("href") == f"{NEW}/?from=bible"   # 3.0이 이 표시로 설치 안내를 바로 연다
             assert page.locator(link).get_attribute("target") == "_blank"
         assert page.evaluate("() => document.activeElement.id") == "move-modal-title"
         assert page.locator("#install-modal").is_hidden()
+    finally:
+        ctx.close()
+
+
+def test_아이폰_홈_화면_앱에서는_Safari로_연다(browser):
+    """앱 안에서 열리는 화면에는 「홈 화면에 추가」가 없다(사용자 확인 2026-12-26). 실제로 열리는지는 아이폰에서 본다."""
+    ctx = _ctx(browser, viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    ctx.add_init_script("Object.defineProperty(navigator, 'standalone', { get: () => true });")
+    page = ctx.new_page()
+    try:
+        page.goto(BASE)
+        page.wait_for_selector(DIALOG)
+        for link in ("#move-modal-link", "#move-modal-open"):
+            assert page.locator(link).get_attribute("href") == "x-safari-https://viamedia.anglican.kr/?from=bible"
+            assert page.locator(link).get_attribute("target") is None
     finally:
         ctx.close()
 
@@ -199,7 +214,7 @@ def test_닫으면_7일_동안_뜨지_않는다(browser, how):
         elif how == "#move-modal-open":
             with ctx.expect_page() as opened:
                 page.click(how)
-            assert opened.value.url.rstrip("/") == NEW
+            assert opened.value.url == f"{NEW}/?from=bible"
         else:
             page.click(how)
         page.wait_for_selector("#move-modal", state="hidden")
