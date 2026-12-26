@@ -352,6 +352,8 @@ let _mapCenter = null;
 // Each request takes a turn; a position that arrives after a later request, or after the screens were left, is dropped.
 let _turn = 0;
 let _locating = false;
+// Counts the churches picked, the same one again included: a position that arrives leaves the map on a church picked meanwhile.
+let _picks = 0;
 
 /** Drop the position and anything ordered from it (routing.js calls this when it draws a screen that is not the finder's). */
 function forgetChurchPosition() {
@@ -606,7 +608,7 @@ function requestLocate(s, trigger) {
  */
 function locate(s, fresh, btn) {
   const turn = ++_turn;
-  const churchBefore = s.churchId;
+  const picksBefore = _picks;
   _locating = true;
   const own = s.root.querySelector(".church-locate-btn, .church-relocate");
   if (own instanceof HTMLElement) setBusy(own, true);
@@ -649,7 +651,7 @@ function locate(s, fresh, btn) {
     if (live.listBox.querySelector(".church-list")) {
       redrawList(live);
       // On the large layout a church picked while the position was on its way is the later choice: the map stays on it
-      showNearbyOnMap(live, live.churchId !== churchBefore && hasPoint(church));
+      showNearbyOnMap(live, _picks !== picksBefore && hasPoint(church));
     } else if (card && church) {
       // The phone's church screen, opened while the position was on its way: only the distance is new. A control in the
       // card may have the focus, so the line is replaced and not the card. The church stays in view on the map.
@@ -855,6 +857,7 @@ function row(s, c, parish, distance) {
  */
 function openChurch(s, id) {
   const path = `/churches/${encodeURIComponent(id)}`;
+  ++_picks;
   if (!s.large && !s.churchId) { enterScreen(path, false); return; }
   if (location.pathname !== path) history.replaceState(history.state, "", path);
   s.churchId = id;

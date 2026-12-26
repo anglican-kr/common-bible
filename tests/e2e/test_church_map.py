@@ -766,6 +766,15 @@ def test_church_picked_while_locating_stays_in_view_on_the_large_layout(browser)
     frame.locator(".me-dot").wait_for()
     page.wait_for_selector(".church-relocate")
     assert not any(m[1] == finder.HERE["latitude"] for m in f.evaluate("window.__fake.moves"))
+    # 기다리는 동안 같은 성당을 다시 골라도 그 성당에 있다
+    page.evaluate("window.__sendPosition = null")
+    page.click(".church-relocate")
+    finder._wait_until(page, "!!window.__sendPosition")
+    page.click(".church-row[data-church='tsthhh']")
+    page.evaluate("window.__sendPosition()")
+    page.locator(".church-relocate", has_text="위치 다시 찾기").wait_for()
+    page.wait_for_timeout(200)
+    assert not any(m[1] == finder.HERE["latitude"] for m in f.evaluate("window.__fake.moves"))
     ctx.close()
 
 

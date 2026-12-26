@@ -39,7 +39,7 @@ pr: 1273
 ## 검증
 
 - 유닛: `node --test tests/unit/*.test.js` 3,801건 통과. 타입 검사 통과.
-- e2e: `test_church_map.py` 33건, `test_church_finder.py` 20건 통과.
+- e2e: `test_church_map.py` 33건, `test_church_finder.py` 21건 통과.
 - 실제 네이버 지도: dev.anglican.kr에 이 브랜치의 파일을 끼워 넣어 Chromium으로 확인했다(390px 안팎의 휴대폰 크기와 1280px). 폭 320px의 가장 큰 글자에서 옆으로 넘치지 않는다.
 - 실제 아이폰에서는 확인하지 않았다.
 

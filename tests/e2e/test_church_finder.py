@@ -622,3 +622,24 @@ def test_update_reload_brings_back_the_place_in_the_list(browser):
     page.wait_for_selector(".church-list")
     _wait_until(page, f"Math.abs(window.scrollY - {before}) < 2")
     ctx.close()
+
+
+def test_going_back_while_the_data_loads_keeps_the_place_on_the_home(browser):
+    """성당의 자료를 받는 동안 ‹ 단추로 돌아가도 홈의 보던 자리가 그대로다."""
+    ctx = _context(browser, size={"width": 320, "height": 568})
+    held = []
+    ctx.route("**/data/lectionary/churches.json", lambda route: held.append(route))
+    page = ctx.new_page()
+    _open(page, "/")
+    page.locator(".home-church-btn").wait_for()
+    page.evaluate("window.scrollTo({ top: 40, behavior: 'instant' })")
+    before = page.evaluate("window.scrollY")
+    assert before > 0
+    page.evaluate("document.querySelector('.home-church-btn').click()")
+    page.wait_for_selector(".church-status")
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector("#app > .home")
+    _wait_until(page, f"Math.abs(window.scrollY - {before}) < 2")
+    assert len(held) == 1
+    held[0].abort()
+    ctx.close()
