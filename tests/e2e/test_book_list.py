@@ -324,11 +324,11 @@ GAUGE = """(id) => {
 def test_읽기_시작한_책은_줄의_선_위에_읽은_장을_짙게_칠하고_읽지_않은_책은_1px_선_그대로다(open_list):
     page = open_list("/old_testament", PHONE, touch=True, init=SEED_PROGRESS)
     gen, obad, exod = (page.evaluate(GAUGE, i) for i in ("gen", "obad", "exod"))
-    # 줄의 1px 선은 그대로이고, 짙은 선은 그 위에서 아래 끝을 맞춰 1px 솟는다(2px, 2026-12-27). 줄의 폭이고 줄 높이는 그대로다.
+    # 줄의 1px 선은 그대로이고, 짙은 선은 그 선과 같은 1px로 겹친다(사용자 결정 2026-12-27). 줄의 폭이고 줄 높이는 그대로다.
     # 선은 화면 읽기 프로그램에 숨긴다(같은 뜻의 글이 이름에 있다)
-    assert gen["gauge"] and gen["hidden"] == "true" and gen["h"] == 2 and gen["bottom"] == 0 and gen["width"], gen
+    assert gen["gauge"] and gen["hidden"] == "true" and gen["h"] == 1 and gen["bottom"] == 0 and gen["width"], gen
     assert gen["line"] == "1px" and gen["lineColor"] != "rgba(0, 0, 0, 0)" and gen["height"] >= 48, gen
-    assert gen["image"] and gen["mask"], gen
+    assert gen["image"] and not gen["mask"], gen   # 1px라 세로 마스크가 없다(2026-12-27)
     assert obad["gauge"], obad
     assert page.evaluate(ROW, "obad")["place"] == "100%"
     assert exod == {**exod, "gauge": False, "line": "1px"} and exod["lineColor"] != "rgba(0, 0, 0, 0)", exod
@@ -353,9 +353,9 @@ def _ink(page, book_id):
     return [[img.getpixel((x, y)) for x in range(img.width)] for y in range(img.height)]
 
 
-def test_짙은_선은_아래가_또렷하고_위와_양_끝이_부드럽게_풀리며_띄엄띄엄_읽어도_끊기지_않는다(browser):
-    """사용자 결정(2026-12-24): 장마다 나눈 칸이 아니라 이어진 선이고, 아래 끝은 바탕 선과 맞춰 또렷하며 위와 좌우 끝은 부드럽게
-    풀린다. 세 장마다 한 장을 읽은 사무엘상도 점선이 아니라 짙어졌다 옅어지는 선이다."""
+def test_짙은_선은_줄의_선과_같은_1px이고_좌우_끝이_부드럽게_풀리며_띄엄띄엄_읽어도_끊기지_않는다(browser):
+    """사용자 결정(2026-12-24): 장마다 나눈 칸이 아니라 이어진 선이고 좌우 끝은 부드럽게 풀린다. 세 장마다 한 장을 읽은 사무엘상도
+    점선이 아니라 짙어졌다 옅어지는 선이다. 굵기는 줄의 선과 같은 1px이다(사용자 결정 2026-12-27)."""
     doc = {"reading": {"counts": {"dev-e2e": {"gen": [1] * 12, "1sam": [1 if i % 3 == 0 else 0 for i in range(31)]}}}}
     seed = f"try {{ localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))}); }} catch (_) {{}}"
     ctx = browser.new_context(viewport=PHONE, device_scale_factor=2, has_touch=True, is_mobile=True, user_agent=IPHONE_UA)
@@ -368,13 +368,14 @@ def test_짙은_선은_아래가_또렷하고_위와_양_끝이_부드럽게_풀
           n.style.setProperty('background', '#fff', 'important'); }""")
         gen = _ink(page, "gen")
         rows = len(gen)          # 위아래로 2px씩 더 찍었고, 2배 해상도라 2px은 4줄이다
-        bottom = gen[rows - 5]   # 선의 맨 아랫줄
+        bottom = gen[rows - 5]   # 선의 아랫줄
         below = gen[rows - 2]    # 선 아래(다음 줄의 위)
-        top = gen[4]             # 선의 맨 윗줄
+        top = gen[4]             # 선의 윗줄(1px은 2배 해상도에서 두 줄)
+        above = gen[2]           # 선 위 1px
         x = 10                   # 창세기 1-12장 안
-        assert bottom[x] < 80, bottom[:20]                 # 아래는 짙고
-        assert below[x] > 230, below[:20]                  # 바로 아래에는 번지지 않는다(또렷한 아래 끝)
-        assert bottom[x] + 40 < top[x] < 250, (bottom[x], top[x])   # 위는 옅게 풀린다
+        assert bottom[x] < 80 and top[x] < 80, (bottom[:20], top[:20])   # 1px 전체가 짙고
+        assert below[x] > 230, below[:20]                  # 바로 아래에는 번지지 않는다
+        assert above[x] > 230, above[:20]                  # 위로 솟지 않는다(2026-12-27까지는 2px 솟았다)
         # 오른쪽 끝은 몇 픽셀에 걸쳐 바탕 선으로 풀린다: 짙음과 바탕 선 사이의 중간 밝기가 여럿이다
         line = bottom[-5]
         middle = [v for v in bottom if bottom[x] + 25 < v < line - 25]
@@ -393,9 +394,9 @@ def test_짙은_선은_아래가_또렷하고_위와_양_끝이_부드럽게_풀
         ctx.close()
 
 
-def test_줄의_양_끝에_오는_선의_끝은_솟은_위쪽만_둥글고_아래는_반듯하다(browser):
-    """사용자 결정(2026-12-24, 이슈 #1177): 1장부터 읽은 창세기의 왼쪽 끝과 다 읽은 룻기의 오른쪽 끝은 수직으로 잘리지 않고,
-    솟은 위쪽만 끝으로 갈수록 내려앉는다. 아래 1px은 끝까지 짙어 바탕 선과 반듯하게 맞는다. 고대비 모드에서는 둥글리지 않는다."""
+def test_줄의_양_끝까지_이어진_선은_끝까지_짙고_고대비_모드에서는_3px이다(browser):
+    """1장부터 읽은 창세기의 왼쪽 끝과 다 읽은 룻기의 오른쪽 끝은 줄의 끝 픽셀까지 짙고, 그 위로 번지거나 솟지 않는다(1px, 사용자
+    결정 2026-12-27. 그전의 이슈 #1177의 둥근 끝은 솟은 부분이 없어 함께 없앴다). 고대비 모드에서는 색 대신 굵기로 구별하도록 3px이다."""
     doc = {"reading": {"counts": {"dev-e2e": {"gen": [1] * 12, "ruth": [1] * 4}}}}
     seed = f"try {{ localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))}); }} catch (_) {{}}"
     ctx = browser.new_context(viewport=PHONE, device_scale_factor=2, has_touch=True, is_mobile=True, user_agent=IPHONE_UA)
@@ -411,11 +412,11 @@ def test_줄의_양_끝에_오는_선의_끝은_솟은_위쪽만_둥글고_아�
             if flip:
                 ink = [row[::-1] for row in ink]
             rows = len(ink)
-            rise, bottom = ink[rows - 7], ink[rows - 5]   # 솟은 부분의 아랫줄(아래 1px 바로 위), 선의 맨 아랫줄
-            # 아래 1px은 줄의 맨 끝 픽셀까지 짙다(반듯한 아래 끝)
+            above, bottom = ink[rows - 7], ink[rows - 5]   # 선 바로 위, 선의 아랫줄
+            # 선은 줄의 맨 끝 픽셀까지 짙다
             assert max(bottom[:3]) < 80, (book, bottom[:12])
-            # 솟은 부분은 안쪽에서는 짙고, 맨 끝에서는 둥글게 깎여 바탕에 가깝다
-            assert rise[0] > rise[30] + 30, (book, rise[:32])   # 둥근 끝은 줄 폭의 1.5%(이슈 #1195)
+            # 끝에서도 위로는 번지지 않는다
+            assert min(above[:30]) > 230, (book, above[:32])
     finally:
         ctx.close()
     ctx = browser.new_context(viewport=PHONE, has_touch=True, is_mobile=True, user_agent=IPHONE_UA, forced_colors="active")
@@ -426,7 +427,7 @@ def test_줄의_양_끝에_오는_선의_끝은_솟은_위쪽만_둥글고_아�
         page.wait_for_selector('.book-list a[data-book-id="gen"] > .book-row-gauge')
         hc = page.evaluate("""() => { const gs = getComputedStyle(document.querySelector('.book-list a[data-book-id="gen"] > .book-row-gauge'));
           return { radius: gs.borderTopLeftRadius + ' ' + gs.borderTopRightRadius, mask: gs.maskImage, height: gs.height }; }""")
-        # 고대비 모드의 선은 굵기로 읽은 곳을 알리므로 3px 그대로다(평소의 2px보다 굵다, 2026-12-27)
+        # 고대비 모드의 선은 굵기로 읽은 곳을 알리므로 3px 그대로다(평소의 1px보다 굵다, 2026-12-27)
         assert hc == {"radius": "0px 0px", "mask": "none", "height": "3px"}, hc
     finally:
         ctx.close()

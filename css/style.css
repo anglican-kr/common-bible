@@ -7071,44 +7071,32 @@ html.home-view #app-header { background: var(--home-top); }
   font-weight: 400;
   color: var(--text-secondary);
 }
-/* A started book's reading line (ADR-099 §5, 사용자 결정 2026-12-24: 이어진 선, 수묵의 농담). The row keeps its 1px line;
-   the ink (views.js bookGaugeImage: dark over the chapters read, fading across both ends) sits on it, its bottom on the line's
-   bottom and its top --book-gauge-rise above. The vertical mask keeps the bottom 1px solid (a clean bottom edge, like
-   the line's) and fades the rise to nothing, so the top edge is soft. One element and one background per book.
-   A run that reaches the row's end does not fade there (chapter 1, or the last chapter), so its end would be cut square:
-   the top corners are rounded with an ellipse --book-gauge-end-round wide and the rise high (사용자 결정 2026-12-24, 이슈
-   #1177), so only the rise eases down to the end and the bottom 1px stays square with the line. Inner run ends fade. */
+/* A started book's reading line (ADR-099 §5, 사용자 결정 2026-12-24: 이어진 선, 수묵의 농담). The ink (views.js bookGaugeImage:
+   dark over the chapters read, fading across both ends) is drawn over the row's own 1px line, as thick as it (사용자 결정
+   2026-12-27: 1px), so a started book differs from the others only in the line's colour and its fades. One element and
+   one background per book. */
 .book-row.has-progress {
   position: relative;
   isolation: isolate;
 }
 .book-row-gauge {
   --book-gauge-read: var(--text);
-  --book-gauge-rise: 1px;   /* 2px in all with the bottom 1px (사용자 지시 2026-12-27: 다 읽은 책의 선이 굵다) */
-  --book-gauge-end-round: 1.5%;   /* of the row, half the fade at an inner run end (BOOK_GAUGE_FADE, 이슈 #1195) */
   position: absolute;
   inset-inline: 0;
   bottom: -1px;
-  height: calc(1px + var(--book-gauge-rise));
+  height: 1px;
   z-index: -1;   /* under the keyboard focus ring (outline-offset: -2px), above the row's own background and line */
   pointer-events: none;
   background-image: var(--book-gauge-ink);
-  border-start-start-radius: var(--book-gauge-end-round) var(--book-gauge-rise);
-  border-start-end-radius: var(--book-gauge-end-round) var(--book-gauge-rise);
-  -webkit-mask-image: linear-gradient(to top, #000 1px, transparent);
-  mask-image: linear-gradient(to top, #000 1px, transparent);
 }
 /* High contrast: the read runs as a solid 3px line with hard square ends over the row's 1px line, no fades, so read
-   and unread differ in thickness and not only in colour. */
+   and unread differ in thickness and not only in colour (forced colors take the colours away). */
 @media (forced-colors: active) {
   .book-row-gauge {
     --book-gauge-read: CanvasText;
-    --book-gauge-rise: 2px;   /* stays 3px in all: thickness tells read from unread here */
+    height: 3px;
     background-image: var(--book-gauge-hard);
-    border-radius: 0;
     forced-color-adjust: none;
-    -webkit-mask-image: none;
-    mask-image: none;
   }
 }
 /* ADR-031: the book we were just reading, marked after pop-to-root. Programmatic focus() doesn't trigger
