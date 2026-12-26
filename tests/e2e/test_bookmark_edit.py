@@ -282,3 +282,75 @@ def test_note_counter_fits_320px_in_both_themes(browser):
             assert m["color"] != m["bg"], m
         finally:
             ctx.close()
+
+
+def test_동기화로_뒤_화면을_다시_그려도_쓰던_창이_닫히지_않는다(browser):
+    """성서 목록을 띄우고 북마크 이름을 쓰는 동안 다른 기기에서 읽던 위치를 받으면 책의 링크가 바뀌어 목록을 다시 그린다. 라우터는
+    열린 창을 모두 닫으므로, 창이 모두 닫힌 뒤에 그린다. 전에는 쓰던 이름이 창과 함께 사라졌다."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(BASE)
+        page.wait_for_selector(".book-list")
+        page.evaluate("(s) => window.syncStoreV2.saveBookmarks(s)", [_BM_A])
+        page.evaluate("() => window.openBookmarkDrawer()")
+        page.wait_for_selector("li.bm-bookmark")
+        _open_edit_modal(page)
+        page.fill("#bm-label-input", "쓰는 중인 이름")
+        # 병합 결과를 저장한 뒤 상태 기계가 부르는 것과 같다(state-machine.js `_applyMergedDoc`). 받을 때마다 부르므로 두 번
+        page.evaluate("""() => {
+          window.__redraws = 0;
+          window.addEventListener('route:before-redraw', () => { window.__redraws++; });
+          localStorage.setItem('bible-book-order', 'vulgate');
+          window.redrawIfSyncedSettingsChanged();
+          window.redrawIfSyncedSettingsChanged();
+        }""")
+        page.wait_for_timeout(400)
+        assert page.locator("#bm-save-modal").is_visible()
+        assert page.input_value("#bm-label-input") == "쓰는 중인 이름"
+        page.locator("#bm-save-modal .bm-btn-primary").click()
+        page.wait_for_selector("#bm-save-modal", state="hidden")
+        page.wait_for_timeout(400)
+        assert page.locator("#bookmark-drawer").is_visible(), "북마크 창도 아직 열려 있으므로 그리지 않는다"
+        assert page.evaluate("() => window.__redraws") == 0
+        assert _get_store(page)[0]["label"] == "쓰는 중인 이름"
+        page.keyboard.press("Escape")
+        page.wait_for_function("() => window.__redraws === 1")
+        page.wait_for_timeout(300)
+        assert page.evaluate("() => window.__redraws") == 1, "받은 횟수만큼 다시 그리지 않는다"
+    finally:
+        ctx.close()
+
+
+def test_큰_화면의_설정과_북마크_주소에서는_창을_둔_채_뒤의_목록만_그린다(browser):
+    """이 주소들은 성서 목록 위에 설정이나 북마크 창을 연다. 다시 그리느라 그 창과 위에 연 대화상자를 닫지 않고, 닫은 창을 다시 열지도 않는다."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE.replace("(() => {", "(() => { if (sessionStorage.getItem('kept')) return; sessionStorage.setItem('kept', '1');", 1))
+    page = ctx.new_page()
+    vulgate = "() => { localStorage.setItem('bible-book-order', 'vulgate'); window.redrawIfSyncedSettingsChanged(); }"
+    tab = "a[href='/deuterocanon']"
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_selector(".settings-popover:not([hidden])")
+        page.evaluate("() => { document.querySelector('.settings-popover').dataset.keep = '1'; }")
+        assert page.locator(tab).count() == 1
+        page.evaluate(vulgate)
+        page.wait_for_selector(tab, state="detached")
+        assert page.locator(".settings-popover[data-keep='1']").is_visible()
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(500)
+        assert page.locator(".settings-popover").is_hidden(), "닫은 설정이 다시 열리지 않는다"
+
+        page.evaluate("(s) => { localStorage.setItem('bible-book-order', 'canonical'); window.syncStoreV2.saveBookmarks(s); }", [_BM_A])
+        page.goto(f"{BASE}/bookmarks")
+        page.wait_for_selector("li.bm-bookmark")
+        _open_edit_modal(page)
+        page.fill("#bm-label-input", "쓰는 중인 이름")
+        assert page.locator(tab).count() == 1
+        page.evaluate(vulgate)
+        page.wait_for_selector(tab, state="detached")
+        assert page.input_value("#bm-label-input") == "쓰는 중인 이름"
+        assert page.locator("#bm-save-modal").is_visible() and page.locator("#bookmark-drawer").is_visible()
+    finally:
+        ctx.close()

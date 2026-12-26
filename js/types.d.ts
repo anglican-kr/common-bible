@@ -2319,7 +2319,6 @@ declare global {
       active: () => boolean;
       open: () => void;
       close: () => boolean;
-      isOpen: () => boolean;
       refresh: () => void;
       maybeShow: () => void;
     };

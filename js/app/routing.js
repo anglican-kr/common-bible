@@ -685,11 +685,19 @@ function redrawIfSyncedSettingsChanged() {
         // 책마다 읽던 장과 절의 링크가 읽기 기록을 따른다(ADR-069 §4)
         || !(window.syncStoreV2?.sameReading({ reading: placeRecord(window.syncStoreV2.loadReading()) }, _drawnWith) ?? true)));
   if (!changed) return undefined;
-  // route()가 열린 창을 닫는다. 새 주소 안내는 앱을 연 직후에 떠서 첫 동기화와 겹치므로, 닫힌 뒤에 그린다(ADR-113 §3).
-  // Asked again after the timeout: another window waiting for the notice to close (the 완독 congratulation, the update
+  // 큰 화면의 설정과 북마크 주소는 성서 목록 위에 창을 연다. route()로 그리면 그 창을 닫았다가 다시 열므로, 뒤의 목록만 그린다.
+  if (here.view === "settings" || here.view === "bookmarks") {
+    _drawnWith = drawnSettings();
+    return loadBooks().then((books) => {
+      if (parsePath().view === here.view && $app.querySelector(".book-list")) renderBookList(books, divisionOrder()[0]);
+    });
+  }
+  // route()가 열린 창을 닫아, 쓰던 북마크 이름이 창과 함께 사라졌다. 뒤를 막는 창이 모두 닫힌 뒤에 그린다(ADR-041 §8). 뒤를 막지 않는
+  // 패널은 아래에서 연 채로 다시 그린다.
+  // Asked again after the timeout: another window waiting for this one to close (the 완독 congratulation, the update
   // dialog) opens at that same moment, and the redraw would close it.
-  if (window.moveNotice?.isOpen()) {
-    const { whenNoOverlayOpen } = window.appOverlay;
+  const { anyOverlayOpen, whenNoOverlayOpen } = window.appOverlay;
+  if (anyOverlayOpen()) {
     whenNoOverlayOpen(() => { setTimeout(() => whenNoOverlayOpen(() => { void redrawIfSyncedSettingsChanged(); }), 0); });
     return undefined;
   }
