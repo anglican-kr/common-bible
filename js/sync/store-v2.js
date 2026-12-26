@@ -43,7 +43,15 @@ const _SETTING_LS_KEYS = {
   officeCanticles: "bible-office-canticles",
   baptismalSaint:  "bible-baptismal-saint",
   parish:          "bible-parish",
+  autoUpdate:      "bible-auto-update",
+  bookmarkSort:    "bible-bookmark-sort",
+  bookmarkSortDir: "bible-bookmark-sort-dir",
+  sunsetPlace:     "bible-sunset-place",
 };
+// 2026-12-26까지 기기에만 두던 설정(ADR-112 §2). 앱을 열 때 문서에 값이 없으면 옮긴다(`adoptDeviceSettings`). `sunsetPlace`는 넣지 않는다:
+// 그때까지의 위치는 Drive로 보내지 않는다고 안내하고 받은 것이라, 사용자가 다시 켜거나 다시 확인할 때부터 보낸다(ADR-112 §3).
+/** @type {readonly SettingKey[]} */
+const _ADOPTED_SETTINGS = ["autoUpdate", "bookmarkSort", "bookmarkSortDir"];
 const _LR_KEY = "bible-last-read";
 
 /**
@@ -312,6 +320,10 @@ function _emptyDoc() {
       officeCanticles: { v: null, _u: 0 },
       baptismalSaint:  { v: null, _u: 0 },
       parish:          { v: null, _u: 0 },
+      autoUpdate:      { v: null, _u: 0 },
+      bookmarkSort:    { v: null, _u: 0 },
+      bookmarkSortDir: { v: null, _u: 0 },
+      sunsetPlace:     { v: null, _u: 0 },
     },
     lastRead: { v: null, _u: 0 },
   };
@@ -1159,6 +1171,7 @@ function _docFromLegacyKeys(withList) {
 
   // Settings: _u = 0 so that any remote data wins on first sync.
   for (const [key, lsKey] of Object.entries(_SETTING_LS_KEYS)) {
+    if (key === "sunsetPlace") continue;   // 전에 저장한 위치는 옮기지 않는다(ADR-112 §3)
     const raw = localStorage.getItem(lsKey);
     if (raw !== null) {
       const v = _legacySettingValue(raw);
@@ -1186,6 +1199,46 @@ function migrateLegacyIfNeeded() {
     if (raw && _holdsNoBookmarks(doc)) return;   // the legacy key holds no list either
     saveLocal(doc);
     _getOrCreateMeta();
+  } catch {}
+}
+
+// The text a setting's device key holds for a synced value. 「자동 업데이트」 off is "0", as the switch writes it: 2.4.x reads
+// only "0" as off, so an app rolled back to it keeps the choice (ADR-112 §1).
+/** @param {string} key @param {unknown} v @returns {string} */
+function _settingText(key, v) {
+  if (key === "autoUpdate" && !v) return "0";
+  return typeof v === "string" ? v : JSON.stringify(v);
+}
+
+// The settings ADR-112 added, written from the document to the device keys. 2.4.x merges them into its document without
+// writing the keys, and a cycle writes them only when it merges something: after the update the device went on using its
+// old values. A key already saying the same is left alone: none is 「자동 업데이트」 on, or no place.
+/** @param {SyncDoc} doc */
+function _writeAddedSettings(doc) {
+  if (!_accountWritable()) return;
+  for (const key of /** @type {SettingKey[]} */ ([..._ADOPTED_SETTINGS, "sunsetPlace"])) {
+    const s = doc.settings?.[key];
+    if (!_hasValue(s)) continue;
+    const raw = localStorage.getItem(_SETTING_LS_KEYS[key]);
+    if (raw === null && ((key === "autoUpdate" && s.v) || (key === "sunsetPlace" && !s.v))) continue;
+    const text = _settingText(key, s.v);
+    if (raw !== text) localStorage.setItem(_SETTING_LS_KEYS[key], text);
+  }
+}
+
+// Settings an earlier version kept on the device only (_ADOPTED_SETTINGS) move into the document at time 0, once: a
+// value chosen on any device since then wins, and a document that holds one is left alone and gives the device its value
+// (_writeAddedSettings). Runs at every start, after migrateLegacyIfNeeded; may not throw, for the same reason.
+function adoptDeviceSettings() {
+  try {
+    _writeAddedSettings(_load(false));
+    const raws = _ADOPTED_SETTINGS.map((key) => ({ key, raw: localStorage.getItem(_SETTING_LS_KEYS[key]) })).filter((s) => s.raw !== null);
+    if (!raws.length) return;
+    const doc = _load(false);
+    const missing = raws.filter(({ key }) => !_hasValue(doc.settings[key]));
+    if (!missing.length) return;
+    for (const { key, raw } of missing) doc.settings[key] = { v: _legacySettingValue(/** @type {string} */ (raw)), _u: 0 };
+    saveLocal(doc);
   } catch {}
 }
 
@@ -1477,7 +1530,7 @@ function applyToLegacyKeys(doc) {
   };
   for (const [key, lsKey] of Object.entries(_SETTING_LS_KEYS)) {
     const s = doc.settings?.[/** @type {SettingKey} */ (key)];
-    if (s?.v != null) write(lsKey, typeof s.v === "string" ? s.v : JSON.stringify(s.v));
+    if (s?.v != null) write(lsKey, _settingText(key, s.v));
   }
   if (doc.lastRead?.v != null) write(_LR_KEY, JSON.stringify(doc.lastRead.v));
   const { items, tombstones } = doc.bookmarks ?? { items: {}, tombstones: {} };
@@ -1502,7 +1555,7 @@ window.syncStoreV2 = {
   mergeReading, sameReading, loadReading, saveReading, unknownReadingFields,
   PICK_KEY: _PICK_KEY, loadPickMarker, savePickMarker, clearPickMarker, withdrawPick, dropStalePick,
   isLogEntry, mergeLog, splitLog, dropLogEntry,
-  migrateLegacyIfNeeded,
+  migrateLegacyIfNeeded, adoptDeviceSettings,
   mergeDocs, mergeAll, remoteChanges, dataHash, docHashMatches, renewDeviceId,
   validateRemote,
   bookmarkTreeFromFlat, applyToLegacyKeys,

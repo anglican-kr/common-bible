@@ -127,6 +127,7 @@
     if (typeof x.sent === "string") e.sent = x.sent;
     if (typeof x.sending === "string") e.sending = x.sending;
     if (x.deleteRequested === true) e.deleteRequested = true;
+    if (x.placeOff === true) e.placeOff = true;
     if (typeof x.writtenAt === "number" && Number.isFinite(x.writtenAt)) e.writtenAt = x.writtenAt;
     return e;
   }
@@ -297,6 +298,9 @@
     const bookAtStart = storedText(book);
     /** @param {string} name */
     const force = (name) => { if (!book.forced.includes(name)) book.forced.push(name); };
+    const settingsName = DF.ownName("settings", deviceId);
+    /** Whether the settings say 「해 질 때 저녁기도」 is off (ADR-112 §1). @param {unknown} s */
+    const placeOffIn = (s) => isRecord(s) && isRecord(s.sunsetPlace) && s.sunsetPlace.v === false;
 
     // ── 0. A receive-only cycle asks the change list first (ADR-081 §2) ──
     // With a page token from an earlier pull and nothing changed since, the cycle ends here: no listing. Otherwise it
@@ -710,7 +714,8 @@
     for (const o of ownNames.values()) {
       if (!o.ownWrite || !o.noted) continue;
       const { file, hash } = o.ownWrite;
-      const { sending: _sending, ...rest } = o.noted;
+      // What was sent is known by its hash alone: whether it held the place is not (placeOff).
+      const { sending: _sending, placeOff: _placeOff, ...rest } = o.noted;
       book.own[o.name] = { ...rest, id: file.id, version: file.version ?? "", md5: file.md5 ?? "", sent: hash };
       if (o.parsed.kind !== "device") book.base[o.name] = hash;
       book.forced = book.forced.filter((n) => n !== o.name);
@@ -835,6 +840,11 @@
       }
     }
 
+    // 위치를 껐으면 끈 뒤에 올린 적이 없는 이 기기의 설정 파일을 다시 올린다. 합친 것만으로는 올리지 않아, 두면 전에 올린 파일에 위치가
+    // 남는다(ADR-112 §3). Told by the file's note, not by this merge: 2.4.x merges the off without sending its file again, and
+    // the app may be updated after that.
+    if (placeOffIn(doc.settings) && entryOf(book.own, settingsName)?.placeOff !== true) force(settingsName);
+
     // ── 6. Upload ──
     /** @type {Set<string>} own files this cycle wrote and Drive answered with their id */
     const sent = new Set();
@@ -881,6 +891,7 @@
       const entry = { id: res.file?.id ?? id ?? "", version: res.file?.version ?? "", md5: res.file?.md5 ?? "", sent: u.hash };
       if (u.kind === "device") entry.writtenAt = Date.now();
       else book.base[u.name] = u.hash;
+      if (u.name === settingsName && placeOffIn(u.data)) entry.placeOff = true;
       book.own[u.name] = entry;
       book.forced = book.forced.filter((n) => n !== u.name);
       if (entry.id !== "" && !ownIds.includes(entry.id)) ownIds.push(entry.id);

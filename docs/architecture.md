@@ -456,13 +456,14 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `localStorage` | `bible-lectionary-cards-folded` | 전례독서의 독서 카드를 접어 둔 상태. 접으면 `1`이고 펼치면 키를 지운다. 모든 날에 같이 쓴다(사용자 결정 2026-11-05, ADR-038 §3) | 로컬 전용 |
 | `localStorage` | `bible-calendar-last-view` | 캘린더 탭이 돌아갈 마지막 캘린더 보기의 주소. 큰 화면에서 전례독서 머리의 오른쪽 단추와 캘린더 탭이 월간과 목록 가운데 어느 보기로 갈지도 이것으로 정한다. 앱을 다시 열어도 이어지고, 제대로 그린 보기만 저장한다. 목록은 맨 위 줄의 날짜까지 저장한다(사용자 결정 2026-11-07, ADR-038 §1, §2) | 로컬 전용 |
 | `localStorage` | `bible-search-history` | 검색 이력 (LRU, [ADR-014](decisions/014-search-history.md)) | 로컬 전용 |
-| `localStorage` | `bible-bookmark-sort`, `bible-bookmark-sort-dir`, `bible-bookmark-viewed` | 북마크 정렬 기준, 방향, 최근 본 시각 | 로컬 전용 |
+| `localStorage` | `bible-bookmark-sort`, `bible-bookmark-sort-dir` | 북마크 정렬 기준과 방향([ADR-112](decisions/112-sync-sort-auto-update-sunset.md)) | ✅ |
+| `localStorage` | `bible-bookmark-viewed` | 북마크를 최근에 본 시각 | 로컬 전용 |
 | `localStorage` | `bible-install-nudge`, `bible-cite-coachmark-seen` | 설치 안내 넛지 상태, 인용 칩 안내를 봤는지 여부 | 로컬 전용 |
 | `localStorage` | `bible-offline-save` | 설정 「오프라인 저장」의 스위치(`1`이면 켬, [ADR-045](decisions/045-offline-save.md) §7) | 로컬 전용 |
 | `localStorage` | `bible-debug` | 설정 「디버그 모드」의 스위치(켬 `1`, 끔 `0`. 키가 없으면 dev 호스트는 켬, 운영은 끔, [ADR-077](decisions/077-debug-switch-and-diagnostics.md) §1) | 로컬 전용 |
-| `localStorage` | `bible-auto-update` | 설정 「자동 업데이트」의 스위치(켬이면 키가 없고 끔이면 `0`, [ADR-067](decisions/067-auto-update.md) §3) | 로컬 전용 |
+| `localStorage` | `bible-auto-update` | 설정 「자동 업데이트」의 스위치(켬이면 키가 없거나 `true`, 끔이면 `0`, [ADR-067](decisions/067-auto-update.md) §3, [ADR-112](decisions/112-sync-sort-auto-update-sunset.md)) | ✅ |
 | `localStorage` | `bible-key-shortcuts` | 설정 「키보드 단축키」의 스위치(켬이면 키가 없고 끔이면 `0`, [ADR-091](decisions/091-search-screen.md) §8) | 로컬 전용 |
-| `localStorage` | `bible-sunset-place` | 설정 「해 질 때 저녁기도」의 위치 `{lat, lon, zone}`(위도와 경도는 소수 첫째 자리, `zone`은 저장할 때의 시간대 이름. 끄면 키를 지운다, [ADR-074](decisions/074-evening-prayer-at-sunset.md) §4). 운영자 서버, Google Analytics, Drive로 보내지 않는다 | 로컬 전용 |
+| `localStorage` | `bible-sunset-place` | 설정 「해 질 때 저녁기도」의 위치 `{lat, lon, zone}`(위도와 경도는 소수 첫째 자리, `zone`은 저장할 때의 시간대 이름. 끄면 키를 지우고, 다른 기기에서 끈 것을 받으면 `false`다, [ADR-074](decisions/074-evening-prayer-at-sunset.md) §4, [ADR-112](decisions/112-sync-sort-auto-update-sunset.md) §3). 운영자 서버와 Google Analytics로 보내지 않는다 | ✅ |
 | `localStorage` | `bible-keep-awake-minutes` | 설정 「화면 꺼짐 방지」를 켜 둔 분(5, 10, 15, 30, 60, 120. 끄면 키를 지운다, [ADR-065](decisions/065-keep-screen-awake.md) §3, §7) | 로컬 전용 |
 | `localStorage` | `bible-keep-awake-chosen` | 설정 「화면 꺼짐 방지」의 슬라이더에서 고른 분. 끈 동안에도 남아 다시 켤 때의 시간이 된다(처음에는 30분, [ADR-065](decisions/065-keep-screen-awake.md) §1, §7) | 로컬 전용 |
 | `localStorage` | `bible-church-location-consent` | 가까운 성당 찾기의 위치 정보 이용에 동의한 글의 종류(`list` 지도가 없는 화면의 글, `map` 지도에 내 위치를 표시하는 글). 위치는 저장하지 않는다([ADR-111](decisions/111-church-finder.md) §2) | 로컬 전용 |
@@ -484,7 +485,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | Google Drive (`appDataFolder`) | `bookmarks-<기기>.json`, `settings-<기기>.json`, `position-<기기>.json`, `progress-<기기>.json`, `reading-log-<기기>-<해>.json`, `device-<기기>.json` | 기기마다 기능별 파일. 본문은 `{schemaVersion: 1, deviceId, data}`이고, 각 기기는 자기 파일에만 쓴다. 운영이 아닌 주소는 이름 앞에 `dev-`를 붙인다([ADR-081](decisions/081-per-device-sync-files.md) §1) | ☁️ 원격 |
 | Google Drive (`appDataFolder`) | `sync.json` | 2.3.19까지의 버전이 쓰는 동기화 파일(v2 문서). 새 버전은 읽기만 하고, 다른 기기의 파일이 없을 때의 「파일도 삭제」만 지운다([ADR-081](decisions/081-per-device-sync-files.md) §4, §6) | ☁️ 원격 (읽기만) |
 
-동기화 대상이 아닌 항목(오디오 위치, 정렬, 캐시 등)은 의도적으로 기기에만 둔다. 기기 식별자는 드라이브 파일의 이름과 `deviceId`에 실린다. 옛 키(`bible-drive-silent-blocked`)는 지우기만 한다. 북마크 목록의 핀을 기억하던 `bible-bookmark-pinned`는 핀을 없앤 2026-12-24부터 읽지도 쓰지도 않는다(ADR-105 §5). 1단계까지의 동기화 키 일곱(`bible-drive-cache-file-id`, `bible-drive-cache-file-name`, `bible-drive-cache-etag`, `bible-drive-cache-synced-hash`, `bible-drive-cache-synced-u`, `bible-drive-base-ids`, `bible-drive-sync-updated`)은 2026-12-15부터 앱을 열 때 지운다(`drive-book.js`). 앱을 연 뒤 처음 북마크를 저장하거나 오디오를 재생할 때, 그리고 「오프라인 저장」을 켤 때 `navigator.storage.persist()`를 요청한다. 허락받으면 기기의 저장 공간이 모자랄 때 지우는 대상에서 빠질 수 있다. 아래 「알려진 한계」의 Safari 탭 7일 삭제까지 막는지는 WebKit이 밝히지 않는다(ADR-015 「미결 사항」). 어느 저장소에 무엇을 두는지의 기준은 [ADR-015](decisions/015-storage-strategy.md)이고, 키를 더하거나 형식을 바꾸는 PR은 이 표를 고친다. 동기화 페이로드 스키마는 `js/types.d.ts`의 `SyncDoc` 타입과 `js/sync/store-v2.js:1`의 헤더 주석에 정의되어 있다.
+동기화 대상이 아닌 항목(오디오 위치, 캐시 등)은 의도적으로 기기에만 둔다. 기기 식별자는 드라이브 파일의 이름과 `deviceId`에 실린다. 옛 키(`bible-drive-silent-blocked`)는 지우기만 한다. 북마크 목록의 핀을 기억하던 `bible-bookmark-pinned`는 핀을 없앤 2026-12-24부터 읽지도 쓰지도 않는다(ADR-105 §5). 1단계까지의 동기화 키 일곱(`bible-drive-cache-file-id`, `bible-drive-cache-file-name`, `bible-drive-cache-etag`, `bible-drive-cache-synced-hash`, `bible-drive-cache-synced-u`, `bible-drive-base-ids`, `bible-drive-sync-updated`)은 2026-12-15부터 앱을 열 때 지운다(`drive-book.js`). 앱을 연 뒤 처음 북마크를 저장하거나 오디오를 재생할 때, 그리고 「오프라인 저장」을 켤 때 `navigator.storage.persist()`를 요청한다. 허락받으면 기기의 저장 공간이 모자랄 때 지우는 대상에서 빠질 수 있다. 아래 「알려진 한계」의 Safari 탭 7일 삭제까지 막는지는 WebKit이 밝히지 않는다(ADR-015 「미결 사항」). 어느 저장소에 무엇을 두는지의 기준은 [ADR-015](decisions/015-storage-strategy.md)이고, 키를 더하거나 형식을 바꾸는 PR은 이 표를 고친다. 동기화 페이로드 스키마는 `js/types.d.ts`의 `SyncDoc` 타입과 `js/sync/store-v2.js:1`의 헤더 주석에 정의되어 있다.
 
 ## 6. 정적 타입 검사: JSDoc과 `tsc --noEmit`
 
@@ -725,6 +726,7 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 | [109](decisions/109-prayer-reminders-web-push.md) | 정한 시각의 기도 알림은 운영 서버(seoul의 알림 서비스)가 그 시각에 보내는 Web Push로 한다. 서버는 계정과 잇지 않은 구독과 알림 시각만 저장한다. ADR-001의 「서버에 의존하지 않는다」를 「서버 의존을 최소화한다」로 바꾼 계기다. 방법, 서버의 자리, 알림의 글의 원칙은 사용자 결정이고 나머지는 승인 대기다. 구현 대기(3.1) |
 | [110](decisions/110-dev-test-record.md) | dev 주소의 설정 「디버그 모드」에 완독 직후의 시험 기록을 심고 되돌리는 단추를 둔다. 동기화를 켰거나 연결한 기기에서는 심지 않고, 심은 동안에는 연결과 동기화를 막는다. 심기 전의 기록은 사용자 자료 DB에 보관한다 |
 | [111](decisions/111-church-finder.md) | 가까운 성당 찾기(#960)는 사용자가 단추를 누르고 동의했을 때만 위치를 한 번 받아 기기에서 거리를 계산하고 저장하지 않는다. 목록을 먼저 배포하고, 네이버 지도는 다음 단계에 따로 된 문서에 넣는다. 교회의 자료는 주소록에서 손으로 옮긴 표이고 사람의 이름과 개인 번호를 싣지 않는다. 일부 승인, 구현 대기 |
+| [112](decisions/112-sync-sort-auto-update-sunset.md) | 북마크 정렬 기준과 방향, 설정 「자동 업데이트」, 설정 「해 질 때 저녁기도」의 위치(약 10km 단위)를 Google Drive로 동기화한다. 정렬과 「자동 업데이트」는 전에 고른 값도 옮기고, 전에 저장한 위치는 다시 켜거나 다시 확인할 때부터 보낸다. 위치를 끄면 다른 기기가 올린 파일에서도 지운다. ADR-067 §3과 ADR-074 §4를 대체한다(구현 완료 2026-12-26) |
 
 026의 처음 버전(1.6.0 노트와 캘린더 설계)은 개발을 멈춘 `release/1.6.0` 브랜치에 있고, 위 표의 026은 2026-12-07에 다시 쓴 버전이다. 데이터 저장소의 ADR(002, 003, 006, 039 전례시편 DSL, 073 웹 성경에서 주석과 병행 들여오기)은 그 저장소의 `docs/decisions/`에 있다.
 

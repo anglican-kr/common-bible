@@ -3501,3 +3501,75 @@ test("P4. a profile file of a wrong shape is skipped; the device's other files s
   assert.equal(Object.hasOwn(A.doc(), "profile"), false);
   assert.equal(logged(A, "FILE_SKIPPED").length, 1);
 });
+
+// ── The place of 「해 질 때 저녁기도」 (ADR-112 §3) ───────────────────────────
+
+const SEOUL = { lat: 37.6, lon: 127, zone: "Asia/Seoul" };
+const setPlace = (dev, v, u) => dev.edit((d) => { d.settings.sunsetPlace = { v, _u: u }; });
+const placeOnDrive = (world) => world.names().filter((n) => world.files.get(idOf(world, n)).text.includes("Asia/Seoul"));
+
+/** A turned the setting on, and B, which has it from A, sent its own settings file since. */
+async function pairWithPlace() {
+  const world = makeDriveWorld();
+  const A = loadDevice({ world, name: "A" });
+  const B = loadDevice({ world, name: "B" });
+  await A.run();
+  await B.run();
+  setPlace(A, SEOUL, T0 + 1000);
+  await A.run();
+  await B.run();
+  assert.deepEqual(plain(B.doc().settings.sunsetPlace.v), SEOUL);
+  B.edit((d) => { d.settings.theme = { v: "dark", _u: T0 + 2000 }; });
+  await B.run();
+  assert.deepEqual(placeOnDrive(world), [A.name("settings"), B.name("settings")].sort());
+  return { world, A, B };
+}
+
+test("S1. turning the place off on one device takes it out of every device's settings file", async () => {
+  const { world, A, B } = await pairWithPlace();
+  setPlace(A, false, T0 + 3000);
+  await A.run();
+  assert.deepEqual(placeOnDrive(world), [B.name("settings")], "B의 파일에는 아직 남아 있다");
+  await B.run();
+  assert.deepEqual(uploadedNames(B), [B.name("settings")], "끈 것을 받은 기기는 자기 설정 파일을 다시 올린다");
+  assert.deepEqual(placeOnDrive(world), []);
+  await B.run();
+  await A.run();
+  await A.run();
+  assert.equal(uploads(A).length + uploads(B).length, 0, "한 번만 올린다");
+});
+
+test("S2. a receive-only cycle that takes the off uploads nothing, and the next full cycle does", async () => {
+  const { world, A, B } = await pairWithPlace();
+  setPlace(A, false, T0 + 3000);
+  await A.run();
+  await B.run({ pull: true });
+  assert.equal(B.doc().settings.sunsetPlace.v, false);
+  assert.equal(uploads(B).length, 0);
+  await B.run();
+  assert.deepEqual(uploadedNames(B), [B.name("settings")]);
+  assert.deepEqual(placeOnDrive(world), []);
+});
+
+test("S4. a device whose earlier build merged the off without sending its file sends it once after the update", async () => {
+  const { world, A, B } = await pairWithPlace();
+  setPlace(A, false, T0 + 3000);
+  await A.run();
+  // 2.4.x가 끈 것을 합친 뒤의 상태: 문서는 끔이고, 파일 기록에는 강제로 올릴 것도 끈 뒤에 올렸다는 표시도 없다
+  await B.run({ pull: true });
+  assert.deepEqual(placeOnDrive(world), [B.name("settings")]);
+  await B.run();
+  assert.deepEqual(uploadedNames(B), [B.name("settings")]);
+  assert.deepEqual(placeOnDrive(world), []);
+  await B.run();
+  assert.equal(uploads(B).length, 0, "한 번만 올린다");
+});
+
+test("S3. a new place or another setting from another device uploads nothing here", async () => {
+  const { A, B } = await pairWithPlace();
+  setPlace(A, { lat: 33.5, lon: 126.5, zone: "Asia/Seoul" }, T0 + 3000);
+  await A.run();
+  await B.run();
+  assert.equal(B.doc().settings.sunsetPlace.v.lat, 33.5);
+  assert.equal(uploads(B).length, 0);
+});

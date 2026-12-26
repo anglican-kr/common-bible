@@ -275,9 +275,8 @@ function _buildSharePayload(bookmarks) {
 // ── END BOOKMARK_HREF ──
 
 // ── BEGIN BOOKMARK_SORT ──
-// Bookmark list ordering. The chosen sort is a per-device preference kept in
-// localStorage and deliberately NOT synced to Drive — ADR-011 sync covers the
-// bookmark objects, not this view setting. "manual" preserves the stored
+// Bookmark list ordering. The chosen sort and its directions are kept in
+// localStorage and synced as settings (ADR-112). "manual" preserves the stored
 // (drag-reordered) order; the other modes cluster folders first, then
 // bookmarks, each group sorted by the chosen key. Sorting is display-only — it
 // returns a shallow copy and never rewrites the store.
@@ -292,17 +291,25 @@ function getBookmarkSort() {
     return v && _BM_SORT_MODES.includes(v) ? v : "manual";
   } catch { return "manual"; }
 }
+/** @param {"bookmarkSort" | "bookmarkSortDir"} key @param {unknown} value */
+function _syncSort(key, value) {
+  window.syncStoreV2?.saveSetting(key, value);
+  window.driveSync?.scheduleUpload();
+}
 /** @param {string} mode */
 function setBookmarkSort(mode) {
   if (!_BM_SORT_MODES.includes(mode)) return;
-  try { localStorage.setItem(_BM_SORT_KEY, mode); } catch { /* private mode */ }
+  try {
+    localStorage.setItem(_BM_SORT_KEY, mode);
+    _syncSort("bookmarkSort", mode);
+  } catch { /* private mode */ }
 }
 
 // Sort direction, remembered per mode so switching fields restores that field's
 // last direction (and its natural default the first time). The defaults
 // reproduce the pre-direction behavior exactly: "title" reads A→Z (asc), the
 // date keys read newest-first (desc). "manual" has no direction. Stored as a
-// {mode: "asc"|"desc"} map in localStorage, per-device like the mode itself.
+// {mode: "asc"|"desc"} map in localStorage, synced as one setting like the mode itself.
 const _BM_SORT_DIR_KEY = "bible-bookmark-sort-dir";
 /** @type {Record<string, "asc" | "desc">} */
 const _BM_SORT_DIR_DEFAULTS = { title: "asc", created: "desc", modified: "desc", viewed: "desc" };
@@ -329,6 +336,7 @@ function setBookmarkSortDir(mode, dir) {
     const m = _loadSortDirMap();
     m[mode] = dir;
     localStorage.setItem(_BM_SORT_DIR_KEY, JSON.stringify(m));
+    _syncSort("bookmarkSortDir", m);
   } catch { /* private mode */ }
 }
 

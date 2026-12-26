@@ -1945,6 +1945,12 @@ function loadBookmarkSort(seed = {}) {
     Object, Array, Set, String, Math, Number, JSON, console, Error, Date,
     localStorage,
   };
+  /** @type {any[]} what goes to the sync document, in order */
+  const synced = [];
+  ctx.window = {
+    syncStoreV2: { saveSetting: (key, val) => { synced.push([key, JSON.parse(JSON.stringify(val))]); } },
+    driveSync: { scheduleUpload: () => { synced.push("upload"); } },
+  };
   vm.createContext(ctx);
   vm.runInContext(extractBlock("BOOKMARK_SORT", BOOKMARK_CORE_SOURCE), ctx, { filename: "bookmark-core.js" });
   return {
@@ -1956,6 +1962,7 @@ function loadBookmarkSort(seed = {}) {
     _forgetViewed: ctx._forgetViewed,
     sortBookmarkNodes: ctx.sortBookmarkNodes,
     _ls: localStorage,
+    synced,
   };
 }
 
@@ -1982,6 +1989,16 @@ test("setBookmarkSort: persists a valid mode", () => {
   const h = loadBookmarkSort();
   h.setBookmarkSort("created");
   assert.equal(h.getBookmarkSort(), "created");
+});
+
+test("정렬 기준과 방향은 동기화하고, 최근에 본 시각은 기기에만 둔다(ADR-112 §1, §4)", () => {
+  const h = loadBookmarkSort({ "bible-bookmark-sort-dir": '{"created":"asc"}' });
+  h.setBookmarkSort("title");
+  h.setBookmarkSortDir("title", "desc");
+  h.markBookmarkViewed("b1");
+  h.setBookmarkSort("nope");
+  h.setBookmarkSortDir("manual", "asc");
+  assert.deepEqual(h.synced, [["bookmarkSort", "title"], "upload", ["bookmarkSortDir", { created: "asc", title: "desc" }], "upload"]);
 });
 
 test("setBookmarkSort: rejects an invalid mode (no write)", () => {

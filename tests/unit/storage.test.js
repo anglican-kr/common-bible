@@ -298,18 +298,25 @@ test("loadAutoUpdate/saveAutoUpdate: 처음에는 켬이고, 끄면 \"0\"을 두
   assert.equal(h.appStorage.loadAutoUpdate(), true);
 });
 
-test("loadAutoUpdate: \"0\"이 아닌 저장값은 켬으로 읽는다", () => {
-  for (const raw of ["1", "x", "", "false"]) {
-    assert.equal(loadStorage({ localStorageInit: { "bible-auto-update": raw } }).appStorage.loadAutoUpdate(), true, raw);
-  }
+test("loadAutoUpdate: \"0\"과 동기화가 쓰는 \"false\"만 끔이다(ADR-112 §1)", () => {
+  const read = (raw) => loadStorage({ localStorageInit: { "bible-auto-update": raw } }).appStorage.loadAutoUpdate();
+  for (const raw of ["1", "x", "", "true"]) assert.equal(read(raw), true, raw);
+  for (const raw of ["0", "false"]) assert.equal(read(raw), false, raw);
 });
 
-test("saveAutoUpdate: 기기마다 따로라 동기화를 부르지 않는다(ADR-067 §3)", () => {
+test("saveAutoUpdate: 동기화하고, 지금 값과 같으면 저장하지 않는다(ADR-112 §1)", () => {
   const h = loadStorage();
+  h.appStorage.saveAutoUpdate(true);   // 처음부터 켬이다
+  assert.deepEqual(h.syncStoreV2._calls.saveSetting, []);
   h.appStorage.saveAutoUpdate(false);
   h.appStorage.saveAutoUpdate(true);
-  assert.deepEqual(h.syncStoreV2._calls.saveSetting, []);
-  assert.equal(h.driveSync._calls.scheduleUpload, 0);
+  assert.deepEqual(h.syncStoreV2._calls.saveSetting, [{ key: "autoUpdate", val: false }, { key: "autoUpdate", val: true }]);
+  assert.equal(h.driveSync._calls.scheduleUpload, 2);
+  // 다른 탭이 받은 끔: 이 탭의 스위치 처리기가 같은 값을 다시 저장해도 새 시각을 붙이지 않는다
+  h.localStorage.setItem("bible-auto-update", "false");
+  h.appStorage.saveAutoUpdate(false);
+  assert.equal(h.syncStoreV2._calls.saveSetting.length, 2);
+  assert.equal(h.driveSync._calls.scheduleUpload, 2);
 });
 
 test("loadKeyShortcuts/saveKeyShortcuts: 처음에는 켬이고, 끄면 \"0\"을 두며, 켜면 키를 지운다(ADR-091 §8)", () => {
@@ -453,12 +460,20 @@ test("saveSunsetPlace: 소수 첫째 자리로 줄여 저장한다(ADR-074 §4)"
   assert.equal(JSON.stringify(h.appStorage.loadSunsetPlace()), '{"lat":37.6,"lon":127,"zone":"Asia/Seoul"}');
 });
 
-test("saveSunsetPlace: 위치는 이 기기에만 두고 동기화하지 않는다(ADR-074 §4)", () => {
+test("saveSunsetPlace: 줄인 위치만 동기화하고, 끄면 false를 보낸다(ADR-112 §1, §3)", () => {
   const h = loadStorage();
-  h.appStorage.saveSunsetPlace({ lat: 37.5665, lon: 126.978, zone: "Asia/Seoul" });
+  h.appStorage.saveSunsetPlace({ lat: 37.5665, lon: 126.978, zone: "Asia/Seoul", accuracy: 12 });
   h.appStorage.saveSunsetPlace(null);
+  assert.equal(JSON.stringify(h.syncStoreV2._calls.saveSetting), JSON.stringify([
+    { key: "sunsetPlace", val: { lat: 37.6, lon: 127, zone: "Asia/Seoul" } }, { key: "sunsetPlace", val: false },
+  ]));
+  assert.equal(h.driveSync._calls.scheduleUpload, 2);
+});
+
+test("saveSunsetPlace: 기기의 저장소가 거절하면 동기화하지 않는다", () => {
+  const h = loadStorage({ localStorageThrowOn: "all" });
+  h.appStorage.saveSunsetPlace({ lat: 37.6, lon: 127, zone: "Asia/Seoul" });
   assert.deepEqual(h.syncStoreV2._calls.saveSetting, []);
-  assert.equal(h.driveSync._calls.scheduleUpload, 0);
 });
 
 test("saveSunsetPlace(null)은 키를 지운다", () => {
@@ -469,7 +484,7 @@ test("saveSunsetPlace(null)은 키를 지운다", () => {
 });
 
 test("loadSunsetPlace: 깨진 값은 null", () => {
-  for (const raw of ["x", "{}", "null", '{"lat":95,"lon":0,"zone":"Z"}', '{"lat":0,"lon":181,"zone":"Z"}', '{"lat":37.6,"lon":127,"zone":""}',
+  for (const raw of ["x", "{}", "null", "false", '{"lat":95,"lon":0,"zone":"Z"}', '{"lat":0,"lon":181,"zone":"Z"}', '{"lat":37.6,"lon":127,"zone":""}',
     '{"lat":"37","lon":127,"zone":"Z"}', '{"lat":37.6,"lon":127}']) {
     assert.equal(loadStorage({ localStorageInit: { "bible-sunset-place": raw } }).appStorage.loadSunsetPlace(), null, raw);
   }

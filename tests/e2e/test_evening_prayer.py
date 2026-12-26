@@ -1081,6 +1081,34 @@ def test_위치를_다시_확인하는_동안_끄면_늦게_온_위치를_버린
         ctx.close()
 
 
+def test_위치를_다시_확인하는_동안_다른_기기에서_끄면_늦게_온_위치를_버린다(browser):
+    """다시 확인하는 동안 동기화가 다른 기기의 끔을 받으면 늦게 온 위치를 저장하지 않는다. 저장하면 끔보다 늦은 시각이 붙어 모든 기기에서 다시
+    켜진다(ADR-112 §3)."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        page.goto(f"{BASE}/gen/1")
+        page.evaluate(f"""(place) => {{ localStorage.setItem('{PLACE_KEY}', JSON.stringify(place)); }}""", SEOUL_PLACE)
+        _open_settings(page)
+        assert page.locator(SWITCH).is_checked() is True
+        page.evaluate("""() => {
+          navigator.geolocation.getCurrentPosition = (ok) => { window.__giveGeo = () => ok({ coords: { latitude: 35.18, longitude: 129.08 } }); };
+        }""")
+        _refresh_btn(page).click()
+        page.evaluate("""() => {
+          const store = window.syncStoreV2, doc = store.loadLocal();
+          doc.settings.sunsetPlace = { v: false, _u: Date.now() };
+          store.saveLocal(doc);
+          store.applyToLegacyKeys(doc);
+          window.__giveGeo();
+        }""")
+        assert _stored(page) == "false"
+        assert page.evaluate("() => window.syncStoreV2.loadLocal().settings.sunsetPlace.v") is False
+        assert page.locator(SWITCH).is_checked() is False
+    finally:
+        ctx.close()
+
+
 def test_시간대가_바뀌었으면_위치_다시_확인으로_지금_시간대가_된다(browser):
     """시간대가 바뀌어 「오후 5시부터. 시간대가 바뀌었습니다」가 보일 때 「위치 다시 확인」을 누르면 지금 시간대로 저장해 그날의 시각이
     된다(ADR-074 §2, #1118)."""

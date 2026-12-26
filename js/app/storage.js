@@ -68,7 +68,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   // 설정 「전례/예식문 보기」(ADR-086 §1, ADR-059 §1). 감사성찬례 탭과 성무일과 탭이 함께 읽는다. "readings" | "rite"; unset = "rite"
   const OFFICE_BODY_KEY = "bible-office-body";
   const OFFICE_CANTICLES_KEY = "bible-office-canticles"; // "printed" | "weekly"; unset = "printed" (ADR-059 §1, 요일별 송가)
-  // 설정 「해 질 때 저녁기도」의 위치 `{lat, lon, zone}`. 없으면 꺼짐이다. 로컬 전용, 동기화하지 않는다(ADR-074 §4)
+  // 설정 「해 질 때 저녁기도」의 위치 `{lat, lon, zone}`. 없거나 `false`면 꺼짐이다. 동기화한다(ADR-074 §4, ADR-112 §3)
   const SUNSET_PLACE_KEY = "bible-sunset-place";
   // 설정 「화면 꺼짐 방지」(ADR-065). 값은 마지막 사용 뒤 화면을 켜 둘 분이고, 끔(0)이면 키를 지운다. 기기마다 따로라
   // 동기화하지 않는다(§3). 2.4까지의 슬라이더(끔이 첫 눈금)도 이 키를 같은 뜻으로 읽고 쓴다(§7).
@@ -76,7 +76,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   // 「화면 꺼짐 방지」 슬라이더에서 고른 분(ADR-065 §1, §7). 끈 동안에도 남아 다시 켤 때의 시간이 된다. 옛 버전은 읽지 않는다.
   const KEEP_AWAKE_CHOSEN_KEY = "bible-keep-awake-chosen";
   const KEEP_AWAKE_FIRST = 30;
-  // 설정 「자동 업데이트」(ADR-067 §3). 처음에는 켬이라 키가 없고, 끄면 "0"을 둔다. 기기마다 따로라 동기화하지 않는다.
+  // 설정 「자동 업데이트」(ADR-067 §3). 처음에는 켬이라 키가 없고, 끄면 "0"을 둔다. 동기화하고, 켬을 받으면 "true"다(ADR-112 §1).
   const AUTO_UPDATE_KEY = "bible-auto-update";
   // 설정 「디버그 모드」(ADR-077 §1). "1"은 켬, "0"은 끔이다. 키가 없으면 dev 호스트는 켬, 운영은 끔이다. 기기마다 따로라
   // 동기화하지 않는다. 바뀌면 같은 탭에는 `debug-setting` 이벤트로, 다른 탭에는 storage 이벤트로 알린다(`watchDebug`).
@@ -756,22 +756,32 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   }
 
   /**
-   * 설정 「자동 업데이트」 — 처음에는 켬이다(ADR-067 §3). 저장값이 정확히 "0"일 때만 끔이고, 읽기에 실패하면 켬으로 본다.
+   * 설정 「자동 업데이트」 — 처음에는 켬이다(ADR-067 §3). 저장값이 "0"이나 "false"일 때만 끔이고, 읽기에 실패하면
+   * 켬으로 본다.
    * @returns {boolean}
    */
   function loadAutoUpdate() {
     try {
-      return localStorage.getItem(AUTO_UPDATE_KEY) !== "0";
+      const v = localStorage.getItem(AUTO_UPDATE_KEY);
+      return v !== "0" && v !== "false";
     } catch {
       return true;
     }
   }
 
-  /** @param {boolean} on  켬이면 키를 지운다 */
+  /**
+   * Saves and syncs the choice (ADR-112 §1). The value already held is not saved again: another tab's storage event
+   * runs this tab's switch handler (settings-ui.js), and a new time on a value received from another device would beat
+   * a change made on a third one meanwhile.
+   * @param {boolean} on  켬이면 키를 지운다
+   */
   function saveAutoUpdate(on) {
+    if (loadAutoUpdate() === on) return;
     try {
       if (on) localStorage.removeItem(AUTO_UPDATE_KEY);
       else localStorage.setItem(AUTO_UPDATE_KEY, "0");
+      window.syncStoreV2?.saveSetting("autoUpdate", on);
+      if (window.driveSync) window.driveSync.scheduleUpload();
     } catch { /* quota / private mode */ }
   }
 
@@ -998,19 +1008,19 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
   }
 
   /**
-   * 위치를 이 기기에만 저장한다. 위도와 경도는 소수 첫째 자리(위도 약 11km, 경도 약 9km)로 줄인다. `null`이면 지운다(끔). Drive 동기화로
-   * 보내지 않는다(ADR-074 §4).
+   * 위치를 저장한다. 위도와 경도는 소수 첫째 자리(위도 약 11km, 경도 약 9km)로 줄이고, 줄인 값만 동기화한다(ADR-112 §3). `null`이면
+   * 지운다(끔). 문서에는 `null`이 아니라 `false`로 적는다: `null`은 값이 없다는 뜻이라 다른 기기의 위치를 지우지 못한다(ADR-112 §1).
    * @param {SunsetPlace | null} place
    */
   function saveSunsetPlace(place) {
     try {
-      if (!place) {
-        localStorage.removeItem(SUNSET_PLACE_KEY);
-        return;
-      }
       /** @param {number} v */
       const round = (v) => Math.round(v * 10) / 10;
-      localStorage.setItem(SUNSET_PLACE_KEY, JSON.stringify({ lat: round(place.lat), lon: round(place.lon), zone: place.zone }));
+      const kept = place ? { lat: round(place.lat), lon: round(place.lon), zone: place.zone } : false;
+      if (kept) localStorage.setItem(SUNSET_PLACE_KEY, JSON.stringify(kept));
+      else localStorage.removeItem(SUNSET_PLACE_KEY);
+      window.syncStoreV2?.saveSetting("sunsetPlace", kept);
+      if (window.driveSync) window.driveSync.scheduleUpload();
     } catch { /* quota / private mode */ }
   }
 

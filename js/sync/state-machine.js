@@ -759,25 +759,29 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     // The statistics screen, when it is on screen, draws the merged record (another device's reading or picture, 설계
     // reading-grid §12). After cheerIfDue: a round finished by the merge has its `done` by then.
     window.readingStats?.refresh?.();
-    if (hadRemoteChanges) {
-      // SyncSettings stores `MTimed<unknown>`; the apply* helpers expect
-      // narrowed primitive types. Cast at the boundary — runtime guarantees
-      // the value matches because saveSetting is the only writer.
-      const s = merged.settings;
-      // Only a value the merge changed is applied: any remote change (another device's reading position) comes here, and
-      // a receive-only cycle does every 10-40 s (ADR-079 §1). applyAudioShow redraws the bar for the chapter on screen,
-      // which stops a chapter the player moved on to while the screen waits for the user (ADR-073 §3).
-      /** @param {keyof import("../types.js").SyncSettings} k */
-      const changed = (k) => s[k]?.v != null && s[k].v !== before?.[k]?.v;
-      if (changed("fontSize")    && typeof window.applyFontSize    === "function") window.applyFontSize(/** @type {number | string} */ (s.fontSize.v));
-      if (changed("theme")       && typeof window.applyTheme       === "function") window.applyTheme(/** @type {string} */ (s.theme.v));
-      if (changed("seasonBg")    && typeof window.applySeasonBg    === "function") window.applySeasonBg(/** @type {boolean} */ (s.seasonBg.v));
-      if (changed("citeShow")    && typeof window.applyCiteShow    === "function") window.applyCiteShow(/** @type {boolean} */ (s.citeShow.v));
-      if (changed("audioShow")   && typeof window.applyAudioShow   === "function") window.applyAudioShow(/** @type {boolean} */ (s.audioShow.v));
-      // A settings screen on screen still shows the values it was drawn with: draw it again, as an auth change does.
-      if (/** @type {Array<keyof import("../types.js").SyncSettings>} */ (Object.keys(s)).some(changed)) _refreshUI();
-      // 다른 기기의 변경을 불러와도 알리지 않는다. 오류만 알린다(ADR-079 §2)
-    }
+    // SyncSettings stores `MTimed<unknown>`; the apply* helpers expect
+    // narrowed primitive types. Cast at the boundary — runtime guarantees
+    // the value matches because saveSetting is the only writer.
+    const s = merged.settings;
+    // Whatever hadRemoteChanges says: a value moved in at time 0 (store-v2.js adoptDeviceSettings) has no newer time, and its
+    // key is written above all the same (ADR-112 §2).
+    // Only a value the merge changed is applied: any remote change (another device's reading position) comes here, and
+    // a receive-only cycle does every 10-40 s (ADR-079 §1). applyAudioShow redraws the bar for the chapter on screen,
+    // which stops a chapter the player moved on to while the screen waits for the user (ADR-073 §3).
+    /** @param {keyof import("../types.js").SyncSettings} k */
+    const changed = (k) => s[k]?.v != null && s[k].v !== before?.[k]?.v
+      // Two copies of an object value (the sort directions, the place) are never the same object: compare what they hold.
+      && (typeof s[k].v !== "object" || JSON.stringify(s[k].v) !== JSON.stringify(before?.[k]?.v));
+    if (changed("fontSize")    && typeof window.applyFontSize    === "function") window.applyFontSize(/** @type {number | string} */ (s.fontSize.v));
+    if (changed("theme")       && typeof window.applyTheme       === "function") window.applyTheme(/** @type {string} */ (s.theme.v));
+    if (changed("seasonBg")    && typeof window.applySeasonBg    === "function") window.applySeasonBg(/** @type {boolean} */ (s.seasonBg.v));
+    if (changed("citeShow")    && typeof window.applyCiteShow    === "function") window.applyCiteShow(/** @type {boolean} */ (s.citeShow.v));
+    if (changed("audioShow")   && typeof window.applyAudioShow   === "function") window.applyAudioShow(/** @type {boolean} */ (s.audioShow.v));
+    // The key is already written (applyToLegacyKeys): the update dialog follows it as when the switch is used (ADR-112 §1).
+    if (changed("autoUpdate")) window.applyAutoUpdateSetting?.();
+    // A settings screen on screen still shows the values it was drawn with: draw it again, as an auth change does.
+    if (/** @type {Array<keyof import("../types.js").SyncSettings>} */ (Object.keys(s)).some(changed)) _refreshUI();
+    // 다른 기기의 변경을 불러와도 알리지 않는다. 오류만 알린다(ADR-079 §2)
     return outcome;
   }
 
