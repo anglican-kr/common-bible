@@ -33,3 +33,4 @@ title: "fix: 지도 배경이 막히면 지도 아래에 안내"
 ## 리뷰 반영
 
 - `/code-review high --fix --include-pre-existing` 1회차: important 하나를 고쳤다. 안내 줄이 `hidden`에서 보이게 바뀌는 같은 순간에 글을 넣어, 화면 읽기 프로그램이 알림 영역의 변화를 읽지 않을 수 있었다. 이제 요소는 늘 있고 글만 바꾸며, 비었을 때는 여백도 없어 자리를 차지하지 않는다.
+- `/code-review` 2회차: important 없음. 회차를 마쳤다.
