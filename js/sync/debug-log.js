@@ -19,7 +19,9 @@ const _recent = [];
 const _errors = [];
 const RECENT_CAP = 200;
 const ERROR_CAP = 20;
-const _consoleEnabled = location.hostname !== "bible.anglican.kr";
+// The same list as js/drive-sync.js (drive-sync.test.js compares them).
+const _PROD_HOSTS = ["bible.anglican.kr", "viamedia.anglican.kr"];
+const _consoleEnabled = !_PROD_HOSTS.includes(location.hostname);
 
 // Deterministic session-stable fingerprint (djb2 hash) for tokens.
 // Same token always maps to the same 8-char hex — useful for spotting

@@ -34,7 +34,7 @@ nginx   → POST https://oauth2.googleapis.com/token
               body: 위 + &client_secret={server-only-value}
 ```
 
-가상 호스트(vhost)마다(`bible.anglican.kr`, `dev.anglican.kr`) 자기 OAuth 클라이언트의 비밀값을 별도 파일(`/etc/nginx/snippets/oauth-secret-{bible,dev}.conf`)에 두고, 사이트 설정 파일이 그 파일을 불러온다(`include`). 비밀값 파일은 서버 관리자(root)만 읽을 수 있다(2026-07-28부터). SPA 번들, git 이력, CDN 어디에도 비밀값이 없다.
+가상 호스트(vhost)마다(`bible.anglican.kr`, `dev.anglican.kr`) 자기 OAuth 클라이언트의 비밀값을 별도 파일(`/etc/nginx/snippets/oauth-secret-{bible,dev}.conf`)에 두고, 사이트 설정 파일이 그 파일을 불러온다(`include`). `viamedia.anglican.kr`은 `bible.anglican.kr`과 같은 운영용 클라이언트를 쓰므로 같은 파일(`oauth-secret-bible.conf`)을 불러온다(#1245). 비밀값 파일은 서버 관리자(root)만 읽을 수 있다(2026-07-28부터). SPA 번들, git 이력, CDN 어디에도 비밀값이 없다.
 
 `proxy_pass`는 Google 주소를 변수(`$google_oauth`)로 받고, nginx가 요청 때 DNS 서버(`resolver`)에 물어 주소를 찾는다. 설정을 읽을 때 DNS가 응답하지 않아도 nginx가 시작된다(2026-07-28부터, 아래 대안 E).
 

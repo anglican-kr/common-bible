@@ -56,9 +56,9 @@ function makeClock(start = 1_000_000) {
 // ── Loader ───────────────────────────────────────────────────────────────────
 
 /**
- * @param {{ desktop?: boolean, signedIn?: boolean, finePointer?: boolean }} [o]
+ * @param {{ desktop?: boolean, signedIn?: boolean, finePointer?: boolean, hostname?: string }} [o]
  */
-function loadDriveSync({ desktop = false, signedIn = true, finePointer = desktop } = {}) {
+function loadDriveSync({ desktop = false, signedIn = true, finePointer = desktop, hostname = "localhost" } = {}) {
   const clock = makeClock();
   /** @type {Array<{ at: number, opts: any }>} */
   const requests = [];
@@ -90,7 +90,7 @@ function loadDriveSync({ desktop = false, signedIn = true, finePointer = desktop
     setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
     setInterval: clock.setInterval, clearInterval: clock.clearInterval,
     localStorage: makeLocalStorage(),
-    location: { hostname: "localhost", pathname: "/" },
+    location: { hostname, pathname: "/" },
     history: { replaceState() {} },
     document,
     matchMedia: (q) => ({ matches: q === "(pointer: fine)" ? finePointer : false }),
@@ -105,6 +105,7 @@ function loadDriveSync({ desktop = false, signedIn = true, finePointer = desktop
   return {
     clock, machine, requests, log, full, listeners, document, classes, fire,
     driveSync: ctx.driveSync,
+    clientId: ctx._syncClientId, filePrefix: ctx._syncFilePrefix,
     /** requestSync calls with a given throttle (and pull flag), as times relative to `from`. */
     asked: (throttleMs, { pull = true, from = 0 } = {}) => requests
       .filter((r) => (r.opts?.throttleMs ?? null) === throttleMs && (r.opts?.pull === true) === pull)
@@ -394,4 +395,34 @@ test("읽던 위치: 로그인하지 않았으면 타이머를 잡지 않고, �
   out.machine.authenticated = false;
   out.clock.advance(20_000);
   assert.deepEqual(uploads(out, t2), []);
+});
+
+// ── Host ─────────────────────────────────────────────────────────────────────
+
+test("host: 운영 주소 둘(bible, viamedia)은 운영용 클라이언트와 접두어 없는 파일을 쓰고, 다른 주소는 개발용이다(#1245)", () => {
+  const bible = loadDriveSync({ hostname: "bible.anglican.kr" });
+  const dev = loadDriveSync({ hostname: "dev.anglican.kr" });
+  assert.notEqual(bible.clientId, dev.clientId);
+
+  for (const hostname of ["bible.anglican.kr", "viamedia.anglican.kr"]) {
+    const h = loadDriveSync({ hostname });
+    assert.equal(h.clientId, bible.clientId, hostname);
+    assert.equal(h.filePrefix, "", hostname);
+    assert.equal(h.driveSync.getAccessToken, undefined, `${hostname}: 운영 화면은 토큰을 내주지 않는다`);
+  }
+  for (const hostname of ["dev.anglican.kr", "localhost", "127.0.0.1", "", "anglican.kr", "www.viamedia.anglican.kr", "viamedia.anglican.kr.evil.example"]) {
+    const h = loadDriveSync({ hostname });
+    assert.equal(h.clientId, dev.clientId, hostname);
+    assert.equal(h.filePrefix, "dev-", hostname);
+    assert.equal(typeof h.driveSync.getAccessToken, "function", hostname);
+  }
+});
+
+test("host: 동기화 로그를 콘솔에 찍지 않는 주소(debug-log.js)는 운영 주소와 같다", () => {
+  const hostsOf = (/** @type {string} */ rel) => {
+    const list = fs.readFileSync(path.resolve(__dirname, "../..", rel), "utf8").match(/const _PROD_HOSTS = (\[[^\]]*\]);/)?.[1];
+    assert.ok(list, `${rel}: _PROD_HOSTS`);
+    return JSON.parse(list);
+  };
+  assert.deepEqual(hostsOf("js/sync/debug-log.js"), hostsOf("js/drive-sync.js"));
 });
