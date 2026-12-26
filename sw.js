@@ -52,6 +52,7 @@ const SHELL_FILES = [
   "/js/app/storage.js",
   "/js/app/settings-ui.js",
   "/js/app/install.js",
+  "/js/app/move-notice.js",
   "/js/app/search.js",
   "/js/app/reading-context.js",
   "/js/app/verse-spec.js",

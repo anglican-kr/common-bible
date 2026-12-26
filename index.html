@@ -234,6 +234,19 @@
       <button id="update-modal-update" type="button">업데이트</button>
     </div>
   </div>
+  <!-- 앱의 새 주소 안내(ADR-113). 2.4.x에만 둔다. 동기화를 연결했는지에 따라 달라지는 글과 단추는 move-notice.js가 고른다. -->
+  <div id="move-scrim" aria-hidden="true" hidden></div>
+  <div id="move-modal" role="dialog" aria-modal="true" aria-labelledby="move-modal-title" hidden>
+    <button id="move-modal-close" type="button" aria-label="닫기">&times;</button>
+    <h2 id="move-modal-title" tabindex="-1">새 버전은 새 주소에서</h2>
+    <a id="move-modal-link" href="https://viamedia.anglican.kr" target="_blank" rel="noopener noreferrer">viamedia.<wbr>anglican.kr</a>
+    <p id="move-modal-data" role="status"></p>
+    <div id="move-modal-actions">
+      <button id="move-modal-later" type="button">나중에</button>
+      <a id="move-modal-open" href="https://viamedia.anglican.kr" target="_blank" rel="noopener noreferrer" aria-label="새 주소로 이동">이동</a>
+      <button id="move-modal-connect" type="button">동기화 연결</button>
+    </div>
+  </div>
   <!-- 진단 정보 보내기 확인(ADR-077 §4): 설정 「디버그 모드」의 「보내기」가 연다(settings-ui.js). 받는 곳을 바꾸면 diagnostics.js,
        settings-ui.js, privacy.html도 고친다. -->
   <div id="diag-scrim" aria-hidden="true" hidden></div>
@@ -484,6 +497,7 @@
   <script type="module" src="/js/app/storage.js"></script>
   <script type="module" src="/js/app/settings-ui.js"></script>
   <script type="module" src="/js/app/install.js"></script>
+  <script type="module" src="/js/app/move-notice.js"></script>
   <script type="module" src="/js/app/search.js"></script>
   <script type="module" src="/js/app/reading-context.js"></script>
   <script type="module" src="/js/app/verse-spec.js"></script>

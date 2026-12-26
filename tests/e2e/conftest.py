@@ -37,7 +37,7 @@ CLEAR_APP_STORAGE = """
     'bible-bookmarks-v2', 'bible-sync-meta',
     'bible-lectionary-track', 'bible-lectionary-cards-folded',
     'bible-start-page', 'bible-lectionary-alt-show', 'bible-baptismal-saint', 'bible-parish',
-    'bible-offline-save', 'bible-keep-awake-minutes', 'bible-auto-update',
+    'bible-offline-save', 'bible-keep-awake-minutes', 'bible-auto-update', 'bible-move-notice-at',
     'bible-audio-heard',
     'bible-sync-account',
     'bible-drive-files', 'bible-sync-doc-hash',
@@ -59,7 +59,14 @@ CLEAR_APP_STORAGE = """
 PIN_READINGS_DEFAULT = """
 try { if (localStorage.getItem('bible-office-body') === null) localStorage.setItem('bible-office-body', 'readings'); } catch (_) {}
 """
-_PIN = {"readings": True}
+
+# 앱의 새 주소 안내(ADR-113)를 끈다. 안내를 켠 데이터(`data-version.json`의 `moved_to`)로 시험해도 대화상자가 다른 시험의 화면을 가리지 않게 한다.
+# 데이터 파일을 `route`로 바꾸지 않는다. `route`를 하나라도 등록한 컨텍스트는 Playwright가 모든 요청을 붙잡고 HTTP 캐시를 꺼, 시험마다 화면을
+# 여는 시간이 늘어난다. 안내를 보는 시험은 `@pytest.mark.real_move_notice`로 이 고정을 끈다(`_move_notice_pin`).
+PIN_NOT_MOVED = """
+Object.defineProperty(window, 'appMovedTo', { get: () => null, set: () => {}, configurable: true });
+"""
+_PIN = {"readings": True, "not_moved": True}
 
 
 @pytest.fixture(autouse=True)
@@ -70,8 +77,17 @@ def _office_body_pin(request):
     _PIN["readings"] = True
 
 
+@pytest.fixture(autouse=True)
+def _move_notice_pin(request):
+    """이 시험이 만드는 컨텍스트에서 새 주소 안내를 끌지(`PIN_NOT_MOVED`). `real_move_notice` 표시가 있으면 끄지 않는다."""
+    _PIN["not_moved"] = request.node.get_closest_marker("real_move_notice") is None
+    yield
+    _PIN["not_moved"] = True
+
+
 def pytest_configure(config):
     config.addinivalue_line("markers", "real_office_body: 설정 「전례/예식문 보기」의 처음 값(켬)을 그대로 쓴다(conftest의 독서만 고정을 끈다)")
+    config.addinivalue_line("markers", "real_move_notice: 데이터가 앱의 새 주소 안내를 켤 수 있다(conftest의 끔 고정을 끈다)")
 
 
 # 스크린 리더에 알리는 글을 차례대로 window.__said에 모은다 — `page.evaluate(RECORD_ANNOUNCEMENTS)`.
@@ -362,6 +378,8 @@ def browser(browser, browser_name):
             guard_analytics(ctx)
         if _PIN["readings"]:
             ctx.add_init_script(PIN_READINGS_DEFAULT)
+        if _PIN["not_moved"]:
+            ctx.add_init_script(PIN_NOT_MOVED)
         return ctx
 
     browser.new_context = guarded_new_context

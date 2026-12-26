@@ -221,8 +221,11 @@ function loadNudge(opts = {}) {
     overlayOpen = false,
     reopened = false,
     otherWindowOpen = false,
+    moveNotice = false,
+    loadVersion = async () => "2.4.3",
   } = opts;
 
+  let versionRead = false;
   let savedState = { ...initialState };
   const detectCalls = [];
   const openCalls = [];
@@ -252,7 +255,12 @@ function loadNudge(opts = {}) {
     installOverlay: { isOpen: overlayOpen },
     // Another window blocking the app when the delayed nudge fires (overlay.js `anyOverlayOpen`): the update dialog,
     // a sheet, a dialog.
-    window: { appOverlay: { anyOverlayOpen: () => otherWindowOpen } },
+    window: {
+      appOverlay: { anyOverlayOpen: () => otherWindowOpen },
+      // The new address notice (ADR-113): on once loadVersion() has read the data build's data-version.json.
+      loadVersion: async () => { try { return await loadVersion(); } finally { versionRead = true; } },
+      moveNotice: { active: () => versionRead && moveNotice },
+    },
     setTimeout: (fn, ms) => {
       timers.push({ fn, ms });
       return timers.length;
@@ -267,10 +275,10 @@ function loadNudge(opts = {}) {
     detectCalls, openCalls, timers,
     getState: () => ({ ...savedState }),
     setPlatform: (p) => { currentPlatform = p; },
-    /** Fire all pending setTimeout callbacks. */
-    fireTimers() {
+    /** Fire all pending setTimeout callbacks and wait for what they await. */
+    async fireTimers() {
       const queue = timers.splice(0);
-      for (const t of queue) t.fn();
+      for (const t of queue) await t.fn();
     },
   };
 }
@@ -887,14 +895,14 @@ test("in-app: unknown web view is left alone", () => {
 // NUDGE tests
 // ─────────────────────────────────────────────────────────────────────────────
 
-test("nudge: in-app with no way out → opens on the first visit", () => {
+test("nudge: in-app with no way out → opens on the first visit", async () => {
   const h = loadNudge({
     platformReturn: "in-app",
     initialState: { visits: 0, nextShow: 2, neverShow: false },
   });
   h.maybeShowInstallNudge();
   assert.equal(h.timers.length, 1);
-  h.fireTimers();
+  await h.fireTimers();
   assert.equal(h.openCalls.length, 1);
   assert.equal(h.getState().nextShow, 4);
 });
@@ -919,7 +927,7 @@ test("nudge: in-app about to be handed off → counts the visit, opens nothing",
   assert.equal(h.timers.length, 0);
 });
 
-test("nudge: in-app page reloaded from a hand-off URL → opens whatever the count, visit not counted twice", () => {
+test("nudge: in-app page reloaded from a hand-off URL → opens whatever the count, visit not counted twice", async () => {
   const h = loadNudge({
     platformReturn: "in-app",
     initialState: { visits: 5, nextShow: 8, neverShow: false },
@@ -927,7 +935,7 @@ test("nudge: in-app page reloaded from a hand-off URL → opens whatever the cou
   });
   h.maybeShowInstallNudge();
   assert.equal(h.getState().visits, 5);
-  h.fireTimers();
+  await h.fireTimers();
   assert.equal(h.openCalls.length, 1);
 });
 
@@ -953,7 +961,7 @@ test("showInAppGuide: neverShow, an open modal, or another platform → nothing"
   assert.equal(safari.openCalls.length, 0);
 });
 
-test("nudge: ios-safari + visits hits nextShow → opens modal after 1500ms", () => {
+test("nudge: ios-safari + visits hits nextShow → opens modal after 1500ms", async () => {
   const h = loadNudge({
     platformReturn: "ios-safari",
     initialState: { visits: 0, nextShow: 1, neverShow: false },
@@ -964,31 +972,79 @@ test("nudge: ios-safari + visits hits nextShow → opens modal after 1500ms", ()
   assert.equal(h.openCalls.length, 0, "modal not opened synchronously");
   assert.equal(h.timers.length, 1);
   assert.equal(h.timers[0].ms, 1500);
-  h.fireTimers();
+  await h.fireTimers();
   assert.equal(h.openCalls.length, 1);
 });
 
-test("nudge: 다른 창(업데이트 모달 등)이 열려 있으면 띄우지 않고, 다음 방문에 띄운다", () => {
+test("nudge: 다른 창(업데이트 모달 등)이 열려 있으면 띄우지 않고, 다음 방문에 띄운다", async () => {
   const h = loadNudge({
     platformReturn: "ios-safari",
     initialState: { visits: 0, nextShow: 1, neverShow: false },
     otherWindowOpen: true,
   });
   h.maybeShowInstallNudge();
-  h.fireTimers();
+  await h.fireTimers();
   assert.equal(h.openCalls.length, 0, "the guide would open over (or under) the other window, focus trapped behind it");
   assert.equal(h.getState().nextShow, 1, "not marked as shown: the next visit shows it");
   assert.equal(h.getState().visits, 1);
 });
 
-test("nudge: android trigger same as ios-safari", () => {
+test("nudge: android trigger same as ios-safari", async () => {
   const h = loadNudge({
     platformReturn: "android",
     initialState: { visits: 0, nextShow: 1, neverShow: false },
   });
   h.maybeShowInstallNudge();
-  h.fireTimers();
+  await h.fireTimers();
   assert.equal(h.openCalls.length, 1);
+});
+
+test("nudge: 새 주소 안내가 켜져 있으면 열지 않고 띄운 것으로 적지도 않는다 (ADR-113 §5)", async () => {
+  const h = loadNudge({ initialState: { visits: 0, nextShow: 1, neverShow: false }, moveNotice: true });
+  h.maybeShowInstallNudge();
+  await h.fireTimers();
+  assert.equal(h.openCalls.length, 0, "it would install the address being left");
+  assert.deepEqual(h.getState(), { visits: 1, nextShow: 1, neverShow: false });
+});
+
+test("nudge: 데이터 버전이 늦게 오면 기다린 뒤 판단한다 (ADR-113 §5)", async () => {
+  for (const moveNotice of [true, false]) {
+    let answer = () => {};
+    const h = loadNudge({ moveNotice, loadVersion: () => new Promise((r) => { answer = r; }) });
+    h.maybeShowInstallNudge();
+    const done = h.fireTimers();
+    await Promise.resolve();
+    assert.equal(h.openCalls.length, 0);
+    answer("2.4.3");
+    await done;
+    assert.equal(h.openCalls.length, moveNotice ? 0 : 1);
+  }
+});
+
+test("nudge: 데이터 버전의 답이 없으면 1.5초만 더 기다리고 연다 (ADR-113 §5)", async () => {
+  const h = loadNudge({ loadVersion: () => new Promise(() => {}) });
+  h.maybeShowInstallNudge();
+  const done = h.fireTimers();
+  await Promise.resolve();
+  assert.deepEqual(h.timers.map((t) => t.ms), [1500]);
+  await h.fireTimers();
+  await done;
+  assert.equal(h.openCalls.length, 1);
+});
+
+test("nudge: loadVersion이 실패해도 연다 (ADR-113 §5)", async () => {
+  const h = loadNudge({ loadVersion: async () => { throw new Error("network"); } });
+  h.maybeShowInstallNudge();
+  await h.fireTimers();
+  assert.equal(h.openCalls.length, 1);
+});
+
+test("nudge: in-app은 새 주소 안내가 켜져 있어도, 데이터 버전을 기다리지 않고 연다 (ADR-113 §5)", () => {
+  const h = loadNudge({ platformReturn: "in-app", initialState: { visits: 0, nextShow: 2, neverShow: false }, moveNotice: true,
+    loadVersion: () => new Promise(() => {}) });
+  h.maybeShowInstallNudge();
+  h.fireTimers();
+  assert.equal(h.openCalls.length, 1, "the guide is about leaving the in-app browser");
 });
 
 test("nudge: visits below nextShow → setTimeout NOT scheduled", () => {
@@ -1032,7 +1088,7 @@ test("nudge: installed platform → no-op", () => {
   assert.equal(h.getState().visits, 0);
 });
 
-test("nudge: ios-other (iOS 17+ non-Safari) → opens modal same as ios-safari", () => {
+test("nudge: ios-other (iOS 17+ non-Safari) → opens modal same as ios-safari", async () => {
   // iOS 17+ Chrome/Firefox/Edge support share-menu "Add to Home Screen",
   // so the nudge should fire just like on Safari.
   const h = loadNudge({
@@ -1040,7 +1096,7 @@ test("nudge: ios-other (iOS 17+ non-Safari) → opens modal same as ios-safari",
     initialState: { visits: 0, nextShow: 1, neverShow: false },
   });
   h.maybeShowInstallNudge();
-  h.fireTimers();
+  await h.fireTimers();
   assert.equal(h.openCalls.length, 1);
 });
 
@@ -1079,7 +1135,7 @@ test("nudge: a page an app update reloaded is not a visit — not counted, nothi
   assert.equal(h.timers.length, 0, "no guide opens while the user is away");
 });
 
-test("nudge: just-installed in 1500ms gap → modal NOT shown", () => {
+test("nudge: just-installed in 1500ms gap → modal NOT shown", async () => {
   const h = loadNudge({
     platformReturn: "ios-safari",
     initialState: { visits: 0, nextShow: 1, neverShow: false },
@@ -1087,11 +1143,11 @@ test("nudge: just-installed in 1500ms gap → modal NOT shown", () => {
   h.maybeShowInstallNudge();
   // Within the 1500ms gap, the user installs the PWA
   h.setPlatform("installed");
-  h.fireTimers();
+  await h.fireTimers();
   assert.equal(h.openCalls.length, 0, "modal skipped when platform flipped to 'installed'");
 });
 
-test("nudge: opens modal sets nextShow = visits + 3 (LIVE state, not stale)", () => {
+test("nudge: opens modal sets nextShow = visits + 3 (LIVE state, not stale)", async () => {
   // Models the comment "preventing double-shows on rapid reloads": the
   // setTimeout body re-loads state and bumps nextShow against the LIVE
   // visits count, not the stale snapshot from when nudge was scheduled.
@@ -1109,7 +1165,7 @@ test("nudge: opens modal sets nextShow = visits + 3 (LIVE state, not stale)", ()
   // doesn't expose direct mutation, so instead bump via repeated nudge calls.
 
   // Simpler: just fire the timer and check nextShow = visits + 3.
-  h.fireTimers();
+  await h.fireTimers();
   const state = h.getState();
   assert.equal(state.nextShow, state.visits + 3);
   assert.equal(state.visits, 1);

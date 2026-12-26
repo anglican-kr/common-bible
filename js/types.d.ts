@@ -247,6 +247,8 @@ export interface SyncMachine {
   // ended done started (Date.now() ms, 0 when none has). drive-sync.js times the reading position's sync with it
   // (ADR-079 §1).
   lastFullSync: () => { startedAt: number; endedAt: number; okStartedAt: number };
+  // The last cycle that could upload and ended done left no file to upload (js/app/move-notice.js, ADR-113 §2).
+  uploadedAll: () => boolean;
   // Sync stopped for the rest of the page: the account could not be settled (no sub, or remembering it failed).
   isHeld: () => boolean;
   getToken: () => string | null;
@@ -858,6 +860,8 @@ export interface DriveSyncFacade {
   getStatus: () => SyncState;
   // Sync stopped for the rest of the page (state-machine.js isHeld).
   isHeld: () => boolean;
+  // A sync since the page loaded put everything on this device on Drive (state-machine.js uploadedAll), with no change since.
+  hasSynced: () => boolean;
   // Off production only (drive-sync.js): the token the dev host's 「드라이브 확인」 sends (js/app/drive-check.js).
   getAccessToken?: () => string | null;
 }
@@ -2296,6 +2300,8 @@ declare global {
     appVersion?: string | null;
     // Build ids of the deployed app and data builds (ADR-052, ADR-063 §2), set by loadVersion() next to appVersion; null when version.json failed.
     appBuild?: AppBuild | null;
+    // 앱의 새 주소(ADR-113 §1). 데이터가 알리면 loadVersion()이 적는다. 꺼져 있거나 이미 그 주소면 null이다.
+    appMovedTo?: string | null;
 
     // Install carousel object (Phase 4 owner: js/app/install.js). The module
     // assigns `window.install = install` at load time so settings-ui can read
@@ -2306,6 +2312,17 @@ declare global {
     closeInstallModal?: () => void;
     maybeShowInstallNudge?: () => void;
     maybeLeaveInAppBrowser?: () => boolean;
+
+    // 앱의 새 주소 안내(js/app/move-notice.js, ADR-113). `close`는 열려 있었으면 true다. `refresh`는 동기화의 상태에 맞춰 글과 단추를
+    // 다시 고른다.
+    moveNotice?: {
+      active: () => boolean;
+      open: () => void;
+      close: () => boolean;
+      isOpen: () => boolean;
+      refresh: () => void;
+      maybeShow: () => void;
+    };
 
     // UI side-effects defined in app.js. Optional because state-machine.js
     // guards each call with `typeof ... === "function"`.

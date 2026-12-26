@@ -685,6 +685,14 @@ function redrawIfSyncedSettingsChanged() {
         // 책마다 읽던 장과 절의 링크가 읽기 기록을 따른다(ADR-069 §4)
         || !(window.syncStoreV2?.sameReading({ reading: placeRecord(window.syncStoreV2.loadReading()) }, _drawnWith) ?? true)));
   if (!changed) return undefined;
+  // route()가 열린 창을 닫는다. 새 주소 안내는 앱을 연 직후에 떠서 첫 동기화와 겹치므로, 닫힌 뒤에 그린다(ADR-113 §3).
+  // Asked again after the timeout: another window waiting for the notice to close (the 완독 congratulation, the update
+  // dialog) opens at that same moment, and the redraw would close it.
+  if (window.moveNotice?.isOpen()) {
+    const { whenNoOverlayOpen } = window.appOverlay;
+    whenNoOverlayOpen(() => { setTimeout(() => whenNoOverlayOpen(() => { void redrawIfSyncedSettingsChanged(); }), 0); });
+    return undefined;
+  }
   // 캘린더 목록은 맨 위 줄을 스크롤이 멈출 때 주소에 남긴다. route()가 순번을 올리면 낡은 화면이라 남기지 못하므로 그 전에 알린다(ADR-038 §2).
   window.dispatchEvent(new Event("route:before-redraw"));
   // 같은 주소를 다시 그리므로 작은 화면의 달력처럼 뒤를 막지 않는 패널은 열어 둔다(ADR-058 §3, 코드 리뷰 2026-11-28)

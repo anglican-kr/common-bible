@@ -53,11 +53,11 @@ Google Drive 동기화와 OAuth는 외부 서비스에 의존한다. 서버가 �
         ┌────────────────────────────────────────────────────────────┐
         │  브라우저 (PWA)                                            │
         │                                                            │
-        │   ┌─ index.html (<script src> 35개) ─────┐                 │
-        │   │  app.js + app/* 22개 (화면)          │                 │
-        │   │   + import 전용 app/* 8개            │                 │
-        │   │   + 처음 갈 때 import() 4개(교회력)  │                 │
-        │   │  drive-sync.js + sync/* 5개 (동기화) │                 │
+        │   ┌─ index.html (<script src> 42개) ─────┐                 │
+        │   │  app.js + app/* 23개 (화면)          │                 │
+        │   │   + import 전용 app/* 12개           │                 │
+        │   │   + 필요할 때 import() 8개           │                 │
+        │   │  drive-sync.js + sync/* 11개(동기화) │                 │
         │   │  audio-cache.js  (오프라인 오디오)   │                 │
         │   │  manifest-sync.js (콘텐츠 해시 diff) │                 │
         │   │  pre-fetch.js + gtag-init.js         │                 │
@@ -164,21 +164,21 @@ scripts/gen_manifests.py  ← 콘텐츠 해시 매니페스트 (ADR-021)
 
 ## 4. 런타임: 클라이언트 모듈 지도
 
-런타임 코드는 자바스크립트 파일 50개로 나뉜다(`js/` 9개, `js/app/` 36개, `js/sync/` 5개). 메인 스레드에서 쓰는 파일이 49개이고, 그 안에 `index.html`의 `<script src>` 35개, `import`로만 불러오는 모듈 10개(`bookmark-*` 6개, `reading-progress.js`, `audio-engine.js`, `audio-sheet.js`, `audio-timer.js`), 그 화면에 처음 갈 때 `import()`로 받는 교회력 모듈 4개가 있다. 나머지 1개는 Web Worker인 `search-worker.js`다. 서비스 워커 쪽(`sw.js`, `sw-version.js`)과 TypeScript 전용 `js/types.d.ts`는 이 수에 넣지 않는다.
+런타임 코드는 자바스크립트 파일 63개로 나뉜다(`js/` 9개, `js/app/` 43개, `js/sync/` 11개). 메인 스레드에서 쓰는 파일이 62개이고, 그 안에 `index.html`의 `<script src>` 42개, `import`로만 불러오는 모듈 12개(`bookmark-*` 6개, `reading-progress.js`, `audio-engine.js`, `audio-sheet.js`, `audio-timer.js`, `masked-address.js`, `sunset.js`), 그 화면에 처음 갈 때 `import()`로 받는 교회력 모듈 5개, 그 기능을 쓸 때 `import()`로 받는 모듈 3개(`release-notes.js`, `diagnostics.js`, `drive-check.js`)가 있다. 나머지 1개는 Web Worker인 `search-worker.js`다. 서비스 워커 쪽(`sw.js`, `sw-version.js`)과 TypeScript 전용 `js/types.d.ts`는 이 수에 넣지 않는다.
 
-ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메인 모듈 8개로 나뉘었고, 남은 `app.js`에는 부트스트랩과 서비스 워커 등록 정도만 있다. 자세한 분할 결과는 [`docs/archive/design/app-modularization.md`](archive/design/app-modularization.md). 분할과 함께 ADR-019로 모듈 시스템을 **ESM으로 한꺼번에 전환**했다(2026-05-09 · 05-10). 이후 ADR-022(인용과 주석), ADR-027, ADR 030-035, ADR-037, ADR-038이 모듈을 더했다. ADR-034 2차 분할과 그 뒤의 `bookmark.js` 분할이 커진 모듈을 나눠, 지금 `js/app/` 도메인 모듈은 **36개**다(교회력 엔진 `liturgical-engine.js`, 성무일과 엔진 `office-engine.js`, 전례독서 뷰 `lectionary.js`, 캘린더 탭 `calendar.js` 포함).
+ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메인 모듈 8개로 나뉘었고, 남은 `app.js`에는 부트스트랩과 서비스 워커 등록 정도만 있다. 자세한 분할 결과는 [`docs/archive/design/app-modularization.md`](archive/design/app-modularization.md). 분할과 함께 ADR-019로 모듈 시스템을 **ESM으로 한꺼번에 전환**했다(2026-05-09 · 05-10). 이후 ADR-022(인용과 주석), ADR-027, ADR 030-035, ADR-037, ADR-038이 모듈을 더했다. ADR-034 2차 분할과 그 뒤의 `bookmark.js` 분할이 커진 모듈을 나눠, 지금 `js/app/` 도메인 모듈은 **43개**다(교회력 엔진 `liturgical-engine.js`, 성무일과 엔진 `office-engine.js`, 전례독서 뷰 `lectionary.js`, 캘린더 탭 `calendar.js` 포함).
 
 ### 로드 방식
 
-`index.html`이 `<script src>` 태그 35개(로컬 JS)를 의존성이 있는 순서대로 **명시적으로 나열**한다(ADR-019 §"채택 방식"). 이 밖에 Google 태그 외부 스크립트(`async`) 1개와 JSON-LD 데이터 블록 1개가 있다. 진입점 하나를 두고 ESM `import` 그래프가 불러오게 하는 구조가 **아니다**. 모듈 대부분이 자기 `<script>` 태그를 가지며, 브라우저는 태그를 만나는 순서대로 불러온다. 예외는 아래 열이다. `bookmark-*` 6개는 태그 없이 `bookmark.js`의 `import`를 따라, 읽기 기록 모듈 `reading-progress.js`는 `routing.js`, `views.js`, `bookmark-tree.js`의 `import`를 따라, 오디오 재생 모듈 `audio-engine.js`와 플레이어 시트 `audio-sheet.js`는 `audio-player.js`의, 타이머 `audio-timer.js`는 세 모듈의 `import`를 따라 부팅할 때 불러온다. 교회력 넷(`liturgical-engine.js`, `office-engine.js`, `lectionary.js`, `calendar.js`)은 부팅할 때 싣지 않고, `/calendar`와 `/lectionary`에 처음 갈 때 `routing.js`의 `import()`로 불러온다(ADR-038 §2 「구현」).
+`index.html`이 `<script src>` 태그 42개(로컬 JS)를 의존성이 있는 순서대로 **명시적으로 나열**한다(ADR-019 §"채택 방식"). 이 밖에 Google 태그 외부 스크립트(`async`) 1개와 JSON-LD 데이터 블록 1개가 있다. 진입점 하나를 두고 ESM `import` 그래프가 불러오게 하는 구조가 **아니다**. 모듈 대부분이 자기 `<script>` 태그를 가지며, 브라우저는 태그를 만나는 순서대로 불러온다. 예외는 아래와 같다. `bookmark-*` 6개는 태그 없이 `bookmark.js`의 `import`를 따라, 읽기 기록 모듈 `reading-progress.js`는 `routing.js`, `views.js`, `bookmark-tree.js`의 `import`를 따라, 오디오 재생 모듈 `audio-engine.js`와 플레이어 시트 `audio-sheet.js`는 `audio-player.js`의, 타이머 `audio-timer.js`는 세 모듈의 `import`를 따라 부팅할 때 불러온다. 교회력 넷(`liturgical-engine.js`, `office-engine.js`, `lectionary.js`, `calendar.js`)은 부팅할 때 싣지 않고, `/calendar`와 `/lectionary`에 처음 갈 때 `routing.js`의 `import()`로 불러온다(ADR-038 §2 「구현」).
 
 | 로드 모드                                | 파일 수 | 비고                                                                                                                 |
 | ---------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------- |
-| `<script type="module">` (자동 지연 실행) | 30      | 대부분의 모듈. 모듈 범위(scope)에서 `import`와 `export`를 쓸 수 있다                                                                   |
+| `<script type="module">` (자동 지연 실행) | 37      | 대부분의 모듈. 모듈 범위(scope)에서 `import`와 `export`를 쓸 수 있다                                                                   |
 | `<script defer>` (classic)               | 4       | `idb.js`, `audio-cache.js`, `manifest-sync.js`, `offline-save.js`. `sw.js`도 `idb.js`와 `audio-cache.js`를 `importScripts()`로 불러오므로 classic이어야 한다(ADR-019 §"예외"). 나머지 둘도 classic이지만 `sw.js`는 불러오지 않는다 |
 | `<script>` (head, 즉시 실행)             | 1       | `pre-fetch.js`. `<head>`에서 즉시 `data/books.json` 내려받기를 시작한다. `type="module"`은 자동으로 지연 실행되어 요청이 늦어진다. 페이지의 첫 스크립트라 app.js보다 먼저 서비스 워커가 바뀌는 것을 듣는다 |
 
-`<script>` 태그가 없는 런타임 파일이 16개 더 있다. `search-worker.js`는 `new Worker()`로 따로 만드는 독립 컨텍스트이다. `bookmark-{tree,gestures,select,menu,verse-select}.js` 5개는 `bookmark.js`가 ESM `import`로 불러오며, 브라우저가 `import` 그래프를 따라 받는다. `bookmark-import.js`는 `bookmark-modals.js`와 `bookmark.js`가 불러온다. `reading-progress.js`와 오디오 모듈 셋(`audio-engine.js`, `audio-sheet.js`, `audio-timer.js`)도 같은 방식으로 받는다. `masked-address.js`는 `gtag-init.js`와 `routing.js`가 불러온다. 교회력 넷은 `routing.js`가 그 화면에 처음 갈 때 동적 `import()`로 불러온다. 검색 화면도 전례일 결과가 처음 나올 때 엔진을 같은 방식으로 불러온다(ADR-044 §1). 캘린더 탭은 넷을, 전례독서 화면은 뷰와 두 엔진을 한꺼번에 요청한다. 차례로 받으면 왕복이 한 번 더 든다(Chromium. WebKit은 앱 안에서 처음 갈 때 의존 모듈을 한 번 더 요청한다. [`known-issues.md`](known-issues.md) §13). 성서만 읽는 세션은 넷을 불러오지 않고(셋이던 때 원본 약 210KB, gzip 약 70KB), 서비스 워커는 오프라인용으로 넷을 미리 받는다(§4.6). 이득과 대가는 서비스 워커 캐시가 없는 첫 방문에만 있다. 첫 화면은 느린 4G에서 0.39초 빨라지고, 첫 방문에 성서 화면에서 캘린더 탭을 열면 0.53초, 그 주소로 바로 들어오면 0.16-0.2초 늦어진다. 바로 열기를 미리 받는 `modulepreload`는 넣지 않았다. WebKit에서 실패한 미리 받기가 그 탭을 막기 때문이다(ADR-038 「검토한 대안 — 모듈 로드」 E). 재방문의 부팅 시간은 어느 쪽이든 측정 오차 안이다(ADR-038 §2 「구현」의 실측). 받지 못하면 라우터가 그 뷰의 제목으로 실패 화면을 그리고 「다시 불러오기」(페이지 새로 고침)를 단다. 지정자는 글자 그대로 둔다. `tests/unit/sw.test.js`가 그 지정자를 따라가 오프라인 목록과 대조하고, 넷이 부팅 그래프 밖에 있는지도 확인한다.
+`<script>` 태그가 없는 런타임 파일이 21개 더 있다. `search-worker.js`는 `new Worker()`로 따로 만드는 독립 컨텍스트이다. `bookmark-{tree,gestures,select,menu,verse-select}.js` 5개는 `bookmark.js`가 ESM `import`로 불러오며, 브라우저가 `import` 그래프를 따라 받는다. `bookmark-import.js`는 `bookmark-modals.js`와 `bookmark.js`가 불러온다. `reading-progress.js`와 오디오 모듈 셋(`audio-engine.js`, `audio-sheet.js`, `audio-timer.js`)도 같은 방식으로 받는다. `masked-address.js`는 `gtag-init.js`와 `routing.js`가, `sunset.js`는 `settings-ui.js`와 `lectionary.js`가 불러온다. `release-notes.js`는 `app.js`가 업데이트 모달을 열 때, `diagnostics.js`와 `drive-check.js`는 `settings-ui.js`가 그 기능을 쓸 때 동적 `import()`로 불러온다. 감사성찬례 예식문 `eucharist-rite.js`는 `routing.js`가 교회력 넷과 함께 불러온다. 교회력 넷은 `routing.js`가 그 화면에 처음 갈 때 동적 `import()`로 불러온다. 검색 화면도 전례일 결과가 처음 나올 때 엔진을 같은 방식으로 불러온다(ADR-044 §1). 캘린더 탭은 넷을, 전례독서 화면은 뷰와 두 엔진을 한꺼번에 요청한다. 차례로 받으면 왕복이 한 번 더 든다(Chromium. WebKit은 앱 안에서 처음 갈 때 의존 모듈을 한 번 더 요청한다. [`known-issues.md`](known-issues.md) §13). 성서만 읽는 세션은 넷을 불러오지 않고(셋이던 때 원본 약 210KB, gzip 약 70KB), 서비스 워커는 오프라인용으로 넷을 미리 받는다(§4.6). 이득과 대가는 서비스 워커 캐시가 없는 첫 방문에만 있다. 첫 화면은 느린 4G에서 0.39초 빨라지고, 첫 방문에 성서 화면에서 캘린더 탭을 열면 0.53초, 그 주소로 바로 들어오면 0.16-0.2초 늦어진다. 바로 열기를 미리 받는 `modulepreload`는 넣지 않았다. WebKit에서 실패한 미리 받기가 그 탭을 막기 때문이다(ADR-038 「검토한 대안 — 모듈 로드」 E). 재방문의 부팅 시간은 어느 쪽이든 측정 오차 안이다(ADR-038 §2 「구현」의 실측). 받지 못하면 라우터가 그 뷰의 제목으로 실패 화면을 그리고 「다시 불러오기」(페이지 새로 고침)를 단다. 지정자는 글자 그대로 둔다. `tests/unit/sw.test.js`가 그 지정자를 따라가 오프라인 목록과 대조하고, 넷이 부팅 그래프 밖에 있는지도 확인한다.
 
 모듈 사이의 의존은 여전히 `window.X` 공개 인터페이스(파사드. `window.driveSync`, `window.appHelpers` 같은 전역 객체)가 주류이고, ADR-019는 이를 **점진적으로 폐기할 대상**으로 정했다. 새 코드는 `import`와 `export`로 작성하기를 권한다.
 
@@ -198,7 +198,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `js/types.d.ts`       | 도메인 타입을 정의하는 한 곳 ([ADR-012](decisions/012-typescript-incremental-adoption.md))                                               | —       |
 | `js/package.json`     | 타입 검사가 `js/`의 `import` 경로를 ES 모듈 규칙으로 찾게 한다(`"type": "module"`). 그래서 확장자 없는 상대 경로가 타입 오류가 된다 ([ADR-012](decisions/012-typescript-incremental-adoption.md) 「컴파일러 옵션」) | —       |
 
-**`js/app/` 도메인 모듈 36개** (ADR-018 1차 분할, ADR-022 인용과 주석, ADR-034 2차 분할, `bookmark.js` 분할, 교회력 엔진, 전례독서 뷰, 캘린더 탭):
+**`js/app/` 도메인 모듈 43개** (ADR-018 1차 분할, ADR-022 인용과 주석, ADR-034 2차 분할, `bookmark.js` 분할, 교회력 엔진, 전례독서 뷰, 캘린더 탭):
 
 | 파일                               | 역할                                                                                                                                                                       | 라인 수 |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
@@ -209,6 +209,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `js/app/storage.js`                | localStorage 헬퍼, UI 공유 상수, 북마크 두 사본을 수정 시각을 올리지 않고 고쳐 쓰는 `rewriteBookmarks`, 전례독서 트랙 기억(`bible-lectionary-track`)과 독서 카드 접힘 기억(`bible-lectionary-cards-folded`), 마지막 캘린더 보기(`bible-calendar-last-view`), 자동 업데이트 스위치(`bible-auto-update`), 디버그 모드 스위치(`bible-debug`. 바뀌면 `watchDebug`로 다른 모듈과 탭에 알린다, [ADR-077](decisions/077-debug-switch-and-diagnostics.md) §1), 해 질 때 저녁기도의 위치(`bible-sunset-place`), 오디오의 들은 구간(`bible-audio-heard`) | ~960    |
 | `js/app/settings-ui.js`            | 설정 팝오버와 모바일 설정 화면(섹션 다섯, ADR-041), 외관 적용, 인용과 주석 토글, 화면 꺼짐 방지(시간 슬라이더, 마지막 사용 뒤의 화면 켜 두기 요청과 해제, [ADR-065](decisions/065-keep-screen-awake.md)), Drive 줄(연결, 해제, 끝나지 않은 삭제를 알리는 `.settings-drive-note`), 「자동 업데이트」 스위치와 끄면 보이는 「업데이트 지금 확인」 줄([ADR-067](decisions/067-auto-update.md) §3), 「디버그 모드」 스위치와 켠 동안의 「진단 정보 보내기」, 「재생 기록 지우기」, 보내기 전의 동의 창(`#diag-modal`. 보내거나 복사하면 「디버그 모드」를 끈다, [ADR-077](decisions/077-debug-switch-and-diagnostics.md) §2, §4). 로그인 상태가 바뀌면 두 화면을 모두 다시 그린다 | ~1955   |
 | `js/app/install.js`                | PWA 설치 감지, 인앱브라우저 자동 전환, 안내 모달, 설치 안내 넛지                                                                                                                                          | ~845    |
+| `js/app/move-notice.js` | 앱의 새 주소를 알리는 대화상자와 저절로 뜨는 때([ADR-113](decisions/113-move-notice.md)). 2.4.x에만 둔다 | ~185 |
 | `js/app/search.js`                 | 검색 워커 연결, 결과 그리기, 이력 패널, 시트([ADR-033](decisions/033-search-options.md)). 쪽 링크는 포커스 키를 달고(라우터가 포커스를 돌려준다. ADR-031 §5), 쪽이 바뀌면 라이브 영역이 말로 알린다. 결과 건수 줄은 `h2`다 | ~1,595  |
 | `js/app/reading-context.js`        | 현재 책과 장, 절 선택 모드의 공유 상태                                                                                                                                        | ~35     |
 | `js/app/verse-spec.js`             | 절 스펙의 파싱, 비교, 직렬화, 병합. 북마크에 저장하는 표기 `verseNumberSpec`, 옛 버전 표기를 옮기는 `wholeVerseSpec`(ADR-010 「옛 저장값」), `verseInstanceKey`, 바깥에서 들어온 절 범위를 검사하는 `isWellFormedSpec`(가져오기 파일과 주소가 함께 쓴다. ADR-040). 다른 모듈에 의존하지 않는다(leaf. ADR-034). ADR-038 §3의 렌더 기반이다            | ~455    |
@@ -441,6 +442,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `localStorage` | `bible-offline-save` | 설정 「오프라인 저장」의 스위치(`1`이면 켬, [ADR-045](decisions/045-offline-save.md) §7) | 로컬 전용 |
 | `localStorage` | `bible-debug` | 설정 「디버그 모드」의 스위치(켬 `1`, 끔 `0`. 키가 없으면 dev 호스트는 켬, 운영은 끔, [ADR-077](decisions/077-debug-switch-and-diagnostics.md) §1) | 로컬 전용 |
 | `localStorage` | `bible-auto-update` | 설정 「자동 업데이트」의 스위치(켬이면 키가 없고 끔이면 `0`, [ADR-067](decisions/067-auto-update.md) §3) | 로컬 전용 |
+| `localStorage` | `bible-move-notice-at` | 새 주소 안내를 마지막으로 닫은 때(밀리초, [ADR-113](decisions/113-move-notice.md) §3) | 로컬 전용 |
 | `localStorage` | `bible-sunset-place` | 설정 「해 질 때 저녁기도」의 위치 `{lat, lon, zone}`(위도와 경도는 소수 첫째 자리, `zone`은 저장할 때의 시간대 이름. 끄면 키를 지운다, [ADR-074](decisions/074-evening-prayer-at-sunset.md) §4). 운영자 서버, Google Analytics, Drive로 보내지 않는다 | 로컬 전용 |
 | `localStorage` | `bible-keep-awake-minutes` | 설정 「화면 꺼짐 방지」의 분(5, 10, 15, 30, 60, 120. 끔이면 키를 지운다, [ADR-065](decisions/065-keep-screen-awake.md) §3) | 로컬 전용 |
 | `sessionStorage` | `bible-drive-redirect-state-pkce` | PKCE `{nonce, verifier, returnTo, ts, flow}` (10분 TTL) | 임시 |
@@ -679,6 +681,7 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 | [087](decisions/087-status-bar-blur-reload.md) | 홈 화면 앱이 페이지를 상태 표시줄 밑까지 그리는 방식(위쪽 안전 영역이 0보다 크고 창이 화면 높이)으로 열려 iOS가 상태 표시줄 자리를 흐리게 하면, dev에서만 앱을 연 한 번에 한해 페이지를 다시 불러와 방식이 바뀌는지 시험한다. 쓰던 것이 있으면 기다리고 보던 화면은 되살린다(시험 중, `js/app/bars.js`의 `watchStatusBarMode`) |
 | [088](decisions/088-seasonal-visual-system.md) | 화면의 바탕은 그 절기의 옅은 색 한 가지이고, 히어로가 있는 홈만 위에서 그 색이 더 짙다. 설정의 스위치로 끄면 모든 화면이 종이 색이다. 루브릭 색(적갈색)은 읽는 글의 표지와 지시문에만 쓰고, 고른 탭과 단추는 본문 색으로 그린다. 테마색 네 가지와 설정 「색상」을 없앤다. 다크 테마의 바탕은 차콜이다. 시작 화면은 홈의 맨 위 색으로 시작한다. ADR-028 §6과 ADR-007 §1, §2의 색을 대체한다(구현 대기) |
 | [089](decisions/089-next-version-branch.md) | 다음 버전의 작업은 `release/3.0`에 모으고 dev는 운영 중인 버전을 유지보수한다. GitHub 이슈와 관련한 작업은 `release/3.0`에서 시작해 그 브랜치로 PR을 연다. dev의 수정은 머지 커밋으로 `release/3.0`에 합치고, 3.0을 배포할 때 dev를 `release/3.0`의 커밋으로 앞당긴다. dev.anglican.kr에는 실행 단추로 dev나 `release/3.0`을 골라 배포한다. ADR-051 §1과 §2의 작업을 모으는 브랜치를 대체한다 |
+| [113](decisions/113-move-notice.md) | 앱의 새 주소(`viamedia.anglican.kr`)를 대화상자로 알린다. 데이터의 `moved_to`가 켜고 끄며, 동기화를 연결했는지에 따라 글과 단추가 다르다. 닫으면 7일 뒤에 다시 뜨고, 켜진 동안 설정에 「새 주소」 줄이 있다. 3.0에는 두지 않는다 |
 
 026의 처음 버전(1.6.0 노트와 캘린더 설계)은 개발을 멈춘 `release/1.6.0` 브랜치에 있고, 위 표의 026은 2026-12-07에 다시 쓴 버전이다. 데이터 저장소의 ADR(002, 003, 006, 039 전례시편 DSL, 073 웹 성경에서 주석과 병행 들여오기)은 그 저장소의 `docs/decisions/`에 있다.
 
