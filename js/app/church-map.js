@@ -242,6 +242,8 @@ export function mountChurchMap(slot, options) {
   let selected = options.selected && pointIds.has(options.selected) ? options.selected : null;
   /** @type {import("../types.js").ChurchMapToFrame | null} */
   let lastView = null;
+  // A church picked after the last view: the frame gets it after that view, so the map ends on the church.
+  let selectAfterView = false;
 
   const root = document.createElement("div");
   root.className = "church-map";
@@ -403,7 +405,10 @@ export function mountChurchMap(slot, options) {
     // from this frame, and every later message, the user's location included, travels only over it.
     frame.contentWindow?.postMessage({ type: TYPES.CONNECT }, "*", [channel.port2]);
     if (clientId) post({ type: TYPES.INIT, churches: points, selected, clientId });
-    if (lastView) post(lastView);
+    if (lastView) {
+      post(lastView);
+      if (selectAfterView) post({ type: TYPES.SELECT, id: selected });
+    }
   }
 
   function load() {
@@ -472,10 +477,12 @@ export function mountChurchMap(slot, options) {
     open: load,
     select(id) {
       selected = id !== null && pointIds.has(id) ? id : null;
+      selectAfterView = selected !== null;
       post({ type: TYPES.SELECT, id: selected });
     },
     showNearby({ position, nearestIds }) {
       searchHereBtn.hidden = true;
+      selectAfterView = false;
       if (share) {
         const at = readLatLng(position);
         if (at) lastView = { type: TYPES.USER_LOCATION, position: at };

@@ -3040,16 +3040,17 @@ export type Church = {
 /**
  * 찾기 화면이 지도 모듈(`church-map.js`의 `mountChurchMap`, 지도 PR #1248)에 넘기는 값(설계 §4.5 「앱 쪽 모듈」). `churches`는 화면의 성당 목록이다
  * (좌표가 없는 성당은 점이 없다). `opened`는 그 기기가 「지도 보기」를 누른 적이 있는지다. 누르면 `onOpenMap`, 지도의 둥근 「위치 찾기」는
- * `onLocate`, 점은 `onPick`, 「이 지도에서 다시 찾기」는 `onSearchHere`다.
+ * `onLocate`, 점은 `onPick`, 「이 지도에서 다시 찾기」는 `onSearchHere`다. 휴대폰의 성당 화면은 그 성당만 보이므로 `onLocate`와 `onSearchHere`를
+ * 넘기지 않고, 그러면 두 단추가 없다.
  */
 export type ChurchMapMountOptions = {
   churches: ReadonlyArray<{ id: string; name: string; lat?: number; lng?: number }>;
   selected: string | null;
   opened: boolean;
   onOpenMap: () => void;
-  onLocate: () => void;
+  onLocate?: () => void;
   onPick: (id: string) => void;
-  onSearchHere: (view: { center: ChurchPoint; zoom: number }) => void;
+  onSearchHere?: (view: { center: ChurchPoint; zoom: number }) => void;
   onMove: (view: { center: ChurchPoint; zoom: number }) => void;
 };
 

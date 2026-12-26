@@ -69,6 +69,9 @@ const TEXT = /** @type {const} */ ({
   straight: "거리는 직선 거리입니다.",
   parish: "소속교회",
   loading: "성당 목록을 불러오는 중입니다.",
+  // 좌표가 아직 없는 성당의 안내(사용자 지시 2026-12-27). `{n}`은 그런 성당의 수이고, 모두 등록되면 안내가 저절로 없어진다
+  missingPoints: "성당 {n}곳의 위치 정보를 등록하는 중입니다. 지도에는 아직 보이지 않지만 목록에서 찾을 수 있습니다.",
+  missingPoint: "지도에 표시할 위치 정보를 등록하는 중입니다.",
   offline: "인터넷에 연결하면 가까운 성당을 찾을 수 있습니다.",
   failed: "성당 목록을 불러오지 못했습니다.",
   empty: "준비된 성당 목록이 없습니다.",
@@ -170,6 +173,19 @@ function formatDistance(km) {
   const tenths = Math.round(km * 10) / 10;
   if (tenths < 10) return `${tenths.toFixed(1)}km`;
   return `${Math.round(km)}km`;
+}
+
+/** @param {Church} c @returns {boolean} whether the church has coordinates, so the map can show it */
+function hasPoint(c) {
+  return c.lat !== undefined && c.lng !== undefined;
+}
+
+/**
+ * 주소는 있는데 좌표가 아직 없는 성당의 수. 찾기 화면 맨 위의 안내에 쓴다. 주소가 없는 성당은 등록할 위치가 없으므로 세지 않는다.
+ * @param {ReadonlyArray<Church>} churches @returns {number}
+ */
+function missingPointCount(churches) {
+  return churches.filter((c) => c.address && !hasPoint(c)).length;
 }
 
 /** @param {Church} a @param {Church} b */
@@ -402,8 +418,9 @@ function referencePoint() {
  * The finder (`/churches`) and a church (`/churches/<id>`); routing.js calls this for both. On the large layout both draw
  * the list on the left and the map and the church, or the hint, on the right.
  * @param {string | null} churchId
+ * @param {boolean} [keepScroll]  a redraw of the screen the user is on (the layout changed), not one just entered
  */
-function renderChurches(churchId) {
+function renderChurches(churchId, keepScroll = false) {
   if (_screen) _screen.teardown();
   _screen = null;
   const $app = _$("app");
@@ -423,7 +440,7 @@ function renderChurches(churchId) {
   // The layout crossing the large layout's bound redraws the screen in the other arrangement (same address).
   const onLayout = () => {
     if (!isLive(s)) { s.teardown(); return; }
-    if (isLargeLayout() !== s.large) renderChurches(s.churchId);
+    if (isLargeLayout() !== s.large) renderChurches(s.churchId, true);
   };
   mq?.addEventListener?.("change", onLayout);
   s.teardown = () => {
@@ -433,6 +450,9 @@ function renderChurches(churchId) {
     if (_screen === s) _screen = null;
   };
   _screen = s;
+  // Entered from a list scrolled down, the church's map would open half under the title bar. Going back restores the
+  // finder's place after this (tab-history.js `onRouteEnd`).
+  if (!keepScroll) window.scrollTo({ top: 0, behavior: "instant" });
   if (_data) { draw(s); return; }
   listBox.append(statusBlock(TEXT.loading, false));
   void loadChurches().then(() => { if (isLive(s)) draw(s); });
@@ -469,8 +489,11 @@ function draw(s) {
     _$("page-title").querySelector(".title-back-btn")?.replaceWith(makeFinderBack(null));
   }
   if (!s.large && church) {
+    // 고른 성당을 지도에서 보인다(사용자 지시 2026-12-27). 좌표가 없는 성당에는 지도를 두지 않는다
+    const slot = hasPoint(church) ? buildMapSlot() : null;
     showChurchTitle(church.name);
-    s.listBox.append(buildChurch(church, false));
+    s.listBox.append(...(slot ? [slot] : []), buildChurch(church, false));
+    if (slot) mountMap(s, slot);
     return;
   }
   if (_data.churches.length === 0) {
@@ -481,6 +504,8 @@ function draw(s) {
   // 목록, 오른쪽에 지도와 고른 성당이다. 지도를 쓸 수 없는 사람(화면 읽기 프로그램, 오프라인, 지도를 열지 않은 사람)을 위해 위치가 없을 때도
   // 시도별 목록을 카드 아래에 둔다(PM의 기본값)
   const slot = buildMapSlot();
+  const missing = missingPointCount(_data.churches);
+  if (missing) s.listBox.append(el("p", { className: "church-notice" }, TEXT.missingPoints.replace("{n}", String(missing))));
   if (s.detailBox) {
     s.listBox.append(buildLocateCard(s), buildList(s), buildFoot());
     s.detailBox.append(...(slot ? [slot] : []), el("div", { className: "church-detail-body" }));
@@ -613,9 +638,12 @@ function locate(s, fresh, btn) {
     _here = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy };
     _mapCenter = null;
     // The list already drawn is redrawn in place, so an open map keeps its frame; a church screen draws again
-    if (live.listBox.querySelector(".church-list")) redrawList(live);
-    else draw(live);
-    showNearbyOnMap(live);
+    if (live.listBox.querySelector(".church-list")) {
+      redrawList(live);
+      showNearbyOnMap(live);
+    } else {
+      draw(live);
+    }
     // The card's button was replaced: focus the 「가까운 순」 line's button so the keyboard stays near where it was. A button
     // still on the page (the map's own) keeps the focus.
     if (!btn.isConnected) /** @type {HTMLElement | null} */ (live.root.querySelector(".church-relocate"))?.focus({ preventScroll: true });
@@ -699,25 +727,32 @@ function buildMapSlot() {
 function mountMap(s, slot) {
   const data = _data;
   if (!_mount || !data || !isLive(s)) return;
+  // The phone's church screen has a map of its own that only shows the church: finding a position and ordering the list
+  // from the map's centre belong to the finder.
+  const finder = s.large || !s.churchId;
   s.map = _mount(slot, {
     churches: data.churches,
     selected: s.churchId,
     opened: readKey(MAP_OPEN_KEY) === "1",
     onOpenMap: () => writeKey(MAP_OPEN_KEY, "1"),
-    onLocate: () => {
+    onLocate: finder ? () => {
       if (!isLive(s)) return;
       const active = document.activeElement;
       requestLocate(s, active instanceof HTMLElement && slot.contains(active) ? active : slot);
-    },
+    } : undefined,
     onPick: (id) => { if (isLive(s)) openChurch(s, id); },
-    onSearchHere: ({ center }) => {
+    onSearchHere: finder ? ({ center }) => {
       if (!isLive(s)) return;
       _mapCenter = { kind: "map", point: { lat: center.lat, lng: center.lng } };
       redrawList(s);
-    },
+    } : undefined,
     onMove: () => {},
   });
-  if (_here) showNearbyOnMap(s);
+  // The position is marked too, but a church already picked stays in view
+  if (_here) {
+    showNearbyOnMap(s);
+    if (s.churchId) s.map.select(s.churchId);
+  }
 }
 
 /** After a position: the map moves to it and marks the nearest churches. @param {FinderScreen} s */
@@ -793,17 +828,23 @@ function row(s, c, parish, distance) {
 
 /**
  * Open a church: on the phone its screen (a history entry the ‹ button goes back by); on the large layout the right column,
- * the address following without a new entry.
+ * the address following without a new entry. A dot pressed on the phone's church screen changes that screen the same way, so
+ * its ‹ button still goes back to the finder in one step.
  * @param {FinderScreen} s @param {string} id
  */
 function openChurch(s, id) {
   const path = `/churches/${encodeURIComponent(id)}`;
-  if (!s.large) { enterScreen(path, false); return; }
+  if (!s.large && !s.churchId) { enterScreen(path, false); return; }
   if (location.pathname !== path) history.replaceState(history.state, "", path);
   s.churchId = id;
-  fillDetail(s);
-  s.map?.select(id);
   const church = churchById(id);
+  if (s.large) {
+    fillDetail(s);
+  } else if (church) {
+    showChurchTitle(church.name);
+    s.listBox.querySelector(".church-card")?.replaceWith(buildChurch(church, false));
+  }
+  s.map?.select(id);
   if (church) window.announce(church.name);
 }
 
@@ -875,6 +916,7 @@ function buildChurch(c, withName) {
     rows.append(fact(ICON_PATHS.globe, TEXT.web, web));
   }
   if (rows.childNodes.length) box.append(rows);
+  if (_mount && c.address && !hasPoint(c)) box.append(el("p", { className: "church-sub" }, TEXT.missingPoint));
   // 「네이버 지도」와 「카카오맵」(사용자 의견 2026-12-26). 한 번 눌러 바로 연다. 위에 제목을 두지 않는다(사용자 결정 2026-12-26: 제목 없이).
   // 단추마다의 이름(「네이버 지도에서 열기, 새 창」)이 뜻을 온전히 말하므로 묶음의 역할과 이름도 두지 않는다
   /** @type {Array<["naver" | "kakao", string]>} */

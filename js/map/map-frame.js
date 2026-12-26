@@ -18,7 +18,8 @@
   const FIT_MARGIN = { top: 40, right: 40, bottom: 40, left: 40 };
   // The closest a fit may zoom: one church alone would otherwise fill the screen with a few streets.
   const FIT_MAX_ZOOM = 15;
-  const SELECT_MIN_ZOOM = 13;
+  // A church picked: close enough to read the streets around it (PM 기본값 2026-12-27; 13 showed a whole district).
+  const SELECT_MIN_ZOOM = 15;
   // Where the map goes when it shows the user's location: a few streets around it, so the nearby churches stand apart.
   const USER_LOCATION_ZOOM = 14;
 

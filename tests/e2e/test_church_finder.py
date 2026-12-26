@@ -5,6 +5,7 @@
 `route`로 대답할 수 없다. 거리의 계산, 차례, 시도 묶기, 글은 유닛 시험(churches.test.js)이 본다.
 """
 
+import json
 import pathlib
 import re
 
@@ -345,7 +346,7 @@ def test_map_slot_hands_the_map_presses_to_the_finder(browser):
       return {
         select: (id) => window.__map.calls.push(['select', id]),
         showNearby: (near) => window.__map.calls.push(['showNearby', near]),
-        destroy: () => window.__map.calls.push(['destroy']),
+        destroy: () => { window.__destroyed = (window.__destroyed ?? 0) + 1; },
       };
     }))""")
     page.click("#page-title .title-back-btn")
@@ -377,11 +378,16 @@ def test_map_slot_hands_the_map_presses_to_the_finder(browser):
     near = page.evaluate("window.__map.calls.find((c) => c[0] === 'showNearby')[1]")
     assert near["position"] == {"lat": HERE["latitude"], "lng": HERE["longitude"]}
     assert near["nearestIds"][0] == "tstaaa"
-    # 지도의 점을 누르면 그 성당의 화면이다(휴대폰). 찾기 화면을 떠나면 지도를 치운다
+    # 지도의 점을 누르면 그 성당의 화면이다(휴대폰). 찾기 화면의 지도를 치우고, 그 성당을 고른 지도를 새로 넣는다
     page.evaluate("window.__map.options.onPick('tsthhh')")
     page.wait_for_selector(".church-card")
     assert page.locator("#page-title").inner_text().strip() == "바다성당"
-    assert page.evaluate("window.__map.calls.some((c) => c[0] === 'destroy')")
+    assert page.evaluate("window.__destroyed") == 1
+    assert page.evaluate("window.__map.options.selected") == "tsthhh"
+    # 내 위치를 받은 뒤라 그 표시도 그리지만, 지도가 마지막으로 가는 곳은 고른 성당이다
+    assert page.evaluate("window.__map.calls.map((c) => c[0])") == ["showNearby", "select"]
+    # 성당 화면의 지도에는 찾기 화면의 단추가 없다
+    assert page.evaluate("[window.__map.options.onLocate, window.__map.options.onSearchHere].every((f) => f === undefined)")
     ctx.close()
 
 
@@ -490,4 +496,39 @@ def test_large_layout_opens_the_church_beside_the_list(browser):
     page.click(f"{CONSENT} .confirm-btn--text")
     page.click("#page-title .title-back-btn")
     page.wait_for_selector("#app > .home")
+    ctx.close()
+
+
+def test_notice_says_some_locations_are_being_registered(browser):
+    """좌표가 없는 성당이 있으면 화면의 맨 위에 위치 정보를 등록하는 중이라는 안내가 있다(사용자 지시 2026-12-27). 그 성당의 화면에는 지도가 없고
+    까닭을 한 줄로 적는다. 좌표가 모두 있으면 안내가 없다."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    _open(page)
+    notice = page.locator(".church-notice")
+    notice.wait_for()
+    assert notice.inner_text() == "성당 1곳의 위치 정보를 등록하는 중입니다. 지도에는 아직 보이지 않지만 목록에서 찾을 수 있습니다."
+    assert page.evaluate("document.querySelector('.church-list-col').firstElementChild.className") == "church-notice"
+    # 주소는 있는데 좌표가 없는 솔내성당
+    page.locator(".church-row", has_text="솔내성당").click()
+    page.wait_for_selector(".church-card")
+    assert page.locator(".church-map-slot").count() == 0
+    assert "지도에 표시할 위치 정보를 등록하는 중입니다." in page.locator(".church-card").inner_text()
+    page.click("#page-title .title-back-btn")
+    # 주소가 없는 성당에는 적지 않는다
+    page.locator(".church-row", has_text="들녘기도소").click()
+    page.wait_for_selector(".church-card")
+    assert "등록하는 중" not in page.locator(".church-card").inner_text()
+    ctx.close()
+    full = json.loads(FIXTURE)
+    for c in full["churches"]:
+        if c.get("address"):
+            c.setdefault("lat", 37.5)
+            c.setdefault("lng", 127.0)
+    ctx = _context(browser)
+    ctx.route("**/data/lectionary/churches.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(full)))
+    page = ctx.new_page()
+    _open(page)
+    page.wait_for_selector(".church-list")
+    assert page.locator(".church-notice").count() == 0
     ctx.close()
