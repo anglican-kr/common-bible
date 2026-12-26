@@ -158,12 +158,12 @@ function shownCount(pages, large, total) {
 }
 
 /**
- * 찾기 화면의 지도가 열릴 자리(사용자 지시 2026-12-27: 성당을 보고 돌아오면 떠나기 직전에 보던 지도 그대로). 성당을 고르지 않은 찾기 화면이면
+ * 찾기 화면의 지도가 열릴 자리(사용자 지시 2026-12-27: 성당을 보고 돌아오면 떠나기 직전에 보던 지도 그대로). 지도에 고른 성당이 없는 찾기 화면이면
  * 사용자가 마지막에 둔 자리(옮기거나 키운 자리, 「이 지도에서 다시 찾기」를 누른 자리)로, 그 자리가 없으면 목록이 가까운 차례를 매긴 지도의
  * 가운데로, 둘 다 없으면 처음 자리(null)로 연다. `searchHere`는 떠날 때 「이 지도에서 다시 찾기」가 보이던 자리면 참이다.
  * @param {{ point: { lat: number, lng: number }, zoom: number, searchHere: boolean } | null} userView
  * @param {{ point: { lat: number, lng: number }, zoom: number } | null} mapCenter
- * @param {boolean} finderWithoutChurch  찾기 화면이고 고른 성당이 없다
+ * @param {boolean} finderWithoutChurch  찾기 화면이고 지도에 보일 고른 성당이 없다(좌표가 없는 성당을 골랐으면 없는 것이다)
  * @returns {{ view: { center: { lat: number, lng: number }, zoom: number } | null, searchHere: boolean, restored: boolean }}
  */
 function mapOpenView(userView, mapCenter, finderWithoutChurch) {
@@ -402,7 +402,10 @@ function foldList() {
   _openGroups.clear();
 }
 
-/** Drop the position and anything ordered from it (routing.js calls this when it draws a screen that is not the finder's). */
+/**
+ * Drop the position, the view the user left the finder's map at, and anything ordered from them (routing.js calls this when
+ * it draws a screen that is not the finder's).
+ */
 function forgetChurchPosition() {
   _screen?.teardown();
   if (!_here && !_mapCenter && !_locating && !_userView) return;
@@ -806,8 +809,9 @@ function mountMap(s, slot) {
   // The phone's church screen has a map of its own that only shows the church: finding a position and ordering the list
   // from the map's centre belong to the finder.
   const finder = s.large || !s.churchId;
-  // Reopened on the view the user left (no church picked on this screen): the list's order stays as it was
-  const { view, searchHere, restored } = mapOpenView(_userView, _mapCenter, finder && !s.churchId);
+  // Reopened on the view the user left (no church shown on this map; one without coordinates leaves the map where it was):
+  // the list's order stays as it was
+  const { view, searchHere, restored } = mapOpenView(_userView, _mapCenter, finder && !hasPoint(churchById(s.churchId)));
   if (restored) ++_restores;
   s.map = _mount(slot, {
     churches: data.churches,
@@ -833,6 +837,7 @@ function mountMap(s, slot) {
     } : undefined,
     // The finder's map remembers where the user left it; the phone's church screen has a map of its own
     onMove: finder ? ({ center, zoom }) => {
+      if (!isLive(s)) return;
       _userView = { point: { lat: center.lat, lng: center.lng }, zoom, searchHere: true };
     } : undefined,
   });

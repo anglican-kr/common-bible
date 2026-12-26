@@ -108,9 +108,9 @@ FAKE_MAPS = r"""
     moves: [],
     // 막혔던 배경이 뒤늦게 온 것처럼: 초기화하고 init을 알린다.
     loadBackground() { const m = window.__fake.map; m.isReady = true; fire(m, "init"); },
-    // 사용자가 지도를 끌어 옮긴 것처럼: 가운데를 옮기고 dragend, idle의 차례로 알린다.
     // 사용자가 지도를 확대하거나 줄인 것처럼: 확대 단계를 바꾸고 zoom_changed, idle의 차례로 알린다.
     zoomTo(z) { const m = window.__fake.map; m.zoom = z; fire(m, "zoom_changed"); fire(m, "idle"); },
+    // 사용자가 지도를 끌어 옮긴 것처럼: 가운데를 옮기고 dragend, idle의 차례로 알린다.
     drag(lat, lng) { const m = window.__fake.map; const h = (view.n - view.s) / 2, w = (view.e - view.w) / 2;
       view = { s: lat - h, n: lat + h, w: lng - w, e: lng + w }; m.redraw(); fire(m, "dragend"); fire(m, "idle"); },
   };
@@ -126,7 +126,7 @@ BACKGROUND_NOTE = ".church-map-background-note"
 # 스크립트는 왔지만 naver.maps를 내놓지 않았다(네이버 쪽 오류).
 FAKE_BROKEN = "/* no naver.maps */"
 
-MOUNT = """async ({ churches, share, timeoutMs, opened = false }) => {
+MOUNT = """async ({ churches, share, timeoutMs, opened = false, selected = null, view = null, searchHere = false }) => {
   const m = await import('/js/app/church-map.js');
   window.__picked = []; window.__moved = []; window.__located = 0; window.__searchHere = []; window.__openedMap = 0;
   let slot = document.getElementById('e2e-map-slot');
@@ -138,7 +138,7 @@ MOUNT = """async ({ churches, share, timeoutMs, opened = false }) => {
   }
   window.__map?.destroy();
   window.__map = m.mountChurchMap(slot, {
-    churches, shareUserLocation: share ?? undefined, timeoutMs, opened,
+    churches, shareUserLocation: share ?? undefined, timeoutMs, opened, selected, view, searchHere,
     onPick: (id) => window.__picked.push(id),
     onMove: (v) => window.__moved.push(v),
     onLocate: () => { window.__located++; },
@@ -172,11 +172,11 @@ def _serve_fake(ctx, body=FAKE_MAPS):
     ctx.route(MAPS_JS, lambda route: route.fulfill(status=200, content_type="text/javascript", body=body))
 
 
-def _open(ctx, *, share=None, timeout_ms=8000, opened=False):
+def _open(ctx, *, share=None, timeout_ms=8000, opened=False, **mount):
     page = ctx.new_page()
     page.goto(f"{BASE_URL}/settings")
     wait_app_ready(page)
-    state = page.evaluate(MOUNT, {"churches": CHURCHES, "share": share, "timeoutMs": timeout_ms, "opened": opened})
+    state = page.evaluate(MOUNT, {"churches": CHURCHES, "share": share, "timeoutMs": timeout_ms, "opened": opened, **mount})
     return page, state
 
 
@@ -305,6 +305,23 @@ def test_round_locate_button_and_search_here(phone):
     assert not here.is_visible()
     # 사라진 단추 대신 지도에 포커스가 남는다.
     assert page.evaluate("document.activeElement.classList.contains('church-map-frame')")
+
+
+def test_search_here_option_shows_the_button_only_for_a_map_without_a_church(phone):
+    """`searchHere`로 다시 연 지도: 고른 성당이 없으면 「이 지도에서 다시 찾기」가 보이고 누르면 넘긴 자리를 알린다. 고른 성당을 보이는
+    지도에는 보이지 않는다(그 자리는 사용자가 보던 자리가 아니다). 자리는 지어낸 것이다."""
+    _serve_fake(phone)
+    view = {"center": {"lat": 36.1, "lng": 127.2}, "zoom": 12}
+    page, _ = _open(phone, opened=True, view=view, searchHere=True)
+    _wait_state(page, "ready")
+    here = page.locator(".church-map-search-here")
+    assert here.is_visible()
+    here.click()
+    assert page.evaluate("window.__searchHere") == [view]
+    page.evaluate(MOUNT, {"churches": CHURCHES, "share": None, "timeoutMs": 8000, "opened": True,
+                          "selected": "bbbbbb", "view": view, "searchHere": True})
+    _wait_state(page, "ready")
+    assert not page.locator(".church-map-search-here").is_visible()
 
 
 def test_a_device_that_opened_the_map_before_loads_it_at_once(phone):
