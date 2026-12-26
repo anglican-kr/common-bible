@@ -2,7 +2,7 @@
 date: 2026-12-27
 branch: feat/church-list-more
 title: "feat: 가까운 성당을 5곳씩 보이고 돌아온 지도와 거리의 기준 맞추기"
-pr: null
+pr: 1275
 ---
 
 ## 요약
