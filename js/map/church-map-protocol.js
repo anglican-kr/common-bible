@@ -72,6 +72,17 @@
   }
 
   /**
+   * Where the map opens: a centre and a zoom level NAVER's map has, or null.
+   * @param {unknown} v
+   * @returns {{ center: { lat: number, lng: number }, zoom: number } | null}
+   */
+  function readView(v) {
+    if (!isRecord(v) || typeof v.zoom !== "number" || !Number.isInteger(v.zoom) || v.zoom < 0 || v.zoom > 21) return null;
+    const center = readLatLng(v.center);
+    return center ? { center, zoom: v.zoom } : null;
+  }
+
+  /**
    * A church as the map draws it, or null: id, name and coordinates, all it needs to draw a dot and tell the app
    * which one was pressed.
    * @param {unknown} v
@@ -105,7 +116,9 @@
         const selected = data.selected ?? null;
         if (selected !== null && !(isId(selected) && seen.has(selected))) return null;
         if (typeof data.clientId !== "string" || !CLIENT_ID_PATTERN.test(data.clientId)) return null;
-        return { type: TYPES.INIT, churches, selected, clientId: data.clientId };
+        const view = data.view == null ? null : readView(data.view);
+        if (data.view != null && !view) return null;
+        return { type: TYPES.INIT, churches, selected, view, clientId: data.clientId };
       }
       case TYPES.SELECT:
         if (data.id !== null && !isId(data.id)) return null;

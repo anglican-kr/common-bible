@@ -174,6 +174,13 @@
       maps.Event.addListener(marker, "click", () => send({ type: TYPES.PICK, id: church.id }));
     }
     if (init.selected) select(init.selected);
+    else if (init.view) {
+      const { center, zoom } = init.view;
+      moveMap(() => {
+        map.setZoom(zoom, false);
+        map.setCenter(latLng(center));
+      });
+    }
     maps.Event.addListener(map, "dragend", () => { userMoved = true; });
     maps.Event.addListener(map, "pinchend", () => { userMoved = true; });
     maps.Event.addListener(map, "zoom_changed", () => {

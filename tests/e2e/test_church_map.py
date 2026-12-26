@@ -646,6 +646,9 @@ def test_church_screen_on_the_phone_shows_the_church_on_the_map(browser):
     page.click(".church-map-locate")
     page.click(f"{finder.CONSENT} .confirm-btn--fill")
     page.wait_for_selector(".church-relocate")
+    # 부산의 바다성당은 가까운 5곳 뒤에 있다
+    while page.locator(".church-more").count():
+        page.click(".church-more")
     row = page.locator(".church-row[data-church='tsthhh']")
     row.scroll_into_view_if_needed()
     page.wait_for_timeout(200)
@@ -839,4 +842,74 @@ def test_picking_a_church_brings_the_map_back_in_the_large_column(browser):
     assert page.evaluate("document.querySelector('.church-detail-col').scrollTop") > 0
     page.click(".church-row[data-church='tstaaa']")
     assert page.evaluate("document.querySelector('.church-detail-col').scrollTop") == 0
+    ctx.close()
+
+
+def test_coming_back_after_search_here_the_map_shows_that_place(browser):
+    """「이 지도에서 다시 찾기」로 목록을 늘어놓고 성당을 보고 돌아오면, 새 지도도 찾던 자리와 확대 단계로 열린다(사용자 결정 2026-12-27). 전에는
+    목록은 그 자리를 따르는데 지도는 내 위치나 전국을 보였다. 성당 화면의 거리는 지도의 가운데가 아니라 내 위치에서 잰 것이다."""
+    finder, ctx = _finder(browser)
+    page = ctx.new_page()
+    finder._open(page)
+    page.click(".church-map-open")
+    page.wait_for_selector(".church-map[data-state='ready']")
+    _, f = _map_frame(page)
+    f.evaluate("window.__fake.map.zoom = 12")
+    f.evaluate("window.__fake.drag(35.17, 129.07)")
+    page.click(".church-map-search-here")
+    page.wait_for_selector(".church-near")
+    # 위치를 모르면 성당 화면에 거리가 없다. 목록의 거리는 지도의 가운데에서 잰 것이고 목록의 머리가 그렇게 말한다
+    first = page.locator(".church-list > .church-rows .church-row").first
+    assert first.locator(".church-row-dist").inner_text() != ""
+    first.click()
+    page.wait_for_selector(".church-card")
+    assert "km" not in page.locator(".church-sub").first.inner_text()
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector(".church-list")
+    page.wait_for_selector(".church-map[data-state='ready']")
+    _, f = _map_frame(page)
+    finder._wait_until(f, "window.__fake.moves.length > 0")
+    assert f.evaluate("window.__fake.moves.at(-1)") == ["center", 35.17, 129.07]
+    assert f.evaluate("window.__fake.map.getZoom()") == 12
+    # 내 위치를 받은 뒤에도 같다: 내 위치는 표시만 한다
+    page.click(".church-map-locate")
+    page.click(f"{finder.CONSENT} .confirm-btn--fill")
+    page.locator(".church-relocate", has_text="위치 다시 찾기").wait_for()
+    f.evaluate("window.__fake.drag(35.17, 129.07)")
+    page.click(".church-map-search-here")
+    finder._wait_until(page, "document.querySelector('.church-locate-title').textContent === '지도의 가운데에서 가까운 순'")
+    first = page.locator(".church-list > .church-rows .church-row").first
+    near_centre = first.locator(".church-row-dist").inner_text()
+    first.click()
+    page.wait_for_selector(".church-card")
+    shown = page.locator(".church-sub").first.inner_text()
+    assert near_centre not in shown and re.search(r"3\d\dkm$", shown), shown
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector(".church-list")
+    page.wait_for_selector(".church-map[data-state='ready']")
+    frame, f = _map_frame(page)
+    frame.locator(".me-dot").wait_for()
+    assert [m for m in f.evaluate("window.__fake.moves")] == [["center", 35.17, 129.07]]
+    ctx.close()
+
+
+def test_church_without_a_dot_picked_while_the_map_draws_goes_to_the_position(browser):
+    """지도 문서가 네이버의 스크립트를 받는 동안 좌표가 있는 성당에 이어 좌표가 없는 성당을 고르면, 지도는 앞의 성당이 아니라 내 위치에서 열린다."""
+    _, ctx = _finder(browser)
+    held = []
+    ctx.unroute(MAPS_JS)
+    ctx.route(MAPS_JS, lambda route: held.append(route))
+    page, _state = _open(ctx)
+    page.evaluate("""() => { window.__map.showNearby({ position: { lat: 37.5, lng: 127.0 }, nearestIds: [] });
+      window.__map.select('bbbbbb'); window.__map.open(); }""")
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    page.evaluate("window.__map.select('dddddd')")
+    held[0].fulfill(status=200, content_type="text/javascript", body=FAKE_MAPS)
+    frame, f = _map_frame(page)
+    frame.locator(".me-dot").wait_for()
+    page.wait_for_timeout(100)
+    assert f.evaluate("window.__fake.moves.at(-1)") == ["center", 37.5, 127.0]
     ctx.close()

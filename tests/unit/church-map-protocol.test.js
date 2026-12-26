@@ -30,7 +30,16 @@ const KEY = "testkey123";   // a made-up Client ID
 
 test("INIT: 교회마다 식별자, 이름, 좌표만 남기고 다른 값은 버린다", () => {
   const got = P.readToFrame({ type: T.INIT, churches: [{ ...CHURCH, tel: "010-0000-0000", address: "x" }], selected: "jqdnsv", clientId: KEY, extra: 1 });
-  assert.deepEqual(plain(got), { type: T.INIT, churches: [CHURCH], selected: "jqdnsv", clientId: KEY });
+  assert.deepEqual(plain(got), { type: T.INIT, churches: [CHURCH], selected: "jqdnsv", view: null, clientId: KEY });
+});
+
+test("INIT: 지도를 열 자리(view)는 없거나, 범위 안의 가운데와 네이버 지도의 확대 단계다", () => {
+  const read = (view) => P.readToFrame({ type: T.INIT, churches: [CHURCH], selected: null, view, clientId: KEY });
+  assert.deepEqual(plain(read({ center: { lat: 35.1, lng: 129, x: 1 }, zoom: 12, x: 1 })).view, { center: { lat: 35.1, lng: 129 }, zoom: 12 });
+  assert.equal(read(null).view, null);
+  for (const bad of [{}, { center: { lat: 35.1, lng: 129 } }, { center: { lat: 95, lng: 129 }, zoom: 12 }, { center: { lat: 35.1, lng: 129 }, zoom: 22 }, { center: { lat: 35.1, lng: 129 }, zoom: 1.5 }, "x"]) {
+    assert.equal(read(bad), null, JSON.stringify(bad));
+  }
 });
 
 test("INIT: 틀린 교회가 하나라도 있으면 메시지 전체를 버린다", () => {

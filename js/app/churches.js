@@ -68,6 +68,7 @@ const TEXT = /** @type {const} */ ({
   inaccurate: "위치가 정확하지 않을 수 있습니다.",
   straight: "거리는 직선 거리입니다.",
   parish: "소속교회",
+  more: "더보기",
   loading: "성당 목록을 불러오는 중입니다.",
   // 좌표가 아직 없는 성당의 안내(사용자 지시 2026-12-27). `{n}`은 그런 성당의 수이고, 모두 등록되면 안내가 저절로 없어진다
   missingPoints: "성당 {n}곳의 위치 정보를 등록하는 중입니다. 지도에는 아직 보이지 않지만 목록에서 찾을 수 있습니다.",
@@ -145,6 +146,15 @@ function parseChurches(json) {
   }
   const meta = root && root._meta && typeof root._meta === "object" ? root._meta : {};
   return { churches, updated: textOf(meta.updated), coordinates: textOf(meta.coordinates) };
+}
+
+/**
+ * 가까운 차례의 목록에서 보일 성당의 수. 휴대폰은 5곳, 큰 화면은 10곳씩 보이고 「더보기」를 누를 때마다 그만큼 더 보인다(사용자 결정 2026-12-27).
+ * @param {number} pages  1부터. 「더보기」를 누르면 하나 는다
+ * @param {boolean} large @param {number} total @returns {number}
+ */
+function shownCount(pages, large, total) {
+  return Math.min(total, pages * (large ? 10 : 5));
 }
 
 /** @param {number} deg */
@@ -347,13 +357,24 @@ function consented() {
 
 /** The position last found on the finder's screens, dropped when they are left. @type {(ChurchPoint & { accuracy: number }) | null} */
 let _here = null;
-/** The point the list is ordered from when the map moved it, else the position. @type {{ kind: "map", point: ChurchPoint } | null} */
+/** The map's view the list is ordered from (「이 지도에서 다시 찾기」), else the list follows the position. @type {{ point: ChurchPoint, zoom: number } | null} */
 let _mapCenter = null;
 // Each request takes a turn; a position that arrives after a later request, or after the screens were left, is dropped.
 let _turn = 0;
 let _locating = false;
 // Counts the churches picked, the same one again included: a position that arrives leaves the map on a church picked meanwhile.
 let _picks = 0;
+// How far the list in the nearest-first order was opened: kept while the user looks at a church and comes back, and back to
+// the start when the order changes (`foldList`).
+let _pages = 1;
+/** The folded groups at the list's end the user opened, by name. @type {Set<string>} */
+const _openGroups = new Set();
+
+/** The list has a new order: show its first churches again. */
+function foldList() {
+  _pages = 1;
+  _openGroups.clear();
+}
 
 /** Drop the position and anything ordered from it (routing.js calls this when it draws a screen that is not the finder's). */
 function forgetChurchPosition() {
@@ -362,6 +383,7 @@ function forgetChurchPosition() {
   _here = null;
   _mapCenter = null;
   _locating = false;
+  foldList();
   ++_turn;
 }
 
@@ -645,6 +667,7 @@ function locate(s, fresh, btn) {
     if (!live || !live.root.isConnected) return;
     _here = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy };
     _mapCenter = null;
+    foldList();
     // The list or the church already drawn is redrawn in place, so an open map keeps its frame
     const card = live.listBox.querySelector(".church-card");
     const church = churchById(live.churchId);
@@ -757,6 +780,8 @@ function mountMap(s, slot) {
     selected: s.churchId,
     opened: readKey(MAP_OPEN_KEY) === "1",
     hasList: finder,
+    // Coming back to a list ordered from the map's centre: the new map opens on that view, not on the whole country
+    view: _mapCenter ? { center: _mapCenter.point, zoom: _mapCenter.zoom } : null,
     onOpenMap: () => writeKey(MAP_OPEN_KEY, "1"),
     onLocate: finder ? () => {
       if (!isLive(s)) return;
@@ -764,15 +789,16 @@ function mountMap(s, slot) {
       requestLocate(s, active instanceof HTMLElement && slot.contains(active) ? active : slot);
     } : undefined,
     onPick: (id) => { if (isLive(s)) openChurch(s, id); },
-    onSearchHere: finder ? ({ center }) => {
+    onSearchHere: finder ? ({ center, zoom }) => {
       if (!isLive(s)) return;
-      _mapCenter = { kind: "map", point: { lat: center.lat, lng: center.lng } };
+      _mapCenter = { point: { lat: center.lat, lng: center.lng }, zoom };
+      foldList();
       redrawList(s);
     } : undefined,
     onMove: () => {},
   });
-  // The position is marked too, but a church already picked stays in view
-  if (_here) showNearbyOnMap(s, hasPoint(churchById(s.churchId)));
+  // The position is marked too, but a church already picked, or the view the list is ordered from, stays
+  if (_here) showNearbyOnMap(s, hasPoint(churchById(s.churchId)) || !!_mapCenter);
 }
 
 /**
@@ -803,15 +829,67 @@ function buildList(s) {
   const from = referencePoint();
   if (from) {
     const { near, unknown, noAddress } = nearestFirst(data.churches, from);
-    const ul = el("ul", { className: "church-rows", "aria-label": _mapCenter ? TEXT.nearMap : TEXT.nearHere });
-    for (const { church, km } of near) ul.append(row(s, church, parish, formatDistance(km)));
-    list.append(ul);
-    if (unknown.length) list.append(group(s, NO_DISTANCE_GROUP, unknown, parish));
-    if (noAddress.length) list.append(group(s, NO_ADDRESS_GROUP, noAddress, parish));
+    list.append(...nearRows(s, near, parish));
+    if (unknown.length) list.append(foldedGroup(s, NO_DISTANCE_GROUP, unknown, parish));
+    if (noAddress.length) list.append(foldedGroup(s, NO_ADDRESS_GROUP, noAddress, parish));
   } else {
     for (const g of groupByRegion(data.churches)) list.append(group(s, g.name, g.churches, parish));
   }
   return list;
+}
+
+/**
+ * The nearest churches, a page at a time, and 「더보기」 while there are more (사용자 결정 2026-12-27: 휴대폰은 5곳씩, 태블릿과 PC는 10곳씩).
+ * @param {FinderScreen} s @param {Array<{ church: Church, km: number }>} near @param {string} parish
+ * @returns {HTMLElement[]}
+ */
+function nearRows(s, near, parish) {
+  const ul = el("ul", { className: "church-rows", "aria-label": _mapCenter ? TEXT.nearMap : TEXT.nearHere });
+  /** Bring the rows up to the pages opened. */
+  const fill = () => {
+    const from = ul.childElementCount;
+    for (const { church, km } of near.slice(from, shownCount(_pages, s.large, near.length))) ul.append(row(s, church, parish, formatDistance(km)));
+  };
+  fill();
+  if (ul.childElementCount >= near.length) return [ul];
+  const more = el("button", { type: "button", className: "church-more" }, TEXT.more);
+  const label = () => more.setAttribute("aria-label", `성당 ${shownCount(_pages + 1, s.large, near.length) - ul.childElementCount}곳 ${TEXT.more}`);
+  label();
+  more.addEventListener("click", (e) => {
+    const from = ul.childElementCount;
+    ++_pages;
+    fill();
+    const added = ul.childElementCount;
+    window.announce(`${added - from}곳을 더했습니다. ${near.length}곳 가운데 ${added}곳입니다.`);
+    // From the keyboard (or a screen reader) the new rows come before the button: go on from the first of them
+    const first = ul.children[from]?.querySelector("a");
+    if (e.detail === 0 || added >= near.length) first?.focus({ preventScroll: e.detail !== 0 });
+    if (added >= near.length) more.remove();
+    else label();
+  });
+  return [ul, more];
+}
+
+/**
+ * A group at the end of the nearest-first list, folded under a line with its count: the churches with no distance would
+ * otherwise come only after every 「더보기」.
+ * @param {FinderScreen} s @param {string} name @param {Church[]} churches @param {string} parish
+ */
+function foldedGroup(s, name, churches, parish) {
+  const id = `church-group-${++_groupSeq}`;
+  const ul = el("ul", { className: "church-rows", id: `${id}-rows`, "aria-labelledby": id });
+  for (const c of churches) ul.append(row(s, c, parish, ""));
+  const open = _openGroups.has(name);
+  ul.hidden = !open;
+  const btn = el("button", { type: "button", className: "church-fold", id, "aria-expanded": String(open), "aria-controls": `${id}-rows` },
+    el("span", {}, `${name} ${churches.length}곳`), icon(ICON_PATHS.caretRight, "church-fold-caret"));
+  btn.addEventListener("click", () => {
+    ul.hidden = !ul.hidden;
+    btn.setAttribute("aria-expanded", String(!ul.hidden));
+    if (ul.hidden) _openGroups.delete(name);
+    else _openGroups.add(name);
+  });
+  return el("section", { className: "church-group" }, el("h2", { className: "church-fold-title" }, btn), ul);
 }
 
 // Group ids are numbered: a name has spaces (「주소가 없는 성당」), and `aria-labelledby` reads spaces as a list of ids.
@@ -906,7 +984,8 @@ function buildChurch(c, withName) {
   const box = el("article", { className: `church-card${withName ? "" : " church-card--screen"}`, "aria-label": c.name });
   if (withName) box.append(el("h2", { className: "church-name" }, c.name));
   const line = dioceseLine(c);
-  const from = referencePoint();
+  // Always from the user's position: the list may be ordered from the map's centre, and only the list says so
+  const from = _here;
   const dist = from && c.lat !== undefined && c.lng !== undefined ? formatDistance(distanceKm(from, { lat: c.lat, lng: c.lng })) : "";
   const sub = [line, dist].filter(Boolean).join(" · ");
   if (sub) box.append(el("p", { className: "church-sub", "data-line": "diocese" }, sub));

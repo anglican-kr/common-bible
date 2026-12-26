@@ -2520,7 +2520,7 @@ export interface ChurchMapPoint { id: string; name: string; lat: number; lng: nu
 export interface ChurchMapLatLng { lat: number; lng: number }
 export type ChurchMapErrorReason = "auth" | "load";
 export type ChurchMapToFrame =
-  | { type: "church-map:init"; churches: ChurchMapPoint[]; selected: string | null; clientId: string }
+  | { type: "church-map:init"; churches: ChurchMapPoint[]; selected: string | null; view?: { center: ChurchMapLatLng; zoom: number } | null; clientId: string }
   | { type: "church-map:select"; id: string | null }
   | { type: "church-map:fit"; ids: string[] }
   | { type: "church-map:user-location"; position: ChurchMapLatLng | null; keepView?: boolean };
@@ -3048,6 +3048,7 @@ export type ChurchMapMountOptions = {
   selected: string | null;
   opened: boolean;
   hasList?: boolean;
+  view?: { center: ChurchPoint; zoom: number } | null;
   onOpenMap: () => void;
   onLocate?: () => void;
   onPick: (id: string) => void;

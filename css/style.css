@@ -1141,6 +1141,43 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
   border-radius: var(--radius-xl);
 }
 .church-rows > li + li { border-top: 1px solid var(--border); }
+/* 가까운 차례의 목록 아래: 「더보기」와, 거리를 모르는 성당의 접힌 묶음(사용자 결정 2026-12-27) */
+.church-more,
+.church-fold {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: var(--space-2) var(--space-4);
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  line-height: var(--leading-snug);
+  cursor: pointer;
+}
+.church-more {
+  justify-content: center;
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+}
+.church-fold-title { margin: 0; font: inherit; }
+.church-fold { justify-content: space-between; gap: var(--space-2); text-align: start; color: var(--text-secondary); }
+.church-fold-caret { flex: 0 0 auto; width: 1rem; height: 1rem; transition: transform 0.15s; }
+.church-fold[aria-expanded="true"] .church-fold-caret { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) {
+  .church-fold-caret { transition: none; }
+}
+.church-more:focus-visible,
+.church-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+.church-more:active,
+.church-fold:active { background: color-mix(in srgb, var(--text) 8%, transparent); }
+@media (hover: hover) {
+  .church-more:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+  .church-fold:hover span { text-decoration: underline; text-underline-offset: 3px; }
+}
 .church-row {
   position: relative;
   display: flex;
