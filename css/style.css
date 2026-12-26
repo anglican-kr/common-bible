@@ -1226,14 +1226,12 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 .church-copy-status { display: block; font-size: var(--font-xs); color: var(--text-secondary); }
 .church-copy-status:empty { display: none; }
 .church-fact-value:focus-visible,
-/* 「지도에서 열기」: 작은 제목과 두 단추(「네이버 지도」, 「카카오맵」). 넓으면 나란히, 좁으면 위아래다(사용자 결정 2026-12-26). 좁은지는 화면 폭이
-   아니라 두 단추가 글자를 줄바꿈하지 않고 한 줄에 들어가는지로 정한다(PM의 기본값): 단추마다 단추 글자의 9배 폭(글 5.5자와 양옆 여백)이 필요하고,
-   모자라면 둘째 단추가 아래로 내려가 둘 다 카드의 폭을 채운다. 390px의 기본 글자에서는 나란히, 320px이나 큰 글자에서는 위아래다. 차례는 네이버 지도가 먼저(위)다 */
-.church-open { display: flex; flex-direction: column; gap: var(--space-2); }
-.church-open-title { margin: 0; padding: 0 var(--space-1); font-size: var(--font-xs); font-weight: 600; line-height: var(--leading-tight); color: var(--text-secondary); }
-.church-card--screen .church-open-title { padding: 0 var(--space-4); }
-.church-open-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.church-open-buttons .church-action { flex: 1 1 9em; width: auto; min-width: 0; white-space: nowrap; }
+/* 「네이버 지도」와 「카카오맵」: 넓으면 나란히, 좁으면 위아래다(사용자 결정 2026-12-26). 제목은 두지 않는다(사용자 결정 2026-12-26). 카드 안에서의
+   간격은 예전의 한 단추(「지도 앱에서 열기」)와 같다(카드의 `gap`). 좁은지는 화면 폭이 아니라 두 단추가 글자를 줄바꿈하지 않고 한 줄에 들어가는지로
+   정한다(PM의 기본값): 단추마다 단추 글자의 9배 폭(글 5.5자와 양옆 여백)이 필요하고, 모자라면 둘째 단추가 아래로 내려가 둘 다 카드의 폭을 채운다.
+   390px의 기본 글자에서는 나란히, 320px이나 큰 글자에서는 위아래다. 차례는 네이버 지도가 먼저(위)다 */
+.church-open { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.church-open .church-action { flex: 1 1 9em; width: auto; min-width: 0; white-space: nowrap; }
 .church-action:focus-visible,
 .church-locate-btn:focus-visible,
 .church-retry:focus-visible,

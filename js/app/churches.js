@@ -77,7 +77,6 @@ const TEXT = /** @type {const} */ ({
   address: "주소",
   tel: "전화",
   web: "홈페이지",
-  openIn: "지도에서 열기",
   naverMap: "네이버 지도",
   kakaoMap: "카카오맵",
   copied: "주소를 복사했습니다.",
@@ -833,7 +832,7 @@ function buildFoot() {
 
 /**
  * The church (와이어프레임 「성당을 눌렀을 때」): the diocese and deanery line with the distance, the address, telephone and
- * homepage rows, and 「네이버 지도」 and 「카카오맵」 under 「지도에서 열기」. The large layout's card carries the name; the phone shows it in the title bar.
+ * homepage rows, and 「네이버 지도」 and 「카카오맵」. The large layout's card carries the name; the phone shows it in the title bar.
  * @param {Church} c @param {boolean} withName
  */
 function buildChurch(c, withName) {
@@ -876,7 +875,8 @@ function buildChurch(c, withName) {
     rows.append(fact(ICON_PATHS.globe, TEXT.web, web));
   }
   if (rows.childNodes.length) box.append(rows);
-  // 「네이버 지도」와 「카카오맵」을 나란히(사용자 의견 2026-12-26). 한 번 눌러 바로 연다. 위의 작은 제목 「지도에서 열기」는 PM의 기본값이다
+  // 「네이버 지도」와 「카카오맵」(사용자 의견 2026-12-26). 한 번 눌러 바로 연다. 위에 제목을 두지 않는다(사용자 결정 2026-12-26: 제목 없이).
+  // 단추마다의 이름(「네이버 지도에서 열기, 새 창」)이 뜻을 온전히 말하므로 묶음의 역할과 이름도 두지 않는다
   /** @type {Array<["naver" | "kakao", string]>} */
   const sites = [["naver", TEXT.naverMap], ["kakao", TEXT.kakaoMap]];
   const buttons = sites.flatMap(([site, label]) => {
@@ -886,11 +886,7 @@ function buildChurch(c, withName) {
     btn.addEventListener("click", () => openOutside(href));
     return [btn];
   });
-  if (buttons.length) {
-    const id = `church-open-${c.id}`;
-    box.append(el("div", { className: "church-open", role: "group", "aria-labelledby": id },
-      el("p", { className: "church-open-title", id }, TEXT.openIn), el("div", { className: "church-open-buttons" }, ...buttons)));
-  }
+  if (buttons.length) box.append(el("div", { className: "church-open" }, ...buttons));
   return box;
 }
 

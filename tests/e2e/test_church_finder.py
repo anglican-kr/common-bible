@@ -64,6 +64,16 @@ def _geo_calls(page):
     return page.evaluate("window.__geoCalls")
 
 
+def _wait_until(page, expression, timeout_ms=10000):
+    """`expression`이 참이 될 때까지 기다린다. `page.wait_for_function`의 문자열 조건은 기다리는 동안 페이지 안에서 문자열을 코드로 실행해,
+    `unsafe-eval`을 허용하지 않는 앱의 CSP에 막힐 수 있다. `page.evaluate`는 막히지 않는다."""
+    for _ in range(timeout_ms // 50):
+        if page.evaluate(expression):
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(f"timed out waiting for {expression}")
+
+
 def test_home_button_opens_the_finder_without_loading_the_data_on_the_home(browser):
     """히어로 오른쪽 위의 단추가 찾기 화면을 연다. 홈을 그릴 때는 성당의 자료를 받지 않는다. ‹ 단추가 홈으로 돌아간다."""
     ctx = _context(browser)
@@ -141,7 +151,7 @@ def test_consent_finds_the_nearest_first_with_distances(browser):
     stored = page.evaluate("JSON.stringify(localStorage) + JSON.stringify(sessionStorage)")
     assert "37.50" not in stored and "127.02" not in stored
     page.click(".church-relocate")
-    page.wait_for_function("window.__geoCalls === 2")
+    _wait_until(page, "window.__geoCalls === 2")
     assert page.locator(CONSENT).is_hidden()
     assert page.evaluate("window.__geoOpts.maximumAge") == 0
     # 동의는 그 기기에 기억한다: 앱을 다시 열어도 묻지 않는다(와이어프레임의 제안). 위치는 기억하지 않아 다시 「위치 찾기」다
@@ -192,8 +202,8 @@ def test_region_list_without_position(browser):
 
 
 def test_church_screen_links_do_not_carry_the_position(browser):
-    """성당 화면(와이어프레임): 제목 표시줄의 이름, 교구와 교무구와 거리, 주소와 전화와 홈페이지, 「지도에서 열기」의 「네이버 지도」와
-    「카카오맵」(사용자 의견 2026-12-26). 지도 사이트에는 성당의 주소만 넘기고 내 위치는 넘기지 않는다. ‹ 단추가 찾기 화면으로, 다시 홈으로 돌아간다."""
+    """성당 화면(와이어프레임): 제목 표시줄의 이름, 교구와 교무구와 거리, 주소와 전화와 홈페이지, 「네이버 지도」와 「카카오맵」
+    (사용자 의견 2026-12-26). 지도 사이트에는 성당의 주소만 넘기고 내 위치는 넘기지 않는다. ‹ 단추가 찾기 화면으로, 다시 홈으로 돌아간다."""
     ctx = _context(browser)
     page = ctx.new_page()
     _open(page, "/")
@@ -213,9 +223,8 @@ def test_church_screen_links_do_not_carry_the_position(browser):
     # 바깥 페이지는 링크가 아니라 단추로 연다: 구글 애널리틱스의 이탈 클릭 기록에 성당의 주소가 실리지 않는다(ADR-111 §9)
     assert page.locator(".church-card a[href^='http']").count() == 0
     # 「네이버 지도」와 「카카오맵」: 기기와 상관없이 같은 웹 주소에 성당의 주소(상세주소를 뗀 것)를 검색어로 넘긴다. 좌표와 내 위치는 넘기지 않는다
-    group = page.locator(".church-open")
-    assert group.get_attribute("role") == "group"
-    assert page.locator(".church-open-title").inner_text() == "지도에서 열기"
+    # 두 단추 위에 제목을 두지 않는다(사용자 결정 2026-12-26). 단추마다의 이름이 뜻을 온전히 말한다
+    assert page.locator(".church-open").inner_text().split() == ["네이버", "지도", "카카오맵"]
     assert page.locator(".church-open .church-action").all_inner_texts() == ["네이버 지도", "카카오맵"]
     assert [b.get_attribute("aria-label") for b in page.locator(".church-open .church-action").all()] == [
         "네이버 지도에서 열기, 새 창", "카카오맵에서 열기, 새 창"]
@@ -283,7 +292,7 @@ def test_position_arriving_after_leaving_is_dropped(browser):
     page.click(".home-church-btn")
     page.click(".church-locate-btn")
     page.click(f"{CONSENT} .confirm-btn--fill")
-    page.wait_for_function("window.__geoCalls === 1")
+    _wait_until(page, "window.__geoCalls === 1")
     assert page.locator(".church-locate-btn").get_attribute("aria-disabled") == "true"
     page.click("#page-title .title-back-btn")
     page.wait_for_selector("#app > .home")
@@ -360,7 +369,7 @@ def test_map_slot_hands_the_map_presses_to_the_finder(browser):
     # 지도가 있으면 동의 글은 와이어프레임의 것(지도에 내 위치를 표시한다)이다
     assert "네이버 지도에 표시" in page.locator("#church-consent-body").inner_text()
     page.click(f"{CONSENT} .confirm-btn--fill")
-    page.wait_for_function("document.querySelector('.church-relocate')?.textContent === '위치 다시 찾기'")
+    page.locator(".church-relocate", has_text="위치 다시 찾기").wait_for()
     assert page.locator(".fake-locate").inner_text() == "지도의 위치 단추"
     assert page.locator(".fake-locate").get_attribute("aria-disabled") is None
     # 위치를 받은 뒤에도 지도의 자리는 그대로이고, 지도를 내 위치로 옮기며 가까운 성당을 알린다
@@ -402,7 +411,7 @@ def test_small_screen_largest_font_fits(browser):
     page = ctx.new_page()
     _open(page, "/")
     page.locator(".home-church-btn").wait_for()
-    page.wait_for_function("document.querySelector('.home-hero-head').classList.contains('home-hero-head--icon-only')")
+    page.locator(".home-hero-head--icon-only").wait_for()
     assert page.locator(".home-church-label").is_hidden()
     box = page.evaluate("""() => { const a = document.querySelector('.home-church-btn'); const r = a.getBoundingClientRect();
       const b = getComputedStyle(a, '::before');

@@ -239,7 +239,6 @@ test("동의 모달과 단추의 글은 와이어프레임의 것이고, 지도�
   assert.equal(fns.TEXT.locate, "위치 찾기");
   assert.equal(fns.TEXT.naverMap, "네이버 지도");
   assert.equal(fns.TEXT.kakaoMap, "카카오맵");
-  assert.equal(fns.TEXT.openIn, "지도에서 열기");
   assert.equal(fns.FINDER_TITLE, "가까운 성당 찾기");
   assert.equal(fns.NO_ADDRESS_GROUP, "주소가 없는 성당");
   // 소속교회는 사람이 속한 공동체라 「교회」 그대로다(사용자 결정 2026-12-26)
