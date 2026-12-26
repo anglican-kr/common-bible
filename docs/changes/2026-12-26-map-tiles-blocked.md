@@ -1,6 +1,7 @@
 ---
 date: 2026-12-26
 branch: fix/960-map-tiles-blocked
+pr: 1259
 title: "fix: 지도 배경이 막히면 지도 아래에 안내"
 ---
 
