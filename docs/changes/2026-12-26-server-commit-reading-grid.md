@@ -1,5 +1,6 @@
 ---
 date: 2026-12-26
+pr: 1262
 branch: chore/server-commit-reading-grid
 title: "chore: 서버 스크립트를 독서 통계 파일이 든 배포 목록으로 올리기"
 ---
