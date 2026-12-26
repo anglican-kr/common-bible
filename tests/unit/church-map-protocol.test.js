@@ -57,7 +57,10 @@ test("SELECT, FIT, USER_LOCATION: 형식이 맞을 때만 받는다", () => {
   assert.equal(P.readToFrame({ type: T.FIT, ids: [] }), null);
   assert.equal(P.readToFrame({ type: T.FIT, ids: ["<b>"] }), null);
   assert.deepEqual(plain(P.readToFrame({ type: T.USER_LOCATION, position: { lat: 37.5, lng: 127, accuracy: 20 } })),
-    { type: T.USER_LOCATION, position: { lat: 37.5, lng: 127 } });
+    { type: T.USER_LOCATION, position: { lat: 37.5, lng: 127 }, keepView: false });
+  // 고른 성당이 있으면 내 위치의 표시만 그린다. 참이 아닌 값은 모두 거짓이다
+  assert.equal(P.readToFrame({ type: T.USER_LOCATION, position: { lat: 37.5, lng: 127 }, keepView: true }).keepView, true);
+  assert.equal(P.readToFrame({ type: T.USER_LOCATION, position: { lat: 37.5, lng: 127 }, keepView: "1" }).keepView, false);
   assert.deepEqual(plain(P.readToFrame({ type: T.USER_LOCATION, position: null })), { type: T.USER_LOCATION, position: null });
   assert.equal(P.readToFrame({ type: T.USER_LOCATION, position: { lat: 37.5 } }), null);
 });

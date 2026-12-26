@@ -175,9 +175,9 @@ function formatDistance(km) {
   return `${Math.round(km)}km`;
 }
 
-/** @param {Church} c @returns {boolean} whether the church has coordinates, so the map can show it */
+/** @param {Church | null} c @returns {boolean} whether the church has coordinates, so the map can show it */
 function hasPoint(c) {
-  return c.lat !== undefined && c.lng !== undefined;
+  return c !== null && c.lat !== undefined && c.lng !== undefined;
 }
 
 /**
@@ -370,7 +370,7 @@ let _mount = null;
 
 /**
  * The seam to the map module (지도 PR #1248, 설계 §4.5 「앱 쪽 모듈」): `setChurchMap(mountChurchMap)`. From the next draw the finder
- * has the map's slot (on the phone at the top of the finder, on the large layout at the top of the right column, 와이어프레임) and
+ * has the map's slot (on the phone at the top of the finder and of a church's screen, on the large layout at the top of the right column) and
  * mounts the map in it. The map module draws its own 「지도 보기」 gate and its note; this module remembers on the device that
  * the gate was passed (`MAP_OPEN_KEY`) and hands it back as `opened`. Null takes the map away.
  * @param {ChurchMapMount | null} mount
@@ -418,7 +418,7 @@ function referencePoint() {
  * The finder (`/churches`) and a church (`/churches/<id>`); routing.js calls this for both. On the large layout both draw
  * the list on the left and the map and the church, or the hint, on the right.
  * @param {string | null} churchId
- * @param {boolean} [keepScroll]  a redraw of the screen the user is on (the layout changed), not one just entered
+ * @param {boolean} [keepScroll]  a redraw of the screen the user is on (the layout or a setting changed), not one just entered
  */
 function renderChurches(churchId, keepScroll = false) {
   if (_screen) _screen.teardown();
@@ -617,6 +617,9 @@ function locate(s, fresh, btn) {
     if (!live || !live.root.isConnected) return;
     const pressed = live.root.querySelector(".church-locate-btn, .church-relocate");
     if (pressed instanceof HTMLElement) setBusy(pressed, false);
+    // The phone's church screen, opened meanwhile, has neither the button nor the list the notice points to: it is another
+    // screen in that sense, and 「위치 찾기」 is ready again when the user goes back.
+    if (!live.large && live.churchId) return;
     const notice = locationFailNotice(err, LOCATION_DENIED_HOW[window.appSettings.detectOS()], fresh && !!_here && !_mapCenter);
     const otherDialog = [...document.querySelectorAll("[aria-modal='true']")].some((d) => d instanceof HTMLElement && !d.hidden && d.getClientRects().length > 0);
     if (!otherDialog && window.appBookmark?.openNoticeModal) {
@@ -637,10 +640,20 @@ function locate(s, fresh, btn) {
     if (!live || !live.root.isConnected) return;
     _here = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy };
     _mapCenter = null;
-    // The list already drawn is redrawn in place, so an open map keeps its frame; a church screen draws again
+    // The list or the church already drawn is redrawn in place, so an open map keeps its frame
+    const card = live.listBox.querySelector(".church-card");
+    const church = churchById(live.churchId);
     if (live.listBox.querySelector(".church-list")) {
       redrawList(live);
       showNearbyOnMap(live);
+    } else if (card && church) {
+      // The phone's church screen, opened while the position was on its way: only the distance is new. A control in the
+      // card may have the focus, so the line is replaced and not the card. The church stays in view on the map.
+      const line = card.querySelector(".church-sub[data-line='diocese']");
+      const next = buildChurch(church, false).querySelector(".church-sub[data-line='diocese']");
+      if (line && next) line.replaceWith(next);
+      else if (next) card.prepend(next);
+      showNearbyOnMap(live, true);
     } else {
       draw(live);
     }
@@ -734,6 +747,7 @@ function mountMap(s, slot) {
     churches: data.churches,
     selected: s.churchId,
     opened: readKey(MAP_OPEN_KEY) === "1",
+    hasList: finder,
     onOpenMap: () => writeKey(MAP_OPEN_KEY, "1"),
     onLocate: finder ? () => {
       if (!isLive(s)) return;
@@ -749,17 +763,17 @@ function mountMap(s, slot) {
     onMove: () => {},
   });
   // The position is marked too, but a church already picked stays in view
-  if (_here) {
-    showNearbyOnMap(s);
-    if (s.churchId) s.map.select(s.churchId);
-  }
+  if (_here) showNearbyOnMap(s, hasPoint(churchById(s.churchId)));
 }
 
-/** After a position: the map moves to it and marks the nearest churches. @param {FinderScreen} s */
-function showNearbyOnMap(s) {
+/**
+ * After a position: the map marks it and moves to it.
+ * @param {FinderScreen} s @param {boolean} [keepView]  only mark it: the map stays on the church it shows
+ */
+function showNearbyOnMap(s, keepView = false) {
   if (!s.map || !_here || !_data) return;
   const position = { lat: _here.lat, lng: _here.lng };
-  s.map.showNearby({ position, nearestIds: nearestFirst(_data.churches, position).near.slice(0, MAP_NEAREST).map((n) => n.church.id) });
+  s.map.showNearby({ position, keepView, nearestIds: nearestFirst(_data.churches, position).near.slice(0, MAP_NEAREST).map((n) => n.church.id) });
 }
 
 /** Redraw the locate card and the list in place, keeping the map's slot (and its frame) as it is. @param {FinderScreen} s */
@@ -883,7 +897,7 @@ function buildChurch(c, withName) {
   const from = referencePoint();
   const dist = from && c.lat !== undefined && c.lng !== undefined ? formatDistance(distanceKm(from, { lat: c.lat, lng: c.lng })) : "";
   const sub = [line, dist].filter(Boolean).join(" · ");
-  if (sub) box.append(el("p", { className: "church-sub" }, sub));
+  if (sub) box.append(el("p", { className: "church-sub", "data-line": "diocese" }, sub));
   const rows = el("ul", { className: "church-facts" });
   /** @param {string} d @param {string} label @param {HTMLElement} value */
   const fact = (d, label, value) => el("li", { className: "church-fact" }, icon(d, "church-fact-icon"), el("span", { className: "church-fact-label" }, label), value);

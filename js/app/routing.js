@@ -987,7 +987,7 @@ async function route(opts) {
     // 가까운 성당 찾기(ADR-111 §8, §9): 휴대폰과 큰 화면 모두 화면이다. 성당 화면도 방문 기록의 제목이 「가까운 성당 찾기」다
     // (주소는 masked-address.js `pageViewAddress`가 `/churches`로 줄인다)
     if (parsed.view === "churches") {
-      renderChurches(parsed.churchId);
+      renderChurches(parsed.churchId, opts?.keepNonBlocking === true);
       dismissLaunchScreen();
       updatePageMeta({ title: FINDER_TITLE, description: "가까운 성공회 교회 찾기" });
       trackPageView(pageView, FINDER_TITLE);

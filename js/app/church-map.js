@@ -145,9 +145,11 @@ export const TEXT = Object.freeze({
   notice: "지도는 네이버가 제공합니다. 지도를 열면 기기의 접속 정보와 보고 있는 지역이 네이버로 전달됩니다.",
   open: "지도 보기",
   loading: "지도를 불러오는 중…",
-  offline: "인터넷에 연결하면 지도를 볼 수 있습니다. 목록에서 성당을 찾을 수 있습니다.",
-  failed: "지도를 불러오지 못했습니다. 목록에서 성당을 찾을 수 있습니다.",
-  unavailable: "지금은 지도를 쓸 수 없습니다. 목록에서 성당을 찾을 수 있습니다.",
+  offline: "인터넷에 연결하면 지도를 볼 수 있습니다.",
+  failed: "지도를 불러오지 못했습니다.",
+  unavailable: "지금은 지도를 쓸 수 없습니다.",
+  // 위의 세 안내 뒤에 붙인다. 목록이 없는 화면(휴대폰의 성당 화면)에서는 붙이지 않는다
+  useList: "목록에서 성당을 찾을 수 있습니다.",
   // 지도의 점은 그려졌지만 배경(지도 조각, 로고)이 오지 않았다. 브라우저의 추적 방지가 pstatic.net을 막는 때다(PM의 기본값 2026-12-26, 사용자 확인 대기).
   backgroundBlocked: "지도 배경을 불러오지 못했습니다. 브라우저의 추적 방지 설정이 네이버 지도를 막고 있을 수 있습니다.",
   retry: "다시 시도",
@@ -204,6 +206,7 @@ export function mapPoints(churches) {
  * @property {string} [frameSrc] defaults to MAP_DOCUMENT
  * @property {string} [configSrc] defaults to MAP_CONFIG
  * @property {boolean} [opened] the device remembers that "지도 보기" was pressed: load at once, without the notice
+ * @property {boolean} [hasList] the screen has the list of churches, so the notices may point to it. Defaults to true
  * @property {() => void} [onOpenMap] "지도 보기" was pressed (the finder screen remembers it on the device)
  * @property {() => void} [onLocate] the round "위치 찾기" button on the map was pressed (the finder asks for consent)
  * @property {(view: { center: import("../types.js").ChurchMapLatLng, zoom: number }) => void} [onSearchHere]
@@ -216,8 +219,8 @@ export function mapPoints(churches) {
  * @property {() => string} state "gate" | "loading" | "ready" | "offline" | "failed" | "unavailable"
  * @property {() => void} open load the map, as pressing 「지도 보기」 does
  * @property {(id: string | null) => void} select mark a church on the map (a row pressed in the list)
- * @property {(near: { position: import("../types.js").ChurchMapLatLng, nearestIds: string[] }) => void} showNearby
- *   after the device's location arrived: centre on it (when shared) or fit the nearest churches
+ * @property {(near: { position: import("../types.js").ChurchMapLatLng, nearestIds: string[], keepView?: boolean }) => void} showNearby
+ *   after the device's location arrived: centre on it (when shared) or fit the nearest churches; with `keepView` only mark it
  * @property {() => void} destroy
  */
 
@@ -242,8 +245,6 @@ export function mountChurchMap(slot, options) {
   let selected = options.selected && pointIds.has(options.selected) ? options.selected : null;
   /** @type {import("../types.js").ChurchMapToFrame | null} */
   let lastView = null;
-  // A church picked after the last view: the frame gets it after that view, so the map ends on the church.
-  let selectAfterView = false;
 
   const root = document.createElement("div");
   root.className = "church-map";
@@ -332,6 +333,9 @@ export function mountChurchMap(slot, options) {
   let timer;
   let destroyed = false;
 
+  /** @param {string} text @returns {string} */
+  const notice = (text) => ((options.hasList ?? true) ? `${text} ${TEXT.useList}` : text);
+
   /** @param {string} next @param {string} [text] @param {boolean} [canRetry] */
   function show(next, text = "", canRetry = false) {
     // The pressed button (「지도 보기」, 「다시 시도」) is about to be hidden: keep keyboard focus in the slot.
@@ -375,13 +379,13 @@ export function mountChurchMap(slot, options) {
       clearTimeout(timer);
       if (message.reason === "load") {
         teardownFrame();
-        show("failed", TEXT.failed, true);
+        show("failed", notice(TEXT.failed), true);
       } else {
         // NAVER refused the key (not registered for this site, or the quota is used up): stop the frame and do not ask
         // again in this run.
         refusedThisRun = true;
         teardownFrame();
-        show("unavailable", TEXT.unavailable);
+        show("unavailable", notice(TEXT.unavailable));
       }
     } else if (message.type === TYPES.PICK) {
       if (pointIds.has(message.id)) options.onPick?.(message.id);
@@ -405,10 +409,7 @@ export function mountChurchMap(slot, options) {
     // from this frame, and every later message, the user's location included, travels only over it.
     frame.contentWindow?.postMessage({ type: TYPES.CONNECT }, "*", [channel.port2]);
     if (clientId) post({ type: TYPES.INIT, churches: points, selected, clientId });
-    if (lastView) {
-      post(lastView);
-      if (selectAfterView) post({ type: TYPES.SELECT, id: selected });
-    }
+    if (lastView) post(lastView);
   }
 
   function load() {
@@ -417,7 +418,7 @@ export function mountChurchMap(slot, options) {
     teardownFrame();
     openedThisRun = true;
     if (navigator.onLine === false) {
-      show("offline", TEXT.offline, true);
+      show("offline", notice(TEXT.offline), true);
       return;
     }
     show("loading", TEXT.loading);
@@ -425,9 +426,9 @@ export function mountChurchMap(slot, options) {
       if (mine !== attempt || destroyed) return;
       // Without the Client ID nothing is asked of NAVER: no frame, no script.
       if ("error" in read) {
-        if (navigator.onLine === false) show("offline", TEXT.offline, true);
-        else if (read.error === "network") show("failed", TEXT.failed, true);
-        else show("unavailable", TEXT.unavailable);
+        if (navigator.onLine === false) show("offline", notice(TEXT.offline), true);
+        else if (read.error === "network") show("failed", notice(TEXT.failed), true);
+        else show("unavailable", notice(TEXT.unavailable));
         return;
       }
       clientId = read.id;
@@ -451,7 +452,7 @@ export function mountChurchMap(slot, options) {
       if (state !== "loading") return;
       // Stop the frame too: a map that turns up later would go on fetching the area while the slot says it failed.
       teardownFrame();
-      show("failed", TEXT.failed, true);
+      show("failed", notice(TEXT.failed), true);
     }, timeoutMs);
   }
 
@@ -467,7 +468,7 @@ export function mountChurchMap(slot, options) {
   window.addEventListener("message", onWindowMessage);
   window.addEventListener("online", onOnline);
 
-  if (refusedThisRun) show("unavailable", TEXT.unavailable);
+  if (refusedThisRun) show("unavailable", notice(TEXT.unavailable));
   else if (openedThisRun || options.opened) load();
   else show("gate");
 
@@ -477,16 +478,17 @@ export function mountChurchMap(slot, options) {
     open: load,
     select(id) {
       selected = id !== null && pointIds.has(id) ? id : null;
-      selectAfterView = selected !== null;
+      // A frame that connects later (the map was still loading, 「다시 시도」) opens on this church and only marks the position.
+      if (selected !== null && lastView) lastView = lastView.type === TYPES.USER_LOCATION ? { ...lastView, keepView: true } : null;
       post({ type: TYPES.SELECT, id: selected });
     },
-    showNearby({ position, nearestIds }) {
-      searchHereBtn.hidden = true;
-      selectAfterView = false;
+    showNearby({ position, nearestIds, keepView = false }) {
+      if (!keepView) searchHereBtn.hidden = true;
       if (share) {
         const at = readLatLng(position);
-        if (at) lastView = { type: TYPES.USER_LOCATION, position: at };
+        if (at) lastView = { type: TYPES.USER_LOCATION, position: at, keepView };
       } else {
+        if (keepView) return;
         const ids = nearestIds.filter((id) => pointIds.has(id));
         if (ids.length > 0) lastView = { type: TYPES.FIT, ids };
       }

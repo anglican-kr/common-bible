@@ -384,8 +384,8 @@ def test_map_slot_hands_the_map_presses_to_the_finder(browser):
     assert page.locator("#page-title").inner_text().strip() == "바다성당"
     assert page.evaluate("window.__destroyed") == 1
     assert page.evaluate("window.__map.options.selected") == "tsthhh"
-    # 내 위치를 받은 뒤라 그 표시도 그리지만, 지도가 마지막으로 가는 곳은 고른 성당이다
-    assert page.evaluate("window.__map.calls.map((c) => c[0])") == ["showNearby", "select"]
+    # 내 위치를 받은 뒤라 그 표시도 그리지만, 지도는 고른 성당에 둔다
+    assert page.evaluate("window.__map.calls.map((c) => [c[0], c[1].keepView])") == [["showNearby", True]]
     # 성당 화면의 지도에는 찾기 화면의 단추가 없다
     assert page.evaluate("[window.__map.options.onLocate, window.__map.options.onSearchHere].every((f) => f === undefined)")
     ctx.close()
@@ -531,4 +531,75 @@ def test_notice_says_some_locations_are_being_registered(browser):
     _open(page)
     page.wait_for_selector(".church-list")
     assert page.locator(".church-notice").count() == 0
+    ctx.close()
+
+
+def test_position_arriving_on_the_church_screen_keeps_its_map(browser):
+    """「위치 찾기」를 누르고 위치를 기다리는 동안 휴대폰에서 성당을 고르면, 위치가 온 뒤에도 성당 화면의 지도를 다시 불러오지 않는다. 거리만
+    더하고, 초점은 그대로이며, 지도는 내 위치를 표시할 뿐 보던 곳에 있다."""
+    ctx = _context(browser, script="""
+    (() => { const geo = navigator.geolocation; const orig = geo.getCurrentPosition.bind(geo);
+      geo.getCurrentPosition = (ok, fail, opts) => { window.__sendPosition = () => orig(ok, fail, opts); }; })();
+    """)
+    page = ctx.new_page()
+    _open(page)
+    page.evaluate("""() => import('/js/app/churches.js').then((m) => m.setChurchMap((slot, options) => {
+      window.__mounts = (window.__mounts ?? 0) + 1;
+      window.__calls = [];
+      return {
+        select: (id) => window.__calls.push(['select', id]),
+        showNearby: (near) => window.__calls.push(['showNearby', near.keepView]),
+        destroy: () => {},
+      };
+    }))""")
+    page.click(".church-locate-btn")
+    page.click(f"{CONSENT} .confirm-btn--fill")
+    page.wait_for_function("!!window.__sendPosition")
+    page.locator(".church-row[data-church='tsthhh']").click()
+    page.wait_for_selector(".church-card")
+    page.focus(".church-fact-btn")
+    mounts = page.evaluate("window.__mounts")
+    page.evaluate("window.__sendPosition()")
+    page.wait_for_function("/[0-9]k?m$/.test(document.querySelector('.church-card .church-sub')?.innerText ?? '')")
+    assert page.evaluate("window.__mounts") == mounts
+    assert page.evaluate("window.__calls") == [["showNearby", True]]
+    assert page.evaluate("document.activeElement.classList.contains('church-fact-btn')")
+    ctx.close()
+
+
+def test_redraw_for_a_setting_keeps_the_scroll(browser):
+    """큰 화면의 설정 팝오버에서 외경 설정을 바꾸면 같은 주소를 다시 그린다(settings-ui.js `redrawThenAnnounce`). 목록의 보던 자리는 그대로다."""
+    ctx = _context(browser, size={"width": 1280, "height": 500})
+    page = ctx.new_page()
+    _open(page)
+    page.wait_for_selector(".church-list")
+    page.evaluate("window.scrollTo({ top: 150, behavior: 'instant' })")
+    before = page.evaluate("window.scrollY")
+    assert before > 0
+    page.evaluate("window.route({ keepNonBlocking: true })")
+    page.wait_for_timeout(200)
+    assert page.evaluate("window.scrollY") == before
+    ctx.close()
+
+
+def test_position_failing_on_the_church_screen_opens_no_dialog(browser):
+    """위치를 기다리는 동안 휴대폰에서 성당을 골랐으면, 위치를 받지 못해도 알림 창을 띄우지 않는다. 그 화면에는 창이 가리키는 단추와 목록이 없다.
+    찾기 화면으로 돌아오면 「위치 찾기」를 다시 누를 수 있다."""
+    ctx = _context(browser, script="""
+    (() => { navigator.geolocation.getCurrentPosition = (ok, fail) => { window.__failPosition = () => fail({ code: 3 }); }; })();
+    """)
+    page = ctx.new_page()
+    _open(page)
+    page.click(".church-locate-btn")
+    page.click(f"{CONSENT} .confirm-btn--fill")
+    page.wait_for_function("!!window.__failPosition")
+    page.locator(".church-row[data-church='tsthhh']").click()
+    page.wait_for_selector(".church-card")
+    page.evaluate("window.__failPosition()")
+    page.wait_for_timeout(300)
+    assert page.locator(NOTICE).is_hidden()
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector(".church-locate-btn")
+    assert page.locator(".church-locate-btn").inner_text() == "위치 찾기"
+    assert page.locator(".church-locate-btn").get_attribute("aria-disabled") is None
     ctx.close()

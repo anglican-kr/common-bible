@@ -658,8 +658,9 @@ def test_church_screen_on_the_phone_shows_the_church_on_the_map(browser):
     assert page.evaluate("window.scrollY") == 0
     frame, f = _map_frame(page)
     frame.locator(".church-dot.is-selected[title='바다성당']").wait_for()
-    # 내 위치의 표시도 그리지만, 마지막에 옮긴 곳은 고른 성당이다
+    # 내 위치의 표시도 그리지만, 지도는 내 위치를 거치지 않고 고른 성당에 있다
     frame.locator(".me-dot").wait_for()
+    assert not any(m[1] == finder.HERE["latitude"] for m in f.evaluate("window.__fake.moves"))
     church = next(c for c in json.loads(finder.FIXTURE)["churches"] if c["church_id"] == "tsthhh")
     f.wait_for_function("(at) => { const m = window.__fake.moves.at(-1); return m && m[1] === at[0] && m[2] === at[1]; }",
                         arg=[church["lat"], church["lng"]])
@@ -708,4 +709,39 @@ def test_large_layout_opened_by_a_church_address_keeps_the_church_in_view(browse
     church = next(c for c in json.loads(finder.FIXTURE)["churches"] if c["church_id"] == "tsthhh")
     f.wait_for_function("(at) => { const m = window.__fake.moves.at(-1); return m && m[1] === at[0] && m[2] === at[1]; }",
                         arg=[church["lat"], church["lng"]])
+    ctx.close()
+
+
+def test_locating_after_a_church_shows_the_same_area_as_before(browser):
+    """큰 화면에서 성당을 고르면 15단계로 다가가지만, 이어 내 위치를 찾으면 성당을 고르지 않았을 때처럼 14단계다(가까운 성당의 점이 화면 밖으로
+    나가지 않게)."""
+    finder, ctx = _finder(browser, size={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    finder._open(page)
+    page.click(".church-map-open")
+    page.wait_for_selector(".church-map[data-state='ready']")
+    frame, f = _map_frame(page)
+    page.click(".church-row[data-church='tsthhh']")
+    frame.locator(".church-dot.is-selected").wait_for()
+    assert f.evaluate("window.__fake.map.getZoom()") == 15
+    page.click(".church-locate-btn")
+    page.click(f"{finder.CONSENT} .confirm-btn--fill")
+    frame.locator(".me-dot").wait_for()
+    assert f.evaluate("window.__fake.map.getZoom()") == 14
+    ctx.close()
+
+
+def test_failure_notice_on_the_church_screen_does_not_point_to_a_list(browser):
+    """휴대폰의 성당 화면에는 목록이 없으므로, 지도를 받지 못했을 때의 안내가 목록을 가리키지 않는다. 찾기 화면에서는 가리킨다."""
+    finder, ctx = _finder(browser, maps=FAKE_BROKEN)
+    page = ctx.new_page()
+    finder._open(page)
+    page.click(".church-map-open")
+    page.wait_for_selector(".church-map[data-state='failed']")
+    text = page.locator(".church-map-status-text")
+    assert text.inner_text() == "지도를 불러오지 못했습니다. 목록에서 성당을 찾을 수 있습니다."
+    page.click(".church-row[data-church='tsthhh']")
+    page.wait_for_selector(".church-card")
+    page.wait_for_selector(".church-map[data-state='failed']")
+    assert text.inner_text() == "지도를 불러오지 못했습니다."
     ctx.close()

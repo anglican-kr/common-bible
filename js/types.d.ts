@@ -2523,7 +2523,7 @@ export type ChurchMapToFrame =
   | { type: "church-map:init"; churches: ChurchMapPoint[]; selected: string | null; clientId: string }
   | { type: "church-map:select"; id: string | null }
   | { type: "church-map:fit"; ids: string[] }
-  | { type: "church-map:user-location"; position: ChurchMapLatLng | null };
+  | { type: "church-map:user-location"; position: ChurchMapLatLng | null; keepView?: boolean };
 export type ChurchMapFromFrame =
   | { type: "church-map:loaded" }
   | { type: "church-map:background"; ready: boolean }
@@ -3047,6 +3047,7 @@ export type ChurchMapMountOptions = {
   churches: ReadonlyArray<{ id: string; name: string; lat?: number; lng?: number }>;
   selected: string | null;
   opened: boolean;
+  hasList?: boolean;
   onOpenMap: () => void;
   onLocate?: () => void;
   onPick: (id: string) => void;
@@ -3057,7 +3058,7 @@ export type ChurchMapMountOptions = {
 /** 지도 모듈이 돌려주는 것. `select`는 목록에서 고른 성당을 지도에 표시하고, `showNearby`는 동의하고 받은 위치로 지도를 옮긴다. */
 export type ChurchMapHandle = {
   select: (id: string | null) => void;
-  showNearby: (near: { position: ChurchPoint; nearestIds: string[] }) => void;
+  showNearby: (near: { position: ChurchPoint; nearestIds: string[]; keepView?: boolean }) => void;
   destroy: () => void;
 };
 
