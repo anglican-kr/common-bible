@@ -21,6 +21,7 @@ export const TYPES = Object.freeze({
   FIT: "church-map:fit",
   USER_LOCATION: "church-map:user-location",
   LOADED: "church-map:loaded",
+  BACKGROUND: "church-map:background",
   PICK: "church-map:pick",
   MOVED: "church-map:moved",
   ERROR: "church-map:error",
@@ -65,6 +66,8 @@ export function readFromFrame(data) {
   switch (data.type) {
     case TYPES.LOADED:
       return { type: TYPES.LOADED };
+    case TYPES.BACKGROUND:
+      return typeof data.ready === "boolean" ? { type: TYPES.BACKGROUND, ready: data.ready } : null;
     case TYPES.PICK:
       return isId(data.id) ? { type: TYPES.PICK, id: data.id } : null;
     case TYPES.MOVED: {
@@ -145,6 +148,8 @@ export const TEXT = Object.freeze({
   offline: "인터넷에 연결하면 지도를 볼 수 있습니다. 목록에서 성당을 찾을 수 있습니다.",
   failed: "지도를 불러오지 못했습니다. 목록에서 성당을 찾을 수 있습니다.",
   unavailable: "지금은 지도를 쓸 수 없습니다. 목록에서 성당을 찾을 수 있습니다.",
+  // 지도의 점은 그려졌지만 배경(지도 조각, 로고)이 오지 않았다. 브라우저의 추적 방지가 pstatic.net을 막는 때다(PM의 기본값 2026-12-26, 사용자 확인 대기).
+  backgroundBlocked: "지도 배경을 불러오지 못했습니다. 브라우저의 추적 방지 설정이 네이버 지도를 막고 있을 수 있습니다.",
   retry: "다시 시도",
   frameTitle: "성당 위치 지도",
   locate: "위치 찾기",
@@ -297,7 +302,22 @@ export function mountChurchMap(slot, options) {
   });
 
   root.append(gate, status, locateBtn, searchHereBtn);
-  slot.replaceChildren(root);
+
+  // One line under the map when its background did not come (the dots and presses still work): outside the map's box,
+  // so it hides nothing on the map and keeps the wireframe's layout. Polite: it comes while the user may be reading the list.
+  const backgroundNote = document.createElement("p");
+  backgroundNote.className = "church-map-background-note";
+  backgroundNote.setAttribute("aria-live", "polite");
+  backgroundNote.hidden = true;
+  let backgroundMissing = false;
+  /** Show the note only while the map is shown; a failed or unavailable map has its own notice. */
+  function syncBackgroundNote() {
+    const on = backgroundMissing && state === "ready";
+    backgroundNote.hidden = !on;
+    backgroundNote.textContent = on ? TEXT.backgroundBlocked : "";
+  }
+
+  slot.replaceChildren(root, backgroundNote);
 
   let state = "gate";
   /** @type {HTMLIFrameElement | null} */
@@ -318,6 +338,7 @@ export function mountChurchMap(slot, options) {
     status.hidden = next === "gate" || next === "ready";
     statusText.textContent = text;
     retryBtn.hidden = !canRetry;
+    syncBackgroundNote();
     const active = document.activeElement;
     if (hadFocus && (!(active instanceof HTMLElement) || !root.contains(active) || active.checkVisibility?.() === false)) {
       (next === "ready" ? frame : canRetry ? retryBtn : next === "gate" ? openBtn : statusText)?.focus();
@@ -330,6 +351,7 @@ export function mountChurchMap(slot, options) {
   }
 
   function teardownFrame() {
+    backgroundMissing = false;
     clearTimeout(timer);
     port?.close();
     port = null;
@@ -339,7 +361,10 @@ export function mountChurchMap(slot, options) {
 
   /** @param {import("../types.js").ChurchMapFromFrame} message */
   function onFrameMessage(message) {
-    if (message.type === TYPES.LOADED) {
+    if (message.type === TYPES.BACKGROUND) {
+      backgroundMissing = !message.ready;
+      syncBackgroundNote();
+    } else if (message.type === TYPES.LOADED) {
       clearTimeout(timer);
       show("ready");
     } else if (message.type === TYPES.ERROR) {
@@ -465,6 +490,7 @@ export function mountChurchMap(slot, options) {
       window.removeEventListener("message", onWindowMessage);
       window.removeEventListener("online", onOnline);
       root.remove();
+      backgroundNote.remove();
     },
   };
 }

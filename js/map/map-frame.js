@@ -41,6 +41,13 @@
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let programmaticTimer;
   const PROGRAMMATIC_MOVE_MS = 1000;
+  // How long the map's background may take after the map is made (PM 기본값 2026-12-26). The background is ready once NAVER's
+  // loader has the style metadata and initialises the map (`isReady`, the `init` event) or the tiles have loaded
+  // (`tilesloaded`). A browser's tracking protection that lists pstatic.net (Disconnect's list, Edge "strict", Firefox's
+  // strict mode and private windows) blocks the metadata (a JSONP script) and the tiles from nrbe.pstatic.net: the dots draw
+  // on an empty map, with no logo or data notice. In a sandboxed frame NAVER cannot fall back to the copy of the metadata it
+  // keeps in the browser's storage, so `init` never comes (3.10.6, static reading).
+  const BACKGROUND_WAIT_MS = 6000;
   let userMoved = false;
 
   /** @param {import("../types.js").ChurchMapFromFrame} message */
@@ -167,7 +174,32 @@
       send({ type: TYPES.MOVED, center: { lat: c.lat(), lng: c.lng() }, zoom: Math.round(map.getZoom()) });
     });
     send({ type: TYPES.LOADED });
+    watchBackground(maps);
     for (const message of pending.splice(0)) handle(message);
+  }
+
+  /**
+   * Tell the app when the map's background has not come within BACKGROUND_WAIT_MS, and again if it comes later.
+   * @param {any} maps
+   */
+  function watchBackground(maps) {
+    let ready = false;
+    let warned = false;
+    const timer = setTimeout(() => {
+      if (ready) return;
+      warned = true;
+      send({ type: TYPES.BACKGROUND, ready: false });
+    }, BACKGROUND_WAIT_MS);
+    const done = () => {
+      if (ready) return;
+      ready = true;
+      clearTimeout(timer);
+      if (warned) send({ type: TYPES.BACKGROUND, ready: true });
+    };
+    // initMap may already have run inside the constructor, when the loader had the metadata first.
+    if (map.isReady === true) { done(); return; }
+    maps.Event.addListener(map, "init", done);
+    maps.Event.addListener(map, "tilesloaded", done);
   }
 
   /** @param {import("../types.js").ChurchMapToFrame} message */

@@ -9091,6 +9091,15 @@ body.cites-shown .note-anchor--variant:focus-visible {
   border: 0;
 }
 .church-map:not([data-state="ready"]) .church-map-frame { visibility: hidden; }
+/* 지도의 배경(지도 조각, 로고)이 오지 않았을 때 지도 바로 아래의 한 줄(js/app/church-map.js). 지도 상자 밖이라 지도 위의 것을 가리지 않는다. */
+.church-map-background-note {
+  margin: var(--space-2) var(--space-1) 0;
+  color: var(--text-secondary);
+  font-size: var(--font-sm);
+  line-height: var(--leading-normal);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
 /* 지도 위의 둥근 「위치 찾기」(오른쪽 아래. 네이버의 로고와 저작권 표시는 왼쪽 아래라 가리지 않는다)와 「이 지도에서 다시 찾기」(위 가운데). 지도가
    보일 때만 나온다. */
 .church-map-locate,

@@ -2526,6 +2526,7 @@ export type ChurchMapToFrame =
   | { type: "church-map:user-location"; position: ChurchMapLatLng | null };
 export type ChurchMapFromFrame =
   | { type: "church-map:loaded" }
+  | { type: "church-map:background"; ready: boolean }
   | { type: "church-map:pick"; id: string }
   | { type: "church-map:moved"; center: ChurchMapLatLng; zoom: number }
   | { type: "church-map:error"; reason: ChurchMapErrorReason };
@@ -2533,7 +2534,7 @@ interface ChurchMapMessageEvent { source: unknown; origin: string; data: unknown
 export interface ChurchMapProtocol {
   TYPES: Readonly<{
     READY: "church-map:ready"; CONNECT: "church-map:connect"; INIT: "church-map:init"; SELECT: "church-map:select";
-    FIT: "church-map:fit"; USER_LOCATION: "church-map:user-location"; LOADED: "church-map:loaded"; PICK: "church-map:pick";
+    FIT: "church-map:fit"; USER_LOCATION: "church-map:user-location"; LOADED: "church-map:loaded"; BACKGROUND: "church-map:background"; PICK: "church-map:pick";
     MOVED: "church-map:moved"; ERROR: "church-map:error";
   }>;
   MAX_CHURCHES: number;

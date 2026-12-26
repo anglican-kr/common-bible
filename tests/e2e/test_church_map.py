@@ -56,9 +56,12 @@ FAKE_MAPS = r"""
       this.el.classList.add("fake-map");
       if (opts.bounds) view = { s: opts.bounds.s, w: opts.bounds.w, n: opts.bounds.n, e: opts.bounds.e };
       this.zoom = 7;
-      this.el.insertAdjacentHTML("beforeend",
+      // 로고는 pstatic.net의 그림이라 추적 방지가 막으면 오지 않는다.
+      if (!window.__fakeBackgroundBlocked) this.el.insertAdjacentHTML("beforeend",
         '<div class="fake-logo" style="position:absolute;left:8px;bottom:8px;font:700 12px sans-serif;color:#03c75a">NAVER</div>');
       window.__fake.map = this;
+      // 진짜 스크립트처럼, 스타일 메타데이터가 있으면 만들 때 바로 초기화되어 있다(isReady). 추적 방지가 막은 때는 오지 않는다.
+      this.isReady = !window.__fakeBackgroundBlocked;
       window.__fake.controls = { logo: opts.logoControlOptions?.position, data: opts.mapDataControlOptions?.position, scale: opts.scaleControl };
       // 진짜 스크립트는 지도를 만들 때 인증을 요청하고, 거절되면 그 뒤에 navermap_authFailure를 부른다.
       if (window.__fakeAuthFails) setTimeout(() => window.navermap_authFailure && window.navermap_authFailure(), 50);
@@ -103,6 +106,8 @@ FAKE_MAPS = r"""
   }
   window.__fake = {
     moves: [],
+    // 막혔던 배경이 뒤늦게 온 것처럼: 초기화하고 init을 알린다.
+    loadBackground() { const m = window.__fake.map; m.isReady = true; fire(m, "init"); },
     // 사용자가 지도를 끌어 옮긴 것처럼: 가운데를 옮기고 dragend, idle의 차례로 알린다.
     drag(lat, lng) { const m = window.__fake.map; const h = (view.n - view.s) / 2, w = (view.e - view.w) / 2;
       view = { s: lat - h, n: lat + h, w: lng - w, e: lng + w }; m.redraw(); fire(m, "dragend"); fire(m, "idle"); },
@@ -113,6 +118,9 @@ FAKE_MAPS = r"""
 """
 
 FAKE_AUTH_FAILURE = "window.__fakeAuthFails = true;\n" + FAKE_MAPS
+# 브라우저의 추적 방지가 pstatic.net을 막아 스타일 메타데이터와 지도 조각이 오지 않는 때: 점은 그려지고 지도는 초기화되지 않는다.
+FAKE_BACKGROUND_BLOCKED = "window.__fakeBackgroundBlocked = true;\n" + FAKE_MAPS
+BACKGROUND_NOTE = ".church-map-background-note"
 # 스크립트는 왔지만 naver.maps를 내놓지 않았다(네이버 쪽 오류).
 FAKE_BROKEN = "/* no naver.maps */"
 
@@ -508,12 +516,12 @@ def test_map_document_alone_loads_nothing_from_naver(phone):
 # 찾기 화면의 시험 준비(지어낸 성당 13곳, 좌표가 있는 곳 11, 위치 권한과 가짜 좌표)를 그대로 쓰고, 네이버의 스크립트와 Client ID의 파일만
 # 가짜로 답한다.
 
-def _finder(browser, size=None):
+def _finder(browser, size=None, maps=FAKE_MAPS):
     from . import test_church_finder as finder
     ctx = finder._context(browser, size=size)
     ctx.route(MAP_CONFIG, lambda route: route.fulfill(status=200, content_type="application/json",
                                                       body=json.dumps({"naver_maps_client_id": FAKE_CLIENT_ID})))
-    _serve_fake(ctx)
+    _serve_fake(ctx, maps)
     return finder, ctx
 
 
@@ -580,4 +588,46 @@ def test_finder_on_the_large_layout_marks_the_row_pressed(browser):
     map_box = page.locator(".church-detail-col .church-map").bounding_box()
     card_box = page.locator(".church-detail-col .church-card").bounding_box()
     assert map_box["y"] < card_box["y"]
+    ctx.close()
+
+
+def test_blocked_map_background_shows_a_note_under_the_map(browser):
+    """브라우저의 추적 방지가 pstatic.net을 막으면 점만 그려지고 배경과 로고가 없다(사용자가 2026-12-26에 Edge에서 겪음). 지도를 만든 뒤 6초 안에
+    배경이 오지 않으면 지도 바로 아래에 안내 한 줄이 뜨고, 점은 그대로 누를 수 있으며, 뒤늦게 오면 안내가 사라진다."""
+    finder, ctx = _finder(browser, maps=FAKE_BACKGROUND_BLOCKED)
+    page = ctx.new_page()
+    finder._open(page)
+    page.click(".church-map-open")
+    page.wait_for_selector(".church-map[data-state='ready']")
+    note = page.locator(BACKGROUND_NOTE)
+    assert note.is_hidden(), "기다리는 동안에는 없다"
+    note.wait_for(state="visible", timeout=9000)
+    assert note.inner_text() == "지도 배경을 불러오지 못했습니다. 브라우저의 추적 방지 설정이 네이버 지도를 막고 있을 수 있습니다."
+    assert note.get_attribute("aria-live") == "polite"
+    # 지도 상자 밖, 바로 아래다(지도 위의 것을 가리지 않는다)
+    map_box = page.locator(".church-map").bounding_box()
+    note_box = note.bounding_box()
+    assert note_box["y"] >= map_box["y"] + map_box["height"] - 1
+    frame, f = _map_frame(page)
+    assert frame.locator(".church-dot").count() == 11
+    page.evaluate("window.scrollTo(0, 0)")
+    # 뒤늦게 배경이 오면 안내가 사라진다
+    f.evaluate("window.__fake.loadBackground()")
+    note.wait_for(state="hidden")
+    ctx.close()
+
+
+def test_background_note_gives_way_to_the_failure_notice(browser):
+    """인증이 실패해 지도를 멈추면 그 안내만 남는다(배경의 안내와 겹쳐 뜨지 않는다)."""
+    finder, ctx = _finder(browser, maps=FAKE_BACKGROUND_BLOCKED)
+    page = ctx.new_page()
+    finder._open(page)
+    page.click(".church-map-open")
+    page.wait_for_selector(".church-map[data-state='ready']")
+    page.locator(BACKGROUND_NOTE).wait_for(state="visible", timeout=9000)
+    _, f = _map_frame(page)
+    f.evaluate("window.navermap_authFailure()")
+    page.wait_for_selector(".church-map[data-state='unavailable']")
+    assert page.locator(BACKGROUND_NOTE).is_hidden()
+    assert page.locator(".church-map-status-text").inner_text().startswith("지금은 지도를 쓸 수 없습니다.")
     ctx.close()

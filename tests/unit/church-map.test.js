@@ -29,6 +29,9 @@ test("앱과 지도 문서의 메시지 표가 같다", () => {
 
 test("지도 문서에서 온 메시지: 형식이 맞을 때만, 아는 값만 남긴다", () => {
   assert.deepEqual(readFromFrame({ type: TYPES.LOADED, x: 1 }), { type: TYPES.LOADED });
+  assert.deepEqual(readFromFrame({ type: TYPES.BACKGROUND, ready: false, x: 1 }), { type: TYPES.BACKGROUND, ready: false });
+  assert.deepEqual(readFromFrame({ type: TYPES.BACKGROUND, ready: true }), { type: TYPES.BACKGROUND, ready: true });
+  for (const ready of [undefined, "false", 0, null]) assert.equal(readFromFrame({ type: TYPES.BACKGROUND, ready }), null);
   assert.deepEqual(readFromFrame({ type: TYPES.PICK, id: "jqdnsv" }), { type: TYPES.PICK, id: "jqdnsv" });
   assert.equal(readFromFrame({ type: TYPES.PICK, id: "javascript:x" }), null);
   assert.deepEqual(readFromFrame({ type: TYPES.MOVED, center: { lat: 37.5, lng: 127, x: 1 }, zoom: 12 }),
@@ -90,6 +93,7 @@ test("동의한 뒤에는 내 위치를 지도 문서에 넘겨 표시한다(와
 });
 
 test("화면의 글은 표준 따옴표를 쓰고 키보드 낱말이 없으며, 장소는 「성당」이다(사용자 결정 2026-12-26)", () => {
+  assert.equal(TEXT.backgroundBlocked, "지도 배경을 불러오지 못했습니다. 브라우저의 추적 방지 설정이 네이버 지도를 막고 있을 수 있습니다.");
   for (const text of Object.values(TEXT)) {
     assert.ok(!/[「」『』]/.test(text), text);
     assert.ok(!/Enter|클릭/.test(text), text);
