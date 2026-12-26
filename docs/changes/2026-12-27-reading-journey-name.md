@@ -2,6 +2,7 @@
 date: 2026-12-27
 branch: feat/reading-journey-name
 title: "feat: 「독서 통계」의 이름을 「독서 여정」으로 (anglican-kr/common-bible#938)"
+pr: 1282
 ---
 
 ## 요약
