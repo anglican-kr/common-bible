@@ -1,6 +1,7 @@
 ---
 date: 2026-12-27
 branch: fix/960-map-keep-view
+pr: 1279
 title: "fix: 성당을 보고 돌아오면 떠나기 전의 지도 그대로"
 ---
 
