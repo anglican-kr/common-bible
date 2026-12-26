@@ -28,3 +28,8 @@ pr: 1280
 - `docs/decisions/099-chapter-steps-picker-book-list.md`: 상태 줄, §5 선(사용자 결정의 대체, 바탕 선과 짙은 선, 줄 끝, 고대비 모드, 대비), 검토한 대안 둘
 - `DESIGN.md`: 성서 목록의 줄 항목의 굵기, 둥근 끝 문장을 지움
 - `docs/topics/routing.md`: 성서 목록의 선 설명
+
+## 리뷰 반영
+
+- 2px 판의 1회차(`/code-review high --fix --include-pre-existing --include-nits`): important 0건. 사소한 지적 하나(ADR-099 「검토한 대안」에 남은 옛 굵기 숫자)를 고쳤다.
+- 1px로 바꾼 뒤의 1회차(같은 명령): important 0건. 사소한 지적 하나(ADR-099 §5에 남은 세로 마스크 서술)를 고쳤다. important가 없어 마쳤다.
