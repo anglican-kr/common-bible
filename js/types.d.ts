@@ -2220,7 +2220,7 @@ export interface AppStorage {
   /** 「화면 꺼짐 방지」를 켤 때의 분(ADR-065 §1, §7). 켜져 있으면 켜 둔 시간, 아니면 마지막으로 고른 시간이나 30분이다. */
   loadKeepAwakeChosen: () => number;
   saveKeepAwakeChosen: (minutes: number) => void;
-  /** 설정 「자동 업데이트」(ADR-067 §3). 처음에는 켬이고, 기기마다 따로라 동기화하지 않는다. */
+  /** 설정 「자동 업데이트」(ADR-067 §3). 처음에는 켬이고, 동기화한다(ADR-112 §1). */
   loadAutoUpdate: () => boolean;
   saveAutoUpdate: (on: boolean) => void;
   /** 설정 「키보드 단축키」(ADR-091 §8). 끄면 글자 키 하나로 된 단축키가 동작하지 않는다. 처음에는 켬이고, 기기마다 따로라 동기화하지 않는다. */

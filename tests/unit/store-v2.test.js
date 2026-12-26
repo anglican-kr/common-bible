@@ -336,6 +336,59 @@ test("adoptDeviceSettings: 2.4.x가 문서에만 합쳐 둔 값을 기기의 키
   assert.equal(same.localStorage.getItem("bible-sunset-place"), null);
 });
 
+test("adoptDeviceSettings: 2.4.x로 되돌린 동안 이 기기에서 바꾼 값이 문서의 옛 값에 덮이지 않는다(ADR-112 §2)", () => {
+  // 3.0에서 고른 값. storage.js와 bookmark-core.js처럼 키를 먼저 쓰고 문서에 저장한다
+  const { store, localStorage } = load();
+  const choose = (/** @type {string} */ lsKey, /** @type {string} */ raw, /** @type {string} */ key, /** @type {unknown} */ v) => { localStorage.setItem(lsKey, raw); store.saveSetting(key, v); };
+  choose("bible-bookmark-sort", "title", "bookmarkSort", "title");
+  choose("bible-auto-update", "0", "autoUpdate", false);
+  choose("bible-sunset-place", JSON.stringify(PLACE), "sunsetPlace", PLACE);
+  store.adoptDeviceSettings();
+  // 2.4.x는 키만 바꾼다
+  localStorage.setItem("bible-bookmark-sort", "created");
+  localStorage.removeItem("bible-auto-update");
+  localStorage.removeItem("bible-sunset-place");
+  const before = plain(store.loadLocal().settings);
+  store.adoptDeviceSettings();
+  const s = plain(store.loadLocal().settings);
+  assert.equal(s.bookmarkSort.v, "created");
+  assert.equal(s.autoUpdate.v, true);
+  assert.equal(s.sunsetPlace.v, false, "끈 위치가 되살아나지 않고, 끈 것이 다른 기기로 간다");
+  for (const k of ["bookmarkSort", "autoUpdate", "sunsetPlace"]) assert.ok(s[k]._u > before[k]._u, `${k}: 새로 고른 값이다`);
+  assert.equal(localStorage.getItem("bible-sunset-place"), null);
+  const text = localStorage.getItem("bible-bookmarks-v2");
+  store.adoptDeviceSettings();
+  assert.equal(localStorage.getItem("bible-bookmarks-v2"), text, "다음에 열 때는 그대로다");
+});
+
+test("adoptDeviceSettings: 2.4.x로 되돌린 동안 켠 위치는 보내지 않고, 그동안 문서에만 합쳐진 값은 기기에 쓴다(ADR-112 §2, §3)", () => {
+  const { store, localStorage } = load({ "bible-bookmark-sort": "title" });
+  store.saveLastRead({ bookId: "gen", chapter: 1 });
+  store.adoptDeviceSettings();
+  localStorage.setItem("bible-sunset-place", JSON.stringify(PLACE));   // 2.4.x의 안내는 「이 기기에만 저장합니다」다
+  const d = store.loadLocal();
+  d.settings.bookmarkSort = { v: "viewed", _u: 7 };   // 2.4.x가 합친 다른 기기의 값. 이 기기의 키는 그대로다
+  store.saveLocal(d);
+  store.adoptDeviceSettings();
+  assert.equal(localStorage.getItem("bible-bookmark-sort"), "viewed");
+  assert.equal(store.loadLocal().settings.sunsetPlace?.v ?? null, null);
+  assert.ok(!localStorage.getItem("bible-bookmarks-v2").includes("Asia/Seoul"));
+  assert.equal(localStorage.getItem("bible-sunset-place"), JSON.stringify(PLACE));
+});
+
+test("adoptDeviceSettings: 동기화로 받은 값은 다음에 열 때 이 기기에서 고른 값으로 세지 않는다(ADR-112 §2)", () => {
+  const { store, localStorage } = load();
+  store.adoptDeviceSettings();
+  const got = store.loadLocal();
+  Object.assign(got.settings, { bookmarkSort: { v: "title", _u: 7 }, autoUpdate: { v: false, _u: 7 }, sunsetPlace: { v: false, _u: 7 } });
+  store.saveLocal(got);
+  store.applyToLegacyKeys(got);
+  store.adoptDeviceSettings();
+  const s = store.loadLocal().settings;
+  for (const k of ["bookmarkSort", "autoUpdate", "sunsetPlace"]) assert.equal(s[k]._u, 7, k);
+  assert.equal(localStorage.getItem("bible-bookmark-sort"), "title");
+});
+
 test("처음 문서를 만들 때도 전에 저장한 위치는 옮기지 않는다(ADR-112 §3)", () => {
   const { store, localStorage } = load({ "bible-sunset-place": JSON.stringify(PLACE), "bible-font-size": "20" });
   store.migrateLegacyIfNeeded();

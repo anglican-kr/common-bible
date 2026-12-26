@@ -1182,9 +1182,13 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   // ── 자동 업데이트 (ADR-067 §3) ──
   // Another tab of the app switched 「자동 업데이트」: follow it here too — the switch drawn here (through its own change
   // handler) and the update dialog (app.js `applyAutoUpdateSetting`). Saving the same value again fires no storage
-  // event, so the tabs do not answer each other.
+  // event, so the tabs do not answer each other. A sync there writes on as "true" over no key (store-v2.js
+  // applyToLegacyKeys): still on, so nothing follows; applied again it closed a dialog a manual check opened here.
   window.addEventListener("storage", (e) => {
     if (e.key !== null && e.key !== "bible-auto-update") return;
+    /** @param {string | null} raw as loadAutoUpdate reads it */
+    const onIn = (raw) => raw !== "0" && raw !== "false";
+    if (e.key !== null && onIn(e.oldValue) === onIn(e.newValue)) return;
     const on = loadAutoUpdate();
     let drawn = false;
     for (const node of document.querySelectorAll('[data-setting="auto-update"]')) {
@@ -1260,7 +1264,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
   /**
    * The 「자동 업데이트」 switch row (built like 「오프라인 저장」), its ⓘ description, and the manual check row right
-   * below, shown whether the switch is on or off (ADR-067 §3, 사용자 결정 2026-12-05). The setting stays on this device.
+   * below, shown whether the switch is on or off (ADR-067 §3, 사용자 결정 2026-12-05). The setting is synced (ADR-112 §1).
    * @returns {HTMLElement[]}
    */
   function makeAutoUpdateRows() {

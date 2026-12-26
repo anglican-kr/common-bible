@@ -1309,6 +1309,22 @@ test("88d. 더 늦은 시각이 없어도(시각 0으로 옮긴 값) 바뀐 자�
   assert.equal(applied, 1);
 });
 
+test("88e. 켬과 끔이 그대로면(값이 없던 켬, 시각 0으로 옮긴 끔 0) 받은 자동 업데이트를 업데이트 알림에 다시 적용하지 않는다", async () => {
+  const count = async (was, v) => {
+    const before = { ...localDoc("x").settings, autoUpdate: was };
+    const h = mergeSaveMachine({ had: true, before, merged: () => { const d = localDoc("merged"); d.settings.autoUpdate = { v, _u: 9 }; return d; } });
+    let applied = 0;
+    h.ctx.applyAutoUpdateSetting = () => { applied++; };
+    h.machine.enable();
+    await h.drain(8);
+    return applied;
+  };
+  assert.equal(await count({ v: null, _u: 0 }, true), 0, "처음부터 켬: 직접 확인해 연 알림을 닫지 않는다");
+  assert.equal(await count({ v: 0, _u: 0 }, false), 0, "옮긴 끔: 「나중에」로 닫은 알림을 다시 띄우지 않는다");
+  assert.equal(await count({ v: null, _u: 0 }, false), 1);
+  assert.equal(await count({ v: 0, _u: 0 }, true), 1);
+});
+
 test("89. 병합 결과를 저장하면 readingProgress.cheerIfDue를 한 번 호출하고, 저장이 거절되면 호출하지 않는다", async () => {
   for (const [outcome, calls] of [["saved", 1], ["full", 0], ["failed", 0]]) {
     let called = 0;

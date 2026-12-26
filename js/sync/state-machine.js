@@ -778,7 +778,11 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     if (changed("citeShow")    && typeof window.applyCiteShow    === "function") window.applyCiteShow(/** @type {boolean} */ (s.citeShow.v));
     if (changed("audioShow")   && typeof window.applyAudioShow   === "function") window.applyAudioShow(/** @type {boolean} */ (s.audioShow.v));
     // The key is already written (applyToLegacyKeys): the update dialog follows it as when the switch is used (ADR-112 §1).
-    if (changed("autoUpdate")) window.applyAutoUpdateSetting?.();
+    // Only when on turned to off or back: no value is on, and an off moved in by adoptDeviceSettings is 0. Applied again, on
+    // closes a dialog a manual check opened, and off shows one the user has put off.
+    /** @param {unknown} v */
+    const autoOn = (v) => v == null || !!v;
+    if (changed("autoUpdate") && autoOn(s.autoUpdate.v) !== autoOn(before?.autoUpdate?.v)) window.applyAutoUpdateSetting?.();
     // A settings screen on screen still shows the values it was drawn with: draw it again, as an auth change does.
     if (/** @type {Array<keyof import("../types.js").SyncSettings>} */ (Object.keys(s)).some(changed)) _refreshUI();
     // 다른 기기의 변경을 불러와도 알리지 않는다. 오류만 알린다(ADR-079 §2)

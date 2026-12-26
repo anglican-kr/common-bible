@@ -52,6 +52,11 @@ const _SETTING_LS_KEYS = {
 // 그때까지의 위치는 Drive로 보내지 않는다고 안내하고 받은 것이라, 사용자가 다시 켜거나 다시 확인할 때부터 보낸다(ADR-112 §3).
 /** @type {readonly SettingKey[]} */
 const _ADOPTED_SETTINGS = ["autoUpdate", "bookmarkSort", "bookmarkSortDir"];
+/** @type {readonly SettingKey[]} */
+const _ADDED_SETTINGS = [..._ADOPTED_SETTINGS, "sunsetPlace"];
+// 위 네 설정의 기기 키를 이 버전이 마지막으로 본 글자 `{[설정]: string | null}`(ADR-112 §2). 앱을 열 때 키가 이것과 다르면 2.4.x로 되돌린
+// 동안 이 기기에서 고른 값이다. 동기화하지 않는다.
+const _ADDED_SEEN_KEY = "bible-added-settings-seen";
 const _LR_KEY = "bible-last-read";
 
 /**
@@ -596,6 +601,7 @@ function saveSetting(key, value) {
   // is intentionally permissive (number for fontSize, string for the rest).
   doc.settings[key] = /** @type {SyncDoc["settings"][SettingKey]} */ ({ v: value, _u: _after(Date.now(), doc.settings?.[key]?._u) });
   saveLocal(doc);
+  if (_ADDED_SETTINGS.includes(key)) _noteAddedSettings();   // the caller has written the key
 }
 
 /** @param {LastReadValue} value */
@@ -1210,13 +1216,46 @@ function _settingText(key, v) {
   return typeof v === "string" ? v : JSON.stringify(v);
 }
 
+// Notes the device keys of the settings ADR-112 added as they are now (_ADDED_SEEN_KEY).
+function _noteAddedSettings() {
+  try {
+    const now = JSON.stringify(Object.fromEntries(_ADDED_SETTINGS.map((key) => [key, localStorage.getItem(_SETTING_LS_KEYS[key])])));
+    if (localStorage.getItem(_ADDED_SEEN_KEY) !== now) localStorage.setItem(_ADDED_SEEN_KEY, now);
+  } catch {}
+}
+
+// A key that is not as this version last saw it was changed by 2.4.x, which the app was rolled back to and which writes
+// no document: the choice made there is this device's latest, so it is saved as one made now. Else the document's older
+// value would come back over it, a location turned off included. A location turned on there is not taken: 2.4.x says it
+// stays on the device (ADR-112 §3). With nothing noted (the first start of this version) there is nothing to compare.
+function _takeRolledBackChoices() {
+  /** @type {unknown} */
+  let seen = null;
+  try { seen = JSON.parse(localStorage.getItem(_ADDED_SEEN_KEY) ?? "null"); } catch {}
+  if (!_isRecord(seen) || !_accountWritable()) return;
+  const settings = _load(false).settings;
+  for (const key of _ADDED_SETTINGS) {
+    const raw = localStorage.getItem(_SETTING_LS_KEYS[key]);
+    if (raw === (seen[key] ?? null)) continue;
+    const held = settings?.[key]?.v;
+    if (key === "sunsetPlace") {
+      if (raw === null && held) saveSetting(key, false);
+    } else if (key === "autoUpdate") {
+      const on = raw !== "0" && raw !== "false";
+      if (held == null || !!held !== on) saveSetting(key, on);
+    } else if (raw !== null && raw !== _settingText(key, held)) {
+      saveSetting(key, _legacySettingValue(raw));
+    }
+  }
+}
+
 // The settings ADR-112 added, written from the document to the device keys. 2.4.x merges them into its document without
 // writing the keys, and a cycle writes them only when it merges something: after the update the device went on using its
 // old values. A key already saying the same is left alone: none is 「자동 업데이트」 on, or no place.
 /** @param {SyncDoc} doc */
 function _writeAddedSettings(doc) {
   if (!_accountWritable()) return;
-  for (const key of /** @type {SettingKey[]} */ ([..._ADOPTED_SETTINGS, "sunsetPlace"])) {
+  for (const key of _ADDED_SETTINGS) {
     const s = doc.settings?.[key];
     if (!_hasValue(s)) continue;
     const raw = localStorage.getItem(_SETTING_LS_KEYS[key]);
@@ -1231,14 +1270,18 @@ function _writeAddedSettings(doc) {
 // (_writeAddedSettings). Runs at every start, after migrateLegacyIfNeeded; may not throw, for the same reason.
 function adoptDeviceSettings() {
   try {
-    _writeAddedSettings(_load(false));
-    const raws = _ADOPTED_SETTINGS.map((key) => ({ key, raw: localStorage.getItem(_SETTING_LS_KEYS[key]) })).filter((s) => s.raw !== null);
-    if (!raws.length) return;
+    _takeRolledBackChoices();
     const doc = _load(false);
-    const missing = raws.filter(({ key }) => !_hasValue(doc.settings[key]));
-    if (!missing.length) return;
-    for (const { key, raw } of missing) doc.settings[key] = { v: _legacySettingValue(/** @type {string} */ (raw)), _u: 0 };
-    saveLocal(doc);
+    _writeAddedSettings(doc);
+    let moved = false;
+    for (const key of _ADOPTED_SETTINGS) {
+      const raw = localStorage.getItem(_SETTING_LS_KEYS[key]);
+      if (raw === null || _hasValue(doc.settings[key])) continue;
+      doc.settings[key] = { v: _legacySettingValue(raw), _u: 0 };
+      moved = true;
+    }
+    if (moved) saveLocal(doc);
+    _noteAddedSettings();
   } catch {}
 }
 
@@ -1541,6 +1584,7 @@ function applyToLegacyKeys(doc) {
   }
   const tree = bookmarkTreeFromFlat(alive);
   write(_LEGACY_BM_KEY, JSON.stringify(tree));
+  if (!blocked) _noteAddedSettings();
   return refused;
 }
 
