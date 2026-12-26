@@ -1,6 +1,7 @@
 ---
 date: 2026-12-26
 branch: feat/viamedia-prod-host
+pr: 1256
 title: "feat: viamedia.anglican.kr을 운영 주소로 인식"
 ---
 
