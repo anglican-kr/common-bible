@@ -324,9 +324,9 @@ GAUGE = """(id) => {
 def test_읽기_시작한_책은_줄의_선_위에_읽은_장을_짙게_칠하고_읽지_않은_책은_1px_선_그대로다(open_list):
     page = open_list("/old_testament", PHONE, touch=True, init=SEED_PROGRESS)
     gen, obad, exod = (page.evaluate(GAUGE, i) for i in ("gen", "obad", "exod"))
-    # 줄의 1px 선은 그대로이고, 짙은 선은 그 위에서 아래 끝을 맞춰 2px 솟는다(3px). 줄의 폭이고 줄 높이는 그대로다.
+    # 줄의 1px 선은 그대로이고, 짙은 선은 그 위에서 아래 끝을 맞춰 1px 솟는다(2px, 2026-12-27). 줄의 폭이고 줄 높이는 그대로다.
     # 선은 화면 읽기 프로그램에 숨긴다(같은 뜻의 글이 이름에 있다)
-    assert gen["gauge"] and gen["hidden"] == "true" and gen["h"] == 3 and gen["bottom"] == 0 and gen["width"], gen
+    assert gen["gauge"] and gen["hidden"] == "true" and gen["h"] == 2 and gen["bottom"] == 0 and gen["width"], gen
     assert gen["line"] == "1px" and gen["lineColor"] != "rgba(0, 0, 0, 0)" and gen["height"] >= 48, gen
     assert gen["image"] and gen["mask"], gen
     assert obad["gauge"], obad
@@ -425,8 +425,9 @@ def test_줄의_양_끝에_오는_선의_끝은_솟은_위쪽만_둥글고_아�
         page.goto(f"{BASE}/old_testament")
         page.wait_for_selector('.book-list a[data-book-id="gen"] > .book-row-gauge')
         hc = page.evaluate("""() => { const gs = getComputedStyle(document.querySelector('.book-list a[data-book-id="gen"] > .book-row-gauge'));
-          return { radius: gs.borderTopLeftRadius + ' ' + gs.borderTopRightRadius, mask: gs.maskImage }; }""")
-        assert hc == {"radius": "0px 0px", "mask": "none"}, hc
+          return { radius: gs.borderTopLeftRadius + ' ' + gs.borderTopRightRadius, mask: gs.maskImage, height: gs.height }; }""")
+        # 고대비 모드의 선은 굵기로 읽은 곳을 알리므로 3px 그대로다(평소의 2px보다 굵다, 2026-12-27)
+        assert hc == {"radius": "0px 0px", "mask": "none", "height": "3px"}, hc
     finally:
         ctx.close()
 

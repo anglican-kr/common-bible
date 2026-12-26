@@ -7084,7 +7084,7 @@ html.home-view #app-header { background: var(--home-top); }
 }
 .book-row-gauge {
   --book-gauge-read: var(--text);
-  --book-gauge-rise: 2px;
+  --book-gauge-rise: 1px;   /* 2px in all with the bottom 1px (사용자 지시 2026-12-27: 다 읽은 책의 선이 굵다) */
   --book-gauge-end-round: 1.5%;   /* of the row, half the fade at an inner run end (BOOK_GAUGE_FADE, 이슈 #1195) */
   position: absolute;
   inset-inline: 0;
@@ -7103,6 +7103,7 @@ html.home-view #app-header { background: var(--home-top); }
 @media (forced-colors: active) {
   .book-row-gauge {
     --book-gauge-read: CanvasText;
+    --book-gauge-rise: 2px;   /* stays 3px in all: thickness tells read from unread here */
     background-image: var(--book-gauge-hard);
     border-radius: 0;
     forced-color-adjust: none;
