@@ -361,6 +361,29 @@ test("adoptDeviceSettings: 2.4.x로 되돌린 동안 이 기기에서 바꾼 값
   assert.equal(localStorage.getItem("bible-bookmarks-v2"), text, "다음에 열 때는 그대로다");
 });
 
+test("adoptDeviceSettings: 저장 공간이 차서 문서에 저장하지 못한 값이 다음에 열 때 옛 값으로 돌아가지 않는다(ADR-112 §2)", () => {
+  const { store, localStorage } = load();
+  const choose = (/** @type {string} */ raw) => { localStorage.setItem("bible-bookmark-sort", raw); store.saveSetting("bookmarkSort", raw); };
+  choose("title");
+  store.adoptDeviceSettings();
+  const write = localStorage.setItem;
+  localStorage.setItem = (k, v) => {
+    if (k === "bible-bookmarks-v2") throw Object.assign(new Error("full"), { name: "QuotaExceededError" });
+    write.call(localStorage, k, v);
+  };
+  choose("modified");
+  // 다른 설정을 저장하거나 앱을 다시 열어도 저장하지 못한 값으로 남는다
+  store.saveSetting("autoUpdate", false);
+  store.adoptDeviceSettings();
+  assert.equal(localStorage.getItem("bible-bookmark-sort"), "modified");
+  assert.equal(store.loadLocal().settings.bookmarkSort.v, "title");
+  // 공간이 생기면 다음에 열 때 문서에 저장한다
+  localStorage.setItem = write;
+  store.adoptDeviceSettings();
+  assert.equal(store.loadLocal().settings.bookmarkSort.v, "modified");
+  assert.equal(localStorage.getItem("bible-bookmark-sort"), "modified");
+});
+
 test("adoptDeviceSettings: 2.4.x로 되돌린 동안 켠 위치는 보내지 않고, 그동안 문서에만 합쳐진 값은 기기에 쓴다(ADR-112 §2, §3)", () => {
   const { store, localStorage } = load({ "bible-bookmark-sort": "title" });
   store.saveLastRead({ bookId: "gen", chapter: 1 });

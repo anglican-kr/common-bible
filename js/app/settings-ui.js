@@ -1020,6 +1020,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       const fail = (err) => {
         if (turn !== _sunsetAsking) return;
         done();
+        // Turned off on another device while asking, as below: no place is kept, so the notice would be wrong.
+        if (refresh && !loadSunsetPlace()) return;
         const notice = sunsetFailNotice(err, refresh);
         const shown = onScreen();
         const otherDialog = [...document.querySelectorAll("[aria-modal='true']")].some((d) =>

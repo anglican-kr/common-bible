@@ -594,14 +594,18 @@ function loadBookmarks() {
 /**
  * @param {SettingKey} key
  * @param {unknown} value
+ * @returns {SaveOutcome}
  */
 function saveSetting(key, value) {
   const doc = _load(false);
   // Settings store wraps every value in MTimed<T>; the per-key value type
   // is intentionally permissive (number for fontSize, string for the rest).
   doc.settings[key] = /** @type {SyncDoc["settings"][SettingKey]} */ ({ v: value, _u: _after(Date.now(), doc.settings?.[key]?._u) });
-  saveLocal(doc);
-  if (_ADDED_SETTINGS.includes(key)) _noteAddedSettings();   // the caller has written the key
+  const outcome = saveLocal(doc);
+  // The caller has written the key. Not noted when the document refused the value: the next start then saves it again
+  // (_takeKeyChoices) instead of writing the document's older value over it.
+  if (outcome === "saved" && _ADDED_SETTINGS.includes(key)) _noteAddedSettings([key]);
+  return outcome;
 }
 
 /** @param {LastReadValue} value */
@@ -1216,46 +1220,64 @@ function _settingText(key, v) {
   return typeof v === "string" ? v : JSON.stringify(v);
 }
 
-// Notes the device keys of the settings ADR-112 added as they are now (_ADDED_SEEN_KEY).
-function _noteAddedSettings() {
+/** @returns {Record<string, unknown> | null} what _ADDED_SEEN_KEY holds, null when nothing is noted */
+function _notedSettings() {
   try {
-    const now = JSON.stringify(Object.fromEntries(_ADDED_SETTINGS.map((key) => [key, localStorage.getItem(_SETTING_LS_KEYS[key])])));
+    const seen = JSON.parse(localStorage.getItem(_ADDED_SEEN_KEY) ?? "null");
+    return _isRecord(seen) ? seen : null;
+  } catch { return null; }
+}
+
+// Notes the device keys of `keys`, settings ADR-112 added, as they are now (_ADDED_SEEN_KEY). The others keep their note.
+/** @param {readonly SettingKey[]} [keys] */
+function _noteAddedSettings(keys = _ADDED_SETTINGS) {
+  try {
+    const seen = _notedSettings() ?? {};
+    const next = Object.fromEntries(_ADDED_SETTINGS
+      .filter((key) => keys.includes(key) || Object.hasOwn(seen, key))
+      .map((key) => [key, keys.includes(key) ? localStorage.getItem(_SETTING_LS_KEYS[key]) : seen[key]]));
+    const now = JSON.stringify(next);
     if (localStorage.getItem(_ADDED_SEEN_KEY) !== now) localStorage.setItem(_ADDED_SEEN_KEY, now);
   } catch {}
 }
 
-// A key that is not as this version last saw it was changed by 2.4.x, which the app was rolled back to and which writes
-// no document: the choice made there is this device's latest, so it is saved as one made now. Else the document's older
-// value would come back over it, a location turned off included. A location turned on there is not taken: 2.4.x says it
-// stays on the device (ADR-112 §3). With nothing noted (the first start of this version) there is nothing to compare.
-function _takeRolledBackChoices() {
-  /** @type {unknown} */
-  let seen = null;
-  try { seen = JSON.parse(localStorage.getItem(_ADDED_SEEN_KEY) ?? "null"); } catch {}
-  if (!_isRecord(seen) || !_accountWritable()) return;
+// A key that is not as this version last noted it holds a choice the document lacks: 2.4.x, which the app was rolled
+// back to, writes only the key, and a full storage may have refused the document (saveSetting). That choice is this
+// device's latest, so it is saved as one made now. Else the document's older value would come back over it, a location
+// turned off included. A location turned on there is not taken: 2.4.x says it stays on the device (ADR-112 §3). A key
+// with nothing noted (the first start of this version) has nothing to compare. Returns the keys the document refused
+// again: they stay as they are, not noted, for the next start.
+/** @returns {Set<SettingKey>} */
+function _takeKeyChoices() {
+  /** @type {Set<SettingKey>} */
+  const refused = new Set();
+  const seen = _notedSettings();
+  if (!seen) return refused;
+  /** @param {SettingKey} key @param {unknown} v */
+  const take = (key, v) => { if (saveSetting(key, v) !== "saved") refused.add(key); };
   const settings = _load(false).settings;
   for (const key of _ADDED_SETTINGS) {
     const raw = localStorage.getItem(_SETTING_LS_KEYS[key]);
-    if (raw === (seen[key] ?? null)) continue;
+    if (!Object.hasOwn(seen, key) || raw === seen[key]) continue;
     const held = settings?.[key]?.v;
     if (key === "sunsetPlace") {
-      if (raw === null && held) saveSetting(key, false);
+      if (raw === null && held) take(key, false);
     } else if (key === "autoUpdate") {
       const on = raw !== "0" && raw !== "false";
-      if (held == null || !!held !== on) saveSetting(key, on);
+      if (held == null || !!held !== on) take(key, on);
     } else if (raw !== null && raw !== _settingText(key, held)) {
-      saveSetting(key, _legacySettingValue(raw));
+      take(key, _legacySettingValue(raw));
     }
   }
+  return refused;
 }
 
 // The settings ADR-112 added, written from the document to the device keys. 2.4.x merges them into its document without
 // writing the keys, and a cycle writes them only when it merges something: after the update the device went on using its
 // old values. A key already saying the same is left alone: none is 「자동 업데이트」 on, or no place.
-/** @param {SyncDoc} doc */
-function _writeAddedSettings(doc) {
-  if (!_accountWritable()) return;
-  for (const key of _ADDED_SETTINGS) {
+/** @param {SyncDoc} doc @param {readonly SettingKey[]} keys */
+function _writeAddedSettings(doc, keys) {
+  for (const key of keys) {
     const s = doc.settings?.[key];
     if (!_hasValue(s)) continue;
     const raw = localStorage.getItem(_SETTING_LS_KEYS[key]);
@@ -1270,9 +1292,11 @@ function _writeAddedSettings(doc) {
 // (_writeAddedSettings). Runs at every start, after migrateLegacyIfNeeded; may not throw, for the same reason.
 function adoptDeviceSettings() {
   try {
-    _takeRolledBackChoices();
+    if (!_accountWritable()) return;
+    const refused = _takeKeyChoices();
+    const settled = _ADDED_SETTINGS.filter((key) => !refused.has(key));
     const doc = _load(false);
-    _writeAddedSettings(doc);
+    _writeAddedSettings(doc, settled);
     let moved = false;
     for (const key of _ADOPTED_SETTINGS) {
       const raw = localStorage.getItem(_SETTING_LS_KEYS[key]);
@@ -1281,7 +1305,7 @@ function adoptDeviceSettings() {
       moved = true;
     }
     if (moved) saveLocal(doc);
-    _noteAddedSettings();
+    _noteAddedSettings(settled);
   } catch {}
 }
 

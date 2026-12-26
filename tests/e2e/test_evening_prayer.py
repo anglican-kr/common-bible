@@ -1109,6 +1109,32 @@ def test_위치를_다시_확인하는_동안_다른_기기에서_끄면_늦게_
         ctx.close()
 
 
+def test_위치를_다시_확인하는_동안_다른_기기에서_끄면_실패를_알리지_않는다(browser):
+    """다른 기기의 끔을 받은 뒤 다시 확인이 실패하면 「앞서 확인한 위치를 그대로 씁니다」를 띄우지 않는다. 그 위치는 이미 지워졌다(ADR-112 §3)."""
+    ctx = _place_context(browser)
+    try:
+        page = ctx.new_page()
+        _set_place(page)
+        _open_settings(page)
+        page.evaluate("""() => {
+          navigator.geolocation.getCurrentPosition = (_ok, fail) => { window.__failGeo = () => fail({ code: 3 }); };
+        }""")
+        _refresh_btn(page).click()
+        page.evaluate("""() => {
+          const store = window.syncStoreV2, doc = store.loadLocal();
+          doc.settings.sunsetPlace = { v: false, _u: Date.now() };
+          store.saveLocal(doc);
+          store.applyToLegacyKeys(doc);
+          window.__failGeo();
+        }""")
+        page.wait_for_timeout(300)
+        assert page.locator(NOTICE).is_hidden()
+        assert page.locator(SWITCH).is_checked() is False
+        assert _caption(page) == "오후 5시부터"
+    finally:
+        ctx.close()
+
+
 def test_시간대가_바뀌었으면_위치_다시_확인으로_지금_시간대가_된다(browser):
     """시간대가 바뀌어 「오후 5시부터. 시간대가 바뀌었습니다」가 보일 때 「위치 다시 확인」을 누르면 지금 시간대로 저장해 그날의 시각이
     된다(ADR-074 §2, #1118)."""
