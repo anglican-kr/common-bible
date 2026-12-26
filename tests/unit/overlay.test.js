@@ -683,6 +683,20 @@ test("closeAllOverlays({ keepNonBlocking }): a non-blocking panel mid-dismiss fi
   assert.equal(drop.hidden, true);
 });
 
+test("closeAllOverlays({ keepNonBlocking }): 닫히는 중인 창은 움직임을 끝까지 마친다. 다시 그리기는 마지막 창이 닫힌 바로 뒤에 온다(ADR-041 §8)", () => {
+  const env = makeEnv();
+  const panel = new env.StubEl();
+  /** @type {(() => void) | null} */
+  let finalize = null;
+  const ov = env.createOverlay({ panel, closeTransition: (_p, done) => { finalize = done; } });
+  ov.open();
+  ov.close();
+  env.closeAllOverlays({ keepNonBlocking: true });
+  assert.equal(panel.hidden, false);
+  /** @type {() => void} */ (/** @type {unknown} */ (finalize))();
+  assert.equal(panel.hidden, true);
+});
+
 test("whenNoOverlayOpen: an open non-blocking overlay does not hold the work back (ADR-058 §3)", async () => {
   const env = makeEnv();
   const dropOv = env.createOverlay({ panel: new env.StubEl(), modal: false });

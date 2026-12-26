@@ -1332,7 +1332,7 @@ def test_offline_save_row_sits_above_backup_and_shows_the_total(browser):
         pop = open_settings(page)
         system = pop.locator(".settings-section", has=page.locator("h2", has_text="시스템"))
         # 브라우저 탭이라 「앱 설치」가 맨 위에 있고, 그 아래가 「오프라인 저장」이다(ADR-045 §2)
-        assert system.locator(".settings-label").all_inner_texts()[:3] == ["앱 설치", "오프라인 저장", "백업 & 동기화"]
+        assert system.locator(".settings-label:visible").all_inner_texts()[:3] == ["앱 설치", "오프라인 저장", "백업 & 동기화"]
         switch = system.get_by_role("switch", name=OFFLINE_SWITCH)
         assert switch.is_checked() is False
         page.wait_for_function("() => /MB$/.test(document.querySelector('.settings-popover .offline-caption').textContent)")
