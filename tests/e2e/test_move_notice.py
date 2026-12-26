@@ -1,6 +1,6 @@
 """E2E: 앱의 새 주소 안내(ADR-113). 데이터의 data-version.json에 `moved_to`가 있으면 켜진다.
 
-다른 시험의 컨텍스트에서는 conftest가 `moved_to`를 뺀다(`without_moved_to`). 여기서는 `_ctx`가 그 주소의 route를 다시 등록해 켠다.
+다른 시험의 컨텍스트에서는 conftest가 안내를 끈다(`PIN_NOT_MOVED`). 여기서는 `real_move_notice` 표시로 그 고정을 끄고, `_ctx`가 데이터 버전 파일을 흉내 낸다.
 연결된 사용자의 경우는 test_drive_sync.py의 가짜 Google로 로그인한다.
 """
 
@@ -11,6 +11,8 @@ import pytest
 from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, open_settings
 from .test_drive_sync import _enable_sync, _wire, fake_drive, fake_oauth  # noqa: F401  (픽스처)
 from .test_update_dialog import AUTO_OFF, _responding, _route_notes
+
+pytestmark = pytest.mark.real_move_notice
 
 BASE = "http://localhost:8080"
 NEW = "https://viamedia.anglican.kr"
@@ -103,10 +105,18 @@ def test_설정에서_연결해도_돌아오면_이어서_뜬다(browser, fake_d
         page.wait_for_function("() => window.driveSync?.isAuthenticated() === true", timeout=15_000)
         page.wait_for_selector(DIALOG)
         assert page.locator(BUTTONS).count() == 2 and page.locator("#move-modal").get_attribute("data-kind") == "connected"
-        # 열린 채 연결이 끊기면 글과 단추가 따라 바뀐다
+        # 열린 채 연결이 끊기면 글과 단추가 따라 바뀌고, 사라진 단추의 초점은 제목으로 간다
+        page.focus("#move-modal-later")
         page.evaluate("() => window.driveSync.signOut()")
         page.wait_for_selector("#move-modal-connect", state="visible")
         assert page.locator("#move-modal-later").is_hidden()
+        assert page.evaluate("() => document.activeElement.id") == "move-modal-title"
+        # 「동기화 연결」을 누르고 로그인하지 않은 채 돌아온 화면은 스위치만 켜져 있다. 연결된 사용자의 글을 보이지 않는다
+        page.evaluate("() => { window.syncTransport.beginRedirectAuth = async () => {}; }")
+        page.click("#move-modal-connect")
+        assert page.evaluate("() => localStorage.getItem('bible-drive-sync')") == "1"
+        page.evaluate("() => window.moveNotice.open()")
+        assert page.locator("#move-modal").get_attribute("data-kind") == "connect"
     finally:
         ctx.close()
 
@@ -124,11 +134,18 @@ def test_동기화로_화면을_다시_그려도_안내가_닫히지_않는다(b
           localStorage.setItem('bible-book-order', 'vulgate');
           window.redrawIfSyncedSettingsChanged();
           window.redrawIfSyncedSettingsChanged();
+          // 완독 축하나 업데이트 모달처럼 안내가 닫히기를 기다리는 창. 다시 그리기가 이 창을 닫으면 안 된다
+          window.appOverlay.whenNoOverlayOpen(() => window.openInstallModal());
         }""")
         page.wait_for_timeout(500)
         assert page.locator("#move-modal").is_visible()
         assert _closed_at(page) is None
         page.click("#move-modal-close")
+        page.wait_for_selector("#install-modal:not([hidden])")
+        page.wait_for_timeout(500)
+        assert page.locator("#install-modal").is_visible()
+        assert page.evaluate("() => window.__redraws") == 0
+        page.click("#install-modal-close")
         page.wait_for_function("() => window.__redraws === 1")
     finally:
         ctx.close()

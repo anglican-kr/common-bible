@@ -2,8 +2,8 @@
 "use strict";
 
 // 앱의 새 주소를 알리는 대화상자(ADR-113). 데이터의 `moved_to`가 켜고 끈다(data-fetch.js가 `window.appMovedTo`에 적는다).
-// 2.4.x에만 둔다. dev를 release/3.0에 합칠 때 이 파일과 부르는 곳(app.js, settings-ui.js, install.js), index.html의 `#move-modal`,
-// CSS, 시험을 뺀다(ADR-113 §6).
+// 2.4.x에만 둔다. dev를 release/3.0에 합칠 때 이 파일과 부르는 곳(app.js, settings-ui.js, install.js, routing.js, drive-sync.js),
+// data-fetch.js의 `moved_to`, sw.js와 types.d.ts의 줄, index.html의 `#move-modal`과 `<script>`, CSS, 시험을 뺀다(ADR-113 §6).
 
 /** @typedef {import("../types.js").SyncState} SyncState */
 
@@ -105,15 +105,29 @@ const overlay = window.appOverlay.createOverlay({
   },
 });
 
+/** @returns {boolean} the sync switch */
+function syncSwitchOn() {
+  try { return localStorage.getItem("bible-drive-sync") === "1"; } catch { return false; /* no storage: nothing is synced */ }
+}
+
+// The switch has been on since this page loaded. signIn() turns it on before it leaves for Google, so a page the user
+// comes back to without signing in (the back button) has it on with a sync that never started ("DISABLED"). Only a page
+// that loaded with the switch on is still getting its token in that state.
+let onSinceLoad = syncSwitchOn();
+
 /** Set the text and the buttons for the sync as it is now. drive-sync.js calls it when the sync state changes, too. */
 function refresh() {
-  let syncOn = false;
-  try { syncOn = localStorage.getItem("bible-drive-sync") === "1"; } catch { /* no storage: nothing is synced */ }
-  const kind = moveNoticeKind(syncOn, window.driveSync?.getStatus());
+  const syncOn = syncSwitchOn();
+  if (!syncOn) onSinceLoad = false;
+  const status = window.driveSync?.getStatus();
+  const kind = moveNoticeKind(syncOn && (onSinceLoad || status !== "DISABLED"), status);
+  const focused = document.activeElement;
   $modal.dataset.kind = kind;
   $data.textContent = DATA_TEXT[kind];
   _$("move-modal-later").hidden = kind !== "connected";
   _$("move-modal-connect").hidden = kind !== "connect";
+  // The focused button may be the one just hidden: keep the focus in the open window.
+  if (overlay.isOpen && focused instanceof HTMLElement && focused.hidden && $modal.contains(focused)) _$("move-modal-title").focus();
 }
 
 function open() {

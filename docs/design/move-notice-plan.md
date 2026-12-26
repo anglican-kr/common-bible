@@ -135,7 +135,7 @@ test("kind: 로그인에서 막 돌아온 화면도 연결된 것으로 본다",
 
 - [ ] **2. `maybeShow`의 실패하는 시험.** 가짜 `window`와 타이머로 한 경우에 하나씩: 타이머는 1500ms 하나이고 `loadVersion()`을 기다린 뒤 연다 / 꺼져 있으면 열지 않는다 / `navigator.onLine === false`, `document.visibilityState === "hidden"`, `tabHistory.reopenedForUpdate()`, `install.detectPlatform() === "in-app"`, `window.userBusy()`, `localStorage.setItem`이 던짐: 열지 않는다 / `#update-modal`이 열려 있으면 `appOverlay.whenNoOverlayOpen`에 맡기고, 닫힌 뒤 연다.
 - [ ] **3.** `node --test tests/unit/move-notice.test.js`: 모듈이 없어 실패.
-- [ ] **4. 모듈을 만든다.** 창은 `window.appOverlay.createOverlay`로 만들고 옵션은 `updateOverlay`(`js/app.js`)와 같다. `syncOn`은 `localStorage["bible-drive-sync"] === "1"`이다. 「이동」는 단추 모양의 `<a target="_blank" rel="noopener noreferrer">`다. ×, 바깥 누르기, Esc, 「나중에」, 「이동」와 새 주소의 링크는 `bible-move-notice-at`을 적고 닫는다. 「동기화 연결」은 적지 않고 닫은 뒤 `window.driveSync.signIn()`을 부른다. 저장할 수 있는지는 열기 전에 같은 키를 쓰고 되돌려 본다.
+- [ ] **4. 모듈을 만든다.** 창은 `window.appOverlay.createOverlay`로 만들고 옵션은 `updateOverlay`(`js/app.js`)와 같다. `syncOn`은 `localStorage["bible-drive-sync"] === "1"`이다. 「이동」은 단추 모양의 `<a target="_blank" rel="noopener noreferrer">`다. ×, 바깥 누르기, Esc, 「나중에」, 「이동」과 새 주소의 링크는 `bible-move-notice-at`을 적고 닫는다. 「동기화 연결」은 적지 않고 닫은 뒤 `window.driveSync.signIn()`을 부른다. 저장할 수 있는지는 열기 전에 같은 키를 쓰고 되돌려 본다.
 - [ ] **5. `app.js`에 잇는다.** Esc 처리에서 `closeUpdateDialog()` 다음 줄, 스페이스 예외 선택자에 `#move-modal`, 부팅의 `maybeShowInstallNudge()` 다음에 `window.moveNotice?.maybeShow()`.
 - [ ] **6. e2e를 쓴다.** `data-version.json`은 `ctx.route`로 답한다(`test_settings.py`의 `_fulfill_json`과 같은 방법).
   - `test_꺼져_있으면_뜨지_않는다`: `{"format": 1}`로 3초 뒤에도 `#move-modal`이 숨어 있다.
@@ -174,7 +174,7 @@ test("kind: 로그인에서 막 돌아온 화면도 연결된 것으로 본다",
 앞 조건: PR 1과 PR 2를 사용자가 확인해 머지했다. dev에 머지하면 dev.anglican.kr이 2.4.x로 바뀌므로 3.0을 확인하는 다른 세션이 없는지 먼저 묻는다.
 
 - [ ] **1.** 데이터 저장소에 `moved_to`를 넣는 PR을 머지해 dev.anglican.kr의 데이터에만 배포한다. **이 데이터를 운영에 배포하지 않는다.**
-- [ ] **2.** 사용자가 아이폰의 홈 화면 앱에서 본다: 대화상자가 뜨는지, 「이동」가 어디에서 열리는지, 거기서 홈 화면에 추가할 수 있는지, 「동기화 연결」에서 돌아온 뒤 안내가 바뀌는지, 설정의 줄.
+- [ ] **2.** 사용자가 아이폰의 홈 화면 앱에서 본다: 대화상자가 뜨는지, 「이동」이 어디에서 열리는지, 거기서 홈 화면에 추가할 수 있는지, 「동기화 연결」에서 돌아온 뒤 안내가 바뀌는지, 설정의 줄.
 - [ ] **3.** 새 주소가 앱 안의 화면에서 열려 홈 화면에 추가할 수 없으면 「주소 복사」를 더할지 사용자에게 묻고 PR 2의 뒤를 잇는 PR로 고친다.
 - [ ] **4.** `moved_to`를 빼는 PR을 머지하고, dev.anglican.kr에서 안내와 설정의 줄이 사라진 것과 `data-version.json`에 필드가 없는 것을 확인한다.
 
