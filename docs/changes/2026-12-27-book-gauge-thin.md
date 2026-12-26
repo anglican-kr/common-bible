@@ -2,6 +2,7 @@
 date: 2026-12-27
 branch: style/book-gauge-thin
 title: "style: 성서 목록의 읽기 진도 선을 2px로 가늘게"
+pr: 1280
 ---
 
 ## 요약
