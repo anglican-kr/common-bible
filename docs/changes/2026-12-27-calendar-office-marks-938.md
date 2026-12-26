@@ -2,6 +2,7 @@
 date: 2026-12-27
 branch: feat/calendar-office-marks-938
 title: "feat: 캘린더 목록에 그날 읽은 전례독서 표시 (anglican-kr/common-bible#938)"
+pr: 1281
 ---
 
 ## 요약
