@@ -554,25 +554,27 @@ def test_position_arriving_on_the_church_screen_keeps_its_map(browser):
     }))""")
     page.click(".church-locate-btn")
     page.click(f"{CONSENT} .confirm-btn--fill")
-    page.wait_for_function("!!window.__sendPosition")
+    _wait_until(page, "!!window.__sendPosition")
     page.locator(".church-row[data-church='tsthhh']").click()
     page.wait_for_selector(".church-card")
     page.focus(".church-fact-btn")
     mounts = page.evaluate("window.__mounts")
     page.evaluate("window.__sendPosition()")
-    page.wait_for_function("/[0-9]k?m$/.test(document.querySelector('.church-card .church-sub')?.innerText ?? '')")
+    _wait_until(page, "/[0-9]k?m$/.test(document.querySelector('.church-card .church-sub')?.innerText ?? '')")
     assert page.evaluate("window.__mounts") == mounts
     assert page.evaluate("window.__calls") == [["showNearby", True]]
+    # 이 화면에는 목록이 없으므로 화면 읽기 프로그램에 목록의 차례를 알리지 않는다
+    _wait_until(page, "[...document.querySelectorAll('[aria-live], [role=status]')].some((e) => e.textContent.startsWith('가장 가까운 곳은 가람성당'))")
     assert page.evaluate("document.activeElement.classList.contains('church-fact-btn')")
     ctx.close()
 
 
 def test_redraw_for_a_setting_keeps_the_scroll(browser):
     """큰 화면의 설정 팝오버에서 외경 설정을 바꾸면 같은 주소를 다시 그린다(settings-ui.js `redrawThenAnnounce`). 목록의 보던 자리는 그대로다."""
-    ctx = _context(browser, size={"width": 1280, "height": 500})
+    ctx = _context(browser, size={"width": 1280, "height": 600})
     page = ctx.new_page()
     _open(page)
-    page.wait_for_selector(".church-list")
+    page.wait_for_selector(".church-view--split .church-list")
     page.evaluate("window.scrollTo({ top: 150, behavior: 'instant' })")
     before = page.evaluate("window.scrollY")
     assert before > 0
@@ -592,7 +594,7 @@ def test_position_failing_on_the_church_screen_opens_no_dialog(browser):
     _open(page)
     page.click(".church-locate-btn")
     page.click(f"{CONSENT} .confirm-btn--fill")
-    page.wait_for_function("!!window.__failPosition")
+    _wait_until(page, "!!window.__failPosition")
     page.locator(".church-row[data-church='tsthhh']").click()
     page.wait_for_selector(".church-card")
     page.evaluate("window.__failPosition()")
@@ -602,4 +604,21 @@ def test_position_failing_on_the_church_screen_opens_no_dialog(browser):
     page.wait_for_selector(".church-locate-btn")
     assert page.locator(".church-locate-btn").inner_text() == "위치 찾기"
     assert page.locator(".church-locate-btn").get_attribute("aria-disabled") is None
+    ctx.close()
+
+
+def test_update_reload_brings_back_the_place_in_the_list(browser):
+    """앱이 업데이트되어 화면을 다시 불러와도 목록의 보던 자리로 돌아온다(ADR-067 §4). 성당의 자료를 받아 목록을 그린 뒤에 되살린다."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    _open(page)
+    page.wait_for_selector(".church-list")
+    page.evaluate("window.scrollTo({ top: 400, behavior: 'instant' })")
+    before = page.evaluate("window.scrollY")
+    assert before > 0
+    assert page.evaluate("window.tabHistory.saveForUpdate()")
+    page.reload()
+    wait_app_ready(page)
+    page.wait_for_selector(".church-list")
+    _wait_until(page, f"Math.abs(window.scrollY - {before}) < 2")
     ctx.close()

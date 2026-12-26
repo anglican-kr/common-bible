@@ -479,7 +479,11 @@ export function mountChurchMap(slot, options) {
     select(id) {
       selected = id !== null && pointIds.has(id) ? id : null;
       // A frame that connects later (the map was still loading, 「다시 시도」) opens on this church and only marks the position.
-      if (selected !== null && lastView) lastView = lastView.type === TYPES.USER_LOCATION ? { ...lastView, keepView: true } : null;
+      // With no church on the map (one without coordinates was picked) it opens on the position.
+      if (lastView?.type === TYPES.USER_LOCATION) lastView = { ...lastView, keepView: selected !== null };
+      else if (selected !== null) lastView = null;
+      // The map leaves the place the user moved it to, and 「이 지도에서 다시 찾기」 would still rank from there.
+      if (selected !== null) searchHereBtn.hidden = true;
       post({ type: TYPES.SELECT, id: selected });
     },
     showNearby({ position, nearestIds, keepView = false }) {

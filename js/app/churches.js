@@ -419,6 +419,7 @@ function referencePoint() {
  * the list on the left and the map and the church, or the hint, on the right.
  * @param {string | null} churchId
  * @param {boolean} [keepScroll]  a redraw of the screen the user is on (the layout or a setting changed), not one just entered
+ * @returns {Promise<void>} once the data is in (or failed) and the screen is drawn
  */
 function renderChurches(churchId, keepScroll = false) {
   if (_screen) _screen.teardown();
@@ -440,7 +441,8 @@ function renderChurches(churchId, keepScroll = false) {
   // The layout crossing the large layout's bound redraws the screen in the other arrangement (same address).
   const onLayout = () => {
     if (!isLive(s)) { s.teardown(); return; }
-    if (isLargeLayout() !== s.large) renderChurches(s.churchId, true);
+    // The phone's church screen opens at its top (its map would be half under the title bar at the large list's scroll)
+    if (isLargeLayout() !== s.large) void renderChurches(s.churchId, isLargeLayout() || !s.churchId);
   };
   mq?.addEventListener?.("change", onLayout);
   s.teardown = () => {
@@ -453,9 +455,9 @@ function renderChurches(churchId, keepScroll = false) {
   // Entered from a list scrolled down, the church's map would open half under the title bar. Going back restores the
   // finder's place after this (tab-history.js `onRouteEnd`).
   if (!keepScroll) window.scrollTo({ top: 0, behavior: "instant" });
-  if (_data) { draw(s); return; }
+  if (_data) { draw(s); return Promise.resolve(); }
   listBox.append(statusBlock(TEXT.loading, false));
-  void loadChurches().then(() => { if (isLive(s)) draw(s); });
+  return loadChurches().then(() => { if (isLive(s)) draw(s); });
 }
 
 /**
@@ -604,6 +606,7 @@ function requestLocate(s, trigger) {
  */
 function locate(s, fresh, btn) {
   const turn = ++_turn;
+  const churchBefore = s.churchId;
   _locating = true;
   const own = s.root.querySelector(".church-locate-btn, .church-relocate");
   if (own instanceof HTMLElement) setBusy(own, true);
@@ -619,8 +622,8 @@ function locate(s, fresh, btn) {
     if (pressed instanceof HTMLElement) setBusy(pressed, false);
     // The phone's church screen, opened meanwhile, has neither the button nor the list the notice points to: it is another
     // screen in that sense, and 「위치 찾기」 is ready again when the user goes back.
-    if (!live.large && live.churchId) return;
     const notice = locationFailNotice(err, LOCATION_DENIED_HOW[window.appSettings.detectOS()], fresh && !!_here && !_mapCenter);
+    if (!live.large && live.churchId) { window.announce(notice.title); return; }
     const otherDialog = [...document.querySelectorAll("[aria-modal='true']")].some((d) => d instanceof HTMLElement && !d.hidden && d.getClientRects().length > 0);
     if (!otherDialog && window.appBookmark?.openNoticeModal) {
       window.appBookmark.openNoticeModal({
@@ -645,7 +648,8 @@ function locate(s, fresh, btn) {
     const church = churchById(live.churchId);
     if (live.listBox.querySelector(".church-list")) {
       redrawList(live);
-      showNearbyOnMap(live);
+      // On the large layout a church picked while the position was on its way is the later choice: the map stays on it
+      showNearbyOnMap(live, live.churchId !== churchBefore && hasPoint(church));
     } else if (card && church) {
       // The phone's church screen, opened while the position was on its way: only the distance is new. A control in the
       // card may have the focus, so the line is replaced and not the card. The church stays in view on the map.
@@ -661,7 +665,10 @@ function locate(s, fresh, btn) {
     // still on the page (the map's own) keeps the focus.
     if (!btn.isConnected) /** @type {HTMLElement | null} */ (live.root.querySelector(".church-relocate"))?.focus({ preventScroll: true });
     const first = _data ? nearestFirst(_data.churches, { lat: _here.lat, lng: _here.lng }).near[0] : undefined;
-    window.announce(first ? `${TEXT.nearHere}. 가장 가까운 곳은 ${first.church.name}, ${formatDistance(first.km)}` : TEXT.nearHere);
+    const nearest = first ? `가장 가까운 곳은 ${first.church.name}, ${formatDistance(first.km)}` : "";
+    // The phone's church screen has no list, so its order is not read out there
+    const order = !live.large && church ? "" : TEXT.nearHere;
+    window.announce([order, nearest].filter(Boolean).join(". "));
   }, (err) => fail(err), { enableHighAccuracy: false, timeout: POSITION_TIMEOUT_MS, maximumAge: fresh ? 0 : POSITION_MAX_AGE_MS });
 }
 
@@ -854,6 +861,8 @@ function openChurch(s, id) {
   const church = churchById(id);
   if (s.large) {
     fillDetail(s);
+    // The column scrolls by itself in a short window: bring its map, which moves to this church, back into view
+    if (s.detailBox) s.detailBox.scrollTop = 0;
   } else if (church) {
     showChurchTitle(church.name);
     s.listBox.querySelector(".church-card")?.replaceWith(buildChurch(church, false));
