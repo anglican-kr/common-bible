@@ -2,7 +2,7 @@
 date: 2026-12-27
 branch: feat/church-map-focus
 title: "feat: 고른 성당을 지도에서 보이고 위치 등록 중임을 알리기"
-pr: null
+pr: 1273
 ---
 
 ## 요약
