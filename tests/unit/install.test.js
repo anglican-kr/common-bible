@@ -172,6 +172,7 @@ function loadInstallState(opts = {}) {
     externalBrowserUrl: ctx.externalBrowserUrl,
     maybeLeaveInAppBrowser: ctx.maybeLeaveInAppBrowser,
     dropHandOffQuery: ctx.dropHandOffQuery,
+    takeMovedMark: ctx.takeMovedMark,
     handOffUrl: ctx.handOffUrl,
     nav, session, timers, guideCalls, clock,
     fireWindow(type) {
@@ -220,6 +221,7 @@ function loadNudge(opts = {}) {
     handOffMark = false,
     overlayOpen = false,
     reopened = false,
+    moved = false,
     otherWindowOpen = false,
   } = opts;
 
@@ -249,6 +251,7 @@ function loadNudge(opts = {}) {
     handOffUrl: () => handOff,
     hasHandOffMark: () => handOffMark,
     reopenedForUpdate: () => reopened,
+    movedFromBible: moved,
     installOverlay: { isOpen: overlayOpen },
     // Another window blocking the app when the delayed nudge fires (overlay.js `anyOverlayOpen`): the update dialog,
     // a sheet, a dialog.
@@ -989,6 +992,29 @@ test("nudge: android trigger same as ios-safari", () => {
   h.maybeShowInstallNudge();
   h.fireTimers();
   assert.equal(h.openCalls.length, 1);
+});
+
+test("moved: 옛 주소에서 옮겨 온 표시를 알아보고 주소에서 지운다", () => {
+  const take = (href) => { const h = loadInstallState({ userAgent: UA.safari, platform: "iPhone", href }); return [h.takeMovedMark(), h.nav.replacedState]; };
+  assert.deepEqual(take("https://viamedia.anglican.kr/?from=bible"), [true, ["/"]]);
+  assert.deepEqual(take("https://viamedia.anglican.kr/gen/1?v=3&from=bible#x"), [true, ["/gen/1?v=3#x"]]);
+  assert.deepEqual(take("https://viamedia.anglican.kr/?from=other"), [false, []]);
+  assert.deepEqual(take("https://viamedia.anglican.kr/"), [false, []]);
+});
+
+test("nudge: 옮겨 온 사용자에게는 첫 방문에도 연다. 설치했거나 「다시 보지 않기」를 골랐으면 열지 않는다", () => {
+  const first = { visits: 0, nextShow: 2, neverShow: false };
+  const h = loadNudge({ initialState: first, moved: true });
+  h.maybeShowInstallNudge();
+  h.fireTimers();
+  assert.equal(h.openCalls.length, 1);
+  assert.deepEqual(h.getState(), { visits: 1, nextShow: 4, neverShow: false }, "그 뒤에는 보통의 간격이다");
+  for (const opts of [{ initialState: { ...first, neverShow: true } }, { initialState: first, platformReturn: "installed" }, { initialState: first, platformReturn: "desktop" }]) {
+    const none = loadNudge({ ...opts, moved: true });
+    none.maybeShowInstallNudge();
+    none.fireTimers();
+    assert.equal(none.openCalls.length, 0, JSON.stringify(opts));
+  }
 });
 
 test("nudge: visits below nextShow → setTimeout NOT scheduled", () => {

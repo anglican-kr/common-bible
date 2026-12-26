@@ -62,3 +62,10 @@ test("menuRows: 「독서 통계」는 「설정」 바로 위이고 연결한 �
     { href: "/profile", label: "프로필 편집" }, { href: "/stats", label: "독서 통계" }, { href: "/settings", label: "설정" },
   ]);
 });
+
+test("menuRows: 설치할 수 있으면 「앱 설치」가 맨 위, 「프로필 편집」 위다(ADR-092 §2)", () => {
+  const rows = (connected) => JSON.parse(JSON.stringify(F.menuRows(connected, true)));
+  assert.deepEqual(rows(false)[0], { install: true, label: "앱 설치" });
+  assert.deepEqual(rows(false).map((r) => r.label), ["앱 설치", "프로필 편집", "독서 통계", "설정"]);
+  assert.deepEqual(rows(true).map((r) => r.label), ["앱 설치", "독서 통계", "설정"]);
+});

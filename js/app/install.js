@@ -201,6 +201,28 @@ function dropHandOffQuery() {
   } catch {}
 }
 
+// 옛 주소(bible.anglican.kr)의 새 주소 안내가 붙이는 표시(ADR-008 「트레이드오프와 주의 사항」 6, 2.4.x의 ADR-113 §2). 새 주소는 옮겨 오는
+// 모든 사용자에게 첫 방문이라, 이 표시가 없으면 설치 안내가 뜨지 않는다.
+const MOVED_PARAM = "from";
+const MOVED_VALUE = "bible";
+
+/**
+ * Whether the user came from the old address's notice; the mark leaves the address, so a shared or reloaded URL does not
+ * carry it. Called at module load, before routing reads the URL.
+ * @returns {boolean}
+ */
+function takeMovedMark() {
+  try {
+    const u = new URL(location.href);
+    if (u.searchParams.get(MOVED_PARAM) !== MOVED_VALUE) return false;
+    u.searchParams.delete(MOVED_PARAM);
+    history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // The hand-off URL for this page load, or null when we stay: not an in-app
 // browser, no known way out, already handed off once (the mark, or this tab
 // session's record). Judged once per page load so the nudge and the hand-off
@@ -383,6 +405,7 @@ const install = (() => {
 // ── END INSTALL_STATE ──
 
 dropHandOffQuery();
+const movedFromBible = takeMovedMark();
 
 // Tag the document so CSS can distinguish a real browser tab from a
 // standalone PWA. CSS @media (display-mode: browser) is unreliable on Safari,
@@ -815,7 +838,8 @@ function maybeShowInstallNudge() {
     // a second visit. Shared links are first visits, and in-app storage is
     // often wiped before a second one is counted.
     if (!failedHandOff && state.visits > 1 && state.visits < state.nextShow) return;
-  } else if (state.visits < state.nextShow) {
+  } else if (state.visits < state.nextShow && !movedFromBible) {
+    // Someone who moved here from the old address installs the app again: the first visit too.
     return;
   }
 

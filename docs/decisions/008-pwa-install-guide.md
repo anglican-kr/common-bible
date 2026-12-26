@@ -108,7 +108,7 @@ unsupported / Firefox/Safari 데스크톱 등
 
 ### 3. 진입점 배치
 
-설정(큰 화면은 오른쪽 패널, ADR-097 §3. 휴대폰은 설정 화면)의 「캐시 초기화」 바로 위에 「앱 설치 → 안내」 행을 더한다. `install.detectPlatform() === 'installed'`이면 행 자체를 그리지 않는다. 설정은 열 때마다 다시 그리므로, 설치한 뒤에 다시 열면 항목이 사라진다.
+프로필 메뉴의 줄 묶음 맨 위, 「프로필 편집」 위에 「앱 설치」를 둔다(ADR-092 §2). 전에는 설정에 있었다. `install.detectPlatform() === 'installed'`이면 줄을 그리지 않는다. 메뉴는 열 때마다 다시 그리므로, 설치한 뒤에 다시 열면 사라진다.
 
 ### 4. 접근성
 
@@ -182,13 +182,13 @@ SHELL_FILES에는 넣지 **않는다**. 안내 이미지는 설치를 처음 안
 3. **Android 말고 다른 모바일 Chromium**: Samsung Internet 등은 UA에 `Android` 토큰이 있어 `android`로 분류된다. 설치 메뉴 위치는 다르지만 `beforeinstallprompt` 경로는 같아서, 안내문이 정확히 맞지 않을 수 있다. 감지를 고치는 것은 나중에 검토한다.
 4. **`beforeinstallprompt`는 1회 쓰면 다시 뜨지 않는다**: 사용자가 한 번 거부하면 Chromium은 같은 세션에서 다시 띄우지 않는다. 지금 모달은 첫 프롬프트의 결과에 따라 버튼을 비활성으로 둔다. 다시 방문하면 새로 뜨므로 실제 영향은 작다.
 5. **인앱브라우저 목록은 손으로 관리한다**: 목록에 없는 앱은 「그 밖의 웹뷰」로 분류되어 주소 복사 안내만 받는다. iOS의 `SFSafariViewController`를 쓰는 앱은 UA가 Safari와 같아 구별할 수 없다. 앱이 UA 토큰이나 전환 주소를 바꾸면 전환이 조용히 실패하고, 그때는 모달의 안내로 넘어간다.
-6. **첫 방문에는 저절로 열지 않는다**: 설치 안내는 설정의 「앱 설치」로 열고, 두 번째 방문부터 정해진 간격으로 저절로 열린다(`maybeShowInstallNudge()`). 검색으로 들어온 사람의 첫 화면을 가리지 않으려는 것이다. 인앱브라우저만 예외다. 요청 없이 기기의 브라우저로 옮기고, 옮기지 못하면 첫 방문에도 안내를 연다(§7).
+6. **첫 방문에는 저절로 열지 않는다**: 설치 안내는 프로필 메뉴의 「앱 설치」로 열고, 두 번째 방문부터 정해진 간격으로 저절로 열린다(`maybeShowInstallNudge()`). 검색으로 들어온 사람의 첫 화면을 가리지 않으려는 것이다. 옛 주소 `bible.anglican.kr`의 새 주소 안내로 온 사람에게는 첫 방문에도 연다. 앱을 쓰던 사람이고, 새 주소에서 다시 설치해야 하기 때문이다. 그 안내가 붙이는 `?from=bible`로 알아보고, 주소에서 바로 지운다(`takeMovedMark()`). 인앱브라우저만 예외다. 요청 없이 기기의 브라우저로 옮기고, 옮기지 못하면 첫 방문에도 안내를 연다(§7).
 
 ## 관련 파일
 
 - `js/app.js` `install` 즉시 실행 함수: 플랫폼 감지, 이벤트 수신(지금은 `js/app/install.js`의 `getIOSMajor()`, `detectPlatform()`)
 - `js/app.js` `buildInstallBody` / `openInstallModal`: 모달 렌더, 포커스 트랩(`buildInstallBody`의 `ios-other`, `ios-legacy` 분기)
-- `js/app.js` `initSettings` 안의 「앱 설치」 행: 진입점
+- `js/app/profile-menu.js` `fillMenu` 안의 「앱 설치」 줄: 진입점
 - `index.html` `#install-scrim`, `#install-modal`: 모달 마크업
 - `css/style.css` `#install-scrim`, `#install-modal`: 모달 스타일
 - `assets/install-guide/ios-iphone-share.svg`, `ios-ipad-share.svg`: 안내 SVG(플레이스홀더)

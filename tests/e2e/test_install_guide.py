@@ -2,7 +2,7 @@
 
 import pytest
 
-from .conftest import open_settings
+from .conftest import install_row
 
 BASE = "http://localhost:8080"
 
@@ -37,15 +37,14 @@ def _open_modal_body(browser, ua: str) -> str | None:
     """Launch a new context with the given UA, open the install modal, return body text."""
     ctx = browser.new_context(user_agent=ua)
     page = ctx.new_page()
-    # 인앱브라우저는 첫 방문에도 안내가 저절로 열린다. 여기서는 설정에서 여는 길만 본다.
+    # 인앱브라우저는 첫 방문에도 안내가 저절로 열린다. 여기서는 프로필 메뉴에서 여는 길만 본다.
     page.add_init_script(
         "localStorage.setItem('bible-install-nudge', JSON.stringify({visits: 0, nextShow: 2, neverShow: true}));"
     )
     page.goto(BASE)
     page.wait_for_selector("#settings-anchor .profile-btn")
-    open_settings(page)
-    btn = page.query_selector('button[aria-label="앱으로 설치 안내 열기"]')
-    if btn is None:
+    btn = install_row(page)
+    if btn.count() == 0:
         ctx.close()
         return None
     btn.click()
@@ -256,6 +255,24 @@ def test_nudge_shows_on_second_visit_ios_safari(browser):
     ctx.close()
 
 
+def test_옮겨_온_사용자에게는_첫_방문에도_뜨고_주소에_표시가_남지_않는다(browser):
+    """bible.anglican.kr의 새 주소 안내는 `?from=bible`을 붙여 연다. 새 주소는 옮겨 오는 모두에게 첫 방문이라 표시가 없으면 뜨지 않는다(ADR-008)."""
+    ctx = browser.new_context(user_agent=_IOS_SAFARI_UA)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/?from=bible")
+        page.wait_for_selector("#install-modal:not([hidden])", timeout=6000)
+        assert page.url.rstrip("/") == BASE
+        assert "홈 화면에 추가" in page.inner_text("#install-modal-body")
+        page.click("#install-modal-close")
+        page.reload()
+        page.wait_for_function("() => window.appVersion")
+        page.wait_for_timeout(2000)
+        assert page.locator("#install-modal").is_hidden(), "다시 불러오면 보통의 간격을 따른다"
+    finally:
+        ctx.close()
+
+
 def test_nudge_shows_on_second_visit_android(browser):
     """Android 2번째 방문 시 설치 안내 모달이 자동으로 노출돼야 한다."""
     ctx = browser.new_context(user_agent=_ANDROID_UA)
@@ -460,7 +477,6 @@ def test_standalone_mode_hides_install_entry(browser):
     """)
     page.goto(BASE)
     page.wait_for_selector("#settings-anchor .profile-btn")
-    open_settings(page)
-    btn = page.query_selector('button[aria-label="앱으로 설치 안내 열기"]')
+    rows = install_row(page).count()
     ctx.close()
-    assert btn is None, "standalone mode must hide the install entry"
+    assert rows == 0, "standalone mode must hide the install entry"

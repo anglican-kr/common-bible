@@ -437,6 +437,13 @@ def open_settings(page):
     return popover
 
 
+def install_row(page):
+    """Large layout: opens the profile menu and returns its 「앱 설치」 row (ADR-092 §2); no match when the app is installed."""
+    page.locator("#settings-anchor .profile-btn").click()
+    page.wait_for_selector("#profile-menu .profile-menu-item[href='/settings']")
+    return page.locator("#profile-menu").get_by_role("button", name="앱 설치", exact=True)
+
+
 def open_settings_view(page):
     """Small layout: the home's profile button, then the menu's 「설정」, which goes to /settings (ADR-092 §3)."""
     page.locator(".home .profile-btn").click()

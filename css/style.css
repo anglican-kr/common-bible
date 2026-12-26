@@ -769,6 +769,14 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   text-decoration: none;
   border-radius: var(--radius);
 }
+/* 「앱 설치」는 화면으로 가는 링크가 아니라 안내 창을 여는 단추다. 다른 줄과 같은 모양이다. */
+button.profile-menu-item {
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
 .profile-menu-icon {
   flex: 0 0 auto;
   width: 1.3rem;
