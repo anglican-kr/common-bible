@@ -2,6 +2,7 @@
 date: 2026-12-26
 branch: feat/960-open-in-map
 title: "feat: 성당 화면에서 네이버 지도와 카카오맵으로 열기"
+pr: 1255
 ---
 
 ## 요약
