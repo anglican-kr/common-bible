@@ -236,7 +236,7 @@ function dioceseLine(c) {
  */
 function mapSearchQuery(address) {
   const head = address.split(",")[0].replace(/\s*\([^)]*\)\s*$/, "").trim();
-  // 쉼표 없이 빈칸 뒤에 적은 상세주소(「… 91 세종마치 306호」, 「… 61 지층」)도 뗀다: 마지막 도로명(…로, …길)과 그 건물 번호까지
+  // 쉼표 없이 빈칸 뒤에 적은 상세주소(「… 12 가람상가 306호」, 「… 34 지층」)도 뗀다: 마지막 도로명(…로, …길)과 그 건물 번호까지
   const road = head.match(/^(.*(?:로|길)\s*\d+(?:-\d+)?)(?:\s|$)/);
   return road ? road[1] : head;
 }
