@@ -21,7 +21,7 @@ const KEY = "bible-move-notice-at";
 function load(opts = {}) {
   const {
     movedTo = "https://viamedia.anglican.kr", stored = {}, onLine = true, visibilityState = "visible", reopened = false,
-    platform = "ios-safari", busy = false, playerSheet = false, updateOpen = false, setThrows = false, kinds = ["connect"], loadVersion = async () => "2.4.3",
+    platform = "ios-safari", busy = false, playerSheet = false, searching = false, updateOpen = false, setThrows = false, kinds = ["connect"], loadVersion = async () => "2.4.3",
   } = opts;
   const items = { ...stored };
   const state = { now: NOW, opened: 0, timers: [], whenClear: [], updateOpen, busy, items };
@@ -36,6 +36,7 @@ function load(opts = {}) {
     document: {
       visibilityState,
       getElementById: (id) => (id === "update-modal" ? { hidden: !state.updateOpen } : null),
+      querySelector: (sel) => (searching && sel === ".search-view-results > .loading" ? {} : null),
     },
     window: {
       loadVersion,
@@ -112,6 +113,7 @@ for (const [why, opts] of [
   ["인앱브라우저다", { platform: "in-app" }],
   ["다른 창이 열려 있거나 하던 일이 있다", { busy: true }],
   ["플레이어 시트가 열려 있다(userBusy는 세지 않는다)", { playerSheet: true }],
+  ["검색 결과를 기다리는 중이다(구절이면 곧 그 장으로 옮겨 안내를 닫는다)", { searching: true }],
   ["닫은 때를 저장할 수 없다", { setThrows: true }],
 ]) {
   test(`maybeShow: 열지 않는다 — ${why}`, async () => {

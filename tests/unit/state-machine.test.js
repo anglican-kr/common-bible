@@ -1501,6 +1501,26 @@ test("126. lastFullSync의 okStartedAt은 성공한 보통 사이클이 시작�
   assert.equal(machine.lastFullSync().okStartedAt, first.okStartedAt, "받기만 하는 사이클도 바꾸지 않는다");
 });
 
+test("127. uploadedAll은 올리지 못한 파일이 남거나 다시 돌아야 하는 사이클을 세지 않는다(새 주소 안내가 본다, ADR-113 §2)", async () => {
+  const { machine, drain, cycle } = loadMachine({
+    initialRefreshToken: "rt-x",
+    useRealTimers: false,
+    cycle: [{ ...DONE, pending: ["bookmarks-x.json"] }, DONE, FAIL("http_500"), { ...DONE, pending: ["bookmarks-x.json"] }, { ...DONE, rerun: true }, DONE],
+  });
+  assert.equal(machine.uploadedAll(), false, "아직 사이클이 없다");
+  machine.enable();
+  await drain(8);
+  assert.equal(cycle.calls.length, 1);
+  assert.ok(machine.lastFullSync().okStartedAt > 0);
+  assert.equal(machine.uploadedAll(), false, "올리지 못한 파일이 남았다");
+  const next = async () => { machine.requestSync(); await drain(8); return machine.uploadedAll(); };
+  assert.equal(await next(), true);
+  assert.equal(await next(), true, "실패한 사이클은 앞에서 올린 것을 없던 일로 하지 않는다");
+  assert.equal(await next(), false, "이번에는 올리지 못한 파일이 있다");
+  assert.equal(await next(), true, "다시 도는 사이클은 세지 않고, 이어서 돈 것이 모두 올렸다");
+  assert.equal(cycle.calls.length, 6);
+});
+
 test("98. pull이 다른 기기의 변경을 저장하지 못하면 알리지 않는다 — 저장 공간 안내는 한 번, 「불러오지 못했습니다」는 정한 때의 동기화가 띄운다", async () => {
   // 저장 공간 안내는 앱을 연 때의 동기화가 이미 한 번 띄웠다(저장할 때까지 다시 띄우지 않는다).
   for (const outcome of ["failed", "full"]) {

@@ -88,6 +88,8 @@ function maybeShow() {
     }
     // `userBusy` leaves out the player sheet, which opening a window that blocks the app would close.
     if (window.userBusy?.() || window.appOverlay.anyOverlayShown() || !canRemember()) return;
+    // A search still running may jump to a chapter by itself (a verse reference), which would close the notice unread.
+    if (document.querySelector(".search-view-results > .loading")) return;
     open();
   }, MOVE_NOTICE_DELAY_MS);
 }
@@ -144,7 +146,8 @@ function refresh() {
   const kind = currentKind();
   const focused = document.activeElement;
   $modal.dataset.kind = kind;
-  $data.textContent = DATA_TEXT[kind];
+  // A status region: written only when it changes, or every sync would have a screen reader read it again.
+  if ($data.textContent !== DATA_TEXT[kind]) $data.textContent = DATA_TEXT[kind];
   _$("move-modal-later").hidden = kind === "connect";
   _$("move-modal-connect").hidden = kind !== "connect";
   // The focused button may be the one just hidden: keep the focus in the open window.

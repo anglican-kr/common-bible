@@ -115,6 +115,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   // The start of the last such cycle that ended done (0: none). A failed cycle read the position but may not have put it
   // on Drive, so the reading position's sync goes by this one.
   let _okFullSyncStartAt = 0;
+  // The last such cycle that ended done left nothing behind: no file of this device still to upload, no cycle to run again.
+  let _uploadedAll = false;
   // Whether the running cycle is receive-only. A non-pull poll arriving during it is not served by it (it uploads
   // nothing), so it is kept for one more cycle like a user-driven request.
   let _cyclePull = false;
@@ -832,7 +834,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     if (outcome.type === "done") {
       // A new device id was made: the next cycle uploads everything under it, now (2단계 계획 해석 6).
       if (outcome.rerun) _resyncRequested = true;
-      if (!pull) { _bookFullNoticed = false; _okFullSyncStartAt = _lastFullSyncStartAt; }
+      if (!pull) { _bookFullNoticed = false; _okFullSyncStartAt = _lastFullSyncStartAt; _uploadedAll = !outcome.pending.length && !outcome.rerun; }
       dispatch({ type: "SYNC_DONE" });
       return;
     }
@@ -1124,6 +1126,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   function lastFullSync() {
     return { startedAt: _lastFullSyncStartAt, endedAt: _lastFullSyncEndAt, okStartedAt: _okFullSyncStartAt };
   }
+  // Everything on this device is on Drive, as of the last cycle that could upload and ended done.
+  function uploadedAll()     { return _uploadedAll; }
   // Sync stopped for the rest of this page because the account could not be settled (no sub, or remembering it failed);
   // settings says so (2단계 계획 해석 12). A page about to reload ("reloading") is not shown as held.
   function isHeld()          { return _session.held === "stopped"; }
@@ -1295,7 +1299,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
 
   return { enable, disable, signOut, requestSync, dispatch,
            acceptRedirectCode,
-           getState, lastFullSync, isHeld, getToken, getEmail, isEnabled, isAuthenticated, deleteRemoteFile };
+           getState, lastFullSync, uploadedAll, isHeld, getToken, getEmail, isEnabled, isAuthenticated, deleteRemoteFile };
 }
 
 window.createSyncMachine = createSyncMachine;

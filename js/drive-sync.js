@@ -423,8 +423,8 @@ function isAuthenticated() { return _machine.isAuthenticated(); }
 function getUserEmail()    { return _machine.getEmail(); }
 function getStatus()       { return _machine.getState(); }
 function isHeld()          { return _machine.isHeld(); }
-// A sync that uploads finished on this page (a receive-only one does not count).
-function hasSynced()       { return _machine.lastFullSync().okStartedAt > 0; }
+// A sync on this page put everything on this device on Drive (a receive-only one, or one that left files, does not count).
+function hasSynced()       { return _machine.uploadedAll(); }
 
 window.driveSync = {
   initDriveSync,
