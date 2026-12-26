@@ -423,6 +423,29 @@ def test_small_screen_largest_font_fits(browser):
     ctx.close()
 
 
+LAYOUT_OF_MAP_BUTTONS = """() => {
+  const [a, b] = [...document.querySelectorAll('.church-open .church-action')].map((x) => x.getBoundingClientRect());
+  return { side: Math.abs(a.top - b.top) < 1, sameWidth: Math.abs(a.width - b.width) < 1, naverFirst: a.top < b.top || a.left < b.left };
+}"""
+
+
+def test_map_buttons_side_by_side_when_wide_and_stacked_when_narrow(browser):
+    """「네이버 지도」와 「카카오맵」은 넓으면 나란히, 좁으면 위아래다(사용자 결정 2026-12-26). 390px의 기본 글자와 큰 화면의 카드에서는 나란히,
+    320px의 기본 글자에서는 위아래이고, 어느 쪽이든 두 단추의 폭이 같고 네이버 지도가 먼저다."""
+    for size, mobile, side in (({"width": 390, "height": 844}, True, True), ({"width": 320, "height": 640}, True, False),
+                               ({"width": 1280, "height": 800}, False, True)):
+        kw = {"user_agent": IPHONE_UA, "has_touch": True, "is_mobile": True} if mobile else {}
+        ctx = browser.new_context(viewport=size, service_workers="block", timezone_id="Asia/Seoul", **kw)
+        ctx.add_init_script(CLEAR_APP_STORAGE)
+        ctx.route("**/data/lectionary/churches.json", lambda r: r.fulfill(status=200, content_type="application/json", body=FIXTURE))
+        page = ctx.new_page()
+        _open(page, "/churches/tstaaa")
+        page.wait_for_selector(".church-open .church-action")
+        got = page.evaluate(LAYOUT_OF_MAP_BUTTONS)
+        assert got == {"side": side, "sameWidth": True, "naverFirst": True}, (size, got)
+        ctx.close()
+
+
 def test_wide_phone_keeps_the_label(browser):
     """폭 390px의 기본 글자에서는 단추에 글이 보인다."""
     ctx = _context(browser)
