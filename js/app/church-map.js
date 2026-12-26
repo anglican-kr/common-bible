@@ -208,7 +208,8 @@ export function mapPoints(churches) {
  * @property {boolean} [opened] the device remembers that "지도 보기" was pressed: load at once, without the notice
  * @property {boolean} [hasList] the screen has the list of churches, so the notices may point to it. Defaults to true
  * @property {{ center: import("../types.js").ChurchMapLatLng, zoom: number } | null} [view] where the map opens when no church is
- *   selected (the view 「이 지도에서 다시 찾기」 searched from). Defaults to the whole country
+ *   selected: the view the user left the finder's map at (moved, zoomed, or searched from). Defaults to the whole country
+ * @property {boolean} [searchHere] open with "이 지도에서 다시 찾기" showing, for `view` (it was showing when the user left)
  * @property {() => void} [onOpenMap] "지도 보기" was pressed (the finder screen remembers it on the device)
  * @property {() => void} [onLocate] the round "위치 찾기" button on the map was pressed (the finder asks for consent)
  * @property {(view: { center: import("../types.js").ChurchMapLatLng, zoom: number }) => void} [onSearchHere]
@@ -301,6 +302,12 @@ export function mountChurchMap(slot, options) {
   searchHereBtn.hidden = true;
   /** @type {{ center: import("../types.js").ChurchMapLatLng, zoom: number } | null} */
   let movedView = null;
+  // Reopened on a view the user had moved to and not searched from: the button is back, for that view (it shows once the
+  // map is drawn).
+  if (options.searchHere && options.onSearchHere && options.view && !(options.selected && pointIds.has(options.selected))) {
+    movedView = { center: { lat: options.view.center.lat, lng: options.view.center.lng }, zoom: options.view.zoom };
+    searchHereBtn.hidden = false;
+  }
   searchHereBtn.addEventListener("click", () => {
     const hadFocus = document.activeElement === searchHereBtn;
     searchHereBtn.hidden = true;

@@ -157,6 +157,22 @@ function shownCount(pages, large, total) {
   return Math.min(total, pages * (large ? 10 : 5));
 }
 
+/**
+ * 찾기 화면의 지도가 열릴 자리(사용자 지시 2026-12-27: 성당을 보고 돌아오면 떠나기 직전에 보던 지도 그대로). 성당을 고르지 않은 찾기 화면이면
+ * 사용자가 마지막에 둔 자리(옮기거나 키운 자리, 「이 지도에서 다시 찾기」를 누른 자리)로, 그 자리가 없으면 목록이 가까운 차례를 매긴 지도의
+ * 가운데로, 둘 다 없으면 처음 자리(null)로 연다. `searchHere`는 떠날 때 「이 지도에서 다시 찾기」가 보이던 자리면 참이다.
+ * @param {{ point: { lat: number, lng: number }, zoom: number, searchHere: boolean } | null} userView
+ * @param {{ point: { lat: number, lng: number }, zoom: number } | null} mapCenter
+ * @param {boolean} finderWithoutChurch  찾기 화면이고 고른 성당이 없다
+ * @returns {{ view: { center: { lat: number, lng: number }, zoom: number } | null, searchHere: boolean, restored: boolean }}
+ */
+function mapOpenView(userView, mapCenter, finderWithoutChurch) {
+  if (finderWithoutChurch && userView) {
+    return { view: { center: userView.point, zoom: userView.zoom }, searchHere: userView.searchHere, restored: true };
+  }
+  return { view: mapCenter ? { center: mapCenter.point, zoom: mapCenter.zoom } : null, searchHere: false, restored: false };
+}
+
 /** @param {number} deg */
 const rad = (deg) => (deg * Math.PI) / 180;
 
@@ -364,6 +380,16 @@ let _turn = 0;
 let _locating = false;
 // Counts the churches picked, the same one again included: a position that arrives leaves the map on a church picked meanwhile.
 let _picks = 0;
+/**
+ * The view the user last left the finder's map at (moved or zoomed it, or ranked the list from it): after a church's screen
+ * the finder's map reopens there, not on the whole country (사용자 지시 2026-12-27). Moves the map makes itself (going to a
+ * picked church, to the position) are not the user's. `searchHere`: 「이 지도에서 다시 찾기」 was showing. It does not change
+ * the list's order (`_mapCenter` does). Memory only, dropped with the position (ADR-111 §1).
+ * @type {{ point: ChurchPoint, zoom: number, searchHere: boolean } | null}
+ */
+let _userView = null;
+// Counts the finder's maps reopened on the user's view: a position that arrives after one leaves that view as it is.
+let _restores = 0;
 // How far the list in the nearest-first order was opened: kept while the user looks at a church and comes back, and back to
 // the start when the order changes (`foldList`).
 let _pages = 1;
@@ -379,9 +405,10 @@ function foldList() {
 /** Drop the position and anything ordered from it (routing.js calls this when it draws a screen that is not the finder's). */
 function forgetChurchPosition() {
   _screen?.teardown();
-  if (!_here && !_mapCenter && !_locating) return;
+  if (!_here && !_mapCenter && !_locating && !_userView) return;
   _here = null;
   _mapCenter = null;
+  _userView = null;
   _locating = false;
   foldList();
   ++_turn;
@@ -631,6 +658,7 @@ function requestLocate(s, trigger) {
 function locate(s, fresh, btn) {
   const turn = ++_turn;
   const picksBefore = _picks;
+  const restoresBefore = _restores;
   _locating = true;
   const own = s.root.querySelector(".church-locate-btn, .church-relocate");
   if (own instanceof HTMLElement) setBusy(own, true);
@@ -673,8 +701,11 @@ function locate(s, fresh, btn) {
     const church = churchById(live.churchId);
     if (live.listBox.querySelector(".church-list")) {
       redrawList(live);
-      // On the large layout a church picked while the position was on its way is the later choice: the map stays on it
-      showNearbyOnMap(live, _picks !== picksBefore && hasPoint(church));
+      // On the large layout a church picked while the position was on its way is the later choice: the map stays on it. So
+      // does a map reopened on the user's view meanwhile (back from a church's screen): the position does not pull it away.
+      const keep = (_picks !== picksBefore && hasPoint(church)) || _restores !== restoresBefore;
+      if (!keep) _userView = null;
+      showNearbyOnMap(live, keep);
     } else if (card && church) {
       // The phone's church screen, opened while the position was on its way: only the distance is new. A control in the
       // card may have the focus, so the line is replaced and not the card. The church stays in view on the map.
@@ -775,13 +806,17 @@ function mountMap(s, slot) {
   // The phone's church screen has a map of its own that only shows the church: finding a position and ordering the list
   // from the map's centre belong to the finder.
   const finder = s.large || !s.churchId;
+  // Reopened on the view the user left (no church picked on this screen): the list's order stays as it was
+  const { view, searchHere, restored } = mapOpenView(_userView, _mapCenter, finder && !s.churchId);
+  if (restored) ++_restores;
   s.map = _mount(slot, {
     churches: data.churches,
     selected: s.churchId,
     opened: readKey(MAP_OPEN_KEY) === "1",
     hasList: finder,
-    // Coming back to a list ordered from the map's centre: the new map opens on that view, not on the whole country
-    view: _mapCenter ? { center: _mapCenter.point, zoom: _mapCenter.zoom } : null,
+    // Coming back from a church: the new map opens on the view the user left, not on the whole country
+    view,
+    searchHere,
     onOpenMap: () => writeKey(MAP_OPEN_KEY, "1"),
     onLocate: finder ? () => {
       if (!isLive(s)) return;
@@ -792,13 +827,17 @@ function mountMap(s, slot) {
     onSearchHere: finder ? ({ center, zoom }) => {
       if (!isLive(s)) return;
       _mapCenter = { point: { lat: center.lat, lng: center.lng }, zoom };
+      _userView = { point: _mapCenter.point, zoom, searchHere: false };
       foldList();
       redrawList(s);
     } : undefined,
-    onMove: () => {},
+    // The finder's map remembers where the user left it; the phone's church screen has a map of its own
+    onMove: finder ? ({ center, zoom }) => {
+      _userView = { point: { lat: center.lat, lng: center.lng }, zoom, searchHere: true };
+    } : undefined,
   });
-  // The position is marked too, but a church already picked, or the view the list is ordered from, stays
-  if (_here) showNearbyOnMap(s, hasPoint(churchById(s.churchId)) || !!_mapCenter);
+  // The position is marked too, but a church already picked, the view the list is ordered from, or the view the user left, stays
+  if (_here) showNearbyOnMap(s, hasPoint(churchById(s.churchId)) || !!_mapCenter || restored);
 }
 
 /**
