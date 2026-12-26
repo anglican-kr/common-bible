@@ -889,13 +889,17 @@ function commitBookListTitle() {
   hideAudioBar();
 }
 
-/** @param {BooksData} books @param {string} activeDivision */
-function renderBookList(books, activeDivision) {
+/**
+ * @param {BooksData} books @param {string} activeDivision
+ * @param {{ keepTitle?: boolean }} [opts]  `keepTitle`: 큰 화면의 설정이나 북마크 창 뒤에서 목록만 다시 그린다. 문서 제목(「설정」, 「북마크」)을 그대로
+ *   두고, 창에서 글을 쓰는 동안 화면 제목을 스크린 리더에 다시 알리지 않는다(routing.js `redrawIfSyncedSettingsChanged`)
+ */
+function renderBookList(books, activeDivision, { keepTitle = false } = {}) {
   const labels = divisionLabels();
   const order = divisionOrder();
   const active = order.includes(activeDivision) ? activeDivision : order[0];
 
-  commitBookListTitle();
+  if (!keepTitle) commitBookListTitle();
   clearNode($app);
 
   renderResumeBanner(books);

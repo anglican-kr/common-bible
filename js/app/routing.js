@@ -685,11 +685,19 @@ function redrawIfSyncedSettingsChanged() {
         // 책마다 읽던 장과 절의 링크가 읽기 기록을 따른다(ADR-069 §4)
         || !(window.syncStoreV2?.sameReading({ reading: placeRecord(window.syncStoreV2.loadReading()) }, _drawnWith) ?? true)));
   if (!changed) return undefined;
+  // Emptying the list shortens the page, which drops the scroll to the top. 읽던 위치를 받을 때마다 다시 그리므로 보던 자리로 돌려놓는다.
+  const listTop = $app.querySelector(".book-list") !== null ? window.scrollY : null;
+  const keepListTop = () => {
+    // The list may have been the previous screen's, still up while a chapter loads
+    if (listTop !== null && window.scrollY !== listTop && $app.querySelector(".book-list")) window.scrollTo({ top: listTop, behavior: "instant" });
+  };
   // 큰 화면의 설정과 북마크 주소는 성서 목록 위에 창을 연다. route()로 그리면 그 창을 닫았다가 다시 열므로, 뒤의 목록만 그린다.
   if (here.view === "settings" || here.view === "bookmarks") {
     _drawnWith = drawnSettings();
     return loadBooks().then((books) => {
-      if (parsePath().view === here.view && $app.querySelector(".book-list")) renderBookList(books, divisionOrder()[0]);
+      if (parsePath().view !== here.view || !$app.querySelector(".book-list")) return;
+      renderBookList(books, divisionOrder()[0], { keepTitle: true });
+      keepListTop();
     });
   }
   // route()가 열린 창을 닫아, 쓰던 북마크 이름이 창과 함께 사라졌다. 뒤를 막는 창이 모두 닫힌 뒤에 그린다(ADR-041 §8). 뒤를 막지 않는
@@ -704,7 +712,24 @@ function redrawIfSyncedSettingsChanged() {
   // 캘린더 목록은 맨 위 줄을 스크롤이 멈출 때 주소에 남긴다. route()가 순번을 올리면 낡은 화면이라 남기지 못하므로 그 전에 알린다(ADR-038 §2).
   window.dispatchEvent(new Event("route:before-redraw"));
   // 같은 주소를 다시 그리므로 작은 화면의 달력처럼 뒤를 막지 않는 패널은 열어 둔다(ADR-058 §3, 코드 리뷰 2026-11-28)
-  return route({ keepNonBlocking: true });
+  const { pathname } = location;
+  const inPageField = () => /** @type {HTMLInputElement | null} */ (document.getElementById("search-inpage-input"));
+  const oldField = inPageField();
+  const typing = oldField !== null && document.activeElement === oldField;
+  const drawing = route({ keepNonBlocking: true });
+  const seq = _routeSeq;
+  // 작은 화면의 검색 결과는 입력창까지 새로 그린다. 쓰던 검색어와 포커스를 새 입력창으로 옮긴다.
+  // In a timeout, not after `drawing`: the bar is rebuilt within the microtasks before it (the book list is cached), while
+  // the results may take seconds, and what the user types meanwhile must not be overwritten.
+  if (oldField !== null) setTimeout(() => {
+    const field = inPageField();
+    if (_routeSeq !== seq || field === null || field === oldField) return;
+    field.value = oldField.value;
+    field.dispatchEvent(new Event("input"));   // shows or hides its ⊗
+    if (typing) field.focus({ preventScroll: true });
+  }, 0);
+  // Not when another route took over, nor when this one moved on (/deuterocanon → /old_testament)
+  return drawing.then(() => { if (_routeSeq === seq && location.pathname === pathname) keepListTop(); });
 }
 
 /**
@@ -712,6 +737,7 @@ function redrawIfSyncedSettingsChanged() {
  * @param {{ pageView?: boolean, keepNonBlocking?: boolean, followsAudio?: boolean }} [opts]  `pageView: false`면 방문(page_view)을 보내지 않는다. 읽는 분이 화면을 연 것이
  *   아니라 창 크기가 바뀌어 다시 그릴 때 쓴다(calendar.js `redrawForLayout`). 주소를 바꿔도 방문이 늘지 않는 것과 같은 원칙이다(ADR-038 §2, 사용자 결정
  *   2026-11-23). `keepNonBlocking: true`면 뒤를 막지 않고 열린 패널(작은 화면의 달력)을 닫지 않는다. 같은 주소를 다시 그릴 때 쓴다(overlay.js `closeAllOverlays`).
+ *   상단 바의 검색 입력창에 쓰던 글도 지우지 않는다.
  *   `followsAudio: true`면 `followsAudio` 시트(플레이어 시트)를 닫지 않는다. 재생 모듈이 소리를 따라 화면을 옮길 때(`replaceRoute`)만 쓴다(ADR-073 §3).
  */
 async function route(opts) {
@@ -787,14 +813,12 @@ async function route(opts) {
 
   // Sync the desktop header search input with the current route. On mobile the
   // header bar is hidden and /search renders its own in-page input, so skip it.
-  if (view === "search" && !isMobile()) {
-    $searchInput.value = parsed.query ?? "";
-    $searchClear.hidden = !parsed.query;
-    $searchBar.dataset.clearHidden = String(!parsed.query);
-  } else {
-    $searchInput.value = "";
-    $searchClear.hidden = true;
-    $searchBar.dataset.clearHidden = "true";
+  // A redraw of the same address leaves it: it already shows this address's query, or what the user is typing.
+  if (opts?.keepNonBlocking !== true) {
+    const query = view === "search" && !isMobile() ? parsed.query ?? "" : "";
+    $searchInput.value = query;
+    $searchClear.hidden = !query;
+    $searchBar.dataset.clearHidden = String(!query);
   }
   // Refresh in-field search tokens (book scope) for the new route
   // (ADR-033 개정 B) — keeps the persistent header field in sync with the

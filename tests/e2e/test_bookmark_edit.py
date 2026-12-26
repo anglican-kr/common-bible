@@ -1,6 +1,6 @@
 """E2E: 북마크 항목 편집 — 레이블 변경, 메모, 빈 레이블 거부."""
 import json
-from .conftest import CLEAR_APP_STORAGE
+from .conftest import CLEAR_APP_STORAGE, RECORD_ANNOUNCEMENTS
 
 BASE = "http://localhost:8080"
 
@@ -338,6 +338,7 @@ def test_큰_화면의_설정과_북마크_주소에서는_창을_둔_채_뒤의
         page.evaluate(vulgate)
         page.wait_for_selector(tab, state="detached")
         assert page.locator(".settings-popover[data-keep='1']").is_visible()
+        assert page.title() == "설정 — 공동번역성서"
         page.keyboard.press("Escape")
         page.wait_for_timeout(500)
         assert page.locator(".settings-popover").is_hidden(), "닫은 설정이 다시 열리지 않는다"
@@ -348,9 +349,46 @@ def test_큰_화면의_설정과_북마크_주소에서는_창을_둔_채_뒤의
         _open_edit_modal(page)
         page.fill("#bm-label-input", "쓰는 중인 이름")
         assert page.locator(tab).count() == 1
+        page.evaluate(RECORD_ANNOUNCEMENTS)
         page.evaluate(vulgate)
         page.wait_for_selector(tab, state="detached")
+        page.wait_for_timeout(300)
+        assert page.title() == "북마크 — 공동번역성서"
+        assert page.evaluate("() => window.__said") == [], "이름을 쓰는 동안 화면 제목을 다시 읽지 않는다"
         assert page.input_value("#bm-label-input") == "쓰는 중인 이름"
         assert page.locator("#bm-save-modal").is_visible() and page.locator("#bookmark-drawer").is_visible()
+    finally:
+        ctx.close()
+
+
+def test_동기화로_성서_목록을_다시_그려도_보던_자리와_쓰던_검색어가_그대로다(browser):
+    """다른 기기에서 읽던 위치를 받을 때마다 성서 목록을 다시 그린다. 전에는 그때마다 맨 위로 올라가고 상단 바에 쓰던 검색어가 사라졌다."""
+    redraw = "() => { localStorage.setItem('bible-book-order', 'vulgate'); return window.redrawIfSyncedSettingsChanged(); }"
+    ctx = browser.new_context(viewport={"width": 390, "height": 600})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/old_testament")
+        page.wait_for_selector(".book-list")
+        page.evaluate("() => { window.__list = document.querySelector('.book-list'); window.scrollTo({ top: 150, behavior: 'instant' }); }")
+        assert page.evaluate("() => window.scrollY") == 150
+        page.evaluate(redraw)
+        page.wait_for_timeout(300)
+        assert page.evaluate("() => !window.__list.isConnected"), "다시 그렸다"
+        assert page.evaluate("() => window.scrollY") == 150
+    finally:
+        ctx.close()
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(BASE)
+        page.wait_for_selector("a[href='/deuterocanon']")
+        page.locator("#search-input").click()
+        page.keyboard.type("사랑")
+        page.evaluate(redraw)
+        page.wait_for_selector("a[href='/deuterocanon']", state="detached")
+        assert page.input_value("#search-input") == "사랑"
+        assert page.locator("#search-clear").is_visible()
     finally:
         ctx.close()

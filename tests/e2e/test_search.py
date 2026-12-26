@@ -2001,6 +2001,22 @@ def test_parish_changed_elsewhere_redraws_the_results(page):
     assert page.locator(".search-local-note").count() == 0
 
 
+def test_synced_redraw_keeps_the_typed_query_on_a_phone(mobile_context):
+    """작은 화면의 검색 결과를 다른 기기에서 받은 설정으로 다시 그려도, 새로 그린 입력창에 쓰던 검색어와 포커스가 남는다(ADR-041 §8)."""
+    page = mobile_context.new_page()
+    _goto_search(page, "사랑")
+    page.locator("#search-inpage-input").fill("사랑과 평화")
+    page.evaluate("""() => {
+        window.__field = document.getElementById('search-inpage-input');
+        localStorage.setItem('bible-parish', 'jqdnsv');
+        return window.redrawIfSyncedSettingsChanged();
+    }""")
+    page.wait_for_function("() => !window.__field.isConnected && document.getElementById('search-inpage-input')")
+    page.wait_for_timeout(200)
+    assert page.input_value("#search-inpage-input") == "사랑과 평화"
+    assert page.evaluate("() => document.activeElement.id") == "search-inpage-input"
+
+
 _SWATCH_CODES = "els => els.map(e => e.className.match(/lit-swatch--(\\w+)/)[1])"
 
 
