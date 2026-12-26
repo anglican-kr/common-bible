@@ -27,7 +27,7 @@ const ctx = vm.createContext({ Object, Array, Number, String, Math, Map, Set, JS
 vm.runInContext(
   `${extractBlock("CHURCHES_MODEL", SOURCE)}
    this.fns = { FINDER_TITLE, NO_ADDRESS_GROUP, TEXT, parseChurches, distanceKm, formatDistance, nearestFirst, groupByRegion, dioceseLine,
-     mapSearchQuery, mapSearchHref, telHref, locationFailNotice, regionOf };`,
+     mapSearchQuery, mapSearchHref, telHref, locationFailNotice, regionOf, missingPointCount };`,
   ctx,
   { filename: "churches.js" },
 );
@@ -140,6 +140,13 @@ test("nearestFirst: 주소는 있는데 좌표가 없는 성당은 거리를 모
   assert.deepEqual(plain(noAddress.map((c) => c.name)), ["나그네성당"]);
   const groups = fns.groupByRegion(churches);
   assert.deepEqual(plain(groups.map((g) => [g.name, g.churches.map((c) => c.name)])), [["충북", ["들길성당", "좌표성당"]], [fns.NO_ADDRESS_GROUP, ["나그네성당"]]]);
+});
+
+test("missingPointCount: 주소는 있는데 좌표가 없는 성당만 센다. 주소가 없는 성당은 위치를 등록할 수 없어 세지 않는다(그러지 않으면 안내가 끝까지 남는다)", () => {
+  const c = (id, extra) => ({ id, name: id, diocese: "", deanery: "", region: "", address: "", tel: "", web: "", ...extra });
+  assert.equal(fns.missingPointCount([]), 0);
+  assert.equal(fns.missingPointCount([c("a", { address: "가", lat: 37, lng: 127 }), c("b", { address: "나" }), c("c", { tel: "02-000-0000" })]), 1);
+  assert.equal(fns.missingPointCount([c("a", { address: "가", lat: 37, lng: 127 }), c("c", { tel: "02-000-0000" })]), 0);
 });
 
 test("nearestFirst: 거리가 같으면 이름순이다", () => {

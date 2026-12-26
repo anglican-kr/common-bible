@@ -18,7 +18,8 @@
   const FIT_MARGIN = { top: 40, right: 40, bottom: 40, left: 40 };
   // The closest a fit may zoom: one church alone would otherwise fill the screen with a few streets.
   const FIT_MAX_ZOOM = 15;
-  const SELECT_MIN_ZOOM = 13;
+  // A church picked: close enough to read the streets around it (PM 기본값 2026-12-27; 13 showed a whole district).
+  const SELECT_MIN_ZOOM = 15;
   // Where the map goes when it shows the user's location: a few streets around it, so the nearby churches stand apart.
   const USER_LOCATION_ZOOM = 14;
 
@@ -49,6 +50,8 @@
   // keeps in the browser's storage, so `init` never comes (3.10.6, static reading).
   const BACKGROUND_WAIT_MS = 6000;
   let userMoved = false;
+  // The zoom now is the one select() went to, not one the user chose.
+  let zoomedForChurch = false;
 
   /** @param {import("../types.js").ChurchMapFromFrame} message */
   function send(message) {
@@ -107,7 +110,10 @@
     const entry = selectedId === null ? null : markers.get(selectedId);
     if (entry) {
       moveMap(() => {
-        if (map.getZoom() < SELECT_MIN_ZOOM) map.setZoom(SELECT_MIN_ZOOM, false);
+        if (map.getZoom() < SELECT_MIN_ZOOM) {
+          map.setZoom(SELECT_MIN_ZOOM, false);
+          zoomedForChurch = true;
+        }
         map.panTo(latLng(entry.church));
       });
     }
@@ -122,13 +128,19 @@
     moveMap(() => map.fitBounds(bounds, { ...FIT_MARGIN, maxZoom: FIT_MAX_ZOOM }));
   }
 
-  /** @param {import("../types.js").ChurchMapLatLng | null} position */
-  function showUserLocation(position) {
+  /**
+   * @param {import("../types.js").ChurchMapLatLng | null} position
+   * @param {boolean} keepView  only draw the mark: the map stays where it is (on the church the user picked)
+   */
+  function showUserLocation(position, keepView) {
     if (meMarker) { meMarker.setMap(null); meMarker = null; }
     if (!position) return;
     meMarker = new (naverMaps().Marker)({ position: latLng(position), map, icon: dotIcon("me-dot"), clickable: false, zIndex: 900 });
+    if (keepView) return;
     moveMap(() => {
-      if (map.getZoom() < USER_LOCATION_ZOOM) map.setZoom(USER_LOCATION_ZOOM, false);
+      // A zoom the user chose is kept when it is closer; the one select() went to is not theirs
+      if (map.getZoom() < USER_LOCATION_ZOOM || zoomedForChurch) map.setZoom(USER_LOCATION_ZOOM, false);
+      zoomedForChurch = false;
       map.setCenter(latLng(position));
     });
   }
@@ -164,7 +176,11 @@
     if (init.selected) select(init.selected);
     maps.Event.addListener(map, "dragend", () => { userMoved = true; });
     maps.Event.addListener(map, "pinchend", () => { userMoved = true; });
-    maps.Event.addListener(map, "zoom_changed", () => { if (!programmaticMove) userMoved = true; });
+    maps.Event.addListener(map, "zoom_changed", () => {
+      if (programmaticMove) return;
+      userMoved = true;
+      zoomedForChurch = false;
+    });
     maps.Event.addListener(map, "idle", () => {
       const moved = userMoved;
       programmaticMove = false;
@@ -218,7 +234,7 @@
         const entry = markers.get(id);
         return entry ? [entry.church] : [];
       }));
-    } else if (message.type === TYPES.USER_LOCATION) showUserLocation(message.position);
+    } else if (message.type === TYPES.USER_LOCATION) showUserLocation(message.position, message.keepView === true);
   }
 
   /** @param {Extract<import("../types.js").ChurchMapToFrame, { type: "church-map:init" }>} init */

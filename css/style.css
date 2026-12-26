@@ -1070,6 +1070,17 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 .church-relocate { flex: 0 0 auto; margin-inline-start: auto; margin-inline-end: calc(-1 * var(--space-3)); font-size: var(--font-sm); }
 .church-relocate[aria-disabled="true"] { text-decoration: none; color: var(--text-secondary); cursor: default; }
 
+/* 좌표를 등록하는 중인 성당이 있을 때 화면 맨 위의 안내(사용자 지시 2026-12-27) */
+.church-notice {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  font-size: var(--font-sm);
+  line-height: var(--leading-snug);
+  color: var(--text-secondary);
+}
+
 /* 「위치 찾기」 카드: 안내 두 줄과 폭을 채운 채움 단추 */
 .church-locate {
   padding: var(--space-4);

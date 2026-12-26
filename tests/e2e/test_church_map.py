@@ -632,3 +632,211 @@ def test_background_note_gives_way_to_the_failure_notice(browser):
     assert page.locator(BACKGROUND_NOTE).inner_text() == ""
     assert page.locator(".church-map-status-text").inner_text().startswith("지금은 지도를 쓸 수 없습니다.")
     ctx.close()
+
+
+def test_church_screen_on_the_phone_shows_the_church_on_the_map(browser):
+    """휴대폰에서 성당을 고르면 성당 화면의 위에 지도가 있고, 그 성당으로 옮겨 가 있다(사용자 지시 2026-12-27). 내 위치를 받은 뒤에도 그 성당이
+    가운데다. 그 지도에서 다른 성당의 점을 누르면 같은 화면이 그 성당으로 바뀌고, ‹ 단추는 한 번에 찾기 화면으로 간다."""
+    finder, ctx = _finder(browser)
+    page = ctx.new_page()
+    finder._open(page, "/")
+    page.click(".home-church-btn")
+    page.click(".church-map-open")
+    page.wait_for_selector(".church-map[data-state='ready']")
+    page.click(".church-map-locate")
+    page.click(f"{finder.CONSENT} .confirm-btn--fill")
+    page.wait_for_selector(".church-relocate")
+    row = page.locator(".church-row[data-church='tsthhh']")
+    row.scroll_into_view_if_needed()
+    page.wait_for_timeout(200)
+    list_scroll = page.evaluate("window.scrollY")
+    assert list_scroll > 0
+    row.click()
+    page.wait_for_selector(".church-card")
+    page.wait_for_selector(".church-map[data-state='ready']")
+    # 목록을 내려 보다 골라도 성당 화면은 맨 위에서 열려 지도가 다 보인다
+    assert page.evaluate("window.scrollY") == 0
+    frame, f = _map_frame(page)
+    frame.locator(".church-dot.is-selected[title='바다성당']").wait_for()
+    # 내 위치의 표시도 그리지만, 지도는 내 위치를 거치지 않고 고른 성당에 있다
+    frame.locator(".me-dot").wait_for()
+    assert not any(m[1] == finder.HERE["latitude"] for m in f.evaluate("window.__fake.moves"))
+    church = next(c for c in json.loads(finder.FIXTURE)["churches"] if c["church_id"] == "tsthhh")
+    finder._wait_until(f, f"window.__fake.moves.at(-1)?.[1] === {church['lat']} && window.__fake.moves.at(-1)[2] === {church['lng']}")
+    assert f.evaluate("window.__fake.map.getZoom()") >= 15
+    # 지도는 성당의 내용 위에 있고, 찾기 화면의 단추(「위치 찾기」, 「이 지도에서 다시 찾기」)는 없다
+    assert page.locator(".church-map").bounding_box()["y"] < page.locator(".church-card").bounding_box()["y"]
+    assert page.locator(".church-map-locate").is_hidden()
+    f.evaluate("window.__fake.drag(35.0, 128.0)")
+    page.wait_for_timeout(200)
+    assert page.locator(".church-map-search-here").is_hidden()
+    # 다른 점
+    f.evaluate("window.__fake.map.centerOn(new naver.maps.LatLng(37.501, 127.025))")
+    f.evaluate("[...document.querySelectorAll('.church-dot')].find((d) => d.title === '가람성당').closest('.fake-marker').click()")
+    finder._wait_until(page, "document.querySelector('#page-title').innerText.trim() === '가람성당'")
+    assert page.url == f"{BASE_URL}/churches/tstaaa"
+    assert page.locator(".church-card").count() == 1
+    assert "가람로 12" in page.locator(".church-card").inner_text()
+    assert "가람성당" not in page.title()
+    frame.locator(".church-dot.is-selected[title='가람성당']").wait_for()
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector(".church-list")
+    assert page.url == f"{BASE_URL}/churches"
+    finder._wait_until(page, f"Math.abs(window.scrollY - {list_scroll}) < 2")
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector("#app > .home")
+    ctx.close()
+
+
+def test_large_layout_opened_by_a_church_address_keeps_the_church_in_view(browser):
+    """큰 화면에서 화면을 다시 그릴 때(창의 배치가 바뀔 때) 내 위치를 이미 받았어도 지도는 고른 성당에 있다."""
+    finder, ctx = _finder(browser, size={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    finder._open(page)
+    page.click(".church-map-open")
+    page.wait_for_selector(".church-map[data-state='ready']")
+    page.click(".church-locate-btn")
+    page.click(f"{finder.CONSENT} .confirm-btn--fill")
+    page.wait_for_selector(".church-relocate")
+    page.click(".church-row[data-church='tsthhh']")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_selector(".church-view:not(.church-view--split) .church-map[data-state='ready']")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.wait_for_selector(".church-view--split .church-map[data-state='ready']")
+    frame, f = _map_frame(page)
+    frame.locator(".church-dot.is-selected[title='바다성당']").wait_for()
+    church = next(c for c in json.loads(finder.FIXTURE)["churches"] if c["church_id"] == "tsthhh")
+    finder._wait_until(f, f"window.__fake.moves.at(-1)?.[1] === {church['lat']} && window.__fake.moves.at(-1)[2] === {church['lng']}")
+    ctx.close()
+
+
+def test_locating_after_a_church_shows_the_same_area_as_before(browser):
+    """큰 화면에서 성당을 고르면 15단계로 다가가지만, 이어 내 위치를 찾으면 성당을 고르지 않았을 때처럼 14단계다(가까운 성당의 점이 화면 밖으로
+    나가지 않게)."""
+    finder, ctx = _finder(browser, size={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    finder._open(page)
+    page.click(".church-map-open")
+    page.wait_for_selector(".church-map[data-state='ready']")
+    frame, f = _map_frame(page)
+    page.click(".church-row[data-church='tsthhh']")
+    frame.locator(".church-dot.is-selected").wait_for()
+    assert f.evaluate("window.__fake.map.getZoom()") == 15
+    page.click(".church-locate-btn")
+    page.click(f"{finder.CONSENT} .confirm-btn--fill")
+    frame.locator(".me-dot").wait_for()
+    assert f.evaluate("window.__fake.map.getZoom()") == 14
+    ctx.close()
+
+
+def test_failure_notice_on_the_church_screen_does_not_point_to_a_list(browser):
+    """휴대폰의 성당 화면에는 목록이 없으므로, 지도를 받지 못했을 때의 안내가 목록을 가리키지 않는다. 찾기 화면에서는 가리킨다."""
+    finder, ctx = _finder(browser, maps=FAKE_BROKEN)
+    page = ctx.new_page()
+    finder._open(page)
+    page.click(".church-map-open")
+    page.wait_for_selector(".church-map[data-state='failed']")
+    text = page.locator(".church-map-status-text")
+    assert text.inner_text() == "지도를 불러오지 못했습니다. 목록에서 성당을 찾을 수 있습니다."
+    page.click(".church-row[data-church='tsthhh']")
+    page.wait_for_selector(".church-card")
+    page.wait_for_selector(".church-map[data-state='failed']")
+    assert text.inner_text() == "지도를 불러오지 못했습니다."
+    ctx.close()
+
+
+def test_church_picked_while_locating_stays_in_view_on_the_large_layout(browser):
+    """큰 화면에서 「위치 찾기」를 누르고 위치를 기다리는 동안 성당을 고르면, 위치가 온 뒤에도 지도는 그 성당에 있고 내 위치는 표시만 한다."""
+    finder, ctx = _finder(browser, size={"width": 1280, "height": 800})
+    ctx.add_init_script("""
+    (() => { const geo = navigator.geolocation; const orig = geo.getCurrentPosition.bind(geo);
+      geo.getCurrentPosition = (ok, fail, opts) => { window.__sendPosition = () => orig(ok, fail, opts); }; })();
+    """)
+    page = ctx.new_page()
+    finder._open(page)
+    page.click(".church-map-open")
+    page.wait_for_selector(".church-map[data-state='ready']")
+    frame, f = _map_frame(page)
+    page.click(".church-locate-btn")
+    page.click(f"{finder.CONSENT} .confirm-btn--fill")
+    finder._wait_until(page, "!!window.__sendPosition")
+    page.click(".church-row[data-church='tsthhh']")
+    frame.locator(".church-dot.is-selected[title='바다성당']").wait_for()
+    page.evaluate("window.__sendPosition()")
+    frame.locator(".me-dot").wait_for()
+    page.wait_for_selector(".church-relocate")
+    assert not any(m[1] == finder.HERE["latitude"] for m in f.evaluate("window.__fake.moves"))
+    # 기다리는 동안 같은 성당을 다시 골라도 그 성당에 있다
+    page.evaluate("window.__sendPosition = null")
+    page.click(".church-relocate")
+    finder._wait_until(page, "!!window.__sendPosition")
+    page.click(".church-row[data-church='tsthhh']")
+    page.evaluate("window.__sendPosition()")
+    page.locator(".church-relocate", has_text="위치 다시 찾기").wait_for()
+    page.wait_for_timeout(200)
+    assert not any(m[1] == finder.HERE["latitude"] for m in f.evaluate("window.__fake.moves"))
+    ctx.close()
+
+
+def test_church_screen_opens_at_its_top_when_the_layout_shrinks(browser):
+    """큰 화면에서 목록을 내려 보다 성당을 고른 뒤 창이 휴대폰의 폭으로 줄면, 성당 화면은 맨 위에서 열려 지도가 제목 표시줄에 가리지 않는다."""
+    finder, ctx = _finder(browser, size={"width": 1280, "height": 600})
+    page = ctx.new_page()
+    finder._open(page)
+    page.wait_for_selector(".church-list")
+    page.evaluate("window.scrollTo({ top: 400, behavior: 'instant' })")
+    assert page.evaluate("window.scrollY") > 0
+    page.evaluate("document.querySelector(\".church-row[data-church='tsthhh']\").click()")
+    page.set_viewport_size({"width": 390, "height": 600})
+    page.wait_for_selector(".church-view:not(.church-view--split) .church-card")
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.documentElement.scrollHeight > window.innerHeight")
+    assert page.evaluate("window.scrollY") == 0
+    ctx.close()
+
+
+def test_map_opens_on_the_position_when_the_church_picked_last_has_no_dot(browser):
+    """지도를 불러오는 동안 내 위치를 받고 성당을 고른 뒤 좌표가 없는 성당을 고르면, 지도는 전국이 아니라 내 위치에서 열린다."""
+    _, ctx = _finder(browser)
+    page, _state = _open(ctx)
+    page.evaluate("""() => { window.__map.open(); window.__map.showNearby({ position: { lat: 37.5, lng: 127.0 }, nearestIds: [] });
+      window.__map.select('bbbbbb'); window.__map.select('dddddd'); }""")
+    frame, f = _map_frame(page)
+    frame.locator(".me-dot").wait_for()
+    assert f.evaluate("window.__fake.moves.at(-1)") == ["center", 37.5, 127.0]
+    ctx.close()
+
+
+def test_picking_a_church_takes_away_search_here(browser):
+    """큰 화면에서 지도를 옮긴 뒤 성당을 고르면 「이 지도에서 다시 찾기」를 거둔다. 남겨 두면 지금 보이는 성당이 아니라 앞서 옮긴 곳에서 다시 찾는다.
+    지도를 다시 옮기면 나타난다."""
+    finder, ctx = _finder(browser, size={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    finder._open(page)
+    page.click(".church-map-open")
+    page.wait_for_selector(".church-map[data-state='ready']")
+    frame, f = _map_frame(page)
+    here = page.locator(".church-map-search-here")
+    f.evaluate("window.__fake.drag(35.0, 128.0)")
+    here.wait_for(state="visible")
+    page.click(".church-row[data-church='tsthhh']")
+    frame.locator(".church-dot.is-selected[title='바다성당']").wait_for()
+    assert here.is_hidden()
+    f.evaluate("window.__fake.drag(35.1, 128.1)")
+    here.wait_for(state="visible")
+    ctx.close()
+
+
+def test_picking_a_church_brings_the_map_back_in_the_large_column(browser):
+    """큰 화면의 오른쪽 칸은 창이 낮으면 칸 안에서 스크롤한다. 칸을 내려 단추를 보다가 다른 성당을 고르면, 그 성당으로 옮겨 간 지도가 다시 다 보인다."""
+    finder, ctx = _finder(browser, size={"width": 1280, "height": 600})
+    page = ctx.new_page()
+    finder._open(page)
+    page.click(".church-map-open")
+    page.wait_for_selector(".church-map[data-state='ready']")
+    page.click(".church-row[data-church='tsthhh']")
+    page.evaluate("document.querySelector('.church-detail-col').scrollTop = 9999")
+    assert page.evaluate("document.querySelector('.church-detail-col').scrollTop") > 0
+    page.click(".church-row[data-church='tstaaa']")
+    assert page.evaluate("document.querySelector('.church-detail-col').scrollTop") == 0
+    ctx.close()

@@ -117,7 +117,7 @@
       case TYPES.USER_LOCATION: {
         if (data.position === null) return { type: TYPES.USER_LOCATION, position: null };
         const position = readLatLng(data.position);
-        return position ? { type: TYPES.USER_LOCATION, position } : null;
+        return position ? { type: TYPES.USER_LOCATION, position, keepView: data.keepView === true } : null;
       }
       default:
         return null;

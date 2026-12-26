@@ -5,6 +5,7 @@
 `route`로 대답할 수 없다. 거리의 계산, 차례, 시도 묶기, 글은 유닛 시험(churches.test.js)이 본다.
 """
 
+import json
 import pathlib
 import re
 
@@ -345,7 +346,7 @@ def test_map_slot_hands_the_map_presses_to_the_finder(browser):
       return {
         select: (id) => window.__map.calls.push(['select', id]),
         showNearby: (near) => window.__map.calls.push(['showNearby', near]),
-        destroy: () => window.__map.calls.push(['destroy']),
+        destroy: () => { window.__destroyed = (window.__destroyed ?? 0) + 1; },
       };
     }))""")
     page.click("#page-title .title-back-btn")
@@ -377,11 +378,16 @@ def test_map_slot_hands_the_map_presses_to_the_finder(browser):
     near = page.evaluate("window.__map.calls.find((c) => c[0] === 'showNearby')[1]")
     assert near["position"] == {"lat": HERE["latitude"], "lng": HERE["longitude"]}
     assert near["nearestIds"][0] == "tstaaa"
-    # 지도의 점을 누르면 그 성당의 화면이다(휴대폰). 찾기 화면을 떠나면 지도를 치운다
+    # 지도의 점을 누르면 그 성당의 화면이다(휴대폰). 찾기 화면의 지도를 치우고, 그 성당을 고른 지도를 새로 넣는다
     page.evaluate("window.__map.options.onPick('tsthhh')")
     page.wait_for_selector(".church-card")
     assert page.locator("#page-title").inner_text().strip() == "바다성당"
-    assert page.evaluate("window.__map.calls.some((c) => c[0] === 'destroy')")
+    assert page.evaluate("window.__destroyed") == 1
+    assert page.evaluate("window.__map.options.selected") == "tsthhh"
+    # 내 위치를 받은 뒤라 그 표시도 그리지만, 지도는 고른 성당에 둔다
+    assert page.evaluate("window.__map.calls.map((c) => [c[0], c[1].keepView])") == [["showNearby", True]]
+    # 성당 화면의 지도에는 찾기 화면의 단추가 없다
+    assert page.evaluate("[window.__map.options.onLocate, window.__map.options.onSearchHere].every((f) => f === undefined)")
     ctx.close()
 
 
@@ -490,4 +496,150 @@ def test_large_layout_opens_the_church_beside_the_list(browser):
     page.click(f"{CONSENT} .confirm-btn--text")
     page.click("#page-title .title-back-btn")
     page.wait_for_selector("#app > .home")
+    ctx.close()
+
+
+def test_notice_says_some_locations_are_being_registered(browser):
+    """좌표가 없는 성당이 있으면 화면의 맨 위에 위치 정보를 등록하는 중이라는 안내가 있다(사용자 지시 2026-12-27). 그 성당의 화면에는 지도가 없고
+    까닭을 한 줄로 적는다. 좌표가 모두 있으면 안내가 없다."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    _open(page)
+    notice = page.locator(".church-notice")
+    notice.wait_for()
+    assert notice.inner_text() == "성당 1곳의 위치 정보를 등록하는 중입니다. 지도에는 아직 보이지 않지만 목록에서 찾을 수 있습니다."
+    assert page.evaluate("document.querySelector('.church-list-col').firstElementChild.className") == "church-notice"
+    # 주소는 있는데 좌표가 없는 솔내성당
+    page.locator(".church-row", has_text="솔내성당").click()
+    page.wait_for_selector(".church-card")
+    assert page.locator(".church-map-slot").count() == 0
+    assert "지도에 표시할 위치 정보를 등록하는 중입니다." in page.locator(".church-card").inner_text()
+    page.click("#page-title .title-back-btn")
+    # 주소가 없는 성당에는 적지 않는다
+    page.locator(".church-row", has_text="들녘기도소").click()
+    page.wait_for_selector(".church-card")
+    assert "등록하는 중" not in page.locator(".church-card").inner_text()
+    ctx.close()
+    full = json.loads(FIXTURE)
+    for c in full["churches"]:
+        if c.get("address"):
+            c.setdefault("lat", 37.5)
+            c.setdefault("lng", 127.0)
+    ctx = _context(browser)
+    ctx.route("**/data/lectionary/churches.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(full)))
+    page = ctx.new_page()
+    _open(page)
+    page.wait_for_selector(".church-list")
+    assert page.locator(".church-notice").count() == 0
+    ctx.close()
+
+
+def test_position_arriving_on_the_church_screen_keeps_its_map(browser):
+    """「위치 찾기」를 누르고 위치를 기다리는 동안 휴대폰에서 성당을 고르면, 위치가 온 뒤에도 성당 화면의 지도를 다시 불러오지 않는다. 거리만
+    더하고, 초점은 그대로이며, 지도는 내 위치를 표시할 뿐 보던 곳에 있다."""
+    ctx = _context(browser, script="""
+    (() => { const geo = navigator.geolocation; const orig = geo.getCurrentPosition.bind(geo);
+      geo.getCurrentPosition = (ok, fail, opts) => { window.__sendPosition = () => orig(ok, fail, opts); }; })();
+    """)
+    page = ctx.new_page()
+    _open(page)
+    page.evaluate("""() => import('/js/app/churches.js').then((m) => m.setChurchMap((slot, options) => {
+      window.__mounts = (window.__mounts ?? 0) + 1;
+      window.__calls = [];
+      return {
+        select: (id) => window.__calls.push(['select', id]),
+        showNearby: (near) => window.__calls.push(['showNearby', near.keepView]),
+        destroy: () => {},
+      };
+    }))""")
+    page.click(".church-locate-btn")
+    page.click(f"{CONSENT} .confirm-btn--fill")
+    _wait_until(page, "!!window.__sendPosition")
+    page.locator(".church-row[data-church='tsthhh']").click()
+    page.wait_for_selector(".church-card")
+    page.focus(".church-fact-btn")
+    mounts = page.evaluate("window.__mounts")
+    page.evaluate("window.__sendPosition()")
+    _wait_until(page, "/[0-9]k?m$/.test(document.querySelector('.church-card .church-sub')?.innerText ?? '')")
+    assert page.evaluate("window.__mounts") == mounts
+    assert page.evaluate("window.__calls") == [["showNearby", True]]
+    # 이 화면에는 목록이 없으므로 화면 읽기 프로그램에 목록의 차례를 알리지 않는다
+    _wait_until(page, "[...document.querySelectorAll('[aria-live], [role=status]')].some((e) => e.textContent.startsWith('가장 가까운 곳은 가람성당'))")
+    assert page.evaluate("document.activeElement.classList.contains('church-fact-btn')")
+    ctx.close()
+
+
+def test_redraw_for_a_setting_keeps_the_scroll(browser):
+    """큰 화면의 설정 팝오버에서 외경 설정을 바꾸면 같은 주소를 다시 그린다(settings-ui.js `redrawThenAnnounce`). 목록의 보던 자리는 그대로다."""
+    ctx = _context(browser, size={"width": 1280, "height": 600})
+    page = ctx.new_page()
+    _open(page)
+    page.wait_for_selector(".church-view--split .church-list")
+    page.evaluate("window.scrollTo({ top: 150, behavior: 'instant' })")
+    before = page.evaluate("window.scrollY")
+    assert before > 0
+    page.evaluate("window.route({ keepNonBlocking: true })")
+    page.wait_for_timeout(200)
+    assert page.evaluate("window.scrollY") == before
+    ctx.close()
+
+
+def test_position_failing_on_the_church_screen_opens_no_dialog(browser):
+    """위치를 기다리는 동안 휴대폰에서 성당을 골랐으면, 위치를 받지 못해도 알림 창을 띄우지 않는다. 그 화면에는 창이 가리키는 단추와 목록이 없다.
+    찾기 화면으로 돌아오면 「위치 찾기」를 다시 누를 수 있다."""
+    ctx = _context(browser, script="""
+    (() => { navigator.geolocation.getCurrentPosition = (ok, fail) => { window.__failPosition = () => fail({ code: 3 }); }; })();
+    """)
+    page = ctx.new_page()
+    _open(page)
+    page.click(".church-locate-btn")
+    page.click(f"{CONSENT} .confirm-btn--fill")
+    _wait_until(page, "!!window.__failPosition")
+    page.locator(".church-row[data-church='tsthhh']").click()
+    page.wait_for_selector(".church-card")
+    page.evaluate("window.__failPosition()")
+    page.wait_for_timeout(300)
+    assert page.locator(NOTICE).is_hidden()
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector(".church-locate-btn")
+    assert page.locator(".church-locate-btn").inner_text() == "위치 찾기"
+    assert page.locator(".church-locate-btn").get_attribute("aria-disabled") is None
+    ctx.close()
+
+
+def test_update_reload_brings_back_the_place_in_the_list(browser):
+    """앱이 업데이트되어 화면을 다시 불러와도 목록의 보던 자리로 돌아온다(ADR-067 §4). 성당의 자료를 받아 목록을 그린 뒤에 되살린다."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    _open(page)
+    page.wait_for_selector(".church-list")
+    page.evaluate("window.scrollTo({ top: 400, behavior: 'instant' })")
+    before = page.evaluate("window.scrollY")
+    assert before > 0
+    assert page.evaluate("window.tabHistory.saveForUpdate()")
+    page.reload()
+    wait_app_ready(page)
+    page.wait_for_selector(".church-list")
+    _wait_until(page, f"Math.abs(window.scrollY - {before}) < 2")
+    ctx.close()
+
+
+def test_going_back_while_the_data_loads_keeps_the_place_on_the_home(browser):
+    """성당의 자료를 받는 동안 ‹ 단추로 돌아가도 홈의 보던 자리가 그대로다."""
+    ctx = _context(browser, size={"width": 320, "height": 568})
+    held = []
+    ctx.route("**/data/lectionary/churches.json", lambda route: held.append(route))
+    page = ctx.new_page()
+    _open(page, "/")
+    page.locator(".home-church-btn").wait_for()
+    page.evaluate("window.scrollTo({ top: 40, behavior: 'instant' })")
+    before = page.evaluate("window.scrollY")
+    assert before > 0
+    page.evaluate("document.querySelector('.home-church-btn').click()")
+    page.wait_for_selector(".church-status")
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector("#app > .home")
+    _wait_until(page, f"Math.abs(window.scrollY - {before}) < 2")
+    assert len(held) == 1
+    held[0].abort()
     ctx.close()
