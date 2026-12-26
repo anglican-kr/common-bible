@@ -9092,6 +9092,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 .church-map:not([data-state="ready"]) .church-map-frame { visibility: hidden; }
 /* 지도의 배경(지도 조각, 로고)이 오지 않았을 때 지도 바로 아래의 한 줄(js/app/church-map.js). 지도 상자 밖이라 지도 위의 것을 가리지 않는다. */
+.church-map-background-note:empty { margin: 0; }
 .church-map-background-note {
   margin: var(--space-2) var(--space-1) 0;
   color: var(--text-secondary);

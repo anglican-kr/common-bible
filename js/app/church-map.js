@@ -308,13 +308,15 @@ export function mountChurchMap(slot, options) {
   const backgroundNote = document.createElement("p");
   backgroundNote.className = "church-map-background-note";
   backgroundNote.setAttribute("aria-live", "polite");
-  backgroundNote.hidden = true;
   let backgroundMissing = false;
-  /** Show the note only while the map is shown; a failed or unavailable map has its own notice. */
+  /**
+   * Show the note only while the map is shown; a failed or unavailable map has its own notice. The element stays in the
+   * accessibility tree and only its text changes (empty, it takes no room): a live region that appears in the same tick its
+   * text is set is often not announced.
+   */
   function syncBackgroundNote() {
-    const on = backgroundMissing && state === "ready";
-    backgroundNote.hidden = !on;
-    backgroundNote.textContent = on ? TEXT.backgroundBlocked : "";
+    const text = backgroundMissing && state === "ready" ? TEXT.backgroundBlocked : "";
+    if (backgroundNote.textContent !== text) backgroundNote.textContent = text;
   }
 
   slot.replaceChildren(root, backgroundNote);

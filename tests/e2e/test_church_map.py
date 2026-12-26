@@ -600,7 +600,8 @@ def test_blocked_map_background_shows_a_note_under_the_map(browser):
     page.click(".church-map-open")
     page.wait_for_selector(".church-map[data-state='ready']")
     note = page.locator(BACKGROUND_NOTE)
-    assert note.is_hidden(), "기다리는 동안에는 없다"
+    # 알림 영역은 처음부터 있고(글이 바뀔 때 화면 읽기 프로그램이 읽는다) 기다리는 동안에는 비어 자리를 차지하지 않는다
+    assert note.count() == 1 and note.inner_text() == "" and note.bounding_box()["height"] == 0
     note.wait_for(state="visible", timeout=9000)
     assert note.inner_text() == "지도 배경을 불러오지 못했습니다. 브라우저의 추적 방지 설정이 네이버 지도를 막고 있을 수 있습니다."
     assert note.get_attribute("aria-live") == "polite"
@@ -613,7 +614,7 @@ def test_blocked_map_background_shows_a_note_under_the_map(browser):
     page.evaluate("window.scrollTo(0, 0)")
     # 뒤늦게 배경이 오면 안내가 사라진다
     f.evaluate("window.__fake.loadBackground()")
-    note.wait_for(state="hidden")
+    page.wait_for_function(f"document.querySelector('{BACKGROUND_NOTE}').textContent === ''")
     ctx.close()
 
 
@@ -628,6 +629,6 @@ def test_background_note_gives_way_to_the_failure_notice(browser):
     _, f = _map_frame(page)
     f.evaluate("window.navermap_authFailure()")
     page.wait_for_selector(".church-map[data-state='unavailable']")
-    assert page.locator(BACKGROUND_NOTE).is_hidden()
+    assert page.locator(BACKGROUND_NOTE).inner_text() == ""
     assert page.locator(".church-map-status-text").inner_text().startswith("지금은 지도를 쓸 수 없습니다.")
     ctx.close()
