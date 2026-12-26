@@ -182,6 +182,11 @@ test("mapSearchQuery: 쉼표 뒤의 상세주소와 끝의 괄호를 떼고 도�
   assert.equal(fns.mapSearchQuery("서울 ○○구 나루로 76, 201호"), "서울 ○○구 나루로 76");
   assert.equal(fns.mapSearchQuery("서울 ○○구 다솜로 12 (다솜동)"), "서울 ○○구 다솜로 12");
   assert.equal(fns.mapSearchQuery("서울 ○○구 마루로 3"), "서울 ○○구 마루로 3");
+  // 쉼표 없이 빈칸 뒤에 적은 상세주소도 뗀다. 「…번길」의 앞 숫자에서 끊지 않는다. 지번 주소는 그대로다
+  assert.equal(fns.mapSearchQuery("세종 ○○ 도움8로 91 가람상가 306호"), "세종 ○○ 도움8로 91");
+  assert.equal(fns.mapSearchQuery("제주 ○○시 바다로 61 지층"), "제주 ○○시 바다로 61");
+  assert.equal(fns.mapSearchQuery("경기 ○○시 가람로 20번길 19-2 2층"), "경기 ○○시 가람로 20번길 19-2");
+  assert.equal(fns.mapSearchQuery("충북 ○○군 ○○면 ○○리 111번지"), "충북 ○○군 ○○면 ○○리 111번지");
   assert.equal(fns.mapSearchQuery(""), "");
 });
 
