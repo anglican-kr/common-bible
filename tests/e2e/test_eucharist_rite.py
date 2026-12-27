@@ -487,8 +487,8 @@ def test_info_text_follows_the_setting(mobile_context):
     (사용자 결정 2026-12-16). 2026-12-27부터 성무일과 탭도 감사성찬례 탭과 같은 틀이고 끈 형식의 이름만 「시편과 독서」다(ADR-059 §2)."""
     page = mobile_context.new_page()
     for body, eucharist, office in (
-        ("readings", "늘 예식문으로 보려면 설정의 ‘전례/예식문 보기’를 켭니다.", "늘 예식문으로 보려면 설정의 ‘전례/예식문 보기’를 켭니다."),
-        ("rite", "늘 본기도와 독서만 보려면 설정의 ‘전례/예식문 보기’를 끕니다.", "늘 시편과 독서만 보려면 설정의 ‘전례/예식문 보기’를 끕니다."),
+        ("readings", "늘 예식문으로 보려면 설정에서 ‘전례/예식문 보기’를 켜세요.", "늘 예식문으로 보려면 설정에서 ‘전례/예식문 보기’를 켜세요."),
+        ("rite", "늘 본기도와 독서만 보려면 설정에서 ‘전례/예식문 보기’를 끄세요.", "늘 시편과 독서만 보려면 설정에서 ‘전례/예식문 보기’를 끄세요."),
     ):
         _open(page, WEEKDAY)
         _set_body(page, body)
@@ -496,12 +496,12 @@ def test_info_text_follows_the_setting(mobile_context):
         page.wait_for_selector(".lect-rite-ctl .lect-info-btn", timeout=20_000)
         page.locator(".lect-rite-ctl .lect-info-btn").click()
         text = page.inner_text("#lect-eucharist-info .lect-info-desc")
-        assert text.startswith("예식문 스위치는 이 날에만 적용됩니다. ") and eucharist in text, (body, text)
+        assert text.startswith("이 스위치는 이 날에만 적용됩니다. ") and eucharist in text, (body, text)
         _open(page, f"{WEEKDAY}?office=morning")
         page.wait_for_selector("#lect-office-info", state="attached", timeout=20_000)
         page.locator(".lect-info-btn").click()
         text = page.inner_text("#lect-office-info .lect-info-desc")
-        assert text.startswith("예식문 스위치는 이 날에만 적용됩니다. ") and office in text, (body, text)
+        assert text.startswith("이 스위치는 이 날에만 적용됩니다. ") and office in text, (body, text)
 
 
 
@@ -523,7 +523,7 @@ def test_sunday_opens_the_rite_with_readings_only(mobile_context):
     assert page.is_checked("#lect-rite-switch")
     page.locator(".lect-rite-ctl .lect-info-btn").click()
     text = page.inner_text("#lect-eucharist-info .lect-info-desc")
-    assert text.startswith("주일과 성탄대축일은 설정과 상관없이 예식문으로 엽니다. 예식문 스위치는 이 날에만 적용됩니다."), text
+    assert text.startswith("주일과 성탄대축일은 설정과 상관없이 예식문으로 엽니다. 이 스위치는 이 날에만 적용됩니다."), text
     # 날짜 이동: 다음 날(월요일)은 설정대로 독서만, 그다음 주일로 가는 ‹ ›는 예식문이다
     assert page.get_attribute(NEXT_BTN, "href") == "/lectionary/2026-12-21"
     _open(page, "lectionary/2026-12-26")

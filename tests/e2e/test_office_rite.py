@@ -688,7 +688,7 @@ def test_info_button_opens_and_closes_the_note(mobile_context):
         assert btn.get_attribute("aria-expanded") == "true"
         # 시험 환경은 설정이 꺼짐이라(conftest) 켜는 방법을 알린다. 감사성찬례 탭과 같은 틀이다(ADR-059 §2, 2026-12-27)
         assert page.inner_text(".lect-info-desc") == (
-            "예식문 스위치는 이 날에만 적용됩니다. 늘 예식문으로 보려면 설정의 ‘전례/예식문 보기’를 켭니다. 설정 열기")
+            "이 스위치는 이 날에만 적용됩니다. 늘 예식문으로 보려면 설정에서 ‘전례/예식문 보기’를 켜세요. 설정 열기")
         assert page.locator(".lect-info button").count() == 0   # 닫기 단추가 없다(사용자 결정 2026-12-23)
         press_center(page, ".lect-info-btn")
         assert page.locator(".lect-info").is_hidden()
@@ -1105,11 +1105,11 @@ def test_midday_and_compline_have_no_switch(mobile_context):
         press_center(page, ".lect-info-btn")
         assert page.inner_text(".lect-info-desc") == (
             "아침기도와 저녁기도는 그날의 시편과 독서만 보거나, 기도서의 예식문 전체로 볼 수 있습니다. "
-            "늘 시편과 독서만 보려면 설정의 ‘전례/예식문 보기’를 끕니다. 설정 열기"), office
+            "늘 시편과 독서만 보려면 설정에서 ‘전례/예식문 보기’를 끄세요. 설정 열기"), office
     _open_rite(page, f"{DAY}?office=morning&rite=1")
     press_center(page, ".lect-info-btn")
     assert page.inner_text(".lect-info-desc") == (
-        "예식문 스위치는 이 날에만 적용됩니다. 늘 시편과 독서만 보려면 설정의 ‘전례/예식문 보기’를 끕니다. 설정 열기")
+        "이 스위치는 이 날에만 적용됩니다. 늘 시편과 독서만 보려면 설정에서 ‘전례/예식문 보기’를 끄세요. 설정 열기")
 
 
 def test_switch_row_wraps_on_a_narrow_screen(browser):
