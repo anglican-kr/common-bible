@@ -1,4 +1,5 @@
 ---
+pr: 1286
 date: 2026-12-27
 branch: docs/screenshot-clip-scroll-pitfall
 title: "docs: Playwright 화면 찍기가 스크롤과 겹치는 함정 (anglican-kr/common-bible#1219)"
