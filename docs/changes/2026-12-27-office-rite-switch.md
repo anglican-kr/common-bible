@@ -28,8 +28,8 @@ title: "feat: 아침기도와 저녁기도 탭에 그날의 예식문 스위치 
 ## 검증
 
 - 유닛: `officeSwitchSearch`와 `buildOfficeTabModel`의 날짜 이동 형식(`stepForm`) 시험을 더했다. `node --test tests/unit/*.test.js`는 작업 폴더에 `npm ci`를 하지 않아 실패하는 `strip_deploy` 하나(terser 버전 검사)를 빼고 통과했다. `npm run typecheck` 통과.
-- e2e(`pyenv exec python -m pytest`, 작업 폴더 서버 8193): `test_office_rite.py`에 ⑧ 「그날의 예식문 스위치」 시험 여덟을 더했다. 라벨, ⓘ, 스위치의 차례와 이름, 켜기와 끄기(방문 기록, 보던 자리, 포커스, 열린 ⓘ, `officeBody: null`, 빠지는 쿼리와 남는 쿼리), 저장된 송가, 그날 그 탭에만(‹ ›, 탭, 달력, 뒤로 가기), 설정을 바꾸고 돌아왔을 때, 「오늘」, 낮기도와 밤기도에 스위치 없음, 320px의 줄 내림과 44px이다. 「이어 간다」를 전제로 한 시험 둘은 지우지 않고 새 규칙으로 바꿨다. 설정이 「예식문 전체」(요일별 송가)일 때 날짜 이동이 그 형식인지를 더 본다. ⓘ 문구 시험은 새 문구로 바꿨다.
-- 관련 e2e: (실행 결과를 적는다)
+- e2e(`pyenv exec python -m pytest`, 작업 폴더 서버 8193): `test_office_rite.py`에 ⑧ 「그날의 예식문 스위치」 시험 여덟을 더했다. 낮기도와 밤기도의 시험은 안내 글이 예전 그대로인지도 보고, 「오늘」 시험은 설정을 따라 연 아침기도로는 읽던 자리로 돌아가는지도 본다. 라벨, ⓘ, 스위치의 차례와 이름, 켜기와 끄기(방문 기록, 보던 자리, 포커스, 열린 ⓘ, `officeBody: null`, 빠지는 쿼리와 남는 쿼리), 저장된 송가, 그날 그 탭에만(‹ ›, 탭, 달력, 뒤로 가기), 설정을 바꾸고 돌아왔을 때, 「오늘」, 낮기도와 밤기도에 스위치 없음, 320px의 줄 내림과 44px이다. 「이어 간다」를 전제로 한 시험 둘은 지우지 않고 새 규칙으로 바꿨다. 설정이 「예식문 전체」(요일별 송가)일 때 날짜 이동이 그 형식인지를 더 본다. ⓘ 문구 시험은 새 문구로 바꿨다.
+- 관련 e2e: `origin/release/3.0`(bb4e0bad)을 합친 뒤 `test_office_rite.py`, `test_eucharist_rite.py`, `test_office_readings.py`, `test_office_compline.py`, `test_office_midday.py` 160개 통과. 그 전 회차에서 `test_lectionary_view.py`와 `test_profile_menu.py`의 탭, ⓘ, 달력에 관한 시험도 함께 돌렸다. 그때 실패한 하나는 감사성찬례 e2e(`test_info_text_follows_the_setting`)가 성무일과 ⓘ의 옛 문구를 보던 곳이라, 새 문구로 고쳤다. 전체 e2e는 돌리지 않았다(모든 화면에 걸친 변경이 아니다).
 - 변이 검사: 옮겨 갈 때 보던 형식을 이어 가게 되돌리면 e2e 넷(`test_date_steps_and_drop_calendar_open_the_setting_form`, `test_choices_keep_the_canticles_and_date_steps_open_the_setting_form`, `test_switch_is_for_this_day_and_tab_only`, `test_today_does_not_return_to_a_switched_office`)이 실패했다. 켤 때 저장된 송가를 무시하고, 열린 ⓘ를 닫힌 채 그리게 바꾸면 e2e 둘이 실패했다.
 - 화면 그림: `common-bible-newdesign/1293-office-rite-switch.png`(저장소 밖). 390px와 320px, 밝은 테마와 어두운 테마, 아침기도 탭의 끈 상태, 켠 상태, ⓘ를 연 상태다. 320px에서 「연중 34주 목요일」은 묶음이 다음 줄 오른쪽으로 내려간다.
 
@@ -39,3 +39,10 @@ title: "feat: 아침기도와 저녁기도 탭에 그날의 예식문 스위치 
 - `docs/decisions/059-daily-office-rite.md` §1, §2: 그날의 스위치와 옮겨 갈 때의 형식, ⓘ의 자리와 문구. 「검토한 대안」에 「보던 형식을 이어 간다」와 옛 ⓘ 문구, 「탭 안에서 「독서 | 예식문」을 바꾼다」의 고친 글
 - `docs/topics/liturgical.md` 「아침기도와 저녁기도의 예식문」: 스위치, 옮겨 갈 때의 형식, ⓘ
 - `docs/design/eucharist-rite.md` §5: 「성무일과 탭에는 두지 않는다」 뒤에 바뀐 결정
+
+## 리뷰 반영
+
+- PR 전 리뷰(superpowers `requesting-code-review`, 이슈 체크리스트와 ADR 대조): 중요 둘, 작은 것 넷.
+  - 낮기도와 밤기도의 ⓘ가 없는 스위치를 가리켰다(ADR-068 §4, ADR-071 §4와 충돌). 그 탭의 글을 예전 그대로 두었다(`FIXED_RITE_INFO`). 위 「확정 · 근거」.
+  - 감사성찬례 e2e 하나가 옛 문구를 보았다. 고쳤다.
+  - 주제 문서의 옛 함수 이름(`switchEucharistRite`), 설계 문서의 엇갈린 문장을 고쳤다. 「오늘」이 설정을 따라 연 아침기도의 읽던 자리로 돌아가는 검사와, 끌 때 방문 기록이 늘지 않는 검사를 더했다.
