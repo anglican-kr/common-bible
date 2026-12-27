@@ -191,6 +191,9 @@ window.tabHistory = (() => {
   let drawn = false;
   // 라우트가 화면을 그리는 중인가(`onRouteStart`부터 `onRouteEnd`까지). 그 사이의 주소는 링크로 간 곳이라 업데이트 뒤에도 스크롤을 되살리지 않는다.
   let routing = false;
+  // 마지막으로 다 그린 화면의 요소(`main#app`의 첫 자식). 다음 화면을 받는 동안 「불러오는 중」 화면이 이것을 대신한다(`onRouteStart`).
+  /** @type {Element | null} */
+  let shownScreen = null;
   // Counts route starts, so a restore's late next-frame scroll can tell that any route (even one to the same address)
   // has started since — `currentPath` alone misses a re-route of the same address.
   let routeStarts = 0;
@@ -253,15 +256,18 @@ window.tabHistory = (() => {
   // route() 시작 시 호출 — 떠나는 경로(currentPath)의 스크롤을 기억한다. DOM 이 아직
   // 옛 화면이고 `manual`이라 `window.scrollY`가 떠나는 페이지 기준이다. 목록은 먼 달을 내려
   // 스크롤 값으로 위치를 되살릴 수 없어 저장하지 않는다. 뷰가 주소의 날짜 줄로 둔다(ADR-038 §1).
+  // 앞의 라우트가 아직 받는 중이고 옛 화면이 이미 「불러오는 중」 화면으로 바뀌었으면 저장하지 않는다. 스크롤은 그 화면의 0이고, 떠난 자리는 앞의
+  // 라우트가 시작할 때 저장했다. 저장하면 다음 장을 받는 동안 뒤로 간 사람이 읽던 자리가 아니라 맨 위로 돌아온다(#1063).
   // 다시 넣어 기억의 차례가 쓴 차례가 되게 한다(Map은 있는 키를 고쳐도 자리가 그대로다). 업데이트 때 적는 기억이 최근에 쓴 것을 남긴다.
   function onRouteStart() {
+    const left = routing && !shownScreen?.isConnected;
     routing = true;
     routeStarts++;
     if (firstRoute) firstRoute = false;
     else {
       // 같은 주소를 다시 그리는 라우트(받는 동안 화면 크기가 바뀜)는 링크로 간 것이 아니라 되살리기를 그대로 둔다.
       if (updateRestorePath !== fullPath()) updateRestorePath = null;
-      if (drawn && !placesByAddress(currentPath)) {
+      if (drawn && !left && !placesByAddress(currentPath)) {
         scrollMemory.delete(currentPath);
         scrollMemory.set(currentPath, pageScrollY());
       }
@@ -370,6 +376,7 @@ window.tabHistory = (() => {
     currentPath = path;
     routing = false;
     drawn = true;
+    shownScreen = document.getElementById("app")?.firstElementChild ?? null;
     lastPathForTab[tabOf(path)] = path;
     if (!readingDrawn) readingDate = null;
     const doRestore = restoreNext || (updateRestorePath !== null && updateRestorePath === path);

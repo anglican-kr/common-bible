@@ -4073,28 +4073,31 @@ def test_with_reduced_motion_the_calendar_turns_without_sliding(browser):
 
 
 # 끄는 동안 화면이 그린 프레임의 시각. 프레임 사이가 길면 그동안 판이 손가락을 따라오지 못하고 멈춰 있었다
-RECORD_FRAME_TIMES = """() => { window.__ts = []; window.__stop = false;
-    const tick = (t) => { window.__ts.push(t); if (!window.__stop) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }"""
+# 끄는 동안 달력의 띠에 새로 들어온 요소의 수
+RECORD_ADDED = """() => { window.__added = 0;
+    new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1) window.__added += 1 + n.querySelectorAll('*').length; })
+      .observe(document.querySelector('.cal-picker-track'), { childList: true, subtree: true }); }"""
 
 
 @pytest.mark.only_browser("chromium")
 def test_the_months_beside_are_ready_before_the_finger_moves(browser):
-    """앞뒤 달은 달력을 연 뒤 여유 있을 때 미리 만들어 판 옆에 넣어 둔다. 그래서 CPU가 느린 기기(4배 느리게)에서도 끌기를 시작할 때 판이 멈추지
-    않는다. 끌 때 앞뒤 달을 새로 만들면 그 기기에서 두 달에 160ms쯤 걸린다(2026-12-02 측정). 미리 넣어 두면 끄는 동안 가장 긴 프레임 사이는 50-60ms였다."""
+    """앞뒤 달은 달력을 연 뒤 여유 있을 때 미리 만들어 판 옆에 넣어 둔다. 그래서 CPU가 느린 기기(4배 느리게)에서도 끌기를 시작할 때 달을 새로 만들지
+    않아 판이 멈추지 않는다. 끌 때 앞뒤 달을 새로 만들면 그 기기에서 두 달에 160ms쯤 걸린다(2026-12-02 측정). 전에는 프레임 사이(100ms 아래)를 쟀지만, 다른
+    일을 함께 하는 PC에서 앱과 상관없이 103-125ms가 나와 흔들렸다(#1063). 그 원인인 「끌 때 새로 만드는가」를 바로 본다."""
     ctx, page, cdp, x, y = _open_touch_picker(browser, "lectionary/2027-02-10")
     cdp.send("Emulation.setCPUThrottlingRate", {"rate": 4})
     page.wait_for_timeout(2500)   # 느린 기기에서 앞뒤 달을 만들 시간
-    page.evaluate(RECORD_FRAME_TIMES)
-    page.wait_for_timeout(100)
+    assert page.evaluate(SLIDE_STATE)["beside"] == ["2027년 1월", "2027년 3월"]
+    page.evaluate(RECORD_ADDED)
     _touch_start(cdp, x, y)
     _touch_move(page, cdp, x, y, -150)
-    times = page.evaluate("window.__stop = true, window.__ts")
+    state = page.evaluate(SLIDE_STATE)
+    assert state["sliding"] and state["x"] < -100, state
+    assert page.evaluate("window.__added") == 0   # 끄는 동안은 띠를 옮기기만 한다
     _touch_end(cdp)
     _wait_slid(page)
     cdp.send("Emulation.setCPUThrottlingRate", {"rate": 1})
     assert _picker(page)["title"] == "2027년 3월"
-    gaps = [round(b - a) for a, b in zip(times, times[1:])]
-    assert max(gaps) < 100, gaps
     ctx.close()
 
 

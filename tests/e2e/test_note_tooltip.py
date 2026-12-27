@@ -529,7 +529,7 @@ PARALLEL_REF = "#note-tooltip .parallel-tooltip-ref"
 _FOCUS_LAST_PAGE_STOP = """() => {
   const tt = document.getElementById('note-tooltip');
   const stops = [...document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), [tabindex]')]
-    .filter((n) => n.tabIndex >= 0 && n.getClientRects().length > 0 && !tt.contains(n) && !n.closest('[inert]'));
+    .filter((n) => n.tabIndex >= 0 && n.checkVisibility({ visibilityProperty: true }) && !tt.contains(n) && !n.closest('[inert]'));
   stops.at(-1).focus();
 }"""
 

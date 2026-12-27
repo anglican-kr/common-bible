@@ -746,6 +746,27 @@ def test_back_restores_remembered_scroll_at_once(mobile_context):
         _fail_with_trail(page, "뒤로 가기로 장에 돌아온 바로 뒤")
 
 
+def test_back_while_the_next_screen_loads_keeps_the_remembered_scroll(mobile_context):
+    """다음 장을 받는 동안에는 앞 장 대신 「불러오는 중」 화면이 있어 스크롤이 0이다. 그때 뒤로 가면 그 0을 앞 장의 자리로 적어, 읽던 자리가 아니라 장의 맨 위로
+    돌아왔다(#1063). 떠날 때 적은 자리로 돌아간다. 받는 동안 두 번 옮겨도(앞으로, 다시 뒤로) 같다."""
+    page = mobile_context.new_page()
+    held = []
+    page.route("**/data/bible/exod-3.json*", lambda route: held.append(route))
+    page.goto(f"{BASE_URL}/gen/1")
+    page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
+    page.evaluate("window.scrollTo({ top: 800, behavior: 'instant' })")
+    page.wait_for_timeout(200)
+    page.evaluate("navigate('/exod/3')")
+    page.wait_for_function("() => !document.querySelector('article.chapter-text .verse') && scrollY === 0")
+    page.evaluate("history.back()")
+    page.wait_for_selector("article.chapter-text .verse", timeout=8_000)
+    page.wait_for_function("() => window.tabHistory.shownPath() === '/gen/1'")
+    page.wait_for_timeout(200)
+    assert page.evaluate("scrollY") == 800
+    for route in held:
+        route.abort()
+
+
 # 다음 프레임에 할 일(requestAnimationFrame)을 `window.__rafHold`가 참인 동안 모아 두고, `__rafFlush()`가 한꺼번에 실행한다.
 HOLD_RAF = """
 (() => {

@@ -260,8 +260,7 @@ def test_손잡이_메뉴는_키보드로_쓰고_Esc는_메뉴만_닫는다(brow
     page.wait_for_timeout(200)
     assert page.locator(MENU).is_visible(), "a press on the row of the side it stands on does nothing either"
     page.keyboard.press("Escape")
-    page.wait_for_timeout(200)
-    assert page.locator(MENU).is_hidden()
+    page.locator(MENU).wait_for(state="hidden", timeout=3_000)   # it fades out; how long that takes depends on the load (#1063)
     assert _open_now(page, DRAWER), "the menu's Escape leaves the panel open"
     assert page.evaluate("() => document.activeElement.classList.contains('dock-handle')")
     page.keyboard.press("Enter")
@@ -524,7 +523,7 @@ def test_1180px_아래로_줄이면_포커스가_든_북마크가_남고_포커�
     _open_list(page)
     assert _open_now(page, DRAWER) and _open_now(page, CITE)
     page.locator(f"{DRAWER} #bookmark-drawer-close").focus()
-    page.evaluate("() => window.scrollTo(0, 0)")   # the chip (near the chapter's end) is out of view below
+    page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")   # the chip (near the chapter's end) is out of view below
     page.wait_for_timeout(200)
     page.set_viewport_size({"width": 1000, "height": 1000})
     page.wait_for_timeout(450)
@@ -543,7 +542,8 @@ def test_포커스가_본문에_있어도_1180px_아래로_줄이면_화면이_�
     page = _page(ctx)
     _open_cite(page)
     _open_list(page)
-    page.evaluate("() => { document.activeElement?.blur(); window.scrollTo(0, 0); }")   # the chip is out of view below
+    # the chip is out of view below. At once: the page scrolls smoothly (CSS), and a resize halfway leaves it between (#1063)
+    page.evaluate("() => { document.activeElement?.blur(); window.scrollTo({ top: 0, behavior: 'instant' }); }")
     page.wait_for_timeout(200)
     page.set_viewport_size({"width": 1000, "height": 1000})
     page.wait_for_timeout(450)
