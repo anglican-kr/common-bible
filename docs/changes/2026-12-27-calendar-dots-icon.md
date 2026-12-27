@@ -2,6 +2,7 @@
 date: 2026-12-27
 branch: feat/999-calendar-dots
 title: "style: 월간 보기 단추의 아이콘을 calendar-dots로"
+pr: 1290
 ---
 
 ## 요약
