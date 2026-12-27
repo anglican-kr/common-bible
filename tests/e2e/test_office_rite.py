@@ -958,9 +958,11 @@ def test_switch_turns_the_rite_on_and_off_for_this_entry(mobile_context):
     press_center(page, ".lect-info-btn")
     assert page.locator(".lect-info-legend").count() == 1
     page.evaluate("() => document.getElementById('lect-rite-switch').focus({ preventScroll: true })")
+    length = page.evaluate("() => history.length")
     page.keyboard.press("Enter")
     page.wait_for_function("() => !document.querySelector('.rite-section') && document.querySelector('.lect-reading .verse')", timeout=20_000)
     assert _here(page) == f"/{DAY}?office=morning&utm_source=letter"
+    assert page.evaluate("() => history.length") == length
     assert not page.is_checked(RITE_SWITCH)
     assert page.evaluate("() => document.activeElement.id") == "lect-rite-switch"
     assert page.locator(".lect-info").is_visible()
@@ -1074,10 +1076,21 @@ def test_today_does_not_return_to_a_switched_office(mobile_context):
     page.wait_for_selector(".lect-reading .verse", timeout=20_000)
     assert page.locator(".rite-section").count() == 0
     assert not page.is_checked(RITE_SWITCH)
+    # 스위치를 켜지 않은(설정을 따라 연) 아침기도는 다음 날에 다녀와도 「오늘」이 같은 주소, 읽던 자리로 돌아간다
+    page.evaluate("() => window.scrollTo(0, 600)")
+    page.wait_for_function("() => window.scrollY === 600")
+    page.wait_for_timeout(300)
+    press_center(page, "#page-title a.lect-datenav-btn[aria-label='다음날']")
+    page.wait_for_url(f"{BASE}/lectionary/2026-11-27?office=morning")
+    page.wait_for_selector("#page-title .lect-date time[datetime='2026-11-27']")
+    press_center(page, "#page-title a.lect-today")
+    page.wait_for_url(f"{BASE}/lectionary?office=morning")
+    page.wait_for_selector("#page-title .lect-date time[datetime='2026-11-26']")
+    page.wait_for_function("() => window.scrollY === 600")
 
 
 def test_midday_and_compline_have_no_switch(mobile_context):
-    """낮기도와 밤기도는 늘 예식문이라 스위치가 없고 그날 머리의 오른쪽 끝에 ⓘ만 있다(ADR-086 §2, ADR-071 §1, ADR-068 §1). 설정이 켜져 있으면
+    """낮기도와 밤기도는 늘 예식문이라 스위치가 없고 그날 머리의 오른쪽 끝에 ⓘ만 있다(ADR-086 §2, ADR-071 §1, ADR-068 §1). 그 안내는 예전 글 그대로다. 설정이 켜져 있으면
     아침기도의 ⓘ 안내는 끄는 방법을 알린다."""
     page = mobile_context.new_page()
     _open(page, DAY)
@@ -1088,6 +1101,11 @@ def test_midday_and_compline_have_no_switch(mobile_context):
         assert page.locator(".lect-rite-ctl").count() == 0, office
         assert page.locator("#lect-rite-switch").count() == 0, office
         assert page.locator(".lect-head-row > .lect-info-btn").count() == 1, office
+        # 안내 글은 2026-12-27 전 그대로다. 없는 스위치를 말하지 않는다(ADR-068 §4, ADR-071 §4)
+        press_center(page, ".lect-info-btn")
+        assert page.inner_text(".lect-info-desc") == (
+            "아침기도와 저녁기도는 그날의 시편과 독서만 보거나, 기도서의 예식문 전체로 볼 수 있습니다. "
+            "늘 시편과 독서만 보려면 설정의 ‘전례/예식문 보기’를 끕니다. 설정 열기"), office
     _open_rite(page, f"{DAY}?office=morning&rite=1")
     press_center(page, ".lect-info-btn")
     assert page.inner_text(".lect-info-desc") == (

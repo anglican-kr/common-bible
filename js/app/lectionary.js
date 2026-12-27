@@ -318,6 +318,12 @@ const OFFICE_INFO_TEXT = {
   on: "예식문 스위치는 이 날에만 적용됩니다. 늘 시편과 독서만 보려면 설정의 ‘전례/예식문 보기’를 끕니다.",
   off: "예식문 스위치는 이 날에만 적용됩니다. 늘 예식문으로 보려면 설정의 ‘전례/예식문 보기’를 켭니다.",
 };
+// 낮기도와 밤기도 탭은 스위치가 없어 2026-12-27 전의 글 그대로다. 그 탭의 ⓘ 안내는 글을 바꾸지 않는다(ADR-068 §4, ADR-071 §4). 두 문구 가운데
+// 사용자가 골랐다(2026-11-30), 뒤 문장은 설정을 하나로 합치며 바꿨다(사용자 결정 2026-12-16)
+const FIXED_RITE_INFO_TEXT = {
+  on: "아침기도와 저녁기도는 그날의 시편과 독서만 보거나, 기도서의 예식문 전체로 볼 수 있습니다. 늘 시편과 독서만 보려면 설정의 ‘전례/예식문 보기’를 끕니다.",
+  off: "아침기도와 저녁기도는 그날의 시편과 독서만 보거나, 기도서의 예식문 전체로 볼 수 있습니다. 늘 예식문 전체로 보려면 설정의 ‘전례/예식문 보기’를 켭니다.",
+};
 const OFFICE_INFO_LINK = "설정 열기";
 // 예식문의 ⓘ 안내에 적는 기호의 뜻(ADR-059 §2, 사용자 결정 2026-11-30). 기도서를 옮겨 적은 데이터의 안내를 따른다.
 // ◯(반절 표시)는 인도자의 ○와 같은 원으로 그려 비슷해 보이므로 적지 않는다. 기호 앞에 무엇의 설명인지 알리는 문장을 둔다
@@ -356,6 +362,8 @@ const EUCHARIST_INFO_CROSS = "십자 성호를 긋는 곳";
 const OFFICE_INFO = {
   id: "lect-office-info", label: OFFICE_INFO_LABEL, text: OFFICE_INFO_TEXT, focusKey: "office-info", marks: OFFICE_INFO_MARKS, cross: null,
 };
+/** 낮기도와 밤기도 탭의 ⓘ. 아침기도와 저녁기도 탭과 같은 자리와 부품이고 글만 다르다(`FIXED_RITE_INFO_TEXT`). @type {TabInfo} */
+const FIXED_RITE_INFO = { ...OFFICE_INFO, text: FIXED_RITE_INFO_TEXT };
 /** @type {TabInfo} */
 const EUCHARIST_INFO = {
   id: "lect-eucharist-info", label: EUCHARIST_INFO_LABEL, text: EUCHARIST_INFO_TEXT, focusKey: "eucharist-info", marks: EUCHARIST_INFO_MARKS,
@@ -1194,6 +1202,7 @@ function officeQuery(office, form = "readings") {
  * @param {string} search `location.search` @param {"morning" | "evening"} office @param {OfficeForm} form  바꿀 형식 @returns {string}
  */
 function officeSwitchSearch(search, office, form) {
+  // Same filtering as `otherQuery`, which sits outside this block: the unit tests load only LECTIONARY_MODEL
   const drop = ["office", "rite", "canticles", ...(form === "readings" ? ["invitatory", "collect"] : [])];
   const rest = [...new URLSearchParams(search)].filter(([k]) => !drop.includes(k));
   return `${officeQuery(office, form)}${rest.length ? `&${new URLSearchParams(rest).toString()}` : ""}`;
@@ -2667,8 +2676,8 @@ function buildColors(m) {
 function buildOfficeHeader(o, marks = false, infoOpen = false) {
   const head = el("header", { className: "lect-head" });
   const title = el("h2", { className: "lect-day" }, o.dayName || "—");
-  const info = buildTabInfo(OFFICE_INFO, marks, infoOpen);
   const tab = o.tab;
+  const info = buildTabInfo(tab === "morning" || tab === "evening" ? OFFICE_INFO : FIXED_RITE_INFO, marks, infoOpen);
   if (tab === "morning" || tab === "evening") {
     const row = el("div", { className: "lect-head-row lect-head-row--rite" });
     row.appendChild(title);
