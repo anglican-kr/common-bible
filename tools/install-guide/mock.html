@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<!--
+  iOS 26 Safari에서 홈 화면에 추가하는 다섯 단계를 그린 그림(설치 안내, ADR-008 §5, anglican-kr/common-bible#1245).
+  실제 화면 캡처가 아니다. 바탕은 3.0 앱의 홈 화면을 찍은 것(capture_bg.py)이고, Safari의 부품은 여기서 HTML과 CSS로 그린다.
+  모양과 차례는 사용자의 아이폰(iOS 26, 탭 배치 "간결")에서 찍은 화면을 PM이 말로 옮긴 것을 따랐다(2026-12-27).
+  사용자 지시로 공유 시트의 연락처 줄과 앱 줄, 마지막 화면의 키보드는 그리지 않는다.
+  아이콘은 모두 이 파일에서 직접 그린 SVG다(Apple의 아이콘 파일을 쓰지 않는다). 글꼴은 Pretendard(OFL).
+  주소: mock.html?step=1..5&top=%23rrggbb&bottom=%23rrggbb
+-->
+<style>
+  @font-face { font-family: "P"; font-weight: 400; src: url("fonts/Pretendard-Regular.woff2"); }
+  @font-face { font-family: "P"; font-weight: 500; src: url("fonts/Pretendard-Medium.woff2"); }
+  @font-face { font-family: "P"; font-weight: 600; src: url("fonts/Pretendard-SemiBold.woff2"); }
+  @font-face { font-family: "P"; font-weight: 700; src: url("fonts/Pretendard-Bold.woff2"); }
+  :root {
+    --ink: #1c1c1e;
+    --ink-2: #8a8a8e;
+    --sep: #d6d6d6;
+    --glass: rgba(250, 250, 250, 0.86);
+    --ios-blue: #0a84ff;
+    --ios-green: #34c759;
+    /* 누를 곳의 강조: 앱의 루브릭 색 --rubric(밝은 테마 #a3402c, 절 번호의 붉은색)으로 그린 굵은 테두리와 같은 색의 옅은 띠.
+       짙은 회색(--accent)은 아이콘과 글자의 검은 선에 묻혀 바꿨다(사용자 지적 2026-12-27). */
+    --hl: #a3402c;
+    --hl-soft: rgba(163, 64, 44, 0.22);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 402px; height: 874px; overflow: hidden; background: #fff; }
+  body { font-family: "P", sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; letter-spacing: -0.01em; }
+  #screen { position: relative; width: 402px; height: 874px; overflow: hidden; }
+  .abs { position: absolute; }
+  svg.i { display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* 바탕: 3.0 홈 화면. 상태 막대(62pt) 아래에서 주소 막대 위까지가 웹 페이지의 영역이다. */
+  #page-top { left: 0; top: 0; width: 402px; height: 62px; }
+  #page { left: 0; top: 62px; width: 402px; height: 728px; background: url("bg-home.png") 0 0 / 402px 728px no-repeat; }
+  #page-bottom { left: 0; top: 790px; width: 402px; height: 84px; }
+
+  #status { left: 0; top: 0; width: 402px; height: 62px; display: flex; align-items: center; justify-content: space-between; padding: 6px 34px 0 52px; }
+  #status .time { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
+  #status .right { display: flex; gap: 7px; align-items: center; }
+
+  .glass { background: var(--glass); backdrop-filter: blur(14px) saturate(1.4); border: 0.5px solid rgba(255,255,255,0.7);
+           box-shadow: 0 6px 22px rgba(0,0,0,0.10), 0 1px 3px rgba(0,0,0,0.06); }
+
+  /* 1단계: 떠 있는 주소 막대(탭 배치 "간결") */
+  #bar-back { left: 35px; top: 792px; width: 48px; height: 48px; border-radius: 24px; display: grid; place-items: center; }
+  #bar-pill { left: 91px; top: 792px; width: 222px; height: 48px; border-radius: 24px; display: flex; align-items: center; padding: 0 12px 0 12px; gap: 9px; }
+  #bar-pill .url { flex: 1; text-align: left; padding-left: 10px; font-size: 14.5px; font-weight: 500; letter-spacing: -0.02em; white-space: nowrap; }
+  #bar-more { left: 320px; top: 792px; width: 48px; height: 48px; border-radius: 24px; display: grid; place-items: center; }
+
+  .hl { position: absolute; pointer-events: none; box-shadow: 0 0 0 4px var(--hl), 0 0 0 10px var(--hl-soft); }
+
+  /* 2단계: ··· 메뉴. 오른쪽 아래에서 떠오르고 아래로 더 이어진다(잘라 낸 그림에는 보이지 않는다). */
+  #menu { left: 120px; width: 262px; border-radius: 34px; overflow: hidden; }
+  #menu .row { position: absolute; left: 0; width: 100%; height: 42px; display: flex; align-items: center; font-size: 17px; }
+  #menu .row svg { position: absolute; left: 22px; }
+  #menu .row span { position: absolute; left: 57px; white-space: nowrap; }
+  #menu .div { position: absolute; left: 22px; right: 22px; height: 1px; background: #e2e2e2; }
+
+  /* 3, 4, 5단계: 시트 */
+  .dim { left: 0; top: 0; width: 402px; height: 874px; }
+  .sheet { left: 4px; width: 394px; overflow: hidden; box-shadow: 0 -2px 20px rgba(0,0,0,0.12); }
+  .share-head { position: absolute; left: 20px; right: 16px; top: 18px; height: 84px; }
+  .share-head .appicon { position: absolute; left: 0; top: 4px; }
+  .share-head .title { position: absolute; left: 64px; top: 2px; font-size: 17px; font-weight: 600; }
+  .share-head .sub { position: absolute; left: 64px; top: 25px; font-size: 14px; color: var(--ink-2); }
+  .share-head .opt { position: absolute; left: 64px; top: 50px; height: 26px; padding: 0 10px 0 12px; border-radius: 13px; background: rgba(0,0,0,0.06);
+                     font-size: 13px; font-weight: 500; display: flex; align-items: center; gap: 2px; }
+  .appicon { width: 52px; height: 52px; border-radius: 12px; background: #1a1a2e url("icon-512-maskable.png") center / cover; flex: none; }
+  .closebtn { position: absolute; width: 36px; height: 36px; border-radius: 18px; background: rgba(0,0,0,0.06); display: grid; place-items: center; color: #6d6d72; }
+  .hsep { position: absolute; left: 20px; right: 20px; height: 1px; background: rgba(0,0,0,0.10); }
+  .actions { position: absolute; left: 0; width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); }
+  .act { display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px; text-align: center; line-height: 1.25; }
+  .act .c { width: 54px; height: 54px; border-radius: 27px; background: rgba(0,0,0,0.06); display: grid; place-items: center; }
+  .card { position: absolute; left: 12px; width: 370px; background: #ececec; border-radius: 26px; overflow: hidden; }
+  .card .row { position: relative; height: 50px; display: flex; align-items: center; font-size: 17px; }
+  .card .row svg { position: absolute; left: 20px; }
+  .card .row span { position: absolute; left: 56px; }
+  .card .row + .row::before { content: ""; position: absolute; left: 56px; right: 16px; top: 0; height: 1px; background: var(--sep); }
+
+  #add { background: #f2f2f7; }
+  #add .nav { position: absolute; left: 0; top: 14px; width: 100%; height: 48px; }
+  #add .nav .title { position: absolute; left: 0; right: 0; top: 0; height: 48px; display: grid; place-items: center; font-size: 17px; font-weight: 600; }
+  .navbtn { position: absolute; top: 2px; height: 44px; border-radius: 22px; display: grid; place-items: center; }
+  #add .field { position: absolute; left: 16px; top: 86px; width: 362px; height: 96px; background: #fff; border-radius: 26px; }
+  #add .field .appicon { position: absolute; left: 16px; top: 18px; width: 60px; height: 60px; border-radius: 14px; }
+  #add .field .name { position: absolute; left: 92px; right: 16px; top: 12px; height: 36px; display: flex; align-items: center; justify-content: space-between; font-size: 17px; }
+  #add .field .caret { display: inline-block; width: 2px; height: 21px; background: var(--ios-blue); margin-left: 1px; vertical-align: -4px; border-radius: 1px; }
+  #add .field .line { position: absolute; left: 92px; right: 0; top: 48px; height: 1px; background: var(--sep); }
+  #add .field .url { position: absolute; left: 92px; top: 58px; font-size: 15px; color: var(--ink-2); }
+  #add .toggle { position: absolute; left: 16px; top: 200px; width: 362px; height: 52px; background: #fff; border-radius: 26px;
+                 display: flex; align-items: center; justify-content: space-between; padding: 0 16px 0 20px; font-size: 17px; }
+  #add .foot { position: absolute; left: 36px; right: 36px; top: 262px; font-size: 13px; line-height: 1.4; color: var(--ink-2); word-break: keep-all; }
+  .switch { width: 63px; height: 28px; border-radius: 14px; background: var(--ios-green); position: relative; }
+  .switch::after { content: ""; position: absolute; right: 2px; top: 2px; width: 38px; height: 24px; border-radius: 12px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.18); }
+</style>
+</head>
+<body>
+<div id="screen"></div>
+<script>
+// Icons drawn here on a 24-unit grid (not Apple's artwork).
+const ICON = {
+  chevronLeft: '<path d="M15 4 7 12l8 8"/>',
+  chevronRight: '<path d="m9 5 7 7-7 7"/>',
+  chevronDown: '<path d="m5 9 7 7 7-7"/>',
+  chevronUp: '<path d="m5 15 7-7 7 7"/>',
+  // 페이지 메뉴: 왼쪽 위의 채운 작은 둥근 사각형과 그 아래 가로줄 둘(사용자의 캡처 설명, 2026-12-27).
+  pageMenu: '<rect x="3.5" y="4" width="10" height="7.5" rx="2" fill="currentColor" stroke="none"/><path d="M3.8 15.5h16.4M3.8 20h16.4"/>',
+  // 탭 보기: 겹친 둥근 사각형 둘.
+  tabs: '<rect x="8" y="8" width="12.5" height="12.5" rx="3"/><path d="M16 5.5A2 2 0 0 0 14 3.5H6A2.5 2.5 0 0 0 3.5 6v8a2 2 0 0 0 2 2"/>',
+  reload: '<path d="M19 12.5A7 7 0 1 1 16.9 7"/><path d="M17.5 2.8V7.3H13"/>',
+  sparkle: '<path d="M12 3.5c.6 4.4 2.6 6.9 8 8.5-5.4 1.6-7.4 4.1-8 8.5-.6-4.4-2.6-6.9-8-8.5 5.4-1.6 7.4-4.1 8-8.5z"/>',
+  translate: '<path d="M4 5.5h9M8.5 3.5v2M6 5.5c.6 3 2.6 5.4 5.5 6.6M11 5.5c-.7 3.4-3 6-6.5 7.2"/><path d="m12 20.5 3.8-9 3.8 9M13.3 17.5h5"/>',
+  share: '<path d="M8.5 7 12 3.5 15.5 7M12 3.5v11"/><path d="M8.5 10H7a1.5 1.5 0 0 0-1.5 1.5v8A1.5 1.5 0 0 0 7 21h10a1.5 1.5 0 0 0 1.5-1.5v-8A1.5 1.5 0 0 0 17 10h-1.5"/>',
+  bookmark: '<path d="M7 3.5h10v17l-5-3.6-5 3.6z"/>',
+  bookPlus: '<path d="M2.8 5.5C6 4.4 9 4.6 12 6.6c3-2 6-2.2 9.2-1.1v6.4M12 6.6V20c-3-2-6-2.2-9.2-1.2V5.5"/><path d="M18 14.5v6M15 17.5h6"/>',
+  download: '<circle cx="12" cy="12" r="8.8"/><path d="M12 7.5v8M8.5 12.5 12 16l3.5-3.5"/>',
+  findInPage: '<path d="M16.5 10V5.5A2 2 0 0 0 14.5 3.5h-8a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2H10"/><path d="M8 8h5M8 11.5h3"/><circle cx="15.5" cy="15.5" r="3.3"/><path d="m18 18 2.5 2.5"/>',
+  zoom: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M10.5 7.8v5.4M7.8 10.5h5.4"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2H4.5z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>',
+  eyeSlash: '<path d="M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.8"/><path d="M4.5 4.5l15 15"/>',
+  copy: '<rect x="8" y="8" width="12" height="12.5" rx="2"/><path d="M16 8V5.5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2V14a2 2 0 0 0 2 2h2"/>',
+  glasses: '<circle cx="6.5" cy="14.5" r="3.5"/><circle cx="17.5" cy="14.5" r="3.5"/><path d="M10 14.5c1.2-1 2.8-1 4 0M3 14l1.8-6.5M21 14l-1.8-6.5"/>',
+  star: '<path d="M12 3.2l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3.1-5.4 3.1 1.2-6-4.5-4.2 6.1-.7z"/>',
+  quickNote: '<rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7 14.5c1-3 2-3 2.3-.5.3 2 1.3 1.8 2.2-.6.8-2.2 1.8-2.3 2.1-.2.3 1.6 1.1 1.7 2.4.3"/>',
+  plusSquare: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/>',
+  x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  xCircleFill: '<circle cx="12" cy="12" r="9" fill="currentColor" stroke="none"/><path d="M9 9l6 6M15 9l-6 6" stroke="#fff" stroke-width="1.8"/>',
+  signal: '<rect x="1" y="14" width="3.2" height="5" rx="1" fill="currentColor" stroke="none"/><rect x="6.2" y="11" width="3.2" height="8" rx="1" fill="currentColor" stroke="none"/><rect x="11.4" y="8" width="3.2" height="11" rx="1" fill="currentColor" stroke="none"/><rect x="16.6" y="5" width="3.2" height="14" rx="1" fill="currentColor" stroke="none"/>',
+  wifi: '<path d="M2.5 9.2a13.5 13.5 0 0 1 19 0" stroke-width="2.4"/><path d="M5.8 12.6a8.8 8.8 0 0 1 12.4 0" stroke-width="2.4"/><path d="M9.2 16a4 4 0 0 1 5.6 0L12 18.8z" fill="currentColor" stroke-width="1.6"/>',
+};
+const svg = (name, size = 24, extra = "") =>
+  `<svg class="i" width="${size}" height="${size}" viewBox="0 0 24 24" ${extra}>${ICON[name]}</svg>`;
+const battery = `<svg width="28" height="13" viewBox="0 0 28 13"><rect x="0.5" y="0.5" width="24" height="12" rx="3.8" fill="none" stroke="currentColor" stroke-opacity=".4"/><rect x="2.5" y="2.5" width="20" height="8" rx="2.2" fill="currentColor"/><path d="M26 4.5v4c.9-.3 1.4-1.1 1.4-2s-.5-1.7-1.4-2z" fill="currentColor" fill-opacity=".45"/></svg>`;
+
+const params = new URLSearchParams(location.search);
+const step = Math.min(5, Math.max(1, Number(params.get("step")) || 1));
+// Page colours continue above and below the captured page (render.py samples them from bg-home.png). Hex only.
+const colour = (key, fallback) => { const v = params.get(key) || ""; return /^#[0-9a-f]{6}$/i.test(v) ? v : fallback; };
+const S = document.getElementById("screen");
+const add = (html) => S.insertAdjacentHTML("beforeend", html);
+const hl = (x, y, w, h, r) => add(`<div class="hl" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;border-radius:${r}px"></div>`);
+
+add(`<div id="page-top" class="abs"></div><div id="page" class="abs"></div><div id="page-bottom" class="abs"></div>`);
+document.getElementById("page-top").style.background = colour("top", "#f4e6bf");
+document.getElementById("page-bottom").style.background = colour("bottom", "#f9f2e3");
+
+// Dim behind sheets: light for the share sheet (the page shows through), darker for the full-height sheets.
+if (step === 3) add(`<div class="dim abs" style="background:rgba(0,0,0,0.10)"></div>`);
+if (step >= 4) add(`<div class="dim abs" style="background:rgba(0,0,0,0.22)"></div>`);
+
+add(`<div id="status" class="abs" style="${step >= 4 ? "color:#fff" : ""}"><span class="time">9:41</span>
+  <span class="right">${svg("signal", 19)}${svg("wifi", 19)}${battery}</span></div>`);
+
+if (step === 1) {
+  add(`<div id="bar-back" class="abs glass">${svg("chevronLeft", 26, 'stroke-width="2.2"')}</div>`);
+  add(`<div id="bar-pill" class="abs glass">${svg("pageMenu", 20)}<span class="url">viamedia.anglican.kr</span>${svg("reload", 21, 'stroke-width="2"')}</div>`);
+  add(`<div id="bar-more" class="abs glass">${svg("tabs", 24)}</div>`);
+  // 누를 곳: 주소창 안 왼쪽 끝의 페이지 메뉴 단추(사용자 교정 2026-12-27). 오른쪽 원은 ···가 아니라 탭 보기 단추다. 아이콘(20pt)을 둘러싼 작은 원.
+  hl(91 + 12 - 4, 792 + 14 - 4, 28, 28, 14);
+}
+
+if (step === 2) {
+  // Groups as seen on iOS 26 (2026-12-27): the list goes on below 「방해 요소 가리기」, outside the cropped picture.
+  const T = 225;
+  const groups = [
+    [["sparkle", "Siri에게 요청하기"], ["translate", "영어로 번역"]],
+    [["share", "공유"], ["bookmark", "북마크에 추가"], ["bookPlus", "북마크를 추가할 폴더…"]],
+    [["download", "다운로드"]],
+    [["findInPage", "페이지에서 찾기"], ["zoom", "페이지 확대/축소"], ["bell", "알림 받기"], ["eyeSlash", "방해 요소 가리기"]],
+  ];
+  let y = 10, html = "", shareTop = 0;
+  groups.forEach((g, gi) => {
+    if (gi) { html += `<div class="div" style="top:${y + 10}px"></div>`; y += 21; }
+    for (const [ic, t] of g) {
+      if (t === "공유") shareTop = y;
+      html += `<div class="row" style="top:${y}px">${svg(ic, 22)}<span>${t}</span></div>`;
+      y += 42;
+    }
+  });
+  html += `<div class="div" style="top:${y + 10}px"></div>`;
+  add(`<div id="menu" class="abs glass" style="top:${T}px;height:${840 - T}px">${html}</div>`);
+  hl(120 + 10, T + shareTop + 1, 242, 40, 20);
+}
+
+// Share sheet: header, then the action row (contacts and apps rows left out on the user's instruction).
+const shareHead = `<div class="share-head"><div class="appicon"></div>
+    <div class="title">Via Media</div><div class="sub">viamedia.anglican.kr</div>
+    <div class="opt">옵션${svg("chevronRight", 13, 'stroke-width="2.4"')}</div></div>`;
+const actions = (top, expanded) => `<div class="actions" style="top:${top}px">
+    <div class="act"><div class="c">${svg("copy", 24)}</div>복사</div>
+    <div class="act"><div class="c">${svg("bookmark", 24)}</div>북마크에 추가</div>
+    <div class="act"><div class="c">${svg("glasses", 24)}</div>읽기 목록에<br>추가</div>
+    <div class="act"><div class="c">${svg(expanded ? "chevronUp" : "chevronDown", 24, 'stroke-width="2.2"')}</div>${expanded ? "간략히 보기" : "더 보기"}</div>
+  </div>`;
+
+if (step === 3) {
+  const top = 604;
+  add(`<div class="abs sheet glass" style="top:${top}px;height:${870 - top}px;border-radius:40px 40px 52px 52px">
+    ${shareHead}<div class="hsep" style="top:114px"></div>${actions(130, false)}</div>`);
+  // 「더 보기」 circle: fourth column of the action row.
+  const colW = 394 / 4, cx = 4 + colW * 3.5;
+  hl(cx - 27 - 4, top + 130 - 4, 62, 62, 31);
+}
+
+if (step === 4) {
+  // 목록은 「홈 화면에 추가」 아래로 더 이어지지만 그 줄은 확인하지 못해 그리지 않는다.
+  const top = 54, listTop = 222;
+  const first = [["bookPlus", "북마크를 추가할 폴더…"], ["star", "즐겨찾기에 추가"], ["quickNote", "빠른 메모에 추가"], ["findInPage", "페이지에서 찾기"], ["plusSquare", "홈 화면에 추가"]];
+  const card = (items, y) => `<div class="card" style="top:${y}px">${items.map(([ic, t]) => `<div class="row">${svg(ic, 24)}<span>${t}</span></div>`).join("")}</div>`;
+  add(`<div class="abs sheet" style="top:${top}px;height:${870 - top}px;border-radius:40px 40px 52px 52px;background:#fff">
+    ${shareHead}<div class="closebtn" style="right:16px;top:18px">${svg("x", 18, 'stroke-width="2.4"')}</div>
+    <div class="hsep" style="top:114px"></div>${actions(130, true)}
+    ${card(first, listTop)}</div>`);
+  hl(4 + 12 + 5, top + listTop + 200 + 5, 360, 40, 20);
+}
+
+if (step === 5) {
+  add(`<div id="add" class="abs sheet" style="top:54px;height:816px;border-radius:40px 40px 52px 52px">
+    <div class="nav">
+      <div class="navbtn glass" style="left:14px;width:44px">${svg("x", 20, 'stroke-width="2.4"')}</div>
+      <div class="title">홈 화면에 추가</div>
+      <div class="navbtn" style="right:14px;width:68px;background:var(--ios-blue);color:#fff;font-size:17px;font-weight:600">추가</div>
+    </div>
+    <div class="field"><div class="appicon"></div>
+      <div class="name"><span>비아 메디아<i class="caret"></i></span><span style="color:#c4c4c8">${svg("xCircleFill", 20)}</span></div>
+      <div class="line"></div><div class="url">https://viamedia.anglican.kr/</div></div>
+    <div class="toggle"><span>웹 앱으로 열기</span><span class="switch"></span></div>
+    <div class="foot">이 웹사이트에 빨리 접근할 수 있도록 홈 화면에 아이콘이 추가됩니다.</div>
+  </div>`);
+  hl(4 + 394 - 14 - 68 - 4, 54 + 14 + 2 - 4, 76, 52, 26);
+}
+document.body.dataset.ready = "1";
+</script>
+</body>
+</html>
