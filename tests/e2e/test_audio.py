@@ -344,6 +344,11 @@ def test_offline_notice_fits_the_bar_at_the_largest_text(browser, width):
     page.wait_for_selector("#tab-dock.collapsed")
     page.wait_for_function("() => !document.getElementById('audio-bar').getAnimations().length")
     assert page.evaluate(measure) == fits
+    # 홈 표시줄이 있는 아이폰에서는 `--dock-edge`가 18px이라 줄인 바가 4px 더 좁다. 시험 브라우저에는 안전 영역이 없어 값을 직접 넣는다
+    before = page.evaluate("() => document.getElementById('audio-bar').offsetWidth")
+    page.evaluate("document.documentElement.style.setProperty('--dock-edge', '18px')")
+    page.wait_for_function("w => document.getElementById('audio-bar').offsetWidth === w - 4", arg=before)
+    assert page.evaluate(measure) == fits
     ctx.close()
 
 

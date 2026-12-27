@@ -78,7 +78,7 @@ function bookHasAudio(bookId, books) {
 /** @typedef {"offline" | "unavailable"} AudioNotice */
 
 /**
- * 바에 보이는 글. 스크롤로 줄인 바는 폭 320px에서 두 원형 단추 사이의 152px뿐이라, 문장을 두면 큰 글자에서 바 밖으로 넘친다
+ * 바에 보이는 글. 스크롤로 줄인 바는 폭 320px에서 두 원형 단추 사이의 152px(홈 표시줄이 있는 아이폰은 148px)뿐이라, 문장을 두면 큰 글자에서 바 밖으로 넘친다
  * (사용자 결정 2026-12-27, 이슈 #1104). 화면 읽기 프로그램에 알리는 글은 아래의 문장이다.
  */
 const OFFLINE_NOTICE_SHOWN = "오프라인 상태";
