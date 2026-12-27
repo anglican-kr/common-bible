@@ -68,7 +68,7 @@ ADR-052 §5가 다음 단계로 적어 둔 일이다. 사용자 기기의 데이
 
 ### 4. 배포의 확인
 
-3.0부터 운영 데이터는 `viamedia.anglican.kr`과 `bible.anglican.kr`이 함께 쓴다. `deploy-data.sh promote`의 확인은 두 사이트의 앱으로 한다. `viamedia.anglican.kr`은 앱 `origin/main`으로, `bible.anglican.kr`은 그 사이트가 배포하고 있는 버전의 정식 태그로 실데이터 유닛 테스트를 실행하고, 두 앱이 모두 그 형식을 읽어야 한다. 데이터 저장소의 CI는 앱의 `release/2.0`으로도 같은 검사를 돌린다(ADR-114 §4).
+3.0부터 운영 데이터는 `viamedia.anglican.kr`과 `bible.anglican.kr`이 함께 쓴다. `deploy-data.sh promote`의 확인은 두 사이트의 앱으로 한다. `viamedia.anglican.kr`은 앱 `origin/main`으로, `bible.anglican.kr`은 그 사이트가 배포하고 있는 버전의 정식 태그로 실데이터 유닛 테스트를 실행하고, 두 앱이 모두 그 형식을 읽어야 한다. 미리 알리는 검사인 데이터 저장소의 CI는 앱의 `release/2.0` 끝으로도 같은 검사를 돌린다(ADR-114 §4).
 
 | 명령 | 확인 |
 | --- | --- |

@@ -67,22 +67,22 @@ ADR-061 §4의 `deploy-data.sh promote` 줄을 바꾼다.
 
 - `viamedia.anglican.kr`과 `bible.anglican.kr`이 데이터 링크 `/var/www/data-prod` 하나를 함께 쓴다. 본문을 고치면 두 사이트에 함께 나간다. 데이터의 운영 배포(`deploy-data-prod.yml`)와 되돌리기(`rollback.yml`의 `data-prod`)는 지금처럼 하나다.
   - 까닭: 두 앱이 읽는 데이터 형식이 같다. 사이트마다 배포하면 본문을 고칠 때마다 두 번 배포하고 두 번 승인한다.
-- 운영 데이터의 호환 검사는 두 앱으로 한다. 두 사이트의 앱이 모두 그 형식을 읽어야 하고, 실데이터 유닛 테스트를 `viamedia.anglican.kr`은 앱 `origin/main`으로, `bible.anglican.kr`은 그 사이트가 배포하고 있는 버전의 정식 태그로 실행한다. `release/2.0`의 끝은 배포한 것보다 앞설 수 있어 쓰지 않는다. 한 사이트라도 형식을 읽지 못하거나 검증에 실패하면 실패다.
+- 운영 데이터를 배포할 때의 호환 검사는 두 앱으로 한다. 두 사이트의 앱이 모두 그 형식을 읽어야 하고, 실데이터 유닛 테스트를 `viamedia.anglican.kr`은 앱 `origin/main`으로, `bible.anglican.kr`은 그 사이트가 배포하고 있는 버전의 정식 태그로 실행한다. 운영에 배포할 때는 `release/2.0`의 끝을 쓰지 않는다. 배포한 것보다 앞설 수 있기 때문이다. 한 사이트라도 형식을 읽지 못하거나 검증에 실패하면 실패다.
 - 「운영이 이미 이 데이터 커밋인지」는 `viamedia.anglican.kr`에서 읽는다. 두 사이트가 같은 링크를 쓴다.
-- 데이터 저장소의 호환 검사는 앱의 `dev`, `main`, `release/2.0`으로 돈다.
+- 데이터 저장소의 CI(PR과 main의 push)는 앱의 `dev`, `main`, `release/2.0` 끝으로 호환 검사를 돌린다. 이것은 운영에 배포할 수 있는지 미리 알리는 검사다.
 - 트레이드오프: `bible.anglican.kr`을 닫을 때까지 2.4.x가 읽지 못하는 데이터는 운영에 배포할 수 없다. 형식 번호를 올리는 변경이 그렇다(ADR-061 §3).
 
 ### 5. 2.4.x의 태그
 
-- 전환한 뒤에는 2.4.x의 정식 태그와 Release를 만드는 CI가 없다. 앱의 버전 줄과 업데이트 알림이 그 버전의 Release를 열므로, `bible.anglican.kr`에 배포한 뒤 `scripts/publish_release.sh`로 손으로 만든다.
-- 이때 GitHub의 「Latest」로 만들지 않는다(`MAKE_LATEST=false`). 정식 Release는 늘 「Latest」가 되므로, 그러지 않으면 2.4.4가 3.0.0을 밀어낸다.
+- 전환한 뒤에는 2.4.x의 정식 태그와 Release를 만드는 CI가 없다. 앱의 버전 줄과 업데이트 알림이 그 버전의 Release를 열므로, `bible.anglican.kr`에 배포한 뒤 dev의 `scripts/publish_release.sh`로 손으로 만든다. 그 버전 이하의 pre-release도 dev의 `scripts/prune_prereleases.sh`로 지운다.
+- 이때 GitHub의 「Latest」로 만들지 않는다(`MAKE_LATEST=false`). 정식 Release는 늘 「Latest」가 되므로, 그러지 않으면 2.4.4가 3.0.0을 밀어낸다. `release/2.0`의 스크립트는 이 값을 모르므로 쓰지 않는다.
 - dev.anglican.kr에 `release/2.0`을 배포하면 `deploy-dev.yml`이 지금처럼 빌드 식별자(`2.4.x.N`)의 pre-release를 만든다. pre-release는 「Latest」가 되지 않는다.
 
 ### 6. 대표 주소
 
 - 검색엔진과 공유에 쓰는 주소는 `viamedia.anglican.kr`이다. `index.html`의 `canonical`, `og:url`, `og:image`, 구조화 데이터, `robots.txt`의 사이트맵, 화면마다 고치는 대표 주소, 북마크의 공유 링크가 그렇다. 이 주소들이 같은 출처를 쓰는지 유닛 시험이 본다. 사이트맵(`sitemap.xml`)은 데이터 저장소가 만든다.
 - 운영 주소인지 판단하는 곳(동기화 파일의 이름, 디버그 기록, 운영용 OAuth 클라이언트)은 두 주소를 모두 운영으로 본다. 두 사이트의 사용자가 같은 Google 계정의 동기화 파일을 읽어야 북마크와 기록이 이어진다.
-- 애널리틱스의 쿠키는 이미 호스트마다 따로 저장한다(ADR-015). 두 사이트가 같은 측정 ID를 쓰고, 보고서에서는 호스트 이름으로 나눈다.
+- 애널리틱스의 쿠키는 이미 호스트마다 따로 저장한다(ADR-015). 지금은 두 사이트가 같은 측정 ID를 쓴다. 새 주소의 애널리틱스 설정은 사용자가 정한다.
 
 ### 7. 되돌리기
 

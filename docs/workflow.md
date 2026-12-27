@@ -145,13 +145,18 @@ gh api -X POST repos/anglican-kr/common-bible/actions/workflows/deploy-dev.yml/d
 - **지금 올라가 있는 버전**은 버전 줄(3.x는 프로필 메뉴 맨 아래, ADR-092 §4. 2.4.x는 설정 화면)이나 `https://dev.anglican.kr/version.json`의 `version`으로 안다.
 - 실행하는 동안 그 브랜치에 새 빌드가 머지되면 배포하지 않고 멈춘다. 다시 실행한다.
 - **bible.anglican.kr에 배포하기**(ADR-114 §3): CI는 2.4.x를 운영에 배포하지 않는다. 버전을 올리는 릴리스 PR(`pre-release: 2.4.x`, 원장 머리말 `branch: release/2.4.x`)을 `release/2.0`에 머지하고, dev.anglican.kr에서 확인한 뒤, PC에서 서버 저장소의 2.4.x 배포 명령(서버 저장소 README)으로 배포한다. 운영의 승인 단계가 없으므로 배포하기 전에 사용자에게 묻는다.
-- **정식 태그와 Release**(ADR-114 §5): 배포가 끝나면 손으로 만든다. 앱의 버전 줄과 업데이트 알림이 그 Release를 연다. `MAKE_LATEST=false`를 주어 3.x의 Release를 「Latest」로 남긴다. 노트와 태그 제목은 운영 배포 워크플로처럼 릴리스 PR 원장에서 읽으므로, `origin/release/2.0`을 받은 작업 폴더에서 실행한다.
+- **정식 태그와 Release**(ADR-114 §5): 배포가 끝나면 손으로 만든다. 앱의 버전 줄과 업데이트 알림이 그 Release를 연다. `MAKE_LATEST=false`를 주어 3.x의 Release를 「Latest」로 남긴다. 노트와 태그 제목은 운영 배포 워크플로처럼 릴리스 PR 원장에서 읽으므로 `origin/release/2.0`을 받은 작업 폴더에서 실행한다. 스크립트(`publish_release.sh`, `prune_prereleases.sh`)는 dev의 것을 쓴다. `release/2.0`의 `publish_release.sh`는 `MAKE_LATEST`를 몰라, 그대로 실행하면 2.4.x가 「Latest」가 된다. 끝나면 「Latest」가 3.x인지 보고, 그 버전 이하의 pre-release(`2.4.x.N`)를 지운다.
 
 ```bash
-notes=$(mktemp)
-python3 scripts/release_notes.py 2.4.x > "$notes"
-GITHUB_REPOSITORY=anglican-kr/common-bible GH_TOKEN="$(gh auth token)" MAKE_LATEST=false \
-  bash scripts/publish_release.sh 2.4.x <배포한 커밋 40자> final "$notes" "$(python3 scripts/release_notes.py 2.4.x --tag-title)"
+git fetch origin
+tmp=$(mktemp -d)
+python3 scripts/release_notes.py 2.4.x > "$tmp/notes.md"
+git show origin/dev:scripts/publish_release.sh > "$tmp/publish_release.sh"
+git show origin/dev:scripts/prune_prereleases.sh > "$tmp/prune_prereleases.sh"
+export GITHUB_REPOSITORY=anglican-kr/common-bible GH_TOKEN="$(gh auth token)"
+MAKE_LATEST=false bash "$tmp/publish_release.sh" 2.4.x <배포한 커밋 40자> final "$tmp/notes.md" "$(python3 scripts/release_notes.py 2.4.x --tag-title)"
+gh api repos/anglican-kr/common-bible/releases/latest --jq .tag_name   # 3.x의 버전이어야 한다
+bash "$tmp/prune_prereleases.sh" 2.4.x
 ```
 
 - **데이터 포인터**: 데이터 포인터를 올리는 자동 PR(`sync-data.yml`)은 dev로만 간다. `release/2.0`의 포인터는 2.4.x를 고칠 때 필요하면 손으로 올린다. 운영 데이터는 두 사이트가 함께 쓰고, 데이터 저장소의 호환 검사가 `release/2.0`으로도 돈다(ADR-114 §4).
@@ -186,7 +191,7 @@ git push origin <PR의 끝 커밋>:dev
   - **`git submodule update data`**: `data/`를 앱 커밋에 기록된 데이터 커밋으로 맞추는 명령이다. 최신 데이터를 받는 명령이 아니다. 사용자는 원래 폴더에서 `git pull` 뒤 `git status`에 `data`가 변경으로 보일 때 실행한다(`git pull --recurse-submodules`면 따로 실행하지 않아도 된다). 작업 폴더에서는 실행하지 않는다. 새 데이터로 시험하려고 `data/`를 옮겨 둔 동안 실행하면 옛 커밋으로 되돌아가 실데이터 시험이 실패한다(2026-11-07).
   - **e2e 서버**: 8080에서는 원래 폴더의 서버가 실행 중일 수 있다(`readlink /proc/<pid>/cwd`로 어느 폴더의 서버인지 본다). 작업 폴더의 서버는 다른 포트에 pyenv의 Python 3.14로 띄운다(`~/.pyenv/versions/3.14.6/bin/python scripts/serve.py 8091`). 시스템 `python3`(3.13)은 255자가 넘는 경로에서 `Path.exists()`가 예외를 내서, 긴 주소를 여는 e2e가 실패한다.
   - **e2e 사본**: e2e 테스트는 파일마다 주소 `localhost:8080`을 적어 두었다. 그래서 `tests/e2e`를 임시 폴더에 복사하고 포트만 바꿔 돌린다(`sed -i 's/localhost:8080/localhost:8091/' <임시>/x/e2e/*.py`). 반절 표(`half-verses.json`)를 읽는 `test_lectionary_view.py`는 테스트 파일에서 두 단계 위 폴더의 `data/`를 읽는다. 그래서 그 자리에 작업 폴더의 `data`로 가는 링크를 둔다(`<임시>/x/e2e/`에 복사했으면 `<임시>/data`). `test_reading_progress.py`는 `data/books.json`을 pytest를 실행한 폴더에서 읽으므로, 실행한 폴더에도 그 링크가 있어야 한다(`<임시>`에서 `pytest x/e2e/…`로 실행하면 한 링크로 둘 다 된다, 2026-12-16). e2e는 구글 애널리틱스로 요청을 보내지 않는다. `conftest.py`가 막는다(2026-11-24, known-issues §61). `tests/e2e/test_analytics_guard.py`가 없는 브랜치는 그 변경이 들어오기 전에 딴 것이다. `dev`를 합친 뒤에 돌린다. 그대로 돌리면 `localhost`의 방문이 실제 통계에 섞인다.
-  - **PR 열기**: 작업 폴더에서는 원장 훅이 PR 생성 명령을 막는다(위 「Claude Code 훅」). 훅이 보는 조건을 작업 폴더에서 직접 확인한다. 원장을 커밋했는지, 기준 브랜치에 없는 새 파일인지, `title:`과 「요약」이 있는지, 코드가 바뀐 PR이면 「갱신한 문서」에 항목이 있는지다. 그다음 REST로 연다(`gh api -X POST repos/anglican-kr/common-bible/pulls -f title=… -f head=<브랜치> -f base=<release/3.0이나 dev> -F body=@<본문 파일>`). 본문 파일은 `bash scripts/pr_body.sh <원장>`의 출력에 Claude Code 표시 줄을 붙여 만든다. 훅이 하던 대로 원장의 `date:` 줄 위에 `pr: N`을 직접 적고 커밋해 push한다(2026-11-02, PR #462).
+  - **PR 열기**: 작업 폴더에서는 원장 훅이 PR 생성 명령을 막는다(위 「Claude Code 훅」). 훅이 보는 조건을 작업 폴더에서 직접 확인한다. 원장을 커밋했는지, 기준 브랜치에 없는 새 파일인지, `title:`과 「요약」이 있는지, 코드가 바뀐 PR이면 「갱신한 문서」에 항목이 있는지다. 그다음 REST로 연다(`gh api -X POST repos/anglican-kr/common-bible/pulls -f title=… -f head=<브랜치> -f base=<dev나 release/2.0> -F body=@<본문 파일>`). 본문 파일은 `bash scripts/pr_body.sh <원장>`의 출력에 Claude Code 표시 줄을 붙여 만든다. 훅이 하던 대로 원장의 `date:` 줄 위에 `pr: N`을 직접 적고 커밋해 push한다(2026-11-02, PR #462).
 - **앱 PR이 데이터 포인터를 되돌리지 않게 한다**(2026-11-29, #687). 작업 폴더의 `data/`가 기록된 커밋보다 옛것인 채 `git add -A`나 `git commit -a`를 하면 그 옛 커밋이 포인터로 기록되고, squash가 그사이 자동 PR이 올린 포인터를 되돌린다. #687이 #688의 `e123d73`을 `82c056b`로 되돌렸다. PR을 열기 전에 `git diff origin/<기준 브랜치>...HEAD --stat -- data`가 비었는지 본다. 포인터를 일부러 올리는 PR만 여기에 무언가 나온다.
 - **쌓은 브랜치의 squash 메시지**: 아직 머지하지 않은 PR의 브랜치 위에서 새 브랜치를 시작했는데 앞 PR이 squash로 머지되면, 앞 PR의 원래 커밋은 dev의 조상이 아니다. 그래서 CLAUDE.md 「작업 표준 흐름」의 `git log --no-merges origin/dev..<브랜치>`가 앞 PR의 커밋까지 모은다. 이때는 앞 PR 브랜치의 마지막 커밋부터 이 브랜치의 줄기만 모은다(`git log --reverse --first-parent --no-merges --format='* %s%n%n%b' <앞 PR의 마지막 커밋>..<브랜치> | cat -s`). `--first-parent`를 빼면 dev를 합친 커밋을 거쳐 들어온 다른 PR의 커밋까지 모인다(2026-11-08, PR #524. 그때는 main).
 - **data 저장소** 작업은 별도 클론(`~/projects/common-bible-data`)에서 한다. 앱의 `data/` 서브모듈 안에서 커밋하지 않는다. 그 저장소에는 원장이 없고 main이 보호되지 않는다. 서브모듈 운영은 README 「git 서브모듈 운영」.

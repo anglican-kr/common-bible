@@ -10,7 +10,8 @@ title: "chore: 3.0을 viamedia.anglican.kr에서 여는 전환"
 
 1. `dev`를 `release/3.0`에 합치는 PR(#1245 전환 준비의 첫 항목)이 `release/3.0`에 들어간 뒤, 이 브랜치에 `origin/release/3.0`을 **merge로** 받는다. rebase하지 않는다. 충돌이 나면 `CLAUDE.md`, `docs/workflow.md`, ADR 같은 문서는 이 PR의 것을 바탕으로 합친 쪽의 새 사실을 더한다.
 2. 서버 저장소의 PR을 머지한 커밋으로 `.github/server-commit`을 바꾸는 커밋 하나를 더한다(그 줄만 바꾼다). 지금 값은 전환 전의 서버 커밋이다. 이 파일을 바꾸는 커밋은 빌드 커밋이다(ADR-072 §9).
-3. 1, 2 뒤에 필수 검사(`Unit tests`, `Change ledger`)가 다시 통과했는지 본다.
+3. ADR-114의 상태를 「승인됨 — 구현 완료(날짜)」로 바꾸고, 서버와 데이터 저장소의 PR도 머지됐는지 적는다(CLAUDE.md 「ADR 워크플로우」 3).
+4. 1-3 뒤에 필수 검사(`Unit tests`, `Change ledger`)가 다시 통과했는지 본다.
 
 ## 요약
 
@@ -36,10 +37,10 @@ title: "chore: 3.0을 viamedia.anglican.kr에서 여는 전환"
 | 분류 | 자리 |
 | --- | --- |
 | 바꿨다 | `index.html`(넷), `robots.txt`, `js/app/routing.js`(둘), `js/app/bookmark-core.js`의 `SITE_BASE`와 주석, `js/app/bookmark-select.js`의 주석, `README.md`의 배포 주소, 워크플로 넷, 공유 링크 시험(`bookmark.test.js`, `test_bookmark_select_delete.py`), ADR-029의 `SITE_BASE` 값 |
-| 두 주소를 함께 알아야 해서 남긴다 | `js/drive-sync.js`와 `js/sync/debug-log.js`의 `_PROD_HOSTS`(두 사이트의 사용자가 같은 동기화 파일을 써야 한다), 그 시험(`drive-sync.test.js`, `debug-log.test.js`, `helpers.test.js`의 `isDevHost`), 운영용 OAuth 클라이언트의 설명(ADR-017, `architecture.md` §9) |
+| 두 주소를 함께 알아야 해서 남긴다 | `js/drive-sync.js`와 `js/sync/debug-log.js`의 `_PROD_HOSTS`(두 사이트의 사용자가 같은 동기화 파일을 써야 한다), 그 시험(`drive-sync.test.js`, `debug-log.test.js`, `helpers.test.js`의 `isDevHost`), 운영용 OAuth 클라이언트와 가상 호스트의 비밀값 파일 설명(ADR-017 37행, `architecture.md` §9), 애널리틱스 웹 스트림의 주소(`docs/topics/platform.md`. 바꾸는 것은 사용자) |
 | 옛 주소를 가리키므로 남긴다 | `js/app/install.js`의 `?from=bible` 주석과 `test_install_guide.py`(옛 주소의 이전 안내로 온 사용자), ADR-008 §6, `js/app.js`의 옛 해시 주소 예 |
-| 기록이라 남긴다 | ADR-011의 2단계 구현 메모, ADR-052, 063, 070의 운영 예시 표, `docs/design/church-finder.md`, `drive-sync-redesign.md` |
-| 시험의 운영 주소 예라 남긴다 | `sw.test.js`, `install.test.js`, `routing.test.js`, `gtag-init.test.js`, `dev-seed.test.js`, `storage.test.js`, `shell_revisions.test.js`, `tab-history.test.js`, `church-map*.test.js`, `workflows.test.js`의 흐름 표기 예. 두 주소 모두 운영이라 동작이 같다 |
+| 기록이라 남긴다 | ADR-011의 2단계 구현 메모, ADR-052, 063, 070의 운영 예시 표, ADR-051과 ADR-072의 요약과 표(절 머리에 「3.0부터는 `viamedia.anglican.kr`로 읽는다」를 더했다), `docs/design/church-finder.md`, `drive-sync-redesign.md` |
+| 시험의 운영 주소 예라 남긴다 | `sw.test.js`, `helpers.test.js`의 버전 줄(`versionFooter`, `releaseUrl`, `shownVersion`), `install.test.js`, `routing.test.js`, `gtag-init.test.js`, `dev-seed.test.js`, `storage.test.js`, `shell_revisions.test.js`, `tab-history.test.js`, `church-map*.test.js`, `workflows.test.js`의 흐름 표기 예. 두 주소 모두 운영이라 동작이 같다 |
 | 구현할 때 바꿀 것 | `docs/design/prayer-reminders.md`의 알림 주소와 VAPID `sub` 예. 기도 알림은 옮긴 뒤에 시작하므로 그 설계를 구현할 때 `viamedia.anglican.kr`로 쓴다 |
 
 - `privacy.html`에는 사이트 주소가 없어 바꿀 것이 없다. 처리방침의 주소를 바꾸는 일은 Google 동의 화면의 설정이다(사용자).
@@ -55,12 +56,13 @@ title: "chore: 3.0을 viamedia.anglican.kr에서 여는 전환"
 | `rollback.yml` | dev의 옛 파일로 돈다. 전환하는 동안 실행하지 않는다 | `app-prod`는 `viamedia.anglican.kr`, `data-prod`는 운영 데이터를 되돌린다 |
 | `test.yml`, `ledger.yml`, `e2e.yml`, `engine-data.yml` | `release/3.0`의 push와 PR에서 새 시험으로 돈다 | `dev`와 `release/X.Y`(`release/2.0`)를 받으므로 그대로 돈다 |
 
-- 이름을 바꾼 뒤 `release/2.0`에 남는 옛 워크플로는 dev와 main의 push로만 시작하고, 배포 키는 dev와 main에서만 꺼내므로 운영을 바꿀 수 없다.
+- 이름을 바꾼 뒤 `release/2.0`에 남는 옛 워크플로 가운데 실행 단추가 있는 것(`deploy-dev.yml`, `deploy-data-prod.yml`, `rollback.yml`, `e2e.yml`, `engine-data.yml`, `sync-data.yml`)은 `ref=release/2.0`으로 시작할 수 있다. 그래도 운영을 바꿀 수 없다. 배포 키가 있는 환경(`build`, `dev`, `prod`, `data-prod`)은 dev나 main에서만 키를 꺼내고, `deploy-dev.yml`은 첫 단계에서 dev가 아니면 멈춘다.
 - `test.yml`, `e2e.yml`, `engine-data.yml`, `ledger.yml`과 훅은 고치지 않았다. 모두 `dev`와 `release/[0-9]+.[0-9]+`를 받는다. 다만 주석이 `release/X.Y`를 「다음 버전의 브랜치」라고 부르는 곳이 남았다(동작에는 영향이 없다).
 
 ### 설계와 다르게 한 것
 
 - `privacy.html`: 설계의 표에 있으나 사이트 주소가 없어 고치지 않았다.
+- 2.4.x의 정식 Release는 dev의 `publish_release.sh`와 `prune_prereleases.sh`로 만든다(`docs/workflow.md` 「2.4.x의 브랜치」). `release/2.0`의 스크립트는 `MAKE_LATEST`를 몰라 그대로 쓰면 2.4.x가 「Latest」가 된다. 설계에는 「Latest로 만들지 않는 선택」만 있었다.
 - 설계에 없던 것: `deploy-data-prod.yml`의 체크아웃에 `fetch-tags: true`(`bible.anglican.kr`의 호환 검사가 정식 태그를 읽는다. `fetch-depth: 0`이 이미 태그를 받지만 적어 둔다), 대표 주소 일곱 자리가 같은 출처인지 보는 시험, `docs/topics/cache-release.md`, `platform.md`, ADR-029, `docs/changes/README.md`의 브랜치 이름.
 
 ## 검증
@@ -82,3 +84,17 @@ title: "chore: 3.0을 viamedia.anglican.kr에서 여는 전환"
 - `docs/workflow.md`: 「2.4.x의 브랜치」(「다음 버전의 브랜치」를 바꿈), CI 목록, `publish_release.sh`
 - `docs/topics/cache-release.md`, `docs/topics/sync.md`, `docs/topics/platform.md`
 - `README.md`, `.claude/commands/security-audit.md`, `tests/README.md`, `docs/changes/README.md`
+
+## 리뷰 반영
+
+PR 전 리뷰(superpowers `requesting-code-review`, 설계 §4 표와 #1245 이슈의 체크리스트 대조) 1회차. 중요 1건, 작은 것 8건.
+
+- 중요: `docs/workflow.md`의 2.4.x Release 명령을 `release/2.0` 작업 폴더에서 실행하면 그 브랜치의 옛 `publish_release.sh`가 `MAKE_LATEST`를 무시해 2.4.x가 「Latest」가 된다. 스크립트를 `origin/dev`에서 꺼내 실행하고, 끝난 뒤 「Latest」를 확인하는 명령을 더했다. CLAUDE.md, ADR-114 §5, `cache-release.md`도 같이 고쳤다.
+- `release/2.0`의 옛 워크플로가 실행 단추로도 시작할 수 있음을 위 표의 아래 줄에 바르게 적었다.
+- `docs/workflow.md`의 REST PR 명령과 README의 데이터 호환 검사 브랜치를 고쳤다.
+- ADR-114 §4와 ADR-061 §4에서 운영에 배포할 때의 검사(배포한 태그)와 데이터 저장소 CI의 미리 알리는 검사(`release/2.0`의 끝)를 나눠 적었다.
+- ADR-114 §6과 `platform.md`의 애널리틱스 문장을 설계에 있는 만큼(같은 측정 ID, 설정은 사용자)으로 줄였다.
+- 주소 분류에 빠진 줄을 더했다.
+- 2.4.x Release 뒤 pre-release 정리를 `docs/workflow.md`에 더했다.
+- ADR-114의 상태는 「머지 전에 할 일」 3으로 전환하는 날 바꾼다.
+- 넘긴 것: `release/2.0`의 옛 서버 커밋이 seoul의 새 수신 스크립트와 맞는지, `promote-build`가 `viamedia`를 읽는지(서버 저장소의 PR), 공유 데이터의 `sitemap.xml`(데이터 저장소), 이름을 바꿀 때의 push 이벤트와 보호 규칙(설계 §10, 전환하는 날 확인).
