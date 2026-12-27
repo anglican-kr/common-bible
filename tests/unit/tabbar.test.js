@@ -13,7 +13,8 @@
 //   (viewportShift, layoutSurplus, bottomShift, isTextEntry와 html.vv-shifted의 CSS는 2026-12-11에 bars.js와 함께 bars.test.js로 옮겼다)
 //   - pushDiag, diagLine, diagName, diagTop (VIEWPORT_DIAG): dev의 화면 진단 기록 — 바뀐 값만 한 줄씩, 처음 줄과 최근 줄을 남긴다(known-issues §93).
 //     상태 표시줄 높이와 상태 표시줄 색을 찾는 자리의 요소도 적는다(known-issues §126)
-//   - animateGlyph (WOBBLE, GLYPH): 고른 아이콘의 출렁임 — 다시 누를 때(이동 단계 없음)도 탭을 옮겨 닿은 뒤와 같은 키프레임이고, Fill을 다시 그리지 않는다
+//   - animateGlyph, moveFrames, settleFrames (WOBBLE, LIQUID): 고른 아이콘과 표시의 출렁임 — 다시 누를 때(이동 단계 없음)도 탭을 옮겨 닿은 뒤와 같은
+//     키프레임이고(표시는 제자리), 아이콘의 Fill을 다시 그리지 않는다
 // The bottom-dock keyboard handling (KEYBOARD) went with the search morph (ADR-048).
 
 import test from "node:test";
@@ -226,14 +227,14 @@ test("diagName, diagTop: 요소는 태그, id, 첫 클래스로 적고, 고정 �
   assert.equal(diagTop(null, null), "none");
 });
 
-// ── animateGlyph (WOBBLE, GLYPH 블록) — 다시 누를 때의 아이콘(이슈 #1206, 사용자 결정 2026-12-27) ──────────────
-// 요소의 animate()만 부르므로, 부른 키프레임과 길이를 적어 두는 가짜 요소로 vm에서 실행한다.
+// ── animateGlyph, settleFrames (WOBBLE, LIQUID 블록) — 다시 누를 때의 아이콘과 표시(이슈 #1206, 2026-12-27) ──────────────
+// 아이콘은 요소의 animate()만 부르므로, 부른 키프레임과 길이를 적어 두는 가짜 요소로 vm에서 실행한다.
 
 function glyphCtx() {
   const ctx = {};
   vm.createContext(ctx);
   vm.runInContext(extractBlock("WOBBLE"), ctx, { filename: "tabbar-wobble.js" });
-  vm.runInContext(extractBlock("GLYPH"), ctx, { filename: "tabbar-glyph.js" });
+  vm.runInContext(extractBlock("LIQUID"), ctx, { filename: "tabbar-liquid.js" });
   return ctx;
 }
 function fakeGlyph() {
@@ -279,3 +280,23 @@ test("animateGlyph: fill이 거짓이면 Regular와 Fill을 그리지 않는다(
   animateGlyph(move.glyph, 940, 220 / 940, 1);
   assert.deepEqual(move.calls.map((c) => c.name), ["glyph", ".icon-fill", ".icon-regular"]);
 });
+
+// 표시의 키프레임을 비교할 수 있는 값으로
+const liquid = (f) => ({ c: f.c, w: f.w, sx: Math.round(f.sx * 1e6) / 1e6, sy: Math.round(f.sy * 1e6) / 1e6, offset: Math.round(f.offset * 1e4) / 1e4, easing: f.easing });
+
+for (const [label, ax, ay] of [["원", 1, 1], ["직사각형", 0.24, 0.3]]) {
+  test(`settleFrames: 다시 누를 때(p = 0, 지나침 0)의 ${label}은 탭을 옮겨 닿은 뒤의 키프레임과 같고 제자리에 있다`, () => {
+    const { moveFrames, settleFrames } = glyphCtx();
+    const p = 220 / 940;
+    const again = settleFrames({ c1: 150, w1: 56, dir: 0, o: 0, k: 1, p: 0, ax, ay });
+    // 가로 자리는 늘 그 탭의 가운데이고, 가로세로 비만 출렁인다
+    assert.ok(again.every((f) => f.c === 150 && f.w === 56));
+    assert.ok(Math.min(...again.map((f) => f.sx)) < 1 && Math.max(...again.map((f) => f.sx)) > 1);
+    // 옮겨 갈 때 닿은 순간(오프셋 p)부터의 키프레임을 출렁임 단계의 비율로 옮긴 것과 같다. 지나침이 있으면 가로 자리만 다르다
+    for (const o of [0, 7]) {
+      const moved = moveFrames({ c0: 30, c1: 150, w0: 56, w1: 56, sx0: 1, sy0: 1, op0: 1, fade: false, k: 1, p, o, ax, ay })
+        .filter((f) => f.offset >= p).map((f) => liquid({ ...f, c: o ? 150 : f.c, offset: (f.offset - p) / (1 - p) }));
+      assert.deepEqual(again.map(liquid), moved);
+    }
+  });
+}

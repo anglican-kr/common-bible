@@ -359,7 +359,7 @@ function positionTabIndicator(active) {
     } else {
       // 스냅: 움직임 없이 자리만 잡는다(처음 그릴 때, 리사이즈, 움직임 줄이기). 나타나는 것은 opacity의 전환이다.
       // 한 번의 이동에 위치를 두 번 정하는 일이 있어(같은 프레임의 syncTabBarActive 둘), 같은 곳으로 가는 움직임은 끊지 않는다
-      if (!(moving(TAB) && Math.abs(TAB.target - left) < 1)) {
+      if (!(TAB.move && Math.abs(TAB.target - left) < 1)) {
         stopIndicator(ind);
         ind.style.transform = `translate(${left}px, -50%)`;
       }
@@ -382,15 +382,6 @@ function stopIndicator(ind, st = TAB) {
   st.icons = [];
   ind.style.removeProperty("transition");
   ind.classList.remove("is-moving");
-}
-
-/**
- * 움직임이 돌고 있는가. 표시의 움직임이나, 표시가 먼저 멈춘 뒤에도 도는 아이콘의 움직임(다시 누를 때의 출렁임)이 있으면 참이다. 같은 자리로 다시
- * 세울 때 이 움직임을 끊지 않으려고 본다.
- * @param {MoveState} st
- */
-function moving(st) {
-  return !!st.move || st.icons.some((a) => a.playState !== "finished" && a.playState !== "idle");
 }
 
 /**
@@ -423,7 +414,7 @@ function indicatorNow(ind) {
   return { x: now.m41, sx: Math.hypot(now.a, now.b) || 1, sy: Math.hypot(now.c, now.d) || 1, op: parseFloat(cs.opacity) };
 }
 
-// ── BEGIN GLYPH ── (tests/unit/tabbar.test.js 가 슬라이스해 검증)
+// ── BEGIN LIQUID ── (tests/unit/tabbar.test.js 가 슬라이스해 검증)
 /**
  * 출렁임의 마루와 골(이슈 #1206). 같은 길이의 주기 WOBBLE_DECAY.length번이고, 주기마다 마루가 먼저 오고 골이 뒤에 온다. 첫 마루는 닿을 때의
  * 눌림이 들어가게 주기의 0.35에, 그 뒤의 마루는 0.25에, 골은 0.75에 둔다. `f`는 출렁임 단계 안의 비율(0-1)이고 `d`는 그 주기의 진폭이다.
@@ -472,7 +463,6 @@ function animateGlyph(glyph, total, p, k, { tilt = 0, fill = true } = {}) {
   }
   return moves;
 }
-// ── END GLYPH ──
 
 /**
  * 표시의 한 키프레임(이슈 #1206). 휴대폰 탭 바의 원과 큰 화면 상단 바의 둥근 직사각형이 같은 키프레임으로 움직이고, 그리는 방법만 다르다
@@ -488,28 +478,37 @@ function animateGlyph(glyph, total, p, k, { tilt = 0, fill = true } = {}) {
  * @returns {LiquidFrame[]}
  */
 function moveFrames({ c0, c1, w0, w1, sx0, sy0, op0, fade, k, p, o, ax, ay }) {
-  const dir = Math.sign(c1 - c0);
+  const s = 0.28 * k;
+  const ease = "cubic-bezier(0.33, 0, 0.3, 1)";
+  return [
+    { c: c0, w: w0, sx: sx0, sy: sy0, offset: 0, easing: ease, ...(fade ? { op: op0 } : {}) },
+    { c: c0 + (c1 - c0) * 0.7, w: w0 + (w1 - w0) * 0.7, sx: 1 + s * ax, sy: 1 - 0.3 * s * ay, offset: p * 0.6, easing: ease, ...(fade ? { op: 1 } : {}) },
+    ...settleFrames({ c1, w1, dir: Math.sign(c1 - c0), o, k, p, ax, ay, fade }),
+  ];
+}
+
+/**
+ * 닿은 뒤의 출렁임 단계의 키프레임(오프셋 `p`부터 끝까지). 주기마다 가는 쪽(`dir`)으로 `o`만큼 지나쳤다가(마루, 가로로 좁고 세로로 높다) 반대쪽으로
+ * 그 WOBBLE_BACK만큼 넘어가고(골, 그 반대), 진폭이 주기마다 줄어든다(wobbleBeats). 옮겨 갈 때(moveFrames)와 고른 탭을 다시 누를 때(`p`와 `o`가
+ * 0이라 제자리에서 가로세로 비만 출렁인다, repressTab)가 같은 키프레임이다.
+ * @param {{ c1: number, w1: number, dir: number, o: number, k: number, p: number, ax: number, ay: number, fade?: boolean }} a
+ * @returns {LiquidFrame[]}
+ */
+function settleFrames({ c1, w1, dir, o, k, p, ax, ay, fade = false }) {
   const s = 0.28 * k;
   /** 출렁임 단계 안의 비율 `f`(0-1)를 전체 시간선의 오프셋으로 @param {number} f */
   const W = (f) => p + (1 - p) * f;
-  const ease = "cubic-bezier(0.33, 0, 0.3, 1)";
-  /** @param {number} c @param {number} w @param {number} sx @param {number} sy @param {number} offset @param {string} easing @param {number} [op] */
-  const at = (c, w, sx, sy, offset, easing, op = 1) => ({ c, w, sx: 1 + (sx - 1) * ax, sy: 1 + (sy - 1) * ay, offset, easing, ...(fade ? { op } : {}) });
-  /** @type {LiquidFrame[]} */
-  const frames = [
-    { c: c0, w: w0, sx: sx0, sy: sy0, offset: 0, easing: ease, ...(fade ? { op: op0 } : {}) },
-    at(c0 + (c1 - c0) * 0.7, w0 + (w1 - w0) * 0.7, 1 + s, 1 - 0.3 * s, p * 0.6, ease),
-    at(c1, w1, 1, 1, p, SINE),
+  /** @param {number} c @param {number} sx @param {number} sy @param {number} offset @param {string} easing */
+  const at = (c, sx, sy, offset, easing) => ({ c, w: w1, sx: 1 + (sx - 1) * ax, sy: 1 + (sy - 1) * ay, offset, easing, ...(fade ? { op: 1 } : {}) });
+  return [
+    at(c1, 1, 1, p, SINE),
+    ...wobbleBeats().map(({ f, kind, d }) => kind === "crest"
+      ? at(c1 + dir * o * d, 1 - 0.45 * s * d, 1 + 0.22 * s * d, W(f), SINE)
+      : at(c1 - dir * WOBBLE_BACK * o * d, 1 + 0.22 * s * d, 1 - 0.1 * s * d, W(f), SINE)),
+    at(c1, 1, 1, 1, "cubic-bezier(0.33, 0, 0.3, 1)"),
   ];
-  // 출렁임: 주기마다 가는 쪽으로 지나쳤다가(마루) 반대쪽으로 그 WOBBLE_BACK만큼 넘어가고(골), 진폭이 주기마다 줄어든다(wobbleBeats)
-  for (const { f, kind, d } of wobbleBeats()) {
-    frames.push(kind === "crest"
-      ? at(c1 + dir * o * d, w1, 1 - 0.45 * s * d, 1 + 0.22 * s * d, W(f), SINE)
-      : at(c1 - dir * WOBBLE_BACK * o * d, w1, 1 + 0.22 * s * d, 1 - 0.1 * s * d, W(f), SINE));
-  }
-  frames.push(at(c1, w1, 1, 1, 1, ease));
-  return frames;
 }
+// ── END LIQUID ──
 
 /**
  * 탭이 아닌 화면(검색)으로 갈 때 사라지는 움직임의 키프레임: 검색 쪽(오른쪽)으로 `shift`만큼 쏠리며 가운데 키프레임에서 가로로 늘어났다가
@@ -877,7 +876,7 @@ function positionHeaderIndicator(current) {
     const appear = motion && !slide && from === "none";
     if (slide) moveRect(link);
     else if (appear) appearRect(link);
-    else if (!(moving(HEAD) && Math.abs(HEAD.target - x1) < 1 && Math.abs(HEAD.size - w1) < 1)) {
+    else if (!(HEAD.move && Math.abs(HEAD.target - x1) < 1 && Math.abs(HEAD.size - w1) < 1)) {
       stopIndicator($headInd, HEAD);
       placeRect(x1, w1, h);
     }
@@ -964,30 +963,12 @@ if (typeof ResizeObserver === "function" && $headNav) {
   for (const a of $headNav.querySelectorAll(".header-nav-link")) watchTabs.observe(a);
 }
 
-// ── 고른 탭을 다시 누를 때(이슈 #1206, 사용자 결정 2026-12-25, 아이콘은 2026-12-27) ──
-// 고른 탭을 다시 누르면 그 탭의 표시(탭 바의 원, 큰 화면 상단 바의 둥근 직사각형)가 제자리에서 손가락에 눌린 것처럼 납작해졌다가(세로로 줄고
-// 가로로 조금 퍼짐) 부풀며 돌아오고(작은 되튐 하나), 아이콘은 탭을 옮겨 원이 닿은 뒤와 같은 세 주기의 출렁임을 같은 세기와 길이로 한다
-// (animateGlyph, 이동 단계 없이). 표시는 좌우로 움직이지 않는다. 어느 화면에서 누르든 같은 움직임이다. 표시의 값은 PM의 기본값이다(사용자 확인 대기)
-const REPRESS_MS = 320;
+// ── 고른 탭을 다시 누를 때(이슈 #1206, 2026-12-27) ──
+// 고른 탭을 다시 누르면 그 탭의 표시(탭 바의 원, 큰 화면 상단 바의 둥근 직사각형)와 아이콘이 탭을 옮겨 닿은 뒤의 출렁임 단계와 같은 키프레임,
+// 같은 세기, 같은 길이로 움직인다(settleFrames, animateGlyph, 이동 단계 없이). 표시는 좌우로 옮겨 가지 않고 가로세로 비만 출렁인다. 어느 화면에서
+// 누르든 같은 움직임이다(아이콘은 사용자 결정, 표시는 PM 결정)
 /** @type {WeakSet<Animation>} */
 const _repressAnims = new WeakSet();
-
-/**
- * 다시 누를 때 표시의 키프레임(길이 REPRESS_MS): 납작해졌다(가로 +6%, 세로 -12%) 조금 되튀고(가로 -2%, 세로 +4%) 돌아온다. 가운데와 폭은
- * 그대로다. 아이콘의 출렁임과 함께 시작하고 먼저 멈춘다. 그 뒤에 화면이 바뀌어 같은 자리로 다시 세워도 아이콘의 출렁임은 끊기지 않는다(moving).
- * @param {number} c @param {number} w @param {number} k 세기(--tab-liquid-strength) @param {number} ax @param {number} ay
- * @returns {LiquidFrame[]}
- */
-function repressFrames(c, w, k, ax, ay) {
-  /** @param {number} sx @param {number} sy @param {number} offset @param {string} [easing] */
-  const at = (sx, sy, offset, easing) => ({ c, w, sx: 1 + (sx - 1) * ax, sy: 1 + (sy - 1) * ay, offset, ...(easing ? { easing } : {}) });
-  return [
-    at(1, 1, 0, "cubic-bezier(0.2, 0, 0.4, 1)"),
-    at(1 + 0.06 * k, 1 - 0.12 * k, 0.3, SINE),
-    at(1 - 0.02 * k, 1 + 0.04 * k, 0.65, SINE),
-    at(1, 1, 1),
-  ];
-}
 
 /**
  * 고른 탭 `tab`을 다시 누른 움직임을 탭 바의 원과 상단 바의 직사각형 가운데 보이는 쪽에 그린다. 탭을 옮기는 움직임이 아직 돌고 있으면 끊지 않고
@@ -1014,7 +995,8 @@ function repressTab(tab) {
     const w = ind.offsetWidth;
     const box = ind.offsetParent instanceof HTMLElement ? ind.offsetParent : null;
     const tall = box && w > 0 ? box.clientHeight / w : Infinity;
-    const main = ind.animate(circleKeyframes(repressFrames(x + w / 2, w, k, 1, 1), tall), { duration: REPRESS_MS });
+    const frames = settleFrames({ c1: x + w / 2, w1: w, dir: 0, o: 0, k, p: 0, ax: 1, ay: 1 });
+    const main = ind.animate(circleKeyframes(frames, tall), { duration: wobble });
     _repressAnims.add(main);
     trackIndicator(ind, main, settle(item.querySelector(".tab-icon")));
   }
@@ -1025,8 +1007,9 @@ function repressTab(tab) {
     stopIndicator($headInd, HEAD);
     const { x, w, h } = tabBox(link);
     placeRect(x, w, h);
-    // 직사각형은 원보다 길어 가로의 퍼짐을 줄이고, 세로의 눌림은 가로세로 같은 비율로 줄여 모서리가 둥근 채로 납작해진다
-    const [main, ...rest] = drawRect(repressFrames(x + w / 2, w, k, w > 0 ? (0.5 * h) / w : 0, 0.5), { duration: REPRESS_MS });
+    // 직사각형은 옮겨 갈 때(moveRect)와 같은 비율로 줄여 잡는다(가로는 같은 높이의 원의 절반쯤, 세로는 RECT_AY)
+    const frames = settleFrames({ c1: x + w / 2, w1: w, dir: 0, o: 0, k, p: 0, ax: w > 0 ? (0.5 * h) / w : 0, ay: RECT_AY });
+    const [main, ...rest] = drawRect(frames, { duration: wobble });
     if (main) {
       _repressAnims.add(main);
       trackIndicator($headInd, main, [...rest, ...settle(link.querySelector("svg"))], HEAD);

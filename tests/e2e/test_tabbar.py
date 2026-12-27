@@ -1266,23 +1266,36 @@ _GLYPH_MOTION = """(tab) => { const own = (e) => e.getAnimations().filter((a) =>
     fills: [...g.querySelectorAll('.icon-fill, .icon-regular')].reduce((n, e) => n + own(e).length, 0) }; }"""
 
 
+# 원에 돌고 있는 움직임의 키프레임(가로세로 비, translate 뒤의 scale)과 길이
+_IND_MOTION = """() => { const ind = document.querySelector('#tab-bar .tab-indicator');
+  const [a] = ind.getAnimations().filter((x) => !(x instanceof CSSTransition) && !(x instanceof CSSAnimation));
+  if (!a) return null;
+  return { kf: a.effect.getKeyframes().map((f) => ({ scale: f.transform.replace(/^translate\\([^)]*\\)\\s*/, ''), offset: f.computedOffset, easing: f.easing })),
+    duration: a.effect.getTiming().duration }; }"""
+
+
 def _frames(kf):
     return [(f["transform"], round(f["offset"], 4), f["easing"]) for f in kf]
 
 
 def _repress(page, tab):
-    """고른 탭을 다시 누르고, 다시 누르는 움직임의 아이콘 키프레임과 원과 아이콘의 0-700ms 표본을 돌려준다."""
+    """고른 탭을 다시 누르고, 다시 누르는 움직임의 아이콘 키프레임(원의 키프레임을 덧붙인다)과 원과 아이콘의 0-700ms 표본을 돌려준다."""
     page.click(f"#tab-bar .tab-item[data-tab='{tab}']")
     page.wait_for_function(_INDICATOR_MOVING, timeout=3_000)
     motion = page.evaluate(_GLYPH_MOTION, tab)
+    motion["ind"] = page.evaluate(_IND_MOTION)
     return motion, [page.evaluate(_REPRESS_STATE, [tab, t]) for t in range(0, 720, 20)]
 
 
-def test_repressing_the_chosen_tab_squashes_in_place_and_wobbles_the_icon_like_arriving(mobile_context):
-    """고른 탭을 다시 누르면 원은 옮겨 가지 않고(가로 자리 그대로) 세로로 납작해졌다 돌아오고, 아이콘은 탭을 옮겨 원이 닿은 뒤와 같은 키프레임과
-    길이로 세 주기 동안 출렁인다(사용자 결정 2026-12-27). 아이콘은 이미 Fill이라 Regular와 Fill은 움직이지 않는다. 맨 위로 올라가는 경우(성서
-    목록을 내려 본 채), 이미 맨 위, 화면이 바뀌는 경우(장에서 성서 탭) 모두 같은 움직임이고, 화면이 바뀌어 원의 눌림이 끝난 뒤에 위치를 다시
-    정해도 아이콘의 출렁임은 끊기지 않는다(이슈 #1206)."""
+def _arrived(kf, p, key):
+    """옮겨 가는 움직임의 키프레임 가운데 닿은 순간(오프셋 p)부터를 출렁임 단계의 비율로 옮긴다."""
+    return [(f[key], round((f["offset"] - p) / (1 - p), 4), f["easing"]) for f in kf if f["offset"] >= p - 1e-6]
+
+
+def test_repressing_the_chosen_tab_wobbles_the_circle_and_icon_in_place_like_arriving(mobile_context):
+    """고른 탭을 다시 누르면 원과 아이콘이 탭을 옮겨 원이 닿은 뒤와 같은 키프레임과 길이로 세 주기 동안 출렁인다(2026-12-27). 원은 옮겨 가지 않고
+    (가로 자리 그대로) 가로세로 비만 출렁인다. 아이콘은 이미 Fill이라 Regular와 Fill은 움직이지 않는다. 맨 위로 올라가는 경우(성서 목록을 내려 본
+    채), 이미 맨 위, 화면이 바뀌는 경우(장에서 성서 탭) 모두 같은 움직임이고, 화면이 바뀌어 위치를 다시 정해도 끊기지 않는다(이슈 #1206)."""
     page = mobile_context.new_page()
     page.goto(f"{BASE_URL}/")
     wait_app_ready(page)
@@ -1294,8 +1307,10 @@ def test_repressing_the_chosen_tab_squashes_in_place_and_wobbles_the_icon_like_a
     page.click("#tab-bar .tab-item[data-tab='bible']")
     page.wait_for_function(_INDICATOR_MOVING, timeout=3_000)
     moved = page.evaluate(_GLYPH_MOTION, "bible")
+    moved_ind = page.evaluate(_IND_MOTION)
     assert moved and moved["fills"] == 2, moved
-    arrived = [(f["transform"], round((f["offset"] - p) / (1 - p), 4), f["easing"]) for f in moved["kf"] if f["offset"] >= p - 1e-6]
+    arrived = _arrived(moved["kf"], p, "transform")
+    arrived_ind = _arrived(moved_ind["kf"], p, "scale")
     page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
     page.wait_for_selector("#tab-bar .tab-item[data-tab='bible'][aria-current='page']", timeout=10_000)
     page.wait_for_timeout(300)
@@ -1306,9 +1321,12 @@ def test_repressing_the_chosen_tab_squashes_in_place_and_wobbles_the_icon_like_a
     assert motion["fills"] == 0, motion
     assert _frames(motion["kf"])[1:] == arrived, (motion["kf"], arrived)
     assert abs(motion["duration"] - moved["duration"] * (1 - p)) < 1, (motion["duration"], moved["duration"])
+    # 원도 닿은 뒤와 같은 가로세로 비의 키프레임이고 같은 길이다
+    assert [(f["scale"], round(f["offset"], 4), f["easing"]) for f in motion["ind"]["kf"]] == arrived_ind, (motion["ind"], arrived_ind)
+    assert abs(motion["ind"]["duration"] - motion["duration"]) < 1
     assert max(abs(s["x"] - full[0]["x"]) for s in full) < 0.5, full
-    assert min(s["sy"] for s in full[:16]) < 0.9 and max(s["sx"] for s in full[:16]) > 1.04, full
-    assert all(abs(s["sx"] - 1) < 0.005 and abs(s["sy"] - 1) < 0.005 for s in full[17:]), full[17:]
+    assert min(s["sx"] for s in full) < 0.9 and max(s["sy"] for s in full) > 1.02, full   # 세로는 탭 바의 안쪽 높이에서 멈춘다
+    assert abs(full[-1]["sx"] - 1) < 0.01 and abs(full[-1]["sy"] - 1) < 0.01, full[-1]
     assert min(s["is"] for s in full[:3]) < 0.92 and max(s["is"] for s in full) > 1.12, full
     assert all(abs(s["iy"]) < 0.01 and s["fill"] == 1 and s["regular"] == 0 for s in full), full
     page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
@@ -1326,7 +1344,7 @@ def test_repressing_the_chosen_tab_squashes_in_place_and_wobbles_the_icon_like_a
     again = page.evaluate(_GLYPH_MOTION, "bible")
     assert again["time"] < 120, again["time"]
     page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
-    # 장에서 다시 누름: 성서 목록으로 화면이 바뀐다. 같은 움직임이고, 원의 눌림이 끝난 뒤(400ms)에 위치를 다시 정해도 아이콘은 계속 출렁인다
+    # 장에서 다시 누름: 성서 목록으로 화면이 바뀐다. 같은 움직임이고, 화면이 바뀐 뒤(400ms)에 위치를 다시 정해도 원과 아이콘은 계속 출렁인다
     page.goto(f"{BASE_URL}/gen/1")
     page.wait_for_selector("article.chapter-text .verse", timeout=10_000)
     page.wait_for_timeout(500)
@@ -1338,6 +1356,7 @@ def test_repressing_the_chosen_tab_squashes_in_place_and_wobbles_the_icon_like_a
     page.wait_for_timeout(50)
     late = page.evaluate(_GLYPH_MOTION, "bible")
     assert late and late["state"] == "running" and _frames(late["kf"])[1:] == arrived, late
+    assert page.evaluate(_INDICATOR_MOVING), "원의 출렁임도 끊기지 않는다"
 
 
 def test_repress_skips_the_folded_bar_and_reduced_motion(browser):
