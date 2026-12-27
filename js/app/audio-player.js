@@ -70,21 +70,27 @@ function bookHasAudio(bookId, books) {
 // Why a chapter's mp3 failed to load, which decides what takes the player's place (ADR-016 D4). The media error cannot say why:
 // Chromium reports a 404, a dropped connection and an offline device with the same MediaError (code 4), so the reasons
 // are checked one by one, cheapest first, and the network is asked only when the first two leave "offline" possible.
-// 오프라인이고, 오디오가 있는 장인데 이 기기에 저장되어 있지 않아 불러오지 못하면 「인터넷에 연결하면 들을 수 있습니다.」를
+// 오프라인이고, 오디오가 있는 장인데 이 기기에 저장되어 있지 않아 불러오지 못하면 「오프라인 상태」(`OFFLINE_NOTICE_SHOWN`)를
 // 보인다. 캐시에서 지운 장과 한 번도 듣지 않은 장은 구별하지 않는다(사용자 결정 2026-11-07, known-issues §26). 그 밖에는
 // 안내 없이 바를 숨기고(사용자 결정 2026-12-24, 이슈 #1180), 「오디오 파일을 준비 중입니다.」는 화면 읽기 프로그램에만 알린다
 // (`showAudioUnavailable`).
 
 /** @typedef {"offline" | "unavailable"} AudioNotice */
 
-/** @type {Record<AudioNotice, string>} */
+/**
+ * 바에 보이는 글. 스크롤로 줄인 바는 폭 320px에서 두 원형 단추 사이의 152px(홈 표시줄이 있는 아이폰은 148px)뿐이라, 문장을 두면 큰 글자에서 바 밖으로 넘친다
+ * (사용자 결정 2026-12-27, 이슈 #1104). 화면 읽기 프로그램에 알리는 글은 아래의 문장이다.
+ */
+const OFFLINE_NOTICE_SHOWN = "오프라인 상태";
+
+/** 화면 읽기 프로그램에 알리는 글. @type {Record<AudioNotice, string>} */
 const AUDIO_NOTICE_TEXT = {
   offline: "인터넷에 연결하면 들을 수 있습니다.",
   unavailable: "오디오 파일을 준비 중입니다.",
 };
 
-// 연속 재생으로 넘어간 장의 mp3를 받지 못하면 화면은 그 앞 장에 머문다. 안내만 보고는 어느 장의 일인지 알 수 없으므로 그 장의
-// 이름을 앞에 둔다(known-issues §118). 두 글의 문구는 사용자 결정 2026-12-10이다.
+// 연속 재생으로 넘어간 장의 mp3를 받지 못하면 화면은 그 앞 장에 머문다. 알리는 글만으로는 어느 장의 일인지 알 수 없으므로 그 장의
+// 이름을 앞에 둔다(known-issues §118). 보이는 글에는 넣지 않는다(이슈 #1104). 두 글의 문구는 사용자 결정 2026-12-10이다.
 /**
  * Does the last syllable end in a final consonant? A copy of helpers.js `hasBatchim`: this block runs alone in the unit
  * test's vm, with no imports.
@@ -96,7 +102,7 @@ function endsInBatchim(word) {
 }
 
 /**
- * The notice's words. `name` is the chapter whose mp3 failed when it is not the one the bar was drawn for, else null.
+ * The words announced to a screen reader. `name` is the chapter whose mp3 failed when it is not the one the bar was drawn for, else null.
  * @param {AudioNotice} notice @param {string | null} name
  * @returns {string}
  */
@@ -509,7 +515,7 @@ function showAudioUnavailable(notice, stoppedPlay = false, name = null) {
   if (notice === "offline") {
     const msg = el("p", { className: "audio-unavailable" });
     msg.appendChild(el("span", { className: "audio-unavailable-icon", "aria-hidden": "true" }));
-    msg.appendChild(document.createTextNode(` ${text}`));
+    msg.appendChild(document.createTextNode(` ${OFFLINE_NOTICE_SHOWN}`));
     $audioBar.appendChild(msg);
     $audioBar.hidden = false;
     if (hadFocus) {
