@@ -1,4 +1,5 @@
 ---
+pr: 1298
 date: 2026-12-27
 branch: feat/1293-office-rite-switch
 title: "feat: 아침기도와 저녁기도 탭에 그날의 예식문 스위치 (anglican-kr/common-bible#1293)"
