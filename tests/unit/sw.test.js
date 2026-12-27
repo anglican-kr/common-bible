@@ -677,7 +677,7 @@ async function installBuild(storage, build, files, { map = true, fail = [] } = {
 const fetchedPaths = (server) => server.requests.map((r) => r.split("?")[0]).sort();
 const UNMAPPED = SHELL_FILES.filter((p) => !inMap(p)).sort();
 // Fetched on every install, never copied: the server's document headers must reach devices on the next update.
-const DOCUMENTS = ["/index.html", "/privacy.html"];
+const DOCUMENTS = ["/index.html", "/js/licenses.html", "/privacy.html"];
 /** The listed files an install fetched, the always-fetched documents left out. */
 const fetchedListed = (server) => fetchedPaths(server).filter((p) => inMap(p) && !DOCUMENTS.includes(p));
 
@@ -1043,6 +1043,7 @@ test("allWindowsIdle: /privacy.html 창은 앱을 실행하지 않으므로 묻�
   const ask = async () => { asked++; return true; };
   // 화면이 보여도 앱 창이 아니다
   assert.equal(await allWindowsIdle([fakeWindow({ url: ORIGIN + "/privacy.html", visibilityState: "visible", reply: "never" })], ask), true);
+  assert.equal(await allWindowsIdle([fakeWindow({ url: ORIGIN + "/js/licenses.html", visibilityState: "visible", reply: "never" })], ask), true);
   assert.equal(asked, 0);
   assert.equal(await allWindowsIdle([fakeWindow({ url: ORIGIN + "/privacy.html?x=1", reply: "never" }), fakeWindow()], ask), true);
   assert.equal(asked, 1);

@@ -10,7 +10,8 @@
 //
 // What changes, and what does not:
 //   - JS goes through terser with compress and mangle off. terser parses the file and prints the
-//     same syntax tree without comments and without line breaks. No identifier is renamed, nothing is
+//     same syntax tree without comments and without line breaks. Only `/*! … */` comments stay: the
+//     licence notices of third-party work copied into the code (THIRD-PARTY-NOTICES.md). No identifier is renamed, nothing is
 //     bundled, and no syntax is rewritten for older browsers. Its printer still picks its own spelling
 //     for a few tokens (quotes, `{a: a}` as `{a}`, escapes in untagged templates); the checks below
 //     accept those only when the tree is the same.
@@ -114,7 +115,7 @@ const TERSER_OPTIONS = {
   compress: false,
   mangle: false,
   format: {
-    comments: false,
+    comments: /^!/, // licence notices written `/*! … */` stay in the deployed copy (MIT asks for them, #1205)
     ascii_only: false, // keep Korean text as UTF-8, as in the source
     keep_numbers: true,
     keep_quoted_props: true,

@@ -1446,15 +1446,29 @@ def test_version_line_shows_the_build_ids_on_a_dev_host_without_overflow_at_320p
         assert link.inner_text().strip() == "Via Media 2.2.11.3"
         assert link.get_attribute("href") == "https://github.com/anglican-kr/common-bible/releases/tag/2.2.11.3"
         assert [t.strip() for t in about.locator(":scope > *").all_inner_texts()] == [
-            "© 대한성공회, Via Media 2.2.11.3", "© 대한성서공회, 공동번역성서 개정판", "데이터 2026.11.29.1", "개인정보처리방침"]
-        assert about.locator("a").count() == 2   # 앱 버전과 개인정보처리방침
-        assert about.locator("a.profile-menu-privacy").get_attribute("href") == "/privacy.html"
+            "© 대한성공회, Via Media 2.2.11.3", "© 대한성서공회, 공동번역성서 개정판", "데이터 2026.11.29.1", "개인정보처리방침", "오픈소스 라이선스"]
+        assert about.locator("p a").count() == 1   # 앱 버전
+        assert about.locator("a.profile-menu-privacy").evaluate_all("(els) => els.map((a) => a.getAttribute('href'))") == ["/privacy.html", "/js/licenses.html"]
         facts = page.evaluate(f"""() => {{ const a = document.querySelector({ABOUT!r}); const m = document.getElementById('profile-menu');
           return {{ rows: [...a.querySelectorAll(':scope > p')].map((p) => new Set([...p.getClientRects()].map((r) => Math.round(r.top))).size),
                    over: m.scrollWidth - m.clientWidth, right: m.getBoundingClientRect().right,
                    page: document.documentElement.scrollWidth }}; }}""")
         assert facts["rows"] == [1, 1, 1], facts
         assert facts["over"] <= 0 and facts["right"] <= 320 and facts["page"] <= 320, facts
+    finally:
+        ctx.close()
+
+
+def test_licence_page_fits_a_320px_screen_and_leads_back(browser):
+    """프로필 메뉴의 「오픈소스 라이선스」가 여는 문서는 Phosphor Icons의 저작권 표시를 보이고, 320px에서 넘치지 않으며, 앱으로 돌아가는 링크가 있다(#1205)."""
+    ctx = browser.new_context(viewport={"width": 320, "height": 640})
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/js/licenses.html")
+        assert page.locator("h1").inner_text() == "오픈소스 라이선스"
+        assert "Copyright (c) 2023 Phosphor Icons" in page.locator(".license").inner_text()
+        assert page.evaluate("() => document.documentElement.scrollWidth") <= 320
+        assert page.locator("header a").get_attribute("href") == "/"
     finally:
         ctx.close()
 

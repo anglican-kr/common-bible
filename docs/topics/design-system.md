@@ -1,6 +1,6 @@
 # 설정, 디자인 시스템, CSS
 
-소유 코드: `js/app/settings-ui.js`, `js/app/profile-menu.js`, `js/app/profile.js`, `js/app/profile-edit.js`, `js/app/bars.js`, `js/app/diagnostics.js`, `js/app/fonts.js`, `js/app/type-panel.js`
+소유 코드: `js/licenses.html`, `js/app/settings-ui.js`, `js/app/profile-menu.js`, `js/app/profile.js`, `js/app/profile-edit.js`, `js/app/bars.js`, `js/app/diagnostics.js`, `js/app/fonts.js`, `js/app/type-panel.js`
 
 설정 화면과, 화면 전체에 쓰는 디자인 규칙(토큰, 글꼴, 색, 간격)을 다룬다. 디자인의 권위는 루트의 `DESIGN.md`와 `css/style.css`다.
 
@@ -63,7 +63,7 @@
   - 줄 묶음의 맨 위는 「앱 설치」다(2026-12-26, ADR-092 §2). 링크가 아니라 단추이고, 메뉴를 닫은 뒤 설치 안내(`window.openInstallModal`)를 연다. 설치한 앱에는 없다.
   - 「편집」과 「프로필 편집」은 `/profile`로 가는 링크다. 큰 화면에서는 메뉴를 닫은 뒤 `window.openProfileEdit`(`profile-edit.js`)로 같은 자리의 프로필 편집 팝오버(`#profile-edit-panel`)를 연다(2026-12-24 사용자 결정, ADR-105 §5, #1147).
   - 「설정」은 `/settings`로 가는 링크다. 큰 화면에서는 기본 동작을 막고 메뉴를 닫은 뒤 `window.openSettings`(`settings-ui.js`)로 같은 자리의 설정 팝오버(`#settings-panel`)를 연다(2026-12-24 사용자 결정, #1131, ADR-092 §3). `/settings` 주소와 전례독서 ⓘ 설명의 링크도 큰 화면에서 같은 함수를 부른다. 팝오버는 오른쪽 패널(`sidePanel`)이 아니라 프로필 메뉴와 같은 `createOverlay`의 대화 상자다(포커스를 가두고 뒤를 덮지 않는다). 자리는 `positionPopover`가 프로필 단추에서 재어 `--settings-top`, `--settings-right`로 넘기고, 폭은 `--settings-popover-w`(22.25rem)다. 머리 왼쪽의 ‹(`.settings-popover-back`)는 팝오버를 닫고 `reopenProfileMenu`로 메뉴를 다시 열어 「설정」에 포커스를 둔다. 머리는 「‹ 설정 … 닫기」다(2026-12-24 사용자 결정: 제목이 있는 팝오버는 「닫기」를 둔다. 같은 날 한 번 뺐다가 되살렸다). 바깥 누르기는 `pointerdown`과 `pointerup`을 캡처 단계에서 읽고, 위에 뜬 다른 대화 상자(`[aria-modal='true']`)를 누른 것은 뺀다. Esc는 `app.js`에서 팝오버가 맨 위일 때(`settingsPopoverOnTop`) 팝오버 전체를 닫고 키를 멈추며, 북마크와 인용된 구절의 Esc 처리는 팝오버가 열려 있으면 양보한다(`settingsPopoverOpen`). 닫으면 포커스는 연 곳(메뉴로 열었으면 상단 바의 프로필 단추)으로 돌아간다. 설정을 열면 프로필 편집, 장 고르기 패널, 날짜 고르기, 태블릿의 북마크 팝오버가 닫히고, 글자 팝오버는 막는 창이 열릴 때의 규칙으로 닫힌다. 창이 작은 화면이 되면 팝오버를 닫고 `/settings`로 간다.
-  - 맨 아래는 「© 대한성공회, Via Media X」(앱 버전만 링크, `versionFooter`), 「© 대한성서공회, 공동번역성서 개정판」, 데이터 줄, 「개인정보처리방침」이다(`aboutLines`). 버전을 받기 전에 열면 받은 뒤 다시 그린다.
+  - 맨 아래는 「© 대한성공회, Via Media X」(앱 버전만 링크, `versionFooter`), 「© 대한성서공회, 공동번역성서 개정판」, 데이터 줄, 「개인정보처리방침」, 「오픈소스 라이선스」(`js/licenses.html`, 이슈 #1205)다(`aboutLines`). 버전을 받기 전에 열면 받은 뒤 다시 그린다.
   - 휴대폰 설정 화면의 제목 표시줄 왼쪽에 ‹ 링크(`.settings-back-btn`, 이름 「홈」)를 두고 `/`로 간다.
 - **프로필 편집** (2026-12-23, ADR-094 §4, 이슈 #939의 2부. 버전 3.0부터).
   - 휴대폰은 `/profile` 화면(홈 탭, `.settings-view.profile-edit-view`, 제목 「프로필 편집」, ‹ 링크가 `/`로), 큰 화면은 프로필 메뉴가 있던 자리의 팝오버(`#profile-edit-panel.settings-popover.profile-edit-popover`, 머리 「‹ 프로필 편집 … 닫기」)이고 편집기는 그 몸통(`.side-panel-body`)에 그린다. 팝오버는 설정 팝오버와 같은 대화 상자이고, 자리(`hangUnderProfileButton`)와 바깥 누르기(`outsidePressCloser`, 사진 메뉴와 자르기 창은 빼고)를 `profile-menu.js`의 공용 함수로 함께 쓴다. Esc는 자르기 창, 사진 메뉴, 팝오버의 차례로 닫고(`closeProfileEdit`), 북마크와 인용된 구절의 Esc 처리는 팝오버가 열려 있으면 양보한다(`profileEditOpen`). 큰 화면에서 `/profile` 주소로 열면 성서 목록 위에 팝오버를 연다. 둘 다 `buildEditor`가 그린다.

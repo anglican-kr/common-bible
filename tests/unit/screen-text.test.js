@@ -61,10 +61,10 @@ test("화면의 글: js/와 루트의 스크립트는 주석 밖에 낫표가 �
   assert.deepEqual(found, [], "화면의 글에서 단추와 메뉴 이름은 작은따옴표(‘ ’)로 묶는다");
 });
 
-test("화면의 글: index.html과 privacy.html은 주석 밖에 낫표가 없다", () => {
+test("화면의 글: index.html과 privacy.html, js/licenses.html은 주석 밖에 낫표가 없다", () => {
   const html = read("index.html");
   assert.match(html, /<!--[\s\S]*?[「『][\s\S]*?-->/, "index.html의 주석에 낫표가 없으면 이 검사가 주석을 빼고 보는지 알 수 없다");
-  const found = ["index.html", "privacy.html"].flatMap((file) => cornerLines(file, withoutHtmlComments(read(file))));
+  const found = ["index.html", "privacy.html", "js/licenses.html"].flatMap((file) => cornerLines(file, withoutHtmlComments(read(file))));
   assert.deepEqual(found, [], "화면의 글에서 단추와 메뉴 이름은 작은따옴표(‘ ’)로 묶는다");
 });
 

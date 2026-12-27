@@ -167,14 +167,15 @@ test("바탕의 값은 디자인 문서의 표와 같다", () => {
   }
 });
 
-test("index.html과 privacy.html이 따로 가진 색은 style.css와 같다", () => {
-  for (const [file, names] of [["index.html", ["--paper", "--bg-card", "--text", "--text-secondary", "--accent", "--border"]], ["privacy.html", ["--text", "--border", "--accent"]]]) {
+test("index.html, privacy.html, js/licenses.html이 따로 가진 색은 style.css와 같다", () => {
+  for (const [file, names] of [["index.html", ["--paper", "--bg-card", "--text", "--text-secondary", "--accent", "--border"]], ["privacy.html", ["--text", "--border", "--accent"]],
+    ["js/licenses.html", ["--text", "--border", "--accent"]]]) {
     const html = read(file);
     const style = html.match(/<style>([\s\S]*?)<\/style>/)[1].replace(/\/\*[\s\S]*?\*\//g, "");
     for (const [selector, main] of [[":root", LIGHT], ['[data-theme="dark"]', DARK]]) {
       const own = tokens(style, selector);
       for (const n of names) assert.equal(own[n], main[n], `${file} ${selector} ${n}`);
-      if (file === "privacy.html") assert.equal(own["--bg"], main["--paper"], `${file} ${selector} --bg`);
+      if (file !== "index.html") assert.equal(own["--bg"], main["--paper"], `${file} ${selector} --bg`);
     }
     const metas = [...html.matchAll(/<meta name="theme-color" content="([^"]+)" media="\(prefers-color-scheme: (light|dark)\)">/g)].map((m) => [m[2], m[1]]);
     assert.deepEqual(metas, [["light", LIGHT["--paper"]], ["dark", DARK["--paper"]]], file);
