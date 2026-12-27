@@ -910,20 +910,22 @@ test("HEADER_ICON_PATHS: every role draws an ICON_PATHS glyph, and controls of o
     // ‹ › of the small layout's date bar, the chapter title and the date picker — the picker's steps take the bar's place
     stepPrev: I.caretLeft, stepNext: I.caretRight,
     // the player sheet's previous and next chapter, the timer, and the large layout's headphone button (ADR-100 §2)
-    chapterPrev: I.skipBack, chapterNext: I.skipForward, moon: I.moon, headphones: I.headphones,
+    chapterPrev: I.skipBackFill, chapterNext: I.skipForwardFill, moon: I.moon, headphones: I.headphones,
   });
   assert.ok(Object.isFrozen(P));
 });
 
-test("ICON_PATHS: frozen, one path per glyph on the 256-unit grid; every Fill has its Regular", () => {
+test("ICON_PATHS: frozen, one path per glyph on the 256-unit grid; every Fill but the player's transport has its Regular", () => {
   const h = loadHelpers();
   const I = h.helpers.ICON_PATHS;
   assert.ok(Object.isFrozen(I));
+  // The player's transport is always filled (ADR-108 §2)
+  const fillOnly = new Set(["playFill", "pauseFill", "skipBackFill", "skipForwardFill"]);
   for (const [name, d] of Object.entries(I)) {
     assert.match(d, /^M[\d.,\-A-Za-z ]+Z?$/, name);
     // Phosphor draws inside its 256 box: no coordinate past it
     for (const n of d.match(/-?\d+(\.\d+)?/g) || []) assert.ok(Math.abs(Number(n)) <= 256, `${name}: ${n}`);
-    if (name.endsWith("Fill")) assert.ok(I[name.slice(0, -4)], `${name} has no Regular`);
+    if (name.endsWith("Fill") && !fillOnly.has(name)) assert.ok(I[name.slice(0, -4)], `${name} has no Regular`);
   }
   assert.equal(new Set(Object.values(I)).size, Object.keys(I).length, "two names for one glyph");
 });

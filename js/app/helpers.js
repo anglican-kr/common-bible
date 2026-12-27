@@ -692,7 +692,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
    * Path data of the app's icons, one entry per glyph: Phosphor Icons (`@phosphor-icons/core` 2.1.1, the notice below and
    * THIRD-PARTY-NOTICES.md)
    * on its 256-unit grid (ADR-108). Regular, except the keys ending in `Fill` (the chosen tab of the tab bar and the top bar,
-   * ADR-088 §6, and the saved bookmark's row, ADR-088 §9) and in `Bold` (the selection circle's check, the handles' dots).
+   * ADR-088 §6, the saved bookmark's row, ADR-088 §9, and the player's transport, ADR-108 §2) and in `Bold` (the selection circle's check, the handles' dots).
    * Every glyph is one filled path, so a control colours it with `color` alone and no stroke width applies. `icon` draws one. index.html's tab bar, top bar and static buttons carry
    * copies of some of these (helpers.test.js holds them equal); the chapter ribbon, the letter button's 「가」 and the doves
    * are drawn by hand and are not here (ADR-108 §3).
@@ -740,8 +740,11 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     caretRight: "M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z",
     caretUp: "M213.66,165.66a8,8,0,0,1-11.32,0L128,91.31,53.66,165.66a8,8,0,0,1-11.32-11.32l80-80a8,8,0,0,1,11.32,0l80,80A8,8,0,0,1,213.66,165.66Z",
     listBullets: "M80,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H88A8,8,0,0,1,80,64Zm136,56H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Zm0,64H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16ZM44,52A12,12,0,1,0,56,64,12,12,0,0,0,44,52Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,116Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,180Z",
-    skipBack: "M199.81,34a16,16,0,0,0-16.24.43L64,109.23V40a8,8,0,0,0-16,0V216a8,8,0,0,0,16,0V146.77l119.57,74.78A15.95,15.95,0,0,0,208,208.12V47.88A15.86,15.86,0,0,0,199.81,34ZM192,208,64.16,128,192,48.07Z",
-    skipForward: "M200,32a8,8,0,0,0-8,8v69.23L72.43,34.45A15.95,15.95,0,0,0,48,47.88V208.12a16,16,0,0,0,24.43,13.43L192,146.77V216a8,8,0,0,0,16,0V40A8,8,0,0,0,200,32ZM64,207.93V48.05l127.84,80Z",
+    // The player's transport: Fill, one weight across the four (user decision 2026-12-27, ADR-108 §2).
+    playFill: "M240,128a15.74,15.74,0,0,1-7.6,13.51L88.32,229.65a16,16,0,0,1-16.2.3A15.86,15.86,0,0,1,64,216.13V39.87a15.86,15.86,0,0,1,8.12-13.82,16,16,0,0,1,16.2.3L232.4,114.49A15.74,15.74,0,0,1,240,128Z",
+    pauseFill: "M216,48V208a16,16,0,0,1-16,16H160a16,16,0,0,1-16-16V48a16,16,0,0,1,16-16h40A16,16,0,0,1,216,48ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Z",
+    skipBackFill: "M208,47.88V208.12a16,16,0,0,1-24.43,13.43L64,146.77V216a8,8,0,0,1-16,0V40a8,8,0,0,1,16,0v69.23L183.57,34.45A15.95,15.95,0,0,1,208,47.88Z",
+    skipForwardFill: "M208,40V216a8,8,0,0,1-16,0V146.77L72.43,221.55A15.95,15.95,0,0,1,48,208.12V47.88A15.95,15.95,0,0,1,72.43,34.45L192,109.23V40a8,8,0,0,1,16,0Z",
     moon: "M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z",
     headphones: "M201.89,54.66A103.43,103.43,0,0,0,128.79,24H128A104,104,0,0,0,24,128v56a24,24,0,0,0,24,24H64a24,24,0,0,0,24-24V144a24,24,0,0,0-24-24H40.36A88,88,0,0,1,128,40h.67a87.71,87.71,0,0,1,87,80H192a24,24,0,0,0-24,24v40a24,24,0,0,0,24,24h16a24,24,0,0,0,24-24V128A103.41,103.41,0,0,0,201.89,54.66ZM64,136a8,8,0,0,1,8,8v40a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V136Zm152,48a8,8,0,0,1-8,8H192a8,8,0,0,1-8-8V144a8,8,0,0,1,8-8h24Z",
     funnel: "M230.6,49.53A15.81,15.81,0,0,0,216,40H40A16,16,0,0,0,28.19,66.76l.08.09L96,139.17V216a16,16,0,0,0,24.87,13.32l32-21.34A16,16,0,0,0,160,194.66V139.17l67.74-72.32.08-.09A15.8,15.8,0,0,0,230.6,49.53ZM40,56h0Zm106.18,74.58A8,8,0,0,0,144,136v58.66L112,216V136a8,8,0,0,0-2.16-5.47L40,56H216Z",
@@ -804,8 +807,8 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     stepPrev: ICON_PATHS.caretLeft,
     stepNext: ICON_PATHS.caretRight,
     // The player sheet's previous and next chapter: a bar and a triangle pointing past it (설계 continuous-audio §4).
-    chapterPrev: ICON_PATHS.skipBack,
-    chapterNext: ICON_PATHS.skipForward,
+    chapterPrev: ICON_PATHS.skipBackFill,
+    chapterNext: ICON_PATHS.skipForwardFill,
     // Crescent moon — the timer (the bar's badge and the sheet's timer tile).
     moon: ICON_PATHS.moon,
     // Headphones — the large layout's title row button that shows and hides the player (ADR-100 §2).

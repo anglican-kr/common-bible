@@ -8769,32 +8769,19 @@ body.cites-shown .note-anchor--variant:focus-visible {
   transform: scale(0.96);
 }
 
-/* Play triangle */
-.audio-icon-play {
+/* 재생과 일시정지(Phosphor Fill, audio-sheet.js `playStateIcon`). 두 그림이 함께 있고 감싼 상자의 클래스가 하나를 보인다. 재생 삼각형은
+   Phosphor가 격자 안에서 오른쪽으로 옮겨 그려 두어 따로 밀지 않는다. */
+:is(.audio-icon-play, .audio-icon-pause) {
   display: block;
-  width: 0;
-  height: 0;
-  border-style: solid;
-  border-width: 0.4rem 0 0.4rem 0.7rem;
-  border-color: transparent transparent transparent var(--on-solid);
-  margin-left: var(--space-0_5);
+  width: var(--play-icon, 1.125rem);
+  height: var(--play-icon, 1.125rem);
+  color: var(--on-solid);
 }
 
-/* Pause bars */
-.audio-icon-pause {
-  display: flex;
-  gap: 0.18rem;
-}
-
-.audio-icon-pause::before,
-.audio-icon-pause::after {
-  content: "";
-  display: block;
-  width: 0.22rem;
-  height: 0.7rem;
-  background: var(--on-solid);
-  border-radius: 1px;
-}
+:is(.audio-icon-play, .audio-icon-pause) > svg { display: block; width: 100%; height: 100%; }
+.audio-icon-play > .play-glyph-pause,
+.audio-icon-pause > .play-glyph-play,
+.audio-icon-loading > svg { display: none; }
 
 .audio-icon-loading {
   display: block;
@@ -8957,11 +8944,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   transition: transform var(--duration-instant) ease;
 }
 
-/* The bar's CSS icons, half again as large. */
-.audio-sheet-play .audio-icon-play { border-width: 0.6rem 0 0.6rem 1.05rem; margin-left: var(--space-1); }
-.audio-sheet-play .audio-icon-pause { gap: 0.27rem; }
-.audio-sheet-play .audio-icon-pause::before,
-.audio-sheet-play .audio-icon-pause::after { width: 0.33rem; height: 1.05rem; }
+/* The bar's icons, larger for the 68px circle. */
+.audio-sheet-play { --play-icon: 1.75rem; }
 .audio-sheet-play .audio-icon-loading { width: 1.3rem; height: 1.3rem; }
 
 .audio-sheet-play:active {
@@ -13016,10 +13000,7 @@ a.title-step:focus-visible { background: var(--bg-card); }
     background-clip: content-box;
     box-shadow: none;
   }
-  #audio-sheet[data-place="float"] .audio-sheet-play .audio-icon-play { border-width: 0.4rem 0 0.4rem 0.7rem; margin-left: var(--space-0_5); }
-  #audio-sheet[data-place="float"] .audio-sheet-play .audio-icon-pause { gap: 0.18rem; }
-  #audio-sheet[data-place="float"] .audio-sheet-play .audio-icon-pause::before,
-  #audio-sheet[data-place="float"] .audio-sheet-play .audio-icon-pause::after { width: 0.22rem; height: 0.7rem; }
+  #audio-sheet[data-place="float"] .audio-sheet-play { --play-icon: 1.125rem; }
   #audio-sheet[data-place="float"] .audio-sheet-play .audio-icon-loading { width: 0.85rem; height: 0.85rem; }
   #audio-sheet[data-place="float"] :is(.audio-sheet-prev, .audio-sheet-next) { flex-shrink: 0; }
   #audio-sheet[data-place="float"] .audio-sheet-step-icon { width: 1.25rem; height: 1.25rem; }

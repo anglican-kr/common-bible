@@ -7,6 +7,7 @@ play/pause 테스트는 HTMLAudioElement.prototype.play/pause를 mock해
 실제 오디오 파일 없이 'play'·'playing'·'pause' 이벤트를 발화한다.
 timeupdate·ended 테스트는 JS evaluate로 이벤트를 직접 dispatch한다.
 """
+import pytest
 from playwright.sync_api import expect
 
 from .conftest import CLEAR_APP_STORAGE
@@ -158,6 +159,30 @@ def test_sheet_play_btn_toggles(browser):
         btn.click()
         expect(btn).to_have_attribute("aria-label", "재생")
         expect(btn.locator(".audio-icon-play")).to_have_count(1)
+    finally:
+        ctx.close()
+
+
+_GLYPHS = """(sel) => { const box = document.querySelector(sel + ' > span'), btn = box.parentElement.getBoundingClientRect();
+  return [...box.querySelectorAll('svg')].filter((s) => s.checkVisibility()).map((s) => { const r = s.getBoundingClientRect();
+    return [s.getAttribute('class'), Math.abs(r.left + r.width / 2 - btn.left - btn.width / 2) < 1 &&
+      Math.abs(r.top + r.height / 2 - btn.top - btn.height / 2) < 1 && r.width > 12 && r.width < btn.width * 0.7]; }); }"""
+
+
+@pytest.mark.parametrize("font", ["16", "24"])
+def test_재생_단추는_상태마다_그림_하나를_원의_가운데에_보인다(browser, font):
+    """재생과 일시정지의 그림이 단추 안에 함께 있고 클래스가 하나만 보인다. 기다리는 동안에는 둘 다 없이 도는 원이다(ADR-108 §2, 이슈 #1204).
+    바와 시트가 같고, 가장 큰 글자에서도 그림이 원 안에 있다."""
+    ctx, page = _open(browser)
+    try:
+        page.evaluate("(size) => { document.documentElement.style.fontSize = `${size}px`; }", font)
+        for selector in (".audio-play-btn", ".audio-sheet-play"):
+            if selector == ".audio-sheet-play":
+                open_player_sheet(page)
+                page.wait_for_function("() => !document.getElementById('audio-sheet').getAnimations({ subtree: true }).some((a) => a.playState === 'running')")
+            for state, shown in (("play", [["play-glyph-play", True]]), ("pause", [["play-glyph-pause", True]]), ("loading", [])):
+                page.evaluate("([sel, state]) => { document.querySelector(sel + ' > span').className = `audio-icon-${state}`; }", [selector, state])
+                assert page.evaluate(_GLYPHS, selector) == shown, (selector, state)
     finally:
         ctx.close()
 
