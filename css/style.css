@@ -4232,7 +4232,8 @@ html[data-dev-seed] .stats-view::before {
 }
 
 /* 「해 질 때 저녁기도」 and 「오프라인 저장」 (#1048): the sunset text sits in the name's cell, so a long one (320px, large
-   text) makes the cell taller; the offline text is its own full-width cell below (#1294). The switch stays on the name's first line, as when the text went across the row below. Both
+   text) makes the cell taller; the offline text is its own full-width cell below (#1294). The switch stays on the
+   name's first line, as when the text went across the row below. Both
    cells start at the top and are centred on one first line: the row's inner height (52px less the padding) or the name's
    line (font size × --leading-relaxed) when that is taller. Centring only the text in the row (a one-line row is taller
    than its text) left the switch 2-4px above the name's middle, unlike the other switch rows (#1105). */
