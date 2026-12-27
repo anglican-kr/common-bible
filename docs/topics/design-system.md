@@ -186,7 +186,7 @@
     | 월간 보기, 목록 보기 | 직접 그림 | `calendar-dots`(사용자 결정 2026-12-27), `list-bullets`(확인 대기: 시안은 `list`) |
     | 「오늘」 | 직접 그림(탭 바 캘린더) | `calendar-blank`와 날짜 숫자 |
     | 플레이어의 재생과 일시정지, 앞 장과 다음 장 | CSS로 그린 도형, 직접 그림 | `play`, `pause`, `skip-back`, `skip-forward`의 Fill(2026-12-27, 이슈 #1204). 재생과 일시정지는 두 그림이 함께 있고 감싼 상자의 클래스가 하나를 보인다(`audio-sheet.js`의 `playStateIcon`) |
-    | 플레이어의 타이머, 큰 화면의 헤드폰 단추 | 직접 그림 | `moon`, `headphones` |
+    | 플레이어의 타이머, 큰 화면의 헤드폰 단추 | 직접 그림(달) | `timer`(사용자 결정 2026-12-27), `headphones` |
     | 플레이어의 닫기, 오디오가 없다는 안내(CSS 마스크) | 직접 그림, Feather | `x`, `headphones` |
     | 북마크 목록 단추, 빈 목록 | Material `bookmarks` | `bookmarks`(확인 대기: 시안은 `list`) |
     | 북마크 줄 | Material `bookmark` | `bookmark-simple`. 저장한 북마크는 Fill(ADR-088 §9), 읽던 위치는 Regular이고 지금 장만 Fill |

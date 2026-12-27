@@ -8962,7 +8962,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   display: none;
 }
 
-/* Large tiles: the current speed in large type and 「재생 속도」 under it; the moon with 「끄기」 or the time left, and
+/* Large tiles: the current speed in large type and 「재생 속도」 under it; the stopwatch with 「끄기」 or the time left, and
    「타이머」 under them. */
 .audio-sheet-speed,
 .audio-sheet-timer {
