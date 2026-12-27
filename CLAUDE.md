@@ -89,18 +89,18 @@
 
 ## 브랜치 보호와 작업 흐름
 
-작업을 모으는 브랜치는 둘이다(ADR-089, 사용자 결정 2026-12-22). `main`은 운영(bible.anglican.kr)에 낸 코드만 담고 운영에 낼 때만 바뀐다(ADR-051, 아래 「데이터 수정과 릴리스」의 「앱」).
+작업을 모으는 브랜치는 둘이다(ADR-089, ADR-114). `main`은 운영(viamedia.anglican.kr)에 낸 코드만 담고 운영에 낼 때만 바뀐다(ADR-051, 아래 「데이터 수정과 릴리스」의 「앱」). bible.anglican.kr에는 2.4.x가 남고 3.0을 배포하지 않는다(ADR-114 §1, 사용자 결정 2026-12-26).
 
 | 브랜치 | 모으는 작업 |
 | --- | --- |
-| `release/3.0` | 다음 버전의 모든 작업. **GitHub 이슈와 관련한 작업은 `origin/release/3.0`에서 작업 폴더를 만들고 PR도 `release/3.0`으로 연다** |
-| `dev` | 운영 중인 버전(2.4.x)의 유지보수. 버그와 본문의 수정, 데이터 자동 PR |
+| `dev` | 3.x의 모든 작업과 데이터 자동 PR. **GitHub 이슈와 관련한 작업은 `origin/dev`에서 작업 폴더를 만들고 PR도 dev로 연다** |
+| `release/2.0` | bible.anglican.kr에 남은 2.4.x의 유지보수. 그 버전의 버그와 본문의 수정 |
 
-어느 쪽인지 분명하지 않으면 사용자에게 묻는다. GitHub 기본 브랜치는 dev이므로 `release/3.0`으로 여는 PR에는 대상을 적는다. dev의 수정을 `release/3.0`에 합치는 순서는 `docs/workflow.md` 「다음 버전의 브랜치」에 있다. dev.anglican.kr에는 dev의 머지가 자동으로 배포되고, `release/3.0`은 `deploy-dev.yml`의 실행 단추로 배포한다(ADR-089 §5). 배포하기 전에 사용자에게 묻는다. 세 브랜치 모두 보호 브랜치이고, 모든 변경은 토픽 브랜치, PR, 머지 순서를 따른다.
+어느 쪽인지 분명하지 않으면 사용자에게 묻는다. GitHub 기본 브랜치는 dev이므로 `release/2.0`으로 여는 PR에는 대상을 적는다. 2.4.x를 고치고 배포하는 순서는 `docs/workflow.md` 「2.4.x의 브랜치」에 있다. dev.anglican.kr에는 dev의 머지가 자동으로 배포되고, `release/2.0`은 `deploy-dev.yml`의 실행 단추로 배포한다(ADR-089 §5, ADR-114 §2). 배포하기 전에 사용자에게 묻는다. 세 브랜치 모두 보호 브랜치이고, 모든 변경은 토픽 브랜치, PR, 머지 순서를 따른다.
 
-- **직접 push 금지.** 관리자(저장소 소유자)를 포함해 누구도 검사를 거치지 않은 커밋을 dev, `release/3.0`, main에 push할 수 없다(`enforce_admins: true`). PR에서 필수 검사를 통과한 마지막 커밋을 그대로 FF push하는 것은 받아들여진다(#354와 data#33에서 실제로 확인했다). 운영에 낼 때 main을 dev의 커밋으로 앞당기는 데와 dev의 수정을 `release/3.0`에 합치는 데(ADR-089 §3) 이것을 쓰고, 그 밖에는 사용자가 따로 말할 때만 쓴다. 직접 커밋해 push하면 `protected branch hook declined`로 거부된다. 운영 중인 버전의 급한 수정도 짧은 브랜치와 dev로 가는 PR로 한다(ADR-051 §5).
+- **직접 push 금지.** 관리자(저장소 소유자)를 포함해 누구도 검사를 거치지 않은 커밋을 dev, `release/2.0`, main에 push할 수 없다(`enforce_admins: true`). PR에서 필수 검사를 통과한 마지막 커밋을 그대로 FF push하는 것은 받아들여진다(#354와 data#33에서 실제로 확인했다). 운영에 낼 때 main을 dev의 커밋으로 앞당기는 데와 `release/2.0`의 수정을 dev에 합치는 데(ADR-089 §3, ADR-114 §2) 이것을 쓰고, 그 밖에는 사용자가 따로 말할 때만 쓴다. 직접 커밋해 push하면 `protected branch hook declined`로 거부된다. 운영 중인 버전의 급한 수정도 짧은 브랜치와 dev로 가는 PR로 한다(ADR-051 §5). 2.4.x의 급한 수정은 `release/2.0`으로 가는 PR로 한다.
 - **PR 필수.** 필수 검사 `Unit tests`(유닛 `node --test tests/unit/*.test.js`와 타입 검사 `npm run typecheck`)와 `Change ledger`(원장)를 통과해야 머지된다. 승인자 수는 0이라 본인 PR을 머지할 수 있다. **머지는 CI가 통과해도 사용자에게 묻고 한다.**
-- **머지 방법은 squash다**(사용자 결정 2026-10-17: 「이제부터는 브랜치를 따서 작업한 건 스쿼시 머지를 하기로 하자」). dev에서 main으로 가는 PR(ADR-051 §3)과 dev를 `release/3.0`에 합치는 PR(ADR-089 §3)만 squash로 머지하지 않고 앞당긴다. 저장소 설정이 squash 커밋의 제목을 PR 제목으로(커밋이 하나면 그 커밋 제목), 본문을 커밋 메시지 목록으로 만들고 머지된 브랜치를 지운다. 머지 커밋은 저장소 설정이 막는다. rebase 머지는 쓰지 않는다. GitHub가 SHA를 새로 만들고 서명을 없앤다.
+- **머지 방법은 squash다**(사용자 결정 2026-10-17: 「이제부터는 브랜치를 따서 작업한 건 스쿼시 머지를 하기로 하자」). dev에서 main으로 가는 PR(ADR-051 §3)과 `release/2.0`을 dev에 합치는 PR(ADR-089 §3)만 squash로 머지하지 않고 앞당긴다. 저장소 설정이 squash 커밋의 제목을 PR 제목으로(커밋이 하나면 그 커밋 제목), 본문을 커밋 메시지 목록으로 만들고 머지된 브랜치를 지운다. 머지 커밋은 저장소 설정이 막는다. rebase 머지는 쓰지 않는다. GitHub가 SHA를 새로 만들고 서명을 없앤다.
 - **force push와 브랜치 삭제는 금지다.** PR 리뷰 코멘트가 미해결이면 머지가 막힌다.
 - PR 제목은 짧은 문구로 쓰고, PR 본문에는 맨 위의 메타데이터(frontmatter)와 제목을 넣지 않는다(pitfalls §30).
 - **작업은 늘 작업 폴더(git worktree)에서 한다**(사용자 결정 2026-10-31). 작업 폴더는 저장소 안이 아니라 `~/projects/worktrees/<이름>`에 만든다. PR을 머지하면 바로 그 작업 폴더와 로컬 브랜치를 지운다. 지우기 전에 커밋하지 않은 변경과 git이 무시하는 파일 가운데 남길 것이 있는지 본다. 작업 폴더에서 e2e를 돌리는 요령은 `docs/workflow.md` 「작업 중 함정」에 있다.
@@ -110,7 +110,7 @@
 
 ```bash
 # 원래 폴더(~/projects/common-bible)에서 작업 폴더를 만든다. 원래 폴더의 dev는 다른 세션이 쓸 수 있으므로 git pull로 받지 않는다
-# <base>는 이슈와 관련한 작업이면 release/3.0, 운영 중인 버전의 유지보수면 dev다(ADR-089)
+# <base>는 대개 dev다. bible.anglican.kr에 남은 2.4.x를 고칠 때만 release/2.0이다(ADR-114 §2)
 git fetch origin
 git worktree add ~/projects/worktrees/<이름> -b <topic-branch> origin/<base>
 cd ~/projects/worktrees/<이름>
@@ -140,12 +140,12 @@ git branch -D <topic-branch>   # squash 커밋은 브랜치 커밋과 이어지�
 
 ## 데이터 수정과 릴리스
 
-마크다운 원본, Python 파이프라인, 데이터 검증 테스트는 `common-bible-data` 저장소에 있다. 데이터는 앱과 따로 배포한다(ADR-061). 서버에서 사이트가 쓰는 데이터는 데이터 링크(`/var/www/data-dev`, `data-prod`)가, 앱은 앱 링크(`/var/www/dev`, `bible`)가 정한다. 본 저장소의 데이터 서브모듈 포인터는 앱을 개발하고 시험하는 데이터다. 배포 스크립트와 nginx 설정은 `common-bible-server` 저장소에 있다.
+마크다운 원본, Python 파이프라인, 데이터 검증 테스트는 `common-bible-data` 저장소에 있다. 데이터는 앱과 따로 배포한다(ADR-061). 서버에서 사이트가 쓰는 데이터는 데이터 링크(`/var/www/data-dev`, `data-prod`)가, 앱은 앱 링크(`/var/www/dev`, `viamedia`, `bible`)가 정한다. viamedia.anglican.kr과 bible.anglican.kr은 운영 데이터 `data-prod` 하나를 함께 쓴다(ADR-114 §4). 본 저장소의 데이터 서브모듈 포인터는 앱을 개발하고 시험하는 데이터다. 배포 스크립트와 nginx 설정은 `common-bible-server` 저장소에 있다.
 
 **데이터**
 
 1. 데이터 저장소에서 `source/*.md` 등을 고치고 PR로 그 저장소의 main에 머지한다(데이터 저장소에는 dev가 없다. ADR-051 「검토한 대안」 4).
-2. 데이터 저장소 main의 `build.yml`이 파이프라인과 매니페스트를 다시 만들고 검증(ADR-004)한 뒤 자동으로 커밋한다. 같은 실행이 앱 dev와 main으로 호환 검사(형식 번호와 앱의 실데이터 유닛 테스트)를 돌리고, 앱 dev로 통과하면 dev.anglican.kr의 데이터만 바꾼다(`deploy-data.sh dev-ci`). CI가 dev에 올리지 못했으면(배포 잡이 실패하거나 건너뛰었으면) 데이터 저장소를 그 커밋에 두고 `deploy-data.sh dev`로 올린다.
+2. 데이터 저장소 main의 `build.yml`이 파이프라인과 매니페스트를 다시 만들고 검증(ADR-004)한 뒤 자동으로 커밋한다. 같은 실행이 앱 dev, main, `release/2.0`으로 호환 검사(형식 번호와 앱의 실데이터 유닛 테스트)를 돌리고, 앱 dev로 통과하면 dev.anglican.kr의 데이터만 바꾼다(`deploy-data.sh dev-ci`). CI가 dev에 올리지 못했으면(배포 잡이 실패하거나 건너뛰었으면) 데이터 저장소를 그 커밋에 두고 `deploy-data.sh dev`로 올린다.
 3. CI가 끝나면 사용자에게 실제 기기에서 확인해 달라고 한다.
 4. 운영에는 이 저장소의 실행 단추 워크플로 `deploy-data-prod.yml`로 배포한다(ADR-072 §6). GitHub의 Actions 화면이나 REST API로 dev에서 시작하고, 사용자가 GitHub에서 승인하면 실행을 시작할 때 dev.anglican.kr이 배포하고 있던 데이터를 운영에 배포한다. 앱 버전, 릴리스 PR, main 앞당기기를 거치지 않고 업데이트 알림도 뜨지 않는다. 되돌리기는 `rollback.yml`(`data-prod`)이다.
 
@@ -157,11 +157,13 @@ git branch -D <topic-branch>   # squash 커밋은 브랜치 커밋과 이어지�
 운영에는 사용자가 정한 때 배포한다(ADR-051 §3). 배포는 머지와 main 앞당기기가 시작한다(ADR-072).
 
 1. 작업 폴더에서 `python scripts/release.py <patch|minor|major>`로 버전을 올린다. 스크립트는 `version.json`과 `sw-version.js`를 고쳐 커밋까지만 한다. 릴리스 PR의 원장은 머리말에 `branch: release/X.Y.Z`와 `tag_title`(정식 태그 메시지의 제목, 사용자가 고른다)을 두고 「릴리스 노트 초안」 절을 둔다. 배포 워크플로가 이 원장에서 태그와 Release의 노트를 읽는다. 그 커밋을 릴리스 PR로 dev에 머지한다.
-2. 빌드를 바꾸는 PR이 dev에 머지되면 CI `deploy-dev.yml`이 dev.anglican.kr에 배포하고, 정식 태그가 없는 버전이면 빌드 식별자(`X.Y.Z.N`, ADR-070)로 태그와 pre-release를 만든다. 문서만 바꾼 PR은 배포하지 않는다. CI가 끝나면 사용자에게 실제 기기에서 확인해 달라고 한다. dev.anglican.kr이 3.0을 보이고 있었으면 이 배포로 dev의 빌드로 바뀐다.
+2. 빌드를 바꾸는 PR이 dev에 머지되면 CI `deploy-dev.yml`이 dev.anglican.kr에 배포하고, 정식 태그가 없는 버전이면 빌드 식별자(`X.Y.Z.N`, ADR-070)로 태그와 pre-release를 만든다. 문서만 바꾼 PR은 배포하지 않는다. CI가 끝나면 사용자에게 실제 기기에서 확인해 달라고 한다. dev.anglican.kr이 2.4.x를 보이고 있었으면 이 배포로 dev의 빌드로 바뀐다.
 3. dev에서 main으로 PR을 REST로 연다(`gh api -X POST repos/anglican-kr/common-bible/pulls -f title="X.Y.Z 운영 반영" -f head=dev -f base=main -f body=…`). 원장은 쓰지 않는다. 그 커밋의 원장이 이미 dev에 있다.
 4. 새 앱이 운영에 아직 없는 데이터를 읽으면 먼저 데이터를 운영에 배포한다(위 「데이터」의 4). 검사가 통과하고 사용자가 확인하면 `git push origin <dev의 끝 커밋>:main`으로 main을 앞당긴다. GitHub가 그 PR을 머지된 것으로 닫는다.
 5. main을 앞당기면 CI `deploy-prod.yml`이 빌드한 뒤 환경 `prod`의 승인을 기다린다. 운영 배포는 사용자가 GitHub에서 승인해야 끝난다(Actions 탭에서 그 실행을 열면 뜨는 승인 요청, 또는 알림의 링크). 사용자에게 실행 요약의 빌드 식별자가 dev.anglican.kr에서 확인한 것과 같은지 보고 승인해 달라고 한다. 배포와 검증이 끝나면 워크플로가 정식 태그(`X.Y.Z`)와 Release를 만든다. CI가 끝나면 사용자에게 실제 기기에서 확인해 달라고 한다. 승인을 기다리는 동안 생기는 일과 실패했을 때 할 일은 `docs/workflow.md` 「릴리스」에 있다.
 
 되돌리기는 실행 단추 워크플로 `rollback.yml`이다(ADR-072 §7). GitHub나 계정에 문제가 생겨 워크플로를 쓸 수 없을 때만 PC에서 서버 저장소의 `deploy.sh dev`, `deploy.sh promote`, `deploy-data.sh promote`, `deploy.sh rollback`, `deploy-data.sh rollback`을 실행한다(비상 경로). pre-release를 만드는 잡이 실패하면 그 잡만 다시 실행하고, `prerelease.sh`는 GitHub Actions를 쓸 수 없을 때만 쓴다.
+
+**2.4.x**(bible.anglican.kr)는 CI로 운영에 배포하지 않는다(ADR-114 §3). `release/2.0`에 머지하고 실행 단추로 dev.anglican.kr에서 확인한 뒤, PC에서 서버 저장소의 스크립트로 배포하고 정식 태그와 Release를 손으로 만든다. Release는 `MAKE_LATEST=false`로 만들어 3.x의 Release를 「Latest」로 남긴다(ADR-114 §5). 순서는 `docs/workflow.md` 「2.4.x의 브랜치」에 있다.
 
 `deploy.sh`는 dev 배포에 dev(환경 변수 `DEV_BRANCH`로 고르면 `release/X.Y`, ADR-089 §5)에 있는 커밋만, 운영 배포에 main과 같은 커밋만 받는다(ADR-051 §4). `promote`는 dev가 가리키는 빌드가 main의 빌드(같은 빌드 커밋의 폴더, ADR-072 §2)일 때만 운영을 바꾸므로 main의 끝이 문서 커밋이어도 된다. 앱 빌드에는 데이터가 없으므로, 그 사이트가 데이터 빌드를 내고 있고 그 형식을 이 앱이 읽을 때만 올린다(ADR-061 §4). 앱 빌드에는 데이터 서브모듈이 필요 없다.
