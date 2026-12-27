@@ -1268,6 +1268,8 @@ def test_offline_save_caption_stays_below_the_name_while_the_numbers_grow(browse
         page.goto(f"{BASE}/settings")
         page.locator(".settings-view .offline-row").wait_for(state="visible")
         page.wait_for_function("() => window.__offlineListeners && window.__offlineListeners.size > 0")
+        # 줄이 꺼진 때의 크기를 받아 그린 뒤에 상태를 바꾼다. 늦게 온 크기가 시험의 상태를 덮어쓰지 않게 한다
+        page.wait_for_function("() => /MB$/.test(document.querySelector('.settings-view .offline-caption').textContent)")
         saving = [page.evaluate(_OFFLINE_ROW_FACTS, {"status": "saving", "saved": s, "total": t}) for s, t in _SAVING_STATES]
         done = page.evaluate(_OFFLINE_ROW_FACTS, {"status": "done", "saved": 123.4e6, "total": 123.4e6})
         assert saving[-1]["text"] == "저장 중 123.4MB / 123.4MB", saving[-1]
