@@ -2,10 +2,13 @@
 # 배포가 끝난 커밋에 annotated 태그와 GitHub Release를 만든다. 배포 워크플로의 잡이 그 실행의 토큰으로 부른다.
 #   bash scripts/publish_release.sh <태그> <커밋 40자> <pre|final> <노트 파일> [제목]
 # GH_TOKEN과 GITHUB_REPOSITORY를 쓴다. gh api(REST)만 쓰고 git은 쓰지 않는다(잡은 저장소를 체크아웃하지 않는다).
+# MAKE_LATEST=false를 주면 final도 GitHub의 「Latest」로 만들지 않는다. bible.anglican.kr에 남은 2.4.x의 정식 Release를
+# 손으로 만들 때 쓴다. 그러지 않으면 2.4.x의 Release가 3.x의 Release를 「Latest」에서 밀어낸다(ADR-114 §5). 값은 true나
+# false이고, 주지 않으면 true다. pre는 늘 「Latest」가 아니라 true를 받지 않는다.
 #
 # - 태그 메시지: 첫 줄은 pre가 「<태그> pre-release」, final이 「<태그> — <제목>」(제목이 없으면 「<태그>」),
 #   빈 줄 뒤에 노트의 첫 문단(첫 빈 줄 앞까지). 태그를 만든 사람은 API의 기본값이다.
-# - Release: 이름은 태그와 같고 본문은 노트 파일 전체다. final은 make_latest=true. pre는 노트의 비교 링크
+# - Release: 이름은 태그와 같고 본문은 노트 파일 전체다. final은 make_latest=true(MAKE_LATEST=false면 false). pre는 노트의 비교 링크
 #   (`compare/<앞 태그>...X.Y.Z`)의 끝을 이 빌드의 태그(X.Y.Z.N)로 바꾼다. 정식 태그 X.Y.Z는 운영 배포가 끝나야
 #   생겨, 그 전에는 pre-release의 링크가 열리지 않았다(PR #952 리뷰). 태그 메시지는 그대로다.
 # - 태그가 이미 있으면 가리키는 커밋을 풀어 비교한다. 같은 커밋이면 Release만 만들고(있으면 아무것도 하지 않는다),
@@ -32,6 +35,12 @@ esac
 [[ $title != *$'\n'* && $title != *$'\r'* ]] || die2 "제목은 한 줄이어야 합니다"
 [[ ${GITHUB_REPOSITORY:-} =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die2 "GITHUB_REPOSITORY가 owner/repo가 아닙니다"
 [ -n "${GH_TOKEN:-}" ] || die2 "GH_TOKEN이 없습니다"
+make_latest=${MAKE_LATEST:-}
+case $make_latest in
+  "" | true | false) ;;
+  *) die2 "MAKE_LATEST는 true나 false여야 합니다: $make_latest" ;;
+esac
+[ "$kind" = final ] || [ "$make_latest" != true ] || die2 "pre는 「Latest」로 만들 수 없습니다(MAKE_LATEST=true)"
 repo="repos/$GITHUB_REPOSITORY"
 
 errfile=$(mktemp)
@@ -119,7 +128,7 @@ if [ "$rc" -eq 0 ]; then
   echo "Release $tag 가 이미 있습니다."
   exit 0
 fi
-if [ "$kind" = pre ]; then prerelease=true latest=false; else prerelease=false latest=true; fi
+if [ "$kind" = pre ]; then prerelease=true latest=false; else prerelease=false latest=${make_latest:-true}; fi
 # The version's own compare target (X.Y.Z, not X.Y.Z.N or X.Y.Z0) becomes this build's tag on a pre-release.
 jq -n --arg tag "$tag" --rawfile body "$notes" --argjson prerelease "$prerelease" --arg latest "$latest" \
     '($tag | sub("\\.[0-9]+$"; "") | gsub("\\."; "\\.")) as $ver

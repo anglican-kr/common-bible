@@ -168,6 +168,23 @@ test("final은 최신으로 만든다", () => {
   assert.equal(rel.make_latest, "true");
 });
 
+test("MAKE_LATEST=false면 final을 최신으로 만들지 않는다", () => {
+  // 2.4.x(bible.anglican.kr)의 정식 Release를 손으로 만들 때 3.x의 Release가 「Latest」로 남게 한다(ADR-114 §5).
+  const r = run(["2.4.4", COMMIT, "final", "@NOTES", "제목"], absent("2.4.4"), { env: { MAKE_LATEST: "false" } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(writes(r.calls), [`POST ${R}/git/tags`, `POST ${R}/git/refs`, `POST ${R}/releases`]);
+  assert.equal(payload(r.calls, `${R}/git/tags`).message.split("\n")[0], "2.4.4 — 제목");
+  const rel = payload(r.calls, `${R}/releases`);
+  assert.equal(rel.prerelease, false);
+  assert.equal(rel.make_latest, "false");
+  const explicit = run(["2.3.13", COMMIT, "final", "@NOTES"], absent("2.3.13"), { env: { MAKE_LATEST: "true" } });
+  assert.equal(explicit.status, 0, explicit.stderr);
+  assert.equal(payload(explicit.calls, `${R}/releases`).make_latest, "true");
+  const pre = run(["2.4.4.1", COMMIT, "pre", "@NOTES"], absent("2.4.4.1"), { env: { MAKE_LATEST: "false" } });
+  assert.equal(pre.status, 0, pre.stderr);
+  assert.equal(payload(pre.calls, `${R}/releases`).make_latest, "false");
+});
+
 test("final에 제목이 없으면 태그 메시지의 첫 줄은 태그뿐이다", () => {
   const r = run(["2.3.13", COMMIT, "final", "@NOTES"], absent("2.3.13"));
   assert.equal(r.status, 0, r.stderr);
@@ -277,6 +294,17 @@ test("잘못된 인자는 gh를 부르지 않고 2로 멈춘다", () => {
     assert.equal(r.status, 2, JSON.stringify(args));
     assert.deepEqual(r.calls, [], JSON.stringify(args));
     assert.notEqual(r.stderr, "", JSON.stringify(args));
+  }
+  // MAKE_LATEST is true, false or unset; a pre-release is never the latest.
+  for (const [args, env] of [
+    [["2.3.13", COMMIT, "final", "@NOTES"], { MAKE_LATEST: "no" }],
+    [["2.3.13", COMMIT, "final", "@NOTES"], { MAKE_LATEST: "FALSE" }],
+    [["2.3.13", COMMIT, "final", "@NOTES"], { MAKE_LATEST: "legacy" }],
+    [["2.3.13.1", COMMIT, "pre", "@NOTES"], { MAKE_LATEST: "true" }],
+  ]) {
+    const r = run(args, absent(args[0]), { env });
+    assert.equal(r.status, 2, JSON.stringify(env));
+    assert.deepEqual(r.calls, [], JSON.stringify(env));
   }
   for (const env of [{ GITHUB_REPOSITORY: "" }, { GH_TOKEN: "" }]) {
     const r = run(["2.3.13", COMMIT, "final", "@NOTES"], absent("2.3.13"), { env });

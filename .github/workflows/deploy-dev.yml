@@ -7,14 +7,16 @@ name: Deploy dev
 # plan 잡만 돌고 끝난다. 배포와 검증이 끝나면 정식 태그 `X.Y.Z`가 아직 없을 때 빌드 식별자 `X.Y.Z.N`(ADR-070 §2)의
 # 태그와 pre-release를 만든다. 노트는 그 버전의 릴리스 PR 원장의 「릴리스 노트 초안」 절이다.
 #
-# **실행 단추로 브랜치를 골라 배포한다**(ADR-089 §5, 2026-12-22). dev.anglican.kr은 평소 dev의 빌드를 보인다. 다음 버전
-# (`release/3.0`)을 실제 기기에서 볼 때는 Actions의 「Run workflow」나 REST로 이 워크플로를 dev에서 시작하고 입력 `branch`에
-# `release/3.0`을 고른다. 그 브랜치 끝의 빌드가 dev.anglican.kr에 올라간다. `dev`를 고르면 dev의 빌드로 돌아온다. 자동으로
-# 배포하는 것은 dev의 push뿐이라, 3.0을 보던 중에 빌드를 바꾸는 PR이 dev에 머지되면 dev의 빌드로 바뀐다.
-#   gh api -X POST repos/anglican-kr/common-bible/actions/workflows/deploy-dev.yml/dispatches -f ref=dev -f 'inputs[branch]=release/3.0'
+# **실행 단추로 브랜치를 골라 배포한다**(ADR-089 §5, ADR-114 §2). dev.anglican.kr은 평소 dev(3.x)의 빌드를 보인다.
+# bible.anglican.kr에 남은 2.4.x(`release/2.0`)를 고친 뒤 실제 기기에서 볼 때는 Actions의 「Run workflow」나 REST로 이
+# 워크플로를 dev에서 시작하고 입력 `branch`에 `release/2.0`을 고른다. 그 브랜치 끝의 빌드가 dev.anglican.kr에 올라간다.
+# `dev`를 고르면 dev의 빌드로 돌아온다. 자동으로 배포하는 것은 dev의 push뿐이라, 2.4.x를 보던 중에 빌드를 바꾸는 PR이
+# dev에 머지되면 dev의 빌드로 바뀐다.
+#   gh api -X POST repos/anglican-kr/common-bible/actions/workflows/deploy-dev.yml/dispatches -f ref=dev -f 'inputs[branch]=release/2.0'
 # 워크플로 파일은 dev의 것을 쓰고(키를 꺼내는 환경의 브랜치 규칙이 그대로 dev다), 고른 브랜치에서는 앱 파일과 빌드 도구,
 # 서버 저장소 고정 파일을 읽는다. 고른 브랜치에 그 커밋이 있는지는 배포 잡의 `deploy.sh dev-ci`가 `DEV_BRANCH`로 확인한다.
-# 다음 버전의 빌드가 운영에 가지는 않는다. 운영의 수신 스크립트는 main에 있는 빌드 커밋만 받는다(ADR-072 §5).
+# `release/2.0`의 빌드가 운영에 가지는 않는다. 운영의 수신 스크립트는 main에 있는 빌드 커밋만, 버전의 첫 숫자가 3 이상인
+# 빌드만 받는다(ADR-072 §5, ADR-114 §3). bible.anglican.kr에는 PC에서 서버 저장소의 스크립트로 배포한다.
 #
 # **잡을 나눈 까닭(설계 §8의 4).** 앱 코드와 npm 도구(terser, acorn)를 실행하는 잡(plan, build)에는 배포 키가 없다.
 # 배포 키가 있는 잡(deploy, retry)은 앱 코드와 npm 도구를 실행하지 않는다. 앱 저장소는 git 기록과 깨끗한 작업 트리를
@@ -59,8 +61,8 @@ name: Deploy dev
 #     기다리고 있으면, 늦게 들어온 retry 잡이 그 잡을 취소하고 자신은 위의 확인에서 경고를 남기고 배포하지 않는다.
 #     이때도 경고대로 가장 새 실행의 취소된 배포 잡을 다시 실행한다.
 #   - 실행 단추의 배포와 push의 배포도 같은 묶음이다. 앞의 배포가 도는 동안 둘이 함께 기다리면 나중에 들어온 것이 먼저
-#     기다리던 것을 취소한다. dev push의 배포가 취소됐으면 그 잡을 다시 실행하지 말고, 3.0을 다 본 뒤 실행 단추로 `dev`를
-#     배포한다. 빠진 빌드 폴더와 pre-release도 그때 생긴다. 다시 실행하면 방금 올린 3.0이 dev로 바뀐다. 실행 단추의 배포가
+#     기다리던 것을 취소한다. dev push의 배포가 취소됐으면 그 잡을 다시 실행하지 말고, 2.4.x를 다 본 뒤 실행 단추로 `dev`를
+#     배포한다. 빠진 빌드 폴더와 pre-release도 그때 생긴다. 다시 실행하면 방금 올린 2.4.x가 dev로 바뀐다. 실행 단추의 배포가
 #     취소됐으면 실행 단추로 다시 시작한다.
 #
 # **연결 실패는 새 실행기에서 한 번 더 실행한다**(2026-12-03). 실행기가 서버나 GitHub에 연결하지
@@ -82,10 +84,10 @@ on:
         type: choice
         required: true
         # 따옴표를 뺀 release/…는 workflows.test.js의 Release 이벤트 검사에 걸린다.
-        default: "release/3.0"
+        default: "dev"
         options:
-          - "release/3.0"
           - "dev"
+          - "release/2.0"
 
 run-name: ${{ inputs.branch && format('dev.anglican.kr에 {0} 배포', inputs.branch) || '' }}
 
@@ -96,7 +98,7 @@ permissions:
 # REST로도 들어온다. 목록에 없는 값이 체크아웃할 곳을 정하면, 배포 잡의 확인에 앞서 빌드 잡이 그 커밋의 코드를 실행한다.
 # 목록을 바꾸면 이 줄과 checkout의 ref, 배포 잡의 DEV_BRANCH를 함께 바꾼다.
 env:
-  BRANCH: ${{ inputs.branch == 'release/3.0' && 'release/3.0' || 'dev' }}
+  BRANCH: ${{ inputs.branch == 'release/2.0' && 'release/2.0' || 'dev' }}
 
 # GitHub의 기본 셸(`bash -e`)에는 pipefail이 없어 `스크립트 | tee`에서 스크립트의 실패를 놓친다. `shell: bash`를 적으면
 # `bash --noprofile --norc -eo pipefail`로 실행한다.
@@ -123,7 +125,7 @@ jobs:
           INPUT_BRANCH: ${{ inputs.branch }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$INPUT_BRANCH" != "$BRANCH" ]; then
-            echo "::error::배포할 수 있는 브랜치가 아닙니다. dev나 release/3.0을 골라 주세요. 아무것도 배포하지 않았습니다."
+            echo "::error::배포할 수 있는 브랜치가 아닙니다. dev나 release/2.0을 골라 주세요. 아무것도 배포하지 않았습니다."
             exit 1
           fi
           if [ "$GITHUB_REF" != refs/heads/dev ]; then
@@ -134,8 +136,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: common-bible
-          # 실행 단추로 release/3.0을 골랐으면 그 브랜치의 끝, 그 밖에는(빈 값) 이 실행을 시작한 dev의 커밋이다.
-          ref: ${{ inputs.branch == 'release/3.0' && 'release/3.0' || '' }}
+          # 실행 단추로 release/2.0을 골랐으면 그 브랜치의 끝, 그 밖에는(빈 값) 이 실행을 시작한 dev의 커밋이다.
+          ref: ${{ inputs.branch == 'release/2.0' && 'release/2.0' || '' }}
           # 빌드 커밋과 빌드 번호는 기록에서 계산하고, before가 기록에 있는지도 본다. 공개 저장소라 받기에 토큰이 필요 없다.
           fetch-depth: 0
           persist-credentials: false
@@ -229,8 +231,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: common-bible
-          # 실행 단추로 release/3.0을 골랐으면 그 브랜치의 끝, 그 밖에는(빈 값) 이 실행을 시작한 dev의 커밋이다.
-          ref: ${{ inputs.branch == 'release/3.0' && 'release/3.0' || '' }}
+          # 실행 단추로 release/2.0을 골랐으면 그 브랜치의 끝, 그 밖에는(빈 값) 이 실행을 시작한 dev의 커밋이다.
+          ref: ${{ inputs.branch == 'release/2.0' && 'release/2.0' || '' }}
           # 빌드 번호와 앞 정식 태그(릴리스 노트)를 기록과 태그에서 읽는다. 태그 받기를 적어 둔다.
           fetch-depth: 0
           fetch-tags: true
@@ -360,8 +362,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: common-bible
-          # 실행 단추로 release/3.0을 골랐으면 그 브랜치의 끝, 그 밖에는(빈 값) 이 실행을 시작한 dev의 커밋이다.
-          ref: ${{ inputs.branch == 'release/3.0' && 'release/3.0' || '' }}
+          # 실행 단추로 release/2.0을 골랐으면 그 브랜치의 끝, 그 밖에는(빈 값) 이 실행을 시작한 dev의 커밋이다.
+          ref: ${{ inputs.branch == 'release/2.0' && 'release/2.0' || '' }}
           fetch-depth: 0
           persist-credentials: false
           submodules: false
@@ -440,7 +442,7 @@ jobs:
           APP_ROOT: ${{ github.workspace }}/common-bible
           DEPLOY_ZIP: ${{ runner.temp }}/deploy-zip/deploy.zip
           # 체크아웃한 커밋이 이 브랜치에 있어야 배포한다. 서버 스크립트가 dev와 release/X.Y만 받는다(ADR-089 §5).
-          DEV_BRANCH: ${{ inputs.branch == 'release/3.0' && 'release/3.0' || 'dev' }}
+          DEV_BRANCH: ${{ inputs.branch == 'release/2.0' && 'release/2.0' || 'dev' }}
           # plan이 계산한 값과 서버 스크립트가 이 checkout에서 계산한 값을 비교한다. 다르면 멈출 뿐이라, plan의 출력이
           # 무엇을 배포하고 어느 태그를 만들지는 정하지 않는다.
           EXPECT_BUILD_ID: ${{ needs.plan.outputs.build_id }}

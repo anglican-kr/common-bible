@@ -672,12 +672,13 @@ test("dev 배포를 dev가 아닌 브랜치에서 시작하면 빌드하기 전�
   const run = (ref, event = "push", input = "", branch = "dev") => spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", step],
     { env: { ...process.env, GITHUB_REF: ref, GITHUB_EVENT_NAME: event, INPUT_BRANCH: input, BRANCH: branch }, encoding: "utf8" }).status;
   assert.equal(run("refs/heads/dev"), 0);
+  assert.equal(run("refs/heads/release/2.0"), 1);
   assert.equal(run("refs/heads/release/3.0"), 1);
   assert.equal(run("refs/heads/main"), 1);
   assert.equal(run("refs/heads/dev", "workflow_dispatch", "dev"), 0);
-  assert.equal(run("refs/heads/dev", "workflow_dispatch", "release/3.0", "release/3.0"), 0);
+  assert.equal(run("refs/heads/dev", "workflow_dispatch", "release/2.0", "release/2.0"), 0);
   // BRANCH falls back to dev for a value outside the list: stop instead of deploying dev in its place.
-  for (const x of ["feat/x", "refs/pull/1/head", "", "release/3.0 "]) assert.equal(run("refs/heads/dev", "workflow_dispatch", x), 1, x);
+  for (const x of ["feat/x", "refs/pull/1/head", "", "release/2.0 ", "release/3.0"]) assert.equal(run("refs/heads/dev", "workflow_dispatch", x), 1, x);
 });
 
 test("dev 배포는 고른 브랜치의 끝을 배포하고, 그사이 새 빌드가 머지되면 배포하지 않는다", async (t) => {
@@ -696,9 +697,9 @@ test("dev 배포는 고른 브랜치의 끝을 배포하고, 그사이 새 빌�
   fs.mkdirSync(origin);
   git(origin, "init", "-q", "-b", "dev");
   git(origin, "commit", "-q", "--allow-empty", "-m", "dev");
-  git(origin, "checkout", "-q", "-b", "release/3.0");
+  git(origin, "checkout", "-q", "-b", "release/2.0");
   git(origin, "commit", "-q", "--allow-empty", "-m", "next");
-  const tip = { dev: git(origin, "rev-parse", "dev").slice(0, 7), "release/3.0": git(origin, "rev-parse", "release/3.0").slice(0, 7) };
+  const tip = { dev: git(origin, "rev-parse", "dev").slice(0, 7), "release/2.0": git(origin, "rev-parse", "release/2.0").slice(0, 7) };
   git(dir, "clone", "-q", origin, "common-bible");
   fs.mkdirSync(path.join(dir, "common-bible-server/scripts"), { recursive: true });
   fs.writeFileSync(path.join(dir, "common-bible-server/scripts/deploy.sh"), 'printf "build_commit=%s\\n" "$(git -C "$APP_ROOT" rev-parse HEAD | cut -c1-7)"\n');
@@ -709,7 +710,7 @@ test("dev 배포는 고른 브랜치의 끝을 배포하고, 그사이 새 빌�
     const r = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", tipCheck(job)], { cwd: dir, env, encoding: "utf8" });
     return `${r.status} ${fs.readFileSync(out, "utf8").trim()}`.trim();
   };
-  for (const branch of ["dev", "release/3.0"]) {
+  for (const branch of ["dev", "release/2.0"]) {
     await t.test(`${branch}의 끝이면 배포한다`, () => {
       assert.equal(run("build", "workflow_dispatch", branch, tip[branch]), "0 fresh=true");
       assert.equal(run("deploy", "workflow_dispatch", branch, tip[branch]), "0");
@@ -720,8 +721,8 @@ test("dev 배포는 고른 브랜치의 끝을 배포하고, 그사이 새 빌�
     assert.equal(run("deploy", "push", "dev", "0000000"), "0 skip=true");
   });
   await t.test("실행 단추로 시작했으면 멈춘다", () => {
-    assert.equal(run("build", "workflow_dispatch", "release/3.0", tip.dev), "1");
-    assert.equal(run("deploy", "workflow_dispatch", "release/3.0", tip.dev), "1");
+    assert.equal(run("build", "workflow_dispatch", "release/2.0", tip.dev), "1");
+    assert.equal(run("deploy", "workflow_dispatch", "release/2.0", tip.dev), "1");
   });
 });
 
