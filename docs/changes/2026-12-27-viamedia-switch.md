@@ -1,4 +1,5 @@
 ---
+pr: 1300
 date: 2026-12-27
 branch: chore/1245-viamedia-switch
 title: "chore: 3.0을 viamedia.anglican.kr에서 여는 전환"
