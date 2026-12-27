@@ -154,9 +154,9 @@ function _buildBody(body) {
     announce(speedLabel(rate));
   });
 
-  // The timer cell: the moon and 「끄기」 or the time left, 「타이머」 under them (설계 continuous-audio §4). Pressing it puts
+  // The timer cell: the stopwatch and 「끄기」 or the time left, 「타이머」 under them (설계 continuous-audio §4). Pressing it puts
   // the picker in the bottom row's place; a choice folds it back and focus returns to the cell.
-  const timerIcon = headerIcon(HEADER_ICON_PATHS.moon);
+  const timerIcon = headerIcon(HEADER_ICON_PATHS.timer);
   timerIcon.setAttribute("class", "audio-sheet-timer-icon");
   const timerValue = el("span", { className: "audio-sheet-timer-value" }, timerChoiceLabel(0));
   const timer = el("button", {

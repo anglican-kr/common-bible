@@ -910,7 +910,7 @@ test("HEADER_ICON_PATHS: every role draws an ICON_PATHS glyph, and controls of o
     // ‹ › of the small layout's date bar, the chapter title and the date picker — the picker's steps take the bar's place
     stepPrev: I.caretLeft, stepNext: I.caretRight,
     // the player sheet's previous and next chapter, the timer, and the large layout's headphone button (ADR-100 §2)
-    chapterPrev: I.skipBackFill, chapterNext: I.skipForwardFill, moon: I.moon, headphones: I.headphones,
+    chapterPrev: I.skipBackFill, chapterNext: I.skipForwardFill, timer: I.timer, headphones: I.headphones,
   });
   assert.ok(Object.isFrozen(P));
 });
