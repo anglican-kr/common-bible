@@ -65,12 +65,12 @@ $searchBtn?.addEventListener("click", (e) => {
 function enterHomeTab(e) {
   if (isModifiedClick(e)) return;
   if (location.pathname !== "/") {
-    // 전역 <a> 인터셉터가 href="/"로 간다. 홈 탭 안의 화면(설정, 프로필, 통계)이면 고른 탭을 다시 누른 것이라 눌렸다 부푼다(이슈 #1206)
-    if (W.tabHistory?.tabOf(location.pathname) === "home") repressTab("home", "press");
+    // 전역 <a> 인터셉터가 href="/"로 간다. 홈 탭 안의 화면(설정, 프로필, 통계)이면 고른 탭을 다시 누른 것이다(이슈 #1206)
+    if (W.tabHistory?.tabOf(location.pathname) === "home") repressTab("home");
     return;
   }
   e.preventDefault();
-  repressTab("home", window.scrollY > SCROLL_TOP_EPS ? "hop" : "half");
+  repressTab("home");
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 $home?.addEventListener("click", enterHomeTab);
@@ -118,17 +118,17 @@ function enterBibleTab(e) {
   const book = bookId && W.getBooksCache?.()?.find((b) => b.id === bookId);
   if (book) {
     e.preventDefault();
-    repressTab("bible", "press");
+    repressTab("bible");
     W.setPendingBookFocus?.(book.id);
     W.navigate(W.bookListPath(book));
   } else if (p?.view === "division") {
     // 성서 목록에서 누르면 그 구분의 맨 위로 — 다른 구분으로 옮기지 않는다
     e.preventDefault();
-    repressTab("bible", window.scrollY > SCROLL_TOP_EPS ? "hop" : "half");
+    repressTab("bible");
     window.scrollTo({ top: 0, behavior: "smooth" });
   } else {
-    // 그 밖의 성서 화면(북마크 목록의 주소 등)은 기본 href(성서 목록의 첫 구분)로 간다. 화면이 바뀌니 눌렸다 부풀기만
-    repressTab("bible", "press");
+    // 그 밖의 성서 화면(북마크 목록의 주소 등)은 기본 href(성서 목록의 첫 구분)로 간다
+    repressTab("bible");
   }
 }
 
@@ -153,9 +153,8 @@ function enterCalendarTab(e) {
   // 캘린더 탭 안에서 누르면 복원하지 않는다. 오늘 줄이나 이번 달, 독서의 날로 가는 것이라 뷰가 정한 자리에서 시작한다. 갈 곳처럼 지금 보이는
   // 화면으로 가린다(다음 화면을 받는 동안에는 주소가 먼저 바뀐다)
   if (th.tabOf(th.shownPath()) !== "calendar") th.requestRestore();
-  // 캘린더 탭 안에서 다시 누름(이슈 #1206): 전례독서에서 캘린더로 가면 화면이 바뀌니 눌렸다 부풀기만, 목록과 월간에서는 오늘 줄(이번 달)이 위에
-  // 있으면 위로 올라가니 아이콘이 위로 튀고, 이미 그 자리면 절반 세기다(calendarRepressKind)
-  else repressTab("calendar", /^\/lectionary(?:[/?#]|$)/.test(th.shownPath()) || dest !== here ? "press" : calendarRepressKind());
+  // 캘린더 탭 안에서 다시 누름(이슈 #1206)
+  else repressTab("calendar");
   // 이미 그 주소면 다시 그리기만 한다 — 같은 주소가 방문 기록에 쌓이면 뒤로 가기가 같은 화면을 되풀이한다(routing.js의 링크 처리와 같다).
   if (dest === here) W.route?.();
   else W.navigate(dest);
@@ -286,10 +285,12 @@ const TAB = { move: null, target: NaN, size: NaN, icons: [] };
 const HEAD = { move: null, target: NaN, size: NaN, icons: [] };
 // 출렁임의 주기마다의 진폭(첫 주기가 세기 1에서 지나침 7px), 골의 넘어감(마루의 비율), 새 아이콘의 마루와 골의 크기(이슈 #1206. PM의 기본값,
 // 사용자 확인 대기). 주기의 수는 이 배열의 길이다
+// ── BEGIN WOBBLE ── (tests/unit/tabbar.test.js 가 슬라이스해 검증)
 const WOBBLE_DECAY = [1, 0.55, 0.3];
 const WOBBLE_BACK = 0.6;
 const ICON_CREST = [1.16, 1.09, 1.04];
 const ICON_TROUGH = [0.95, 0.97, 0.99];     // 새로 고른 탭의 아이콘 움직임(크기, Regular와 Fill). 원의 움직임과 같은 시간선이다
+// ── END WOBBLE ──
 const _tabIndicMQL = typeof window !== "undefined" && window.matchMedia
   ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 
@@ -413,6 +414,7 @@ function indicatorNow(ind) {
   return { x: now.m41, sx: Math.hypot(now.a, now.b) || 1, sy: Math.hypot(now.c, now.d) || 1, op: parseFloat(cs.opacity) };
 }
 
+// ── BEGIN LIQUID ── (tests/unit/tabbar.test.js 가 슬라이스해 검증)
 /**
  * 출렁임의 마루와 골(이슈 #1206). 같은 길이의 주기 WOBBLE_DECAY.length번이고, 주기마다 마루가 먼저 오고 골이 뒤에 온다. 첫 마루는 닿을 때의
  * 눌림이 들어가게 주기의 0.35에, 그 뒤의 마루는 0.25에, 골은 0.75에 둔다. `f`는 출렁임 단계 안의 비율(0-1)이고 `d`는 그 주기의 진폭이다.
@@ -436,10 +438,12 @@ const SINE = "cubic-bezier(0.37, 0, 0.63, 1)";
  * 새로 고른 아이콘(`glyph`, 탭의 `.tab-icon`이나 검색 원형의 `.tab-search-icon`)의 움직임: 이동 단계(`p`까지)에는 그대로이고, 닿으면 조금
  * 눌렸다가 원의 마루마다 커지고 골마다 작아지며 주기마다 줄어들고, 원과 함께 멈춘다. Fill은 출렁임이 시작될 때 들어오기 시작해 첫 마루(아이콘이
  * 가장 클 때)에 다 들어온다(CSS의 전환보다 앞서 그린다). `tilt`를 주면 마루마다 왼쪽으로 그만큼(도) 기울고 골마다 반대쪽으로 조금 돌아온다.
- * @param {Element} glyph @param {number} total @param {number} p @param {number} k @param {number} [tilt]
+ * `fill`이 거짓이면 Regular와 Fill을 그리지 않는다(이미 고른 탭을 다시 누를 때. 아이콘이 이미 Fill이라 다시 그리면 깜박인다).
+ * @param {Element} glyph @param {number} total @param {number} p @param {number} k
+ * @param {{ tilt?: number, fill?: boolean }} [opts]
  * @returns {Animation[]}
  */
-function animateGlyph(glyph, total, p, k, tilt = 0) {
+function animateGlyph(glyph, total, p, k, { tilt = 0, fill = true } = {}) {
   const beats = wobbleBeats();
   const n = WOBBLE_DECAY.length;
   /** @param {number} f */
@@ -451,6 +455,7 @@ function animateGlyph(glyph, total, p, k, tilt = 0) {
     : sc(ICON_TROUGH[c], W(f), tilt * WOBBLE_BACK * 0.7 * d));
   /** @type {Animation[]} */
   const moves = [glyph.animate([sc(1, 0), sc(1, p), sc(0.88, W(0.12 / n)), ...beatsIcon, sc(1, 1)], { duration: total })];
+  if (!fill) return moves;
   const crest0 = W(beats[0].f);
   for (const [cls, from, to] of /** @type {const} */ ([[".icon-fill", 0, 1], [".icon-regular", 1, 0]])) {
     const use = glyph.querySelector(cls);
@@ -473,28 +478,37 @@ function animateGlyph(glyph, total, p, k, tilt = 0) {
  * @returns {LiquidFrame[]}
  */
 function moveFrames({ c0, c1, w0, w1, sx0, sy0, op0, fade, k, p, o, ax, ay }) {
-  const dir = Math.sign(c1 - c0);
+  const s = 0.28 * k;
+  const ease = "cubic-bezier(0.33, 0, 0.3, 1)";
+  return [
+    { c: c0, w: w0, sx: sx0, sy: sy0, offset: 0, easing: ease, ...(fade ? { op: op0 } : {}) },
+    { c: c0 + (c1 - c0) * 0.7, w: w0 + (w1 - w0) * 0.7, sx: 1 + s * ax, sy: 1 - 0.3 * s * ay, offset: p * 0.6, easing: ease, ...(fade ? { op: 1 } : {}) },
+    ...settleFrames({ c1, w1, dir: Math.sign(c1 - c0), o, k, p, ax, ay, fade }),
+  ];
+}
+
+/**
+ * 닿은 뒤의 출렁임 단계의 키프레임(오프셋 `p`부터 끝까지). 주기마다 가는 쪽(`dir`)으로 `o`만큼 지나쳤다가(마루, 가로로 좁고 세로로 높다) 반대쪽으로
+ * 그 WOBBLE_BACK만큼 넘어가고(골, 그 반대), 진폭이 주기마다 줄어든다(wobbleBeats). 옮겨 갈 때(moveFrames)와 고른 탭을 다시 누를 때(`p`와 `o`가
+ * 0이라 제자리에서 가로세로 비만 출렁인다, repressTab)가 같은 키프레임이다.
+ * @param {{ c1: number, w1: number, dir: number, o: number, k: number, p: number, ax: number, ay: number, fade?: boolean }} a
+ * @returns {LiquidFrame[]}
+ */
+function settleFrames({ c1, w1, dir, o, k, p, ax, ay, fade = false }) {
   const s = 0.28 * k;
   /** 출렁임 단계 안의 비율 `f`(0-1)를 전체 시간선의 오프셋으로 @param {number} f */
   const W = (f) => p + (1 - p) * f;
-  const ease = "cubic-bezier(0.33, 0, 0.3, 1)";
-  /** @param {number} c @param {number} w @param {number} sx @param {number} sy @param {number} offset @param {string} easing @param {number} [op] */
-  const at = (c, w, sx, sy, offset, easing, op = 1) => ({ c, w, sx: 1 + (sx - 1) * ax, sy: 1 + (sy - 1) * ay, offset, easing, ...(fade ? { op } : {}) });
-  /** @type {LiquidFrame[]} */
-  const frames = [
-    { c: c0, w: w0, sx: sx0, sy: sy0, offset: 0, easing: ease, ...(fade ? { op: op0 } : {}) },
-    at(c0 + (c1 - c0) * 0.7, w0 + (w1 - w0) * 0.7, 1 + s, 1 - 0.3 * s, p * 0.6, ease),
-    at(c1, w1, 1, 1, p, SINE),
+  /** @param {number} c @param {number} sx @param {number} sy @param {number} offset @param {string} easing */
+  const at = (c, sx, sy, offset, easing) => ({ c, w: w1, sx: 1 + (sx - 1) * ax, sy: 1 + (sy - 1) * ay, offset, easing, ...(fade ? { op: 1 } : {}) });
+  return [
+    at(c1, 1, 1, p, SINE),
+    ...wobbleBeats().map(({ f, kind, d }) => kind === "crest"
+      ? at(c1 + dir * o * d, 1 - 0.45 * s * d, 1 + 0.22 * s * d, W(f), SINE)
+      : at(c1 - dir * WOBBLE_BACK * o * d, 1 + 0.22 * s * d, 1 - 0.1 * s * d, W(f), SINE)),
+    at(c1, 1, 1, 1, "cubic-bezier(0.33, 0, 0.3, 1)"),
   ];
-  // 출렁임: 주기마다 가는 쪽으로 지나쳤다가(마루) 반대쪽으로 그 WOBBLE_BACK만큼 넘어가고(골), 진폭이 주기마다 줄어든다(wobbleBeats)
-  for (const { f, kind, d } of wobbleBeats()) {
-    frames.push(kind === "crest"
-      ? at(c1 + dir * o * d, w1, 1 - 0.45 * s * d, 1 + 0.22 * s * d, W(f), SINE)
-      : at(c1 - dir * WOBBLE_BACK * o * d, w1, 1 + 0.22 * s * d, 1 - 0.1 * s * d, W(f), SINE));
-  }
-  frames.push(at(c1, w1, 1, 1, 1, ease));
-  return frames;
 }
+// ── END LIQUID ──
 
 /**
  * 탭이 아닌 화면(검색)으로 갈 때 사라지는 움직임의 키프레임: 검색 쪽(오른쪽)으로 `shift`만큼 쏠리며 가운데 키프레임에서 가로로 늘어났다가
@@ -625,7 +639,7 @@ function wobbleSearch() {
   });
   const moves = [$searchBtn.animate([sc(0, 0, 0), sc(-0.03, -0.03, p), sc(-0.05, -0.05, W(0.12 / n)), ...beats, sc(0, 0, 1)], { duration: total })];
   const glyph = $searchBtn.querySelector(".tab-search-icon");
-  if (glyph) moves.push(...animateGlyph(glyph, total, p, k, SEARCH_TILT));
+  if (glyph) moves.push(...animateGlyph(glyph, total, p, k, { tilt: SEARCH_TILT }));
   const [main, ...rest] = moves;
   main.ready.then(() => { for (const a of rest) if (a.playState !== "idle") a.startTime = main.startTime; }, () => {});
   _searchMoves = moves;
@@ -949,56 +963,24 @@ if (typeof ResizeObserver === "function" && $headNav) {
   for (const a of $headNav.querySelectorAll(".header-nav-link")) watchTabs.observe(a);
 }
 
-// ── 고른 탭을 다시 누를 때(이슈 #1206, 사용자 결정 2026-12-25) ──
-// 고른 탭을 다시 누르면 그 탭의 표시(탭 바의 원, 큰 화면 상단 바의 둥근 직사각형)가 제자리에서 손가락에 눌린 것처럼 납작해졌다가(세로로 줄고
-// 가로로 조금 퍼짐) 부풀며 돌아오고(작은 되튐 하나), 아이콘도 같은 박자로 살짝 눌렸다 돌아온다. 좌우로는 움직이지 않아 탭을 옮길 때의 출렁임과
-// 구별된다. 맨 위로 올라가는 경우에는 아이콘이 위로 살짝 튀었다 내려앉고("hop"), 할 일이 없으면(이미 맨 위) 같은 움직임을 절반 세기로("half")
-// 한다. 화면이 바뀌는 경우는 눌렸다 부풀기만이다("press"). 값은 PM의 기본값이다(사용자 확인 대기)
-const REPRESS_MS = 320;
-const REPRESS_HOP_PX = 3.5;   // 아이콘이 위로 튀는 높이
+// ── 고른 탭을 다시 누를 때(이슈 #1206, 2026-12-27) ──
+// 고른 탭을 다시 누르면 그 탭의 표시(탭 바의 원, 큰 화면 상단 바의 둥근 직사각형)와 아이콘이 탭을 옮겨 닿은 뒤의 출렁임 단계와 같은 키프레임,
+// 같은 세기, 같은 길이로 움직인다(settleFrames, animateGlyph, 이동 단계 없이). 표시는 좌우로 옮겨 가지 않고 가로세로 비만 출렁인다. 어느 화면에서
+// 누르든 같은 움직임이다(아이콘은 사용자 결정, 표시는 PM 결정)
 /** @type {WeakSet<Animation>} */
 const _repressAnims = new WeakSet();
 
 /**
- * 다시 누를 때의 키프레임: 납작해졌다(가로 +6%, 세로 -12%) 조금 되튀고(가로 -2%, 세로 +4%) 돌아온다. 가운데와 폭은 그대로다.
- * @param {number} c @param {number} w @param {number} g 세기(--tab-liquid-strength, 절반이면 그 반)
- * @param {number} ax @param {number} ay
- * @returns {LiquidFrame[]}
- */
-function repressFrames(c, w, g, ax, ay) {
-  /** @param {number} sx @param {number} sy @param {number} offset @param {string} [easing] */
-  const at = (sx, sy, offset, easing) => ({ c, w, sx: 1 + (sx - 1) * ax, sy: 1 + (sy - 1) * ay, offset, ...(easing ? { easing } : {}) });
-  return [
-    at(1, 1, 0, "cubic-bezier(0.2, 0, 0.4, 1)"),
-    at(1 + 0.06 * g, 1 - 0.12 * g, 0.3, SINE),
-    at(1 - 0.02 * g, 1 + 0.04 * g, 0.65, SINE),
-    at(1, 1, 1),
-  ];
-}
-
-/**
- * 다시 누를 때의 아이콘: 표시와 같은 박자로 살짝 눌렸다 돌아오고, `hop`이면 위로 튀었다 내려앉는다.
- * @param {Element} glyph @param {number} g @param {boolean} hop
- * @returns {Animation}
- */
-function repressGlyph(glyph, g, hop) {
-  /** @param {number} y @param {number} s @param {number} offset */
-  const at = (y, s, offset) => ({ transform: `translateY(${y * g}px) scale(${1 + (s - 1) * g})`, offset, easing: SINE });
-  return glyph.animate(hop
-    ? [at(0, 1, 0), at(0, 0.9, 0.25), at(-REPRESS_HOP_PX, 1.03, 0.55), at(0.6, 0.99, 0.82), at(0, 1, 1)]
-    : [at(0, 1, 0), at(0, 0.9, 0.3), at(0, 1.03, 0.65), at(0, 1, 1)], { duration: REPRESS_MS });
-}
-
-/**
  * 고른 탭 `tab`을 다시 누른 움직임을 탭 바의 원과 상단 바의 직사각형 가운데 보이는 쪽에 그린다. 탭을 옮기는 움직임이 아직 돌고 있으면 끊지 않고
  * 그대로 둔다. 다시 누르는 움직임이 돌고 있으면 처음부터 다시 한다. 움직임 줄이기에서는 없다.
- * @param {string} tab @param {"press" | "hop" | "half"} kind
+ * @param {string} tab
  */
-function repressTab(tab, kind) {
+function repressTab(tab) {
   if (_tabIndicMQL && _tabIndicMQL.matches) return;
-  const { strength: k } = liquidParams();
-  const g = k * (kind === "half" ? 0.5 : 1);
-  const hop = kind !== "press";
+  const { strength: k, wobble } = liquidParams();
+  // 아이콘은 탭을 옮겨 닿은 뒤의 출렁임 단계만 한다(이동 단계 없음, p = 0). 이미 Fill이므로 Regular와 Fill은 그리지 않는다
+  /** @param {Element | null} glyph */
+  const settle = (glyph) => (glyph ? animateGlyph(glyph, wobble, 0, k, { fill: false }) : []);
   // 탭 바의 원: 그 탭에 서 있고(접힌 탭 바가 아니고) 옮겨 가는 중이 아닐 때
   const ind = $tabBar?.querySelector(".tab-indicator");
   const item = $tabBar?.querySelector(`.tab-item[data-tab="${tab}"]`);
@@ -1013,11 +995,10 @@ function repressTab(tab, kind) {
     const w = ind.offsetWidth;
     const box = ind.offsetParent instanceof HTMLElement ? ind.offsetParent : null;
     const tall = box && w > 0 ? box.clientHeight / w : Infinity;
-    const c = x + w / 2;
-    const main = ind.animate(circleKeyframes(repressFrames(c, w, g, 1, 1), tall), { duration: REPRESS_MS });
+    const frames = settleFrames({ c1: x + w / 2, w1: w, dir: 0, o: 0, k, p: 0, ax: 1, ay: 1 });
+    const main = ind.animate(circleKeyframes(frames, tall), { duration: wobble });
     _repressAnims.add(main);
-    const glyph = item.querySelector(".tab-icon");
-    trackIndicator(ind, main, glyph ? [repressGlyph(glyph, g, hop)] : []);
+    trackIndicator(ind, main, settle(item.querySelector(".tab-icon")));
   }
   // 큰 화면 상단 바의 직사각형
   const link = $headNav?.querySelector(`.header-nav-link[data-nav="${tab}"]`);
@@ -1026,37 +1007,14 @@ function repressTab(tab, kind) {
     stopIndicator($headInd, HEAD);
     const { x, w, h } = tabBox(link);
     placeRect(x, w, h);
-    // 직사각형은 원보다 길어 가로의 퍼짐을 줄이고, 세로의 눌림은 가로세로 같은 비율로 줄여 모서리가 둥근 채로 납작해진다
-    const anims = drawRect(repressFrames(x + w / 2, w, g, w > 0 ? (0.5 * h) / w : 0, 0.5), { duration: REPRESS_MS });
-    const [main, ...rest] = anims;
+    // 직사각형은 옮겨 갈 때(moveRect)와 같은 비율로 줄여 잡는다(가로는 같은 높이의 원의 절반쯤, 세로는 RECT_AY)
+    const frames = settleFrames({ c1: x + w / 2, w1: w, dir: 0, o: 0, k, p: 0, ax: w > 0 ? (0.5 * h) / w : 0, ay: RECT_AY });
+    const [main, ...rest] = drawRect(frames, { duration: wobble });
     if (main) {
       _repressAnims.add(main);
-      const glyph = link.querySelector("svg");
-      trackIndicator($headInd, main, [...rest, ...(glyph ? [repressGlyph(glyph, g, hop)] : [])], HEAD);
+      trackIndicator($headInd, main, [...rest, ...settle(link.querySelector("svg"))], HEAD);
     }
   }
-}
-
-/**
- * 캘린더의 목록과 월간에서 다시 누를 때 어느 움직임인가. 목록은 오늘 줄로, 큰 화면의 월간은 이번 달의 첫 주로 돌아간다(calendarTabDest). 그 줄이
- * 지금 맨 위 줄(상단 바 바로 아래)보다 위에 있으면 위로 올라가므로 "hop", 이미 그 줄이면 할 일이 없어 "half", 아래에 있거나(아래로 내려간다) 그려져
- * 있지 않으면 "press"다.
- * @returns {"press" | "hop" | "half"}
- */
-function calendarRepressKind() {
-  const now = new Date();
-  const today = `${String(now.getFullYear()).padStart(4, "0")}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  const rows = /** @type {HTMLElement[]} */ ([...document.querySelectorAll("#app li[data-date]")]);
-  if (!rows.length) return "press";
-  const line = document.getElementById("sticky-group")?.getBoundingClientRect().bottom ?? 0;
-  const under = rows.find((li) => li.getBoundingClientRect().bottom > line + 1);
-  const month = rows.some((li) => li.classList.contains("cal-week-row"));
-  const target = month
-    ? rows.find((li) => li.querySelector(`[data-date="${today.slice(0, 8)}01"]`))
-    : rows.find((li) => li.dataset.date === today);
-  if (!under || !target) return "press";
-  if (target === under) return "half";
-  return (target.dataset.date ?? "") < (under.dataset.date ?? "") ? "hop" : "press";
 }
 
 // space-between 슬롯 위치는 폭 의존 → 리사이즈/회전 시 재배치(스냅, 디바운스).

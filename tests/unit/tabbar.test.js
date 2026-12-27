@@ -13,6 +13,8 @@
 //   (viewportShift, layoutSurplus, bottomShift, isTextEntry와 html.vv-shifted의 CSS는 2026-12-11에 bars.js와 함께 bars.test.js로 옮겼다)
 //   - pushDiag, diagLine, diagName, diagTop (VIEWPORT_DIAG): dev의 화면 진단 기록 — 바뀐 값만 한 줄씩, 처음 줄과 최근 줄을 남긴다(known-issues §93).
 //     상태 표시줄 높이와 상태 표시줄 색을 찾는 자리의 요소도 적는다(known-issues §126)
+//   - animateGlyph, moveFrames, settleFrames (WOBBLE, LIQUID): 고른 아이콘과 표시의 출렁임 — 다시 누를 때(이동 단계 없음)도 탭을 옮겨 닿은 뒤와 같은
+//     키프레임이고(표시는 제자리), 아이콘의 Fill을 다시 그리지 않는다
 // The bottom-dock keyboard handling (KEYBOARD) went with the search morph (ADR-048).
 
 import test from "node:test";
@@ -225,3 +227,76 @@ test("diagName, diagTop: 요소는 태그, id, 첫 클래스로 적고, 고정 �
   assert.equal(diagTop(null, null), "none");
 });
 
+// ── animateGlyph, settleFrames (WOBBLE, LIQUID 블록) — 다시 누를 때의 아이콘과 표시(이슈 #1206, 2026-12-27) ──────────────
+// 아이콘은 요소의 animate()만 부르므로, 부른 키프레임과 길이를 적어 두는 가짜 요소로 vm에서 실행한다.
+
+function glyphCtx() {
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(extractBlock("WOBBLE"), ctx, { filename: "tabbar-wobble.js" });
+  vm.runInContext(extractBlock("LIQUID"), ctx, { filename: "tabbar-liquid.js" });
+  return ctx;
+}
+function fakeGlyph() {
+  /** @type {Array<{ name: string, kf: any[], opts: any }>} */
+  const calls = [];
+  const el = (name) => ({ animate: (kf, opts) => { calls.push({ name, kf, opts }); return { name }; } });
+  return { glyph: { ...el("glyph"), querySelector: (sel) => el(sel) }, calls };
+}
+// 키프레임을 비교할 수 있는 값으로(오프셋은 소수점 넷째 자리까지)
+const frame = (f) => ({ transform: f.transform, offset: Math.round(f.offset * 1e4) / 1e4, easing: f.easing });
+
+for (const k of [1, 0.5]) {
+  test(`animateGlyph: 다시 누를 때(p = 0)의 키프레임은 탭을 옮겨 닿은 뒤의 키프레임과 같다(세기 ${k})`, () => {
+    const { animateGlyph } = glyphCtx();
+    const travel = 220, wobble = 720, total = travel + wobble, p = travel / total;
+    const move = fakeGlyph();
+    animateGlyph(move.glyph, total, p, k);
+    const again = fakeGlyph();
+    animateGlyph(again.glyph, wobble, 0, k, { fill: false });
+    const [m] = move.calls.filter((c) => c.name === "glyph");
+    const [r] = again.calls.filter((c) => c.name === "glyph");
+    // 닿은 순간(오프셋 p)부터의 키프레임을 출렁임 단계의 비율로 옮긴 것이 다시 누를 때의 키프레임이다. 다시 누를 때의 첫 키프레임은 이동 단계의
+    // 시작(오프셋 0)이 p = 0으로 겹친 것이라 뺀다
+    const arrived = m.kf.filter((f) => f.offset >= p).map((f) => frame({ ...f, offset: (f.offset - p) / (1 - p) }));
+    assert.deepEqual(r.kf.slice(1).map(frame), arrived);
+    assert.equal(r.kf[0].transform, r.kf[1].transform);
+    // 길이도 출렁임 단계의 길이와 같다
+    assert.equal(r.opts.duration, wobble);
+    assert.ok(Math.abs(m.opts.duration * (1 - p) - r.opts.duration) < 1e-9);
+    // 눌렸다가(0.88) 마루에서 커지는 세 주기다
+    assert.ok(r.kf.some((f) => f.transform === `scale(${1 + (0.88 - 1) * k})`));
+    assert.ok(r.kf.some((f) => f.transform === `scale(${1 + (1.16 - 1) * k})`));
+  });
+}
+
+test("animateGlyph: fill이 거짓이면 Regular와 Fill을 그리지 않는다(이미 Fill인 아이콘이 깜박이지 않는다). 탭을 옮길 때는 그린다", () => {
+  const { animateGlyph } = glyphCtx();
+  const again = fakeGlyph();
+  const anims = animateGlyph(again.glyph, 720, 0, 1, { fill: false });
+  assert.equal(anims.length, 1);
+  assert.deepEqual(again.calls.map((c) => c.name), ["glyph"]);
+  const move = fakeGlyph();
+  animateGlyph(move.glyph, 940, 220 / 940, 1);
+  assert.deepEqual(move.calls.map((c) => c.name), ["glyph", ".icon-fill", ".icon-regular"]);
+});
+
+// 표시의 키프레임을 비교할 수 있는 값으로
+const liquid = (f) => ({ c: f.c, w: f.w, sx: Math.round(f.sx * 1e6) / 1e6, sy: Math.round(f.sy * 1e6) / 1e6, offset: Math.round(f.offset * 1e4) / 1e4, easing: f.easing });
+
+for (const [label, ax, ay] of [["원", 1, 1], ["직사각형", 0.24, 0.3]]) {
+  test(`settleFrames: 다시 누를 때(p = 0, 지나침 0)의 ${label}은 탭을 옮겨 닿은 뒤의 키프레임과 같고 제자리에 있다`, () => {
+    const { moveFrames, settleFrames } = glyphCtx();
+    const p = 220 / 940;
+    const again = settleFrames({ c1: 150, w1: 56, dir: 0, o: 0, k: 1, p: 0, ax, ay });
+    // 가로 자리는 늘 그 탭의 가운데이고, 가로세로 비만 출렁인다
+    assert.ok(again.every((f) => f.c === 150 && f.w === 56));
+    assert.ok(Math.min(...again.map((f) => f.sx)) < 1 && Math.max(...again.map((f) => f.sx)) > 1);
+    // 옮겨 갈 때 닿은 순간(오프셋 p)부터의 키프레임을 출렁임 단계의 비율로 옮긴 것과 같다. 지나침이 있으면 가로 자리만 다르다
+    for (const o of [0, 7]) {
+      const moved = moveFrames({ c0: 30, c1: 150, w0: 56, w1: 56, sx0: 1, sy0: 1, op0: 1, fade: false, k: 1, p, o, ax, ay })
+        .filter((f) => f.offset >= p).map((f) => liquid({ ...f, c: o ? 150 : f.c, offset: (f.offset - p) / (1 - p) }));
+      assert.deepEqual(again.map(liquid), moved);
+    }
+  });
+}

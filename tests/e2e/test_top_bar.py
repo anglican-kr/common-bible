@@ -718,25 +718,51 @@ def test_header_rect_does_not_move_when_motion_is_reduced(browser):
         ctx.close()
 
 
-def test_header_rect_squashes_in_place_when_the_chosen_tab_is_pressed_again(desktop_context):
-    """큰 화면 상단 바에서 고른 탭을 다시 누르면 직사각형이 옮겨 가지 않고 제자리에서 납작해졌다 돌아오며, 모서리는 둥근 채다(이슈 #1206)."""
+# 상단 바의 탭 `nav`의 아이콘에 돌고 있는 움직임의 키프레임과 길이, 그 아이콘의 Regular와 Fill에 돌고 있는 Web Animations의 수
+_HEADER_GLYPH = """(nav) => { const own = (e) => e.getAnimations().filter((a) => !(a instanceof CSSTransition) && !(a instanceof CSSAnimation));
+  const g = document.querySelector(`.header-nav-link[data-nav="${nav}"] svg`); const [a] = own(g);
+  if (!a) return null;
+  return { kf: a.effect.getKeyframes().map((f) => [f.transform, f.computedOffset, f.easing]),
+    duration: a.effect.getTiming().duration, fills: [...g.querySelectorAll('.icon-fill, .icon-regular')].reduce((n, e) => n + own(e).length, 0) }; }"""
+
+
+def test_header_rect_wobbles_in_place_when_the_chosen_tab_is_pressed_again(desktop_context):
+    """큰 화면 상단 바에서 고른 탭을 다시 누르면 직사각형이 옮겨 가지 않고 제자리에서 가로세로 비가 출렁이다 돌아오며, 모서리는 둥근 채다.
+    아이콘은 탭을 옮겨 직사각형이 닿은 뒤와 같은 키프레임과 길이로 출렁이고, Regular와 Fill은 움직이지 않는다(이슈 #1206, 2026-12-27)."""
     page = desktop_context.new_page()
-    page.goto(f"{BASE}/")
-    page.wait_for_selector("#header-home[aria-current='page']", timeout=20_000)
+    page.goto(f"{BASE}/old_testament")
+    page.wait_for_selector("#header-bible[aria-current='page']", timeout=20_000)
     page.wait_for_timeout(500)
+    travel, wobble = _liquid(page)
+    p = travel / (travel + wobble)
+    page.click("#header-home")
+    page.wait_for_function("() => document.querySelector('.header-nav-indicator').getAnimations().some((a) => !(a instanceof CSSTransition))")
+    moved = page.evaluate(_HEADER_GLYPH, "home")
+    assert moved and moved["fills"] == 2, moved
+    arrived = [[tr, round((o - p) / (1 - p), 4), e] for tr, o, e in moved["kf"] if o >= p - 1e-6]
+    page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
+    page.wait_for_selector("#header-home[aria-current='page']", timeout=10_000)
+    page.wait_for_timeout(300)
     rest = page.evaluate(_RECT)
     page.click("#header-home")
     page.wait_for_function("() => document.querySelector('.header-nav-indicator').getAnimations().some((a) => !(a instanceof CSSTransition))")
+    again = page.evaluate(_HEADER_GLYPH, "home")
+    assert again["fills"] == 0, again
+    assert [[tr, round(o, 4), e] for tr, o, e in again["kf"][1:]] == arrived, (again["kf"], arrived)
+    assert abs(again["duration"] - moved["duration"] * (1 - p)) < 1, (again["duration"], moved["duration"])
+    box = page.evaluate("""() => { const a = document.querySelector('.header-nav-indicator').getAnimations().find((x) => !(x instanceof CSSTransition));
+        return a.effect.getTiming().duration; }""")
+    assert abs(box - again["duration"]) < 1, (box, again["duration"])
     samples = []
-    for t in range(0, 320, 20):
+    for t in range(0, 720, 20):
         page.evaluate(_PAUSE_HEADER, t)
         samples.append(page.evaluate(_RECT))
     centres = [(s["rect"][0] + s["rect"][1]) / 2 for s in samples]
-    heights = [s["rect"][3] - s["rect"][2] for s in samples]
+    widths = [s["rect"][1] - s["rect"][0] for s in samples]
     ratios = [w / h for w, h in (s["cap"] for s in samples)]
-    rest_h = rest["rect"][3] - rest["rect"][2]
+    rest_w = rest["rect"][1] - rest["rect"][0]
     assert max(abs(c - centres[0]) for c in centres) < 0.6, centres
-    assert min(heights) < rest_h * 0.98, heights
+    assert min(widths) < rest_w - 1.5 and max(widths) > rest_w + 0.5, (widths, rest_w)
     assert max(ratios) - min(ratios) < 0.01, ratios
     page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
     st = page.evaluate(_RECT)
