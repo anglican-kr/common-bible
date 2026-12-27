@@ -1212,11 +1212,11 @@ def test_offline_save_row_sits_above_backup_and_shows_the_total(browser):
         switch = system.get_by_role("switch", name=OFFLINE_SWITCH)
         assert switch.is_checked() is False
         page.wait_for_function("() => /MB$/.test(document.querySelector('.settings-popover .offline-caption').textContent)")
-        # 크기만 적고, 짧아도 이름 아래 줄에 있다(사용자 결정 2026-12-27, #1294. 2026-12-23부터는 이름 옆이었다, #1048)
+        # 크기만 이름 옆 같은 줄에 있다(사용자 결정 2026-12-23, #1048)
         assert re.fullmatch(r"\d+\.\dMB", _caption(system).inner_text())
-        assert system.locator(".offline-row > .offline-caption").evaluate("""(c) => {
+        assert system.locator(".offline-row .settings-toggle-text .offline-caption").evaluate("""(c) => {
             const l = c.closest('.offline-row').querySelector('label').getBoundingClientRect(), b = c.getBoundingClientRect();
-            return b.top >= l.bottom - 1; }""")
+            return b.top < l.bottom - 2 && b.left > l.right; }""")
         assert system.locator(".offline-progress").is_hidden()
     finally:
         ctx.close()
@@ -1247,8 +1247,10 @@ _OFFLINE_ROW_FACTS = """(state) => {
       const n = r.querySelector('.settings-label label') || r.querySelector('.settings-label');
       const rg = document.createRange(); rg.selectNodeContents(n); const nt = rg.getClientRects()[0];
       return (s.top + s.bottom) / 2 - (nt.top + nt.bottom) / 2; }).sort((a, b) => a - b);
+  const l = label.getBoundingClientRect();
   return { text: cap.textContent, h: row.getBoundingClientRect().height, capTop: c.top - row.getBoundingClientRect().top,
-           below: c.top >= label.getBoundingClientRect().bottom - 1, lines: Math.round(c.height / lh),
+           below: c.top >= l.bottom - 1, beside: c.top < l.bottom - 2 && c.left > l.right,
+           inName: cap.parentElement.matches('.settings-toggle-text'), lines: Math.round(c.height / lh),
            off: (sw.top + sw.bottom) / 2 - (t.top + t.bottom) / 2, reference: plain[Math.floor(plain.length / 2)] };
 }"""
 
@@ -1257,9 +1259,10 @@ _SAVING_STATES = [(1.2e6, 17.5e6), (9.9e6, 17.5e6), (12.3e6, 17.5e6), (12.3e6, 1
 
 
 @pytest.mark.parametrize(("width", "font"), [(390, 16), (390, 24), (320, 16), (320, 24)], ids=lambda v: str(v))
-def test_offline_save_caption_stays_below_the_name_while_the_numbers_grow(browser, width, font):
-    """저장 중에 숫자의 자릿수가 바뀌어도 크기의 글은 늘 이름 아래 한 줄이고(스위치 아래까지 쓰는 줄 전체 폭이라 320px의 가장 큰 글자에서도
-    한 줄이다), 줄의 높이와 글의 세로 위치가 변하지 않는다. 다 저장한 글도 같은 자리다. 스위치는 다른 스위치 줄처럼 이름 첫 줄의 세로 가운데에 있다(사용자 결정 2026-12-27, #1294)."""
+def test_offline_save_progress_stays_below_the_name_and_the_done_text_beside_it(browser, width, font):
+    """저장하는 동안 진행 중인 크기의 글은 숫자의 자릿수가 바뀌어도 늘 이름 아래 한 줄이고(스위치 아래까지 쓰는 줄 전체 폭이라 320px의 가장
+    큰 글자에서도 한 줄이다), 줄의 높이와 글의 세로 위치가 변하지 않는다. 멈춘 상태의 진행 크기도 같은 자리다. 다 저장한 글은 이름 옆의
+    칸으로 돌아간다. 스위치는 다른 스위치 줄처럼 이름 첫 줄의 세로 가운데에 있다(사용자 결정 2026-12-27, #1294)."""
     ctx = _offline_ctx(browser, viewport={"width": width, "height": 900}, user_agent=IPHONE_UA)
     page = ctx.new_page()
     try:
@@ -1271,14 +1274,22 @@ def test_offline_save_caption_stays_below_the_name_while_the_numbers_grow(browse
         # 줄이 꺼진 때의 크기를 받아 그린 뒤에 상태를 바꾼다. 늦게 온 크기가 시험의 상태를 덮어쓰지 않게 한다
         page.wait_for_function("() => /MB$/.test(document.querySelector('.settings-view .offline-caption').textContent)")
         saving = [page.evaluate(_OFFLINE_ROW_FACTS, {"status": "saving", "saved": s, "total": t}) for s, t in _SAVING_STATES]
-        done = page.evaluate(_OFFLINE_ROW_FACTS, {"status": "done", "saved": 123.4e6, "total": 123.4e6})
+        paused = [page.evaluate(_OFFLINE_ROW_FACTS, {"status": st, "saved": 7.0e6, "total": 17.5e6}) for st in ("offline", "failed")]
+        done = page.evaluate(_OFFLINE_ROW_FACTS, {"status": "done", "saved": 19.7e6, "total": 19.7e6})
         assert saving[-1]["text"] == "저장 중 123.4MB / 123.4MB", saving[-1]
-        for f in saving + [done]:
-            assert f["below"] and f["lines"] == 1, json.dumps(f, ensure_ascii=False)
+        for f in saving:
+            assert f["below"] and not f["inName"] and f["lines"] == 1, json.dumps(f, ensure_ascii=False)
             assert abs(f["off"] - f["reference"]) <= 0.6, f
-        # 저장 중에는 줄의 높이가 변하지 않는다. 다 저장하면 진행 막대만 빠지고 글은 같은 자리다
+        # 저장 중에는 줄의 높이와 글의 세로 위치가 변하지 않는다
         assert len({round(f["h"], 1) for f in saving}) == 1, saving
-        assert len({round(f["capTop"], 1) for f in saving + [done]}) == 1, saving + [done]
+        assert len({round(f["capTop"], 1) for f in saving}) == 1, saving
+        for f in paused:
+            assert f["below"] and not f["inName"], json.dumps(f, ensure_ascii=False)
+        # 마친 뒤에는 이름의 칸이다. 자리가 있으면 이름 옆 같은 줄이다(390px 기본 글자)
+        assert done["inName"], json.dumps(done, ensure_ascii=False)
+        assert abs(done["off"] - done["reference"]) <= 0.6, done
+        if width == 390 and font == 16:
+            assert done["beside"], json.dumps(done, ensure_ascii=False)
         # 숫자는 고정폭이다
         assert page.locator(".settings-view .offline-caption").evaluate("(c) => getComputedStyle(c).fontVariantNumeric") == "tabular-nums"
     finally:

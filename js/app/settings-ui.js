@@ -851,7 +851,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   /**
-   * The ⓘ text (ADR-045 §2). The sizes stay in the caption below the name. The Safari sentence is for an iPhone
+   * The ⓘ text (ADR-045 §2). The sizes stay in the caption beside the name. The Safari sentence is for an iPhone
    * Safari tab only — the home-screen app keeps its data, a Safari tab loses it after 7 days unopened (ADR-045 §5).
    * @returns {string}
    */
@@ -865,7 +865,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   /**
-   * The text below the name for each state (ADR-045 §2). Sizes are what the device stores.
+   * The text beside (or below) the name for each state (ADR-045 §2). Sizes are what the device stores.
    * @param {import("../types.js").OfflineSaveState} s @returns {string}
    */
   function offlineCaption({ status, saved, total }) {
@@ -879,6 +879,15 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       // 꺼져 있을 때는 받을 크기만이다(사용자 결정 2026-12-23, #1048). 무엇을 받는지는 ⓘ 설명이 말한다
       default: return total != null ? formatMB(total) : "";
     }
+  }
+
+  /**
+   * Whether the caption shows the saved / total pair (saving, waiting for the internet, a server failure). That text
+   * sits on its own line below the name, so the growing digits never move it beside the name and back (#1294).
+   * @param {import("../types.js").OfflineSaveState} s @returns {boolean}
+   */
+  function offlineCaptionShowsProgress({ status, saved, total }) {
+    return (status === "saving" || status === "offline" || status === "failed") && saved != null && total != null;
   }
 
   // 설정 「해 질 때 저녁기도」(ADR-074 §3)
@@ -1097,8 +1106,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const id = `settings-offline-${++_toggleIdSeq}`;
     const row = el("div", { className: "settings-row offline-row" });
 
-    // 받을 자료의 크기와 상태의 글은 길이와 상관없이 늘 이름 아래 줄 전체(스위치 아래까지)이고, 진행 막대는 그 아래 줄 전체다(사용자 결정
-    // 2026-12-27, #1294. 2026-12-23부터는 이름 옆에 두고 길면 아래로 넘겼다, #1048)
+    // 이름과 ⓘ 옆에 받을 자료의 크기를 둔다(사용자 결정 2026-12-23, #1048). 들어가지 않으면 이름 아래로 넘어간다. 진행 중인 크기
+    // (「12.3MB / 45.6MB」)를 보이는 동안은 길이와 상관없이 늘 이름 아래 줄 전체(스위치 아래까지)에 둔다(사용자 결정 2026-12-27, #1294).
+    // 숫자의 자릿수가 바뀌어도 글이 옆과 아래를 오가지 않는다. 진행 막대는 그 아래 줄 전체다
     const textWrap = el("div", { className: "settings-toggle-text" });
     const labelWrap = el("span", { className: "settings-label" });
     labelWrap.appendChild(el("label", { for: id, id: `${id}-label` }, "오프라인 저장"));
@@ -1115,7 +1125,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     row.appendChild(sw);
 
     const caption = el("span", { className: "settings-toggle-caption offline-caption", id: `${id}-cap` });
-    row.appendChild(caption);
+    textWrap.appendChild(caption);
     const progress = /** @type {HTMLProgressElement} */ (el("progress", { className: "offline-progress", "aria-labelledby": `${id}-label` }));
     row.appendChild(progress);
 
@@ -1125,9 +1135,13 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const render = (s) => {
       input.checked = os.isEnabled();
       caption.textContent = offlineCaption(s);
-      // Before the size is known the text is empty; hidden, it takes no line below the name.
+      // Before the size is known the text is empty; hidden, it takes no gap beside the name.
       caption.hidden = !caption.textContent;
       caption.classList.toggle("offline-caption--warn", s.status === "no-space");
+      // 진행 중인 크기를 보이면 줄의 칸(이름 아래 줄 전체)으로, 아니면 이름의 칸(이름 옆)으로 옮긴다
+      const below = offlineCaptionShowsProgress(s);
+      if (below && caption.parentNode !== row) row.insertBefore(caption, progress);
+      else if (!below && caption.parentNode !== textWrap) textWrap.appendChild(caption);
       const showBar = (s.status === "saving" || s.status === "offline" || s.status === "failed") && !!s.total;
       progress.hidden = !showBar;
       if (showBar) {
