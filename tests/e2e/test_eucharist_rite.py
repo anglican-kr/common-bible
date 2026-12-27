@@ -484,10 +484,10 @@ def test_info_legend(mobile_context):
 
 def test_info_text_follows_the_setting(mobile_context):
     """ⓘ 안내의 뒤 문장은 설정 「전례/예식문 보기」와 반대로 바꾸는 방법이다. 꺼져 있으면 켜는 법, 켜져 있으면 끄는 법이고 성무일과 탭도 같다
-    (사용자 결정 2026-12-16)."""
+    (사용자 결정 2026-12-16). 2026-12-27부터 성무일과 탭도 감사성찬례 탭과 같은 틀이고 끈 형식의 이름만 「시편과 독서」다(ADR-059 §2)."""
     page = mobile_context.new_page()
     for body, eucharist, office in (
-        ("readings", "늘 예식문으로 보려면 설정의 ‘전례/예식문 보기’를 켭니다.", "늘 예식문 전체로 보려면 설정의 ‘전례/예식문 보기’를 켭니다."),
+        ("readings", "늘 예식문으로 보려면 설정의 ‘전례/예식문 보기’를 켭니다.", "늘 예식문으로 보려면 설정의 ‘전례/예식문 보기’를 켭니다."),
         ("rite", "늘 본기도와 독서만 보려면 설정의 ‘전례/예식문 보기’를 끕니다.", "늘 시편과 독서만 보려면 설정의 ‘전례/예식문 보기’를 끕니다."),
     ):
         _open(page, WEEKDAY)
@@ -501,7 +501,7 @@ def test_info_text_follows_the_setting(mobile_context):
         page.wait_for_selector("#lect-office-info", state="attached", timeout=20_000)
         page.locator(".lect-info-btn").click()
         text = page.inner_text("#lect-office-info .lect-info-desc")
-        assert office in text, (body, text)
+        assert text.startswith("예식문 스위치는 이 날에만 적용됩니다. ") and office in text, (body, text)
 
 
 
