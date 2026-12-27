@@ -2,6 +2,7 @@
 date: 2026-12-27
 branch: feat/1245-install-guide-ios26
 title: "feat: iPhone Safari 설치 안내를 iOS 26의 다섯 단계 그림으로"
+pr: 1301
 ---
 
 ## 요약
@@ -28,3 +29,5 @@ iPhone과 iPad의 Safari에서 여는 설치 안내(`install.js`의 `ios-safari`
 
 - `docs/decisions/008-pwa-install-guide.md` — §2 표, §4 접근성, §5 그림(iOS 26의 흐름, 그린 그림, 그리지 않는 것, 강조 색의 근거), §6 그림을 바꿀 때 이름도 바꾸기, 「검토한 대안」 셋(실제 캡처, 네 장, 주황), 한계 1, 관련 파일, 다시 검토할 조건
 - `docs/topics/install-a11y.md` — 「지금 동작」에 iPhone Safari 안내 한 줄
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
