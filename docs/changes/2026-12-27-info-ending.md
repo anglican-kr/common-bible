@@ -1,4 +1,5 @@
 ---
+pr: 1299
 date: 2026-12-27
 branch: fix/1293-info-ending
 title: "fix: 전례독서 ⓘ 안내의 맺음을 「끄세요」, 「켜세요」로 (anglican-kr/common-bible#1293)"
