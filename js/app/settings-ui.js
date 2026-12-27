@@ -865,11 +865,21 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   /**
+   * Whether the caption can show the saved / total pair. offlineCaption and offlineCaptionShowsProgress share it, so the
+   * pair is never printed beside the name (#1294).
+   * @param {number | null | undefined} saved @param {number | null | undefined} total
+   * @returns {saved is number}
+   */
+  function hasSavedPair(saved, total) {
+    return saved != null && total != null;
+  }
+
+  /**
    * The text beside (or below) the name for each state (ADR-045 §2). Sizes are what the device stores.
    * @param {import("../types.js").OfflineSaveState} s @returns {string}
    */
   function offlineCaption({ status, saved, total }) {
-    const of = saved != null && total != null ? ` ${formatMB(saved)} / ${formatMB(total)}` : "";
+    const of = hasSavedPair(saved, total) ? ` ${formatMB(saved)} / ${formatMB(/** @type {number} */ (total))}` : "";
     switch (status) {
       case "saving": return `저장 중${of}`;
       case "done": return total != null ? `${formatMB(total)} 모두 저장됨` : "모두 저장됨";
@@ -887,7 +897,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
    * @param {import("../types.js").OfflineSaveState} s @returns {boolean}
    */
   function offlineCaptionShowsProgress({ status, saved, total }) {
-    return (status === "saving" || status === "offline" || status === "failed") && saved != null && total != null;
+    return (status === "saving" || status === "offline" || status === "failed") && hasSavedPair(saved, total);
   }
 
   // 설정 「해 질 때 저녁기도」(ADR-074 §3)
