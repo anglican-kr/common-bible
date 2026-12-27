@@ -245,7 +245,7 @@ function buildAbout() {
       el("p", {}, lines.bible),
       ...lines.data.map((line) => el("p", {}, line)),
       el("a", { className: "profile-menu-privacy", href: "/privacy.html", target: "_blank", rel: "noopener noreferrer" }, "개인정보처리방침"),
-      el("a", { className: "profile-menu-privacy", href: "/js/licenses.html", target: "_blank", rel: "noopener noreferrer" }, "오픈소스 라이선스"));
+      el("a", { className: "profile-menu-licenses", href: "/js/licenses.html", target: "_blank", rel: "noopener noreferrer" }, "오픈소스 라이선스"));
   };
   draw();
   // The app was opened or reloaded with the menu's first open before loadVersion() finished.
