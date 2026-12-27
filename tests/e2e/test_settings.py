@@ -1450,6 +1450,8 @@ def test_version_line_shows_the_build_ids_on_a_dev_host_without_overflow_at_320p
         assert about.locator("p a").count() == 1   # 앱 버전
         assert about.locator(":scope > a").evaluate_all("(els) => els.map((a) => a.getAttribute('href'))") == ["/privacy.html", "/js/licenses.html"]
         # 누르는 영역은 저마다 44px이고 서로 겹치지 않으며, 글은 한 줄 반 안쪽으로 가깝다. 라이선스는 강조하지 않는다(사용자 지적 2026-12-27)
+        # 메뉴가 커지며 나타나는 동안은 작게 재므로 그 움직임이 끝난 뒤에 잰다
+        page.wait_for_function("() => document.getElementById('profile-menu').getAnimations().every((a) => a.playState === 'finished')")
         links = about.locator(":scope > a").evaluate_all("""(els) => els.map((a) => { const b = a.getBoundingClientRect(); const r = document.createRange();
           r.selectNodeContents(a); const t = r.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, text: t.top, line: t.height, weight: getComputedStyle(a).fontWeight }; })""")
         assert all(b["bottom"] - b["top"] >= 43.5 for b in links) and links[1]["top"] >= links[0]["bottom"], links

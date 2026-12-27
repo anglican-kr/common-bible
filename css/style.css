@@ -829,6 +829,8 @@ button.profile-menu-item {
   padding-top: 2px;
   margin-bottom: calc(-1 * var(--space-1));   /* 묶음의 아래 여백까지. 더 내리면 메뉴가 넘쳐 스크롤된다 */
 }
+/* 영역의 아래 끝이 메뉴의 끝이라, 바깥에 그리는 포커스 표시는 아래쪽이 잘린다(메뉴의 overflow) */
+.profile-menu-about .profile-menu-licenses:focus-visible { outline-offset: -2px; }
 @media (hover: hover) {
   .profile-menu-about :is(.profile-menu-privacy, .profile-menu-licenses):hover { text-decoration: underline; }
 }
