@@ -953,6 +953,12 @@ test("index.html: every Phosphor path it carries is an ICON_PATHS glyph, and the
   }
   // Each <use> points at a def that exists
   for (const m of html.matchAll(/<use[^>]* href="#([^"]+)"/g)) assert.ok(defs[1].includes(`id="${m[1]}"`), `use #${m[1]}`);
+  // The bookmark select bar's actions are Fill, its cancel the Regular x (사용자 결정 2026-12-27, ADR-108 §2)
+  const glyphOf = (id) => html.match(new RegExp(`<button id="${id}"[^>]*>\\s*<svg[^>]*><path d="([^"]+)"`))?.[1];
+  assert.equal(glyphOf("bm-select-share-btn"), I.exportFill);
+  assert.equal(glyphOf("bm-select-move-btn"), I.folderFill);
+  assert.equal(glyphOf("bm-select-delete-btn"), I.trashFill);
+  assert.equal(glyphOf("bm-select-cancel-btn"), I.x);
 });
 
 // ── isModifiedClick (new-tab clicks the page must not act on, PR #348) ───────
