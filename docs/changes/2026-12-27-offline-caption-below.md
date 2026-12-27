@@ -1,5 +1,5 @@
 ---
-pr: 
+pr: 1296
 date: 2026-12-27
 branch: fix/1294-offline-caption
 title: "fix: 오프라인 저장의 크기 글을 늘 이름 아래 줄에 (anglican-kr/common-bible#1294)"
