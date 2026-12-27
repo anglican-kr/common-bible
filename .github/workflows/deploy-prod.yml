@@ -4,7 +4,8 @@ name: Deploy prod
 # viamedia.anglican.kr에 배포한다(머지로 시작하는 배포의 설계 §5, ADR-114 §3). bible.anglican.kr에는 2.4.x가 남고 이
 # 워크플로는 그 사이트를 바꾸지 않는다. 2.4.x는 PC에서 서버 저장소의 스크립트로 배포한다. 운영에 올리는 것은 새
 # 빌드가 아니라 seoul에 이미 있는 빌드 폴더 `bible-X.Y.Z-<빌드 커밋>`이다. 그 빌드 커밋을 dev에 머지할 때
-# deploy-dev.yml이 만들어 두었다. 빌드 커밋은 어느 커밋에서 거슬러 올라가 빌드를 마지막으로 바꾼 커밋이라(서버 저장소 `deploy.sh build-commit`), main의 끝이
+# deploy-dev.yml이 만들어 두었다. 빌드 커밋은 어느 커밋에서 거슬러 올라가 빌드를 마지막으로 바꾼 커밋이라(서버
+# 저장소 `deploy.sh build-commit`), main의 끝이
 # 문서나 데이터 포인터 커밋이어도 같은 폴더를 가리킨다. 배포와 검증이 끝나면 main의 커밋에 정식 태그 `X.Y.Z`와
 # GitHub Release를 만든다. 노트는 그 버전의 릴리스 PR 원장의 「릴리스 노트 초안」 절이고, 태그 메시지의 제목은
 # 그 원장 머리말의 `tag_title`이다.

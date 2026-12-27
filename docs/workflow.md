@@ -148,16 +148,23 @@ gh api -X POST repos/anglican-kr/common-bible/actions/workflows/deploy-dev.yml/d
 - **정식 태그와 Release**(ADR-114 §5): 배포가 끝나면 손으로 만든다. 앱의 버전 줄과 업데이트 알림이 그 Release를 연다. `MAKE_LATEST=false`를 주어 3.x의 Release를 「Latest」로 남긴다. 노트와 태그 제목은 운영 배포 워크플로처럼 릴리스 PR 원장에서 읽으므로 `origin/release/2.0`을 받은 작업 폴더에서 실행한다. 스크립트(`publish_release.sh`, `prune_prereleases.sh`)는 dev의 것을 쓴다. `release/2.0`의 `publish_release.sh`는 `MAKE_LATEST`를 몰라, 그대로 실행하면 2.4.x가 「Latest」가 된다. 끝나면 「Latest」가 3.x인지 보고, 그 버전 이하의 pre-release(`2.4.x.N`)를 지운다.
 
 ```bash
+version=2.4.x    # 배포한 버전
+commit=          # bible.anglican.kr에 배포한 커밋(40자)
 git fetch origin
 tmp=$(mktemp -d)
-# 원장이나 tag_title이 없으면 여기서 멈춘다(종료 코드 3). 태그는 만든 뒤 관리자만 지울 수 있다
-python3 scripts/release_notes.py 2.4.x > "$tmp/notes.md" && title=$(python3 scripts/release_notes.py 2.4.x --tag-title) && echo "$title"
 git show origin/dev:scripts/publish_release.sh > "$tmp/publish_release.sh"
 git show origin/dev:scripts/prune_prereleases.sh > "$tmp/prune_prereleases.sh"
-GITHUB_REPOSITORY=anglican-kr/common-bible GH_TOKEN="$(gh auth token)" MAKE_LATEST=false \
-  bash "$tmp/publish_release.sh" 2.4.x <배포한 커밋 40자> final "$tmp/notes.md" "$title"
-gh api repos/anglican-kr/common-bible/releases/latest --jq .tag_name   # 3.x의 버전이어야 한다
-GITHUB_REPOSITORY=anglican-kr/common-bible GH_TOKEN="$(gh auth token)" bash "$tmp/prune_prereleases.sh" 2.4.x
+# 원장이나 tag_title이 없거나(종료 코드 3) 커밋이 40자가 아니면 아무것도 만들지 않는다. 태그는 만든 뒤 관리자만 지울 수 있다
+if [[ $commit =~ ^[0-9a-f]{40}$ ]] \
+  && python3 scripts/release_notes.py "$version" > "$tmp/notes.md" \
+  && title=$(python3 scripts/release_notes.py "$version" --tag-title); then
+  GITHUB_REPOSITORY=anglican-kr/common-bible GH_TOKEN="$(gh auth token)" MAKE_LATEST=false \
+    bash "$tmp/publish_release.sh" "$version" "$commit" final "$tmp/notes.md" "$title" \
+  && gh api repos/anglican-kr/common-bible/releases/latest --jq .tag_name \
+  && GITHUB_REPOSITORY=anglican-kr/common-bible GH_TOKEN="$(gh auth token)" bash "$tmp/prune_prereleases.sh" "$version"
+else
+  echo "커밋, 원장, tag_title 가운데 빠진 것이 있어 멈췄습니다"
+fi
 ```
 
 - **데이터 포인터**: 데이터 포인터를 올리는 자동 PR(`sync-data.yml`)은 dev로만 간다. `release/2.0`의 포인터는 2.4.x를 고칠 때 필요하면 손으로 올린다. 운영 데이터는 두 사이트가 함께 쓰고, 데이터 저장소의 호환 검사가 `release/2.0`으로도 돈다(ADR-114 §4).

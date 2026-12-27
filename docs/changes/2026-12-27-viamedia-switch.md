@@ -104,3 +104,8 @@ PR 뒤 `/code-review high --fix --include-pre-existing --include-nits` 1회차. 
 
 - 중요: `docs/workflow.md`의 2.4.x Release 명령이 원장이나 `tag_title`이 없어도 멈추지 않아, 빈 노트와 제목 없는 태그로 Release를 만들 수 있었다. 노트와 제목을 먼저 받고 실패하면 멈추게 했다. `GH_TOKEN`도 셸에 `export`하지 않고 명령마다 준다.
 - ADR-114 「배경」의 근거(디자인은 ADR-088, 이름은 ADR-090), `tests/README.md`의 `bookmark.test.js` 건수(179)와 설명, 워크플로 머리 주석의 긴 줄, `workflows.test.js`의 원장 검사 시험을 `release/2.0` 기준으로 고쳤다.
+
+`/code-review` 2회차. 중요 1건, 작은 것 2건을 고쳤다.
+
+- 중요: 1회차의 고침은 실패한 줄만 끝내고 다음 줄의 Release 만들기를 막지 못했다. 커밋이 40자인지, 원장과 `tag_title`을 읽었는지를 `if`의 조건에 두고 Release, 「Latest」 확인, pre-release 정리를 그 안에 넣었다. 커밋을 비우고 실행하면 `gh`를 부르기 전에 멈추는 것을 봤고, 원장이 없는 버전에서 `release_notes.py`가 종료 코드 3으로 끝나는 것을 봤다.
+- 자리 표시 `<배포한 커밋 40자>`가 bash의 리디렉션으로 읽히던 것을 맨 위의 변수(`version`, `commit`)로 바꿨다. `deploy-prod.yml` 머리 주석의 긴 줄을 나눴다.
