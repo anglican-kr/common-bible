@@ -551,24 +551,39 @@ function buildInstallBody(platform) {
   }
 
   if (platform === "ios-safari") {
+    // iOS 26 Safari, tab layout "Compact" (the default), as checked on the user's iPhone (ADR-008 §5). The pictures are
+    // drawn by tools/install-guide (not screen captures); objectPosition there and here keep the red mark inside the
+    // 300px slider.
     const steps = [
       {
-        img: "/assets/install-guide/install-step-1.webp",
-        alt: "Safari 주소창 하단의 ··· 버튼",
-        caption: "Safari에서 주소창 오른쪽 ··· 버튼을 누릅니다.",
-        objectPosition: "50% 85%",
+        img: "/assets/install-guide/ios26-step-1.webp",
+        alt: "Safari 주소창의 왼쪽 끝에 있는 버튼",
+        caption: "Safari 주소창의 왼쪽 끝에 있는 버튼을 누릅니다.",
+        objectPosition: "50% 95%",
       },
       {
-        img: "/assets/install-guide/install-step-2.webp",
-        alt: "··· 메뉴에서 공유 선택",
+        img: "/assets/install-guide/ios26-step-2.webp",
+        alt: "메뉴의 공유",
         caption: "메뉴에서 ‘공유’를 선택합니다.",
-        objectPosition: "50% 45%",
+        objectPosition: "50% 10%",
       },
       {
-        img: "/assets/install-guide/install-step-3.webp",
-        alt: "공유 시트에서 홈 화면에 추가 선택",
-        caption: "‘홈 화면에 추가’를 누르면 홈 화면에 아이콘이 생깁니다.",
-        objectPosition: "50% 20%",
+        img: "/assets/install-guide/ios26-step-3.webp",
+        alt: "공유 화면 아래쪽의 더 보기",
+        caption: "아래쪽의 ‘더 보기’를 누릅니다.",
+        objectPosition: "50% 100%",
+      },
+      {
+        img: "/assets/install-guide/ios26-step-4.webp",
+        alt: "펼쳐진 목록의 홈 화면에 추가",
+        caption: "펼쳐진 목록에서 ‘홈 화면에 추가’를 누릅니다.",
+        objectPosition: "50% 82%",
+      },
+      {
+        img: "/assets/install-guide/ios26-step-5.webp",
+        alt: "홈 화면에 추가 화면 오른쪽 위의 추가 버튼",
+        caption: "오른쪽 위의 ‘추가’를 누르면 홈 화면에 아이콘이 생깁니다.",
+        objectPosition: "50% 0%",
       },
     ];
 
@@ -583,7 +598,9 @@ function buildInstallBody(platform) {
         id: `install-slide-${i}`,
         "aria-label": `${i + 1}단계`,
       });
-      const image = el("img", { src: img, alt, loading: "lazy" });
+      // Eager: the track slides sideways inside overflow:hidden, where a lazy image would start loading only when its
+      // slide comes in and show blank meanwhile. The images exist only once the modal opens, so nothing is saved by lazy.
+      const image = el("img", { src: img, alt });
       image.style.objectPosition = objectPosition;
       slide.appendChild(image);
       track.appendChild(slide);
