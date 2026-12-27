@@ -51,6 +51,7 @@
 ### 오프라인 저장 (ADR-045)
 
 - 설정 「시스템」 섹션의 「백업 & 동기화」 위에 스위치 한 줄이 있다(`settings-ui.js`의 `makeOfflineRows`). 켜면 `js/offline-save.js`(`window.offlineSave`)가 성서 본문, 검색 자료, 교회력 자료를 DATA_CACHE에 받는다. 성서 본문에는 전례시편(`lps`)과 성무일과 송가(`cant`)의 장 파일이, 검색 자료에는 성시 색인(`search-lit.json`, ADR-046 §6)이 들어 있다. 성무일과 독서표(`office-readings.json`)와 예식문(`daily-office.json`)은 뺀다.
+- 글은 이름 옆에 두고, 진행 중인 크기(「12.3MB / 45.6MB」)를 보이는 상태(저장 중, 인터넷 연결이 없음, 서버에서 받지 못함)에서만 길이와 상관없이 늘 이름 아래 줄 전체 폭에 둔다(`offlineCaptionShowsProgress`, 2026-12-27, #1294, ADR-045 §2). 숫자는 고정폭이다. 그 전에는 저장하는 동안 숫자의 자릿수가 바뀌면 글이 옆과 아래를 오가며 줄의 높이가 바뀌었다.
 - 받을 파일과 크기는 데이터 저장소의 크기 목록 `/data/bible-sizes.json`에서 읽는다. 파일마다 저장 크기(`sizes`)와 gzip 크기(`gzip_sizes`)가 있고, 앱은 저장 크기만 읽는다. 서비스 워커는 이 파일을 네트워크에서 먼저 받아 DATA_CACHE에 두고, 받지 못하면 그 사본을 낸다. 셸에 미리 받지 않으므로 이 기능을 쓰지 않는 기기는 받지 않는다.
 - DATA_CACHE에 이미 있는 파일은 다시 받지 않는다. 한 번에 6개씩 받고, 요청에 머리글 `X-Offline-Save`를 붙인다. 서비스 워커는 이 머리글이 있으면 캐시를 보지도 저장하지도 않고 네트워크로만 보내고, 페이지가 `cache.put`을 기다려 저장한다. 그래야 공간 부족(`QuotaExceededError`)을 페이지가 안다.
 - 받기 전에 `navigator.storage.estimate()`의 남은 공간이 받을 크기의 1.05배보다 작으면 받지 않는다. 공간 부족이면 스위치를 끄고 그때까지 받은 파일은 남긴다. 켤 때 `navigator.storage.persist()`를 요청한다.
