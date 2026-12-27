@@ -222,7 +222,7 @@ def test_select_item_disabled_when_empty(browser):
 
 
 def test_share_invokes_native_share_with_links(browser):
-    """공유 → navigator.share 가 bible.anglican.kr 링크 payload 로 호출된다."""
+    """공유하면 viamedia.anglican.kr 링크를 담아 `navigator.share`를 부른다."""
     ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     # Stub navigator.share to capture the payload (headless has no share sheet).
@@ -239,7 +239,7 @@ def test_share_invokes_native_share_with_links(browser):
         page.locator("#bm-select-share-btn").click()
         page.wait_for_function("() => !!window.__shared")
         shared = page.evaluate("() => window.__shared")
-        assert shared.get("url") == "https://bible.anglican.kr/gen/1"
+        assert shared.get("url") == "https://viamedia.anglican.kr/gen/1"
         # Successful share leaves select mode.
         page.wait_for_selector("#bm-select-bar", state="hidden")
         assert not _in_select_mode(page)

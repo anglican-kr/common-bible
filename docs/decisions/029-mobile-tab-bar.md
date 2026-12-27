@@ -72,7 +72,7 @@ SPA 전환은 기존 전역 `<a>` 클릭 인터셉터(`views-routing.js`)가 맡
   - **들어가는 길은 ⋯ 메뉴의 중립 「선택」**이다(체크 원 글리프. 관리 묶음의 새 폴더, 내보내기, 가져오기 **아래**에 둔다. 파괴색이 아니라 모드로 들어가는 것이므로 「파괴 동작은 맨 끝」에 해당하지 않는다).
   - `enterBookmarkSelectMode()`가 `body.bm-select-active`를 켜면 ① 각 행 앞에 **선택 원**(`.bm-select-circle`)이 생긴다. 내용을 오른쪽으로 밀고 ○에서 ✓로 미끄러져 들어온다. **타입 아이콘은 그대로** 두어 폴더와 책갈피를 구분한다. ② **탭 dock을 숨기고 그 자리에 `#bm-select-bar`**를 둔다. 절 선택 바와 같은 형식이고 글래스 자산을 함께 쓴다. **공유, 이동, 삭제 글래스 pill**(내용 폭에 맞춘다. 취소까지 늘이지 않는 iOS 관례)과 **취소 글래스 원형**이다. 선택 수는 캡슐 위에 뜬 칩이다. 삭제만 파괴색이다. ③ **제목줄의 ⋯/🛈가 「전체 선택」 토글로 바뀐다**(iOS Mail/Files의 자리. 「전체 삭제」는 전체 선택 뒤의 삭제이므로 따로 한 번에 지우는 버튼은 없다).
   - 행을 누르면 선택을 바꾼다(링크 이동을 가로챈다). 선택 모드에서는 스와이프와 끌기 핸들이 작동하지 않는다.
-  - **공유**: 선택을 북마크 하나하나로 펼쳐(`_collectSelectedBookmarks`) **절대 주소 `SITE_BASE`(`https://bible.anglican.kr`) 링크**를 만들고(`_buildSharePayload`: 하나면 `{title,url}`, 여럿이면 `{title,text}`) `navigator.share`로 보낸다. 공유 시트의 「복사」는 OS가 이 링크를 복사하는 것으로, 앱의 본문 복사(`serializeVerseRange`)와 상관없다. Web Share가 없으면 클립보드에 넣는다.
+  - **공유**: 선택을 북마크 하나하나로 펼쳐(`_collectSelectedBookmarks`) **절대 주소 `SITE_BASE`(`https://viamedia.anglican.kr`, 3.0 전에는 `https://bible.anglican.kr`, ADR-114 §6) 링크**를 만들고(`_buildSharePayload`: 하나면 `{title,url}`, 여럿이면 `{title,text}`) `navigator.share`로 보낸다. 공유 시트의 「복사」는 OS가 이 링크를 복사하는 것으로, 앱의 본문 복사(`serializeVerseRange`)와 상관없다. Web Share가 없으면 클립보드에 넣는다.
   - **이동**: 폴더 목록 모달(`#bm-move-modal`)에서 고른다. 고른 폴더와 그 아래 폴더는 목적지에서 뺀다. 누르면 바로 옮기고 확인 버튼은 없다(iOS 「앨범으로 이동」). `_moveSelectedToFolder`가 가장 위에 있는 선택 항목을 떼어 넣는다(목적지 폴더는 저절로 펼친다).
   - **삭제**: 공유 파괴 확인(`bm-confirm`) 뒤에 `removeItemById`와 `_forgetViewed`로 하위까지 지운다.
   - **폴더를 고르면 하위가 함께 따라간다**(하위는 covered로 ✓와 비활성이 되고, 수는 지워질 노드 수다). 스와이프나 행에서 폴더를 지울 때와 같이 「삭제는 내용까지」로 맞췄다(폴더 삭제의 뜻을 일관되게 한다, ADR-010 2026-06-07).

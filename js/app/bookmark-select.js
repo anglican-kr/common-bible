@@ -304,7 +304,7 @@ function _runBookmarkSelectDelete() {
 }
 
 // 공유 (dock): expand the selection to bookmark leaves, build absolute
-// bible.anglican.kr links, and hand them to the native share sheet (Web Share).
+// viamedia.anglican.kr links (SITE_BASE), and hand them to the native share sheet (Web Share).
 // Falls back to clipboard where Web Share is unavailable (desktop). On a
 // successful share / copy we leave select mode; a canceled share sheet stays.
 function _runBookmarkSelectShare() {

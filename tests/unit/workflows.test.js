@@ -672,12 +672,13 @@ test("dev 배포를 dev가 아닌 브랜치에서 시작하면 빌드하기 전�
   const run = (ref, event = "push", input = "", branch = "dev") => spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", step],
     { env: { ...process.env, GITHUB_REF: ref, GITHUB_EVENT_NAME: event, INPUT_BRANCH: input, BRANCH: branch }, encoding: "utf8" }).status;
   assert.equal(run("refs/heads/dev"), 0);
+  assert.equal(run("refs/heads/release/2.0"), 1);
   assert.equal(run("refs/heads/release/3.0"), 1);
   assert.equal(run("refs/heads/main"), 1);
   assert.equal(run("refs/heads/dev", "workflow_dispatch", "dev"), 0);
-  assert.equal(run("refs/heads/dev", "workflow_dispatch", "release/3.0", "release/3.0"), 0);
+  assert.equal(run("refs/heads/dev", "workflow_dispatch", "release/2.0", "release/2.0"), 0);
   // BRANCH falls back to dev for a value outside the list: stop instead of deploying dev in its place.
-  for (const x of ["feat/x", "refs/pull/1/head", "", "release/3.0 "]) assert.equal(run("refs/heads/dev", "workflow_dispatch", x), 1, x);
+  for (const x of ["feat/x", "refs/pull/1/head", "", "release/2.0 ", "release/3.0"]) assert.equal(run("refs/heads/dev", "workflow_dispatch", x), 1, x);
 });
 
 test("dev 배포는 고른 브랜치의 끝을 배포하고, 그사이 새 빌드가 머지되면 배포하지 않는다", async (t) => {
@@ -696,9 +697,9 @@ test("dev 배포는 고른 브랜치의 끝을 배포하고, 그사이 새 빌�
   fs.mkdirSync(origin);
   git(origin, "init", "-q", "-b", "dev");
   git(origin, "commit", "-q", "--allow-empty", "-m", "dev");
-  git(origin, "checkout", "-q", "-b", "release/3.0");
+  git(origin, "checkout", "-q", "-b", "release/2.0");
   git(origin, "commit", "-q", "--allow-empty", "-m", "next");
-  const tip = { dev: git(origin, "rev-parse", "dev").slice(0, 7), "release/3.0": git(origin, "rev-parse", "release/3.0").slice(0, 7) };
+  const tip = { dev: git(origin, "rev-parse", "dev").slice(0, 7), "release/2.0": git(origin, "rev-parse", "release/2.0").slice(0, 7) };
   git(dir, "clone", "-q", origin, "common-bible");
   fs.mkdirSync(path.join(dir, "common-bible-server/scripts"), { recursive: true });
   fs.writeFileSync(path.join(dir, "common-bible-server/scripts/deploy.sh"), 'printf "build_commit=%s\\n" "$(git -C "$APP_ROOT" rev-parse HEAD | cut -c1-7)"\n');
@@ -709,7 +710,7 @@ test("dev 배포는 고른 브랜치의 끝을 배포하고, 그사이 새 빌�
     const r = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", tipCheck(job)], { cwd: dir, env, encoding: "utf8" });
     return `${r.status} ${fs.readFileSync(out, "utf8").trim()}`.trim();
   };
-  for (const branch of ["dev", "release/3.0"]) {
+  for (const branch of ["dev", "release/2.0"]) {
     await t.test(`${branch}의 끝이면 배포한다`, () => {
       assert.equal(run("build", "workflow_dispatch", branch, tip[branch]), "0 fresh=true");
       assert.equal(run("deploy", "workflow_dispatch", branch, tip[branch]), "0");
@@ -720,15 +721,15 @@ test("dev 배포는 고른 브랜치의 끝을 배포하고, 그사이 새 빌�
     assert.equal(run("deploy", "push", "dev", "0000000"), "0 skip=true");
   });
   await t.test("실행 단추로 시작했으면 멈춘다", () => {
-    assert.equal(run("build", "workflow_dispatch", "release/3.0", tip.dev), "1");
-    assert.equal(run("deploy", "workflow_dispatch", "release/3.0", tip.dev), "1");
+    assert.equal(run("build", "workflow_dispatch", "release/2.0", tip.dev), "1");
+    assert.equal(run("deploy", "workflow_dispatch", "release/2.0", tip.dev), "1");
   });
 });
 
-// ── ledger.yml: 다음 버전의 브랜치로 가는 PR(ADR-089) ──
+// ── ledger.yml: release/X.Y로 가는 PR(ADR-089, 전환한 뒤에는 2.4.x의 release/2.0, ADR-114) ──
 
 test("원장 검사는 release/X.Y로 가는 PR에서도 dev와 같이 판정한다", async (t) => {
-  // Runs the ledger job's step in a scratch checkout: dev has a.md, release/3.0 has a.md and b.md, then dev gains d.md.
+  // Runs the ledger job's step in a scratch checkout: dev has a.md, release/2.0 has a.md and b.md, then dev gains d.md.
   const step = runs(jobs(read("ledger.yml")).find((j) => j.name === "ledger").lines).find((r) => r.includes("docs/changes"));
   const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "ledger-step-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -744,9 +745,9 @@ test("원장 검사는 release/X.Y로 가는 PR에서도 dev와 같이 판정한
   const commit = (m) => { git("add", "-A"); git("commit", "-q", "-m", m); };
   git("init", "-q", "-b", "dev");
   ledger("a"); commit("a");
-  git("checkout", "-q", "-b", "release/3.0"); ledger("b"); commit("b");
+  git("checkout", "-q", "-b", "release/2.0"); ledger("b"); commit("b");
   git("checkout", "-q", "dev"); ledger("d"); commit("d");
-  for (const b of ["dev", "release/3.0"]) git("update-ref", `refs/remotes/origin/${b}`, b);
+  for (const b of ["dev", "release/2.0"]) git("update-ref", `refs/remotes/origin/${b}`, b);
 
   const check = (base, head) => {
     const e = { ...env, HEAD_REF: head, BASE_REF: base, HEAD_REPO: "o/r", REPO: "o/r" };
@@ -755,34 +756,34 @@ test("원장 검사는 release/X.Y로 가는 PR에서도 dev와 같이 판정한
   const topic = (name, from, make) => { git("checkout", "-q", "-B", name, from); make(); commit(name); };
 
   await t.test("새 원장이 있으면 통과", () => {
-    topic("t1", "release/3.0", () => ledger("c"));
-    assert.equal(check("release/3.0", "t1"), 0);
+    topic("t1", "release/2.0", () => ledger("c"));
+    assert.equal(check("release/2.0", "t1"), 0);
   });
   await t.test("원장이 없으면 막는다", () => {
-    topic("t2", "release/3.0", () => fs.writeFileSync(path.join(dir, "x.txt"), "x"));
-    assert.equal(check("release/3.0", "t2"), 1);
+    topic("t2", "release/2.0", () => fs.writeFileSync(path.join(dir, "x.txt"), "x"));
+    assert.equal(check("release/2.0", "t2"), 1);
   });
-  await t.test("release/3.0에 머지된 원장을 고치면 막는다", () => {
-    topic("t3", "release/3.0", () => { ledger("b", " 고침"); ledger("c"); });
-    assert.equal(check("release/3.0", "t3"), 1);
+  await t.test("release/2.0에 머지된 원장을 고치면 막는다", () => {
+    topic("t3", "release/2.0", () => { ledger("b", " 고침"); ledger("c"); });
+    assert.equal(check("release/2.0", "t3"), 1);
   });
   const mergeDev = (name, edit) => {
-    git("checkout", "-q", "-B", name, "release/3.0");
+    git("checkout", "-q", "-B", name, "release/2.0");
     git("merge", "-q", "--no-ff", "--no-commit", "dev");
     edit(); commit(name);
   };
   await t.test("dev를 합치는 PR은 통과", () => {
     mergeDev("m1", () => ledger("m1"));
-    assert.equal(check("release/3.0", "m1"), 0);
+    assert.equal(check("release/2.0", "m1"), 0);
   });
   await t.test("dev를 합치면서 dev의 원장을 고치면 막는다", () => {
     mergeDev("m2", () => { ledger("m2"); ledger("d", " 고침"); });
-    assert.equal(check("release/3.0", "m2"), 1);
+    assert.equal(check("release/2.0", "m2"), 1);
   });
-  await t.test("release/3.0을 dev로 앞당기는 PR은 통과", () => {
+  await t.test("release/2.0을 dev로 앞당기는 PR은 통과", () => {
     mergeDev("m3", () => ledger("m3"));
-    git("update-ref", "refs/remotes/origin/release/3.0", "m3");
-    assert.equal(check("dev", "release/3.0"), 0);
+    git("update-ref", "refs/remotes/origin/release/2.0", "m3");
+    assert.equal(check("dev", "release/2.0"), 0);
   });
 });
 
