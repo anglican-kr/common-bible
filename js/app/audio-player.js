@@ -20,7 +20,7 @@
 
 import { getBooksCache } from "./data-fetch.js";
 import { mp3Path, attach, detach, element, spot, chapterName, toggle, advancing, playAsked, knownAudioKeys, sleepTimerLeftSec, pausedByTimer } from "./audio-engine.js";
-import { openPlayerSheet, closePlayerSheet, drawPlayerSheet, drawSheetTimer, openLabel, toggleLargePlayer, syncLargePlayer } from "./audio-sheet.js";
+import { openPlayerSheet, closePlayerSheet, drawPlayerSheet, drawSheetTimer, openLabel, toggleLargePlayer, syncLargePlayer, playStateIcon } from "./audio-sheet.js";
 import { timerMinutes } from "./audio-timer.js";
 
 /** @typedef {import("../types.js").BookEntry} BookEntry */
@@ -370,7 +370,7 @@ function showAudioPlayer(bookId, chapter) {
     className: "audio-play-btn",
     "aria-label": playing ? "일시정지" : "재생",
   });
-  const playIcon = el("span", { className: playing ? "audio-icon-pause" : "audio-icon-play", "aria-hidden": "true" });
+  const playIcon = playStateIcon(playing);
   playBtn.appendChild(playIcon);
 
   // The rest of the bar is one button that opens the player sheet (ADR-100 §1): the progress line, which only shows the

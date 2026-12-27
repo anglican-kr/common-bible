@@ -18,7 +18,7 @@
 import { element, spot, chapterName, seek, setRate, savePosition, go, toggle, setSleepTimer, sleepTimerLeftSec } from "./audio-engine.js";
 import { timerChoices, timerChoiceLabel, timerClock, timerSpeech, timerSetSpeech } from "./audio-timer.js";
 
-const { el, headerIcon, HEADER_ICON_PATHS, isDevHost, isLargeLayout, isTouchInput, LARGE_LAYOUT_QUERY, TOUCH_INPUT_QUERY,
+const { el, icon, ICON_PATHS, headerIcon, HEADER_ICON_PATHS, isDevHost, isLargeLayout, isTouchInput, LARGE_LAYOUT_QUERY, TOUCH_INPUT_QUERY,
   TWO_COLUMN_QUERY } = window.appHelpers;
 const { loadAudioPlayerPrefs, saveAudioPlayerPrefs } = window.appStorage;
 
@@ -54,6 +54,17 @@ function openLabel(name, sec, timerLeft = null) {
   return timerLeft ? `${label}, 타이머 ${timerLeft} 남음` : label;
 }
 // ── END PLAYER_LABELS ──
+
+/**
+ * The glyph of a play button, the bar's and the player's: Phosphor's play and pause both inside, one shown by the box's class
+ * (style.css `.audio-icon-play`, `.audio-icon-pause`; `.audio-icon-loading` shows neither and draws the spinner). The caller
+ * changes the class as the player goes.
+ * @param {boolean} playing @returns {HTMLElement}
+ */
+function playStateIcon(playing) {
+  return el("span", { className: playing ? "audio-icon-pause" : "audio-icon-play", "aria-hidden": "true" },
+    icon(ICON_PATHS.playFill, "play-glyph-play"), icon(ICON_PATHS.pauseFill, "play-glyph-pause"));
+}
 
 const SPEEDS = [1, 1.25, 1.5];
 
@@ -111,7 +122,7 @@ function _buildBody(body) {
   const nextIcon = headerIcon(HEADER_ICON_PATHS.chapterNext);
   nextIcon.setAttribute("class", "audio-sheet-step-icon");
   const next = el("button", { className: "audio-sheet-next", type: "button", "aria-label": "다음 장" }, nextIcon);
-  const playIcon = el("span", { className: "audio-icon-play", "aria-hidden": "true" });
+  const playIcon = playStateIcon(false);
   const play = el("button", { className: "audio-sheet-play", type: "button", "aria-label": "재생" }, playIcon);
   prev.addEventListener("click", () => go(-1));
   next.addEventListener("click", () => go(1));
@@ -1125,4 +1136,4 @@ function closePlayerSheet() {
   _overlay?.close();
 }
 
-export { openPlayerSheet, closePlayerSheet, drawPlayerSheet, drawSheetTimer, formatTime, openLabel, toggleLargePlayer, syncLargePlayer };
+export { openPlayerSheet, closePlayerSheet, drawPlayerSheet, drawSheetTimer, formatTime, openLabel, playStateIcon, toggleLargePlayer, syncLargePlayer };
