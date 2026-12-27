@@ -809,17 +809,28 @@ button.profile-menu-item {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-/* A 44px target (DESIGN.md §8); the line itself is short. */
-.profile-menu-about .profile-menu-privacy {
+/* 두 링크는 누르는 영역이 44px이고(DESIGN.md §8) 글은 서로 가깝다. 앞 링크의 글은 제 영역의 아래에, 뒤 링크의 글은 위에 두고, 남는 영역은 위의 글(링크가
+   아닌 데이터 줄)과 메뉴의 아래 여백에 겹친다(사용자 지적 2026-12-27) */
+.profile-menu-about :is(.profile-menu-privacy, .profile-menu-licenses) {
   display: inline-flex;
-  align-items: center;
+  box-sizing: border-box;
   min-height: var(--touch-target);
-  font-weight: 700;
-  color: var(--text);
   text-decoration: none;
 }
+.profile-menu-about .profile-menu-privacy {
+  align-items: flex-end;
+  padding-bottom: 2px;
+  margin-top: calc((var(--touch-target) - 1em * var(--leading-normal)) / -2);
+  font-weight: 700;
+  color: var(--text);
+}
+.profile-menu-about .profile-menu-licenses {
+  align-items: flex-start;
+  padding-top: 2px;
+  margin-bottom: calc(-1 * var(--space-1));   /* 묶음의 아래 여백까지. 더 내리면 메뉴가 넘쳐 스크롤된다 */
+}
 @media (hover: hover) {
-  .profile-menu-about .profile-menu-privacy:hover { text-decoration: underline; }
+  .profile-menu-about :is(.profile-menu-privacy, .profile-menu-licenses):hover { text-decoration: underline; }
 }
 
 /* Desktop top bar's destination tabs (ADR-043 §1, §3, §4). aria-current="page" comes from tabbar.js syncTabBarActive. */

@@ -1448,7 +1448,14 @@ def test_version_line_shows_the_build_ids_on_a_dev_host_without_overflow_at_320p
         assert [t.strip() for t in about.locator(":scope > *").all_inner_texts()] == [
             "© 대한성공회, Via Media 2.2.11.3", "© 대한성서공회, 공동번역성서 개정판", "데이터 2026.11.29.1", "개인정보처리방침", "오픈소스 라이선스"]
         assert about.locator("p a").count() == 1   # 앱 버전
-        assert about.locator("a.profile-menu-privacy").evaluate_all("(els) => els.map((a) => a.getAttribute('href'))") == ["/privacy.html", "/js/licenses.html"]
+        assert about.locator(":scope > a").evaluate_all("(els) => els.map((a) => a.getAttribute('href'))") == ["/privacy.html", "/js/licenses.html"]
+        # 누르는 영역은 저마다 44px이고 서로 겹치지 않으며, 글은 한 줄 반 안쪽으로 가깝다. 라이선스는 강조하지 않는다(사용자 지적 2026-12-27)
+        links = about.locator(":scope > a").evaluate_all("""(els) => els.map((a) => { const b = a.getBoundingClientRect(); const r = document.createRange();
+          r.selectNodeContents(a); const t = r.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, text: t.top, line: t.height, weight: getComputedStyle(a).fontWeight }; })""")
+        assert all(b["bottom"] - b["top"] >= 43.5 for b in links) and links[1]["top"] >= links[0]["bottom"], links
+        assert links[1]["text"] - links[0]["text"] <= 1.6 * max(b["line"] for b in links), links
+        assert [b["weight"] for b in links] == ["700", "400"], links
+        assert page.evaluate("() => { const m = document.getElementById('profile-menu'); return m.getBoundingClientRect().bottom; }") >= links[1]["bottom"], links
         facts = page.evaluate(f"""() => {{ const a = document.querySelector({ABOUT!r}); const m = document.getElementById('profile-menu');
           return {{ rows: [...a.querySelectorAll(':scope > p')].map((p) => new Set([...p.getClientRects()].map((r) => Math.round(r.top))).size),
                    over: m.scrollWidth - m.clientWidth, right: m.getBoundingClientRect().right,
