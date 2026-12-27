@@ -520,8 +520,8 @@ function updatePageMeta(opts = {}) {
   document.querySelector('meta[name="description"]')?.setAttribute("content", description ?? "대한성공회 공동번역성서. 구약·신약 73권 전문을 오프라인에서도 읽을 수 있는 웹 앱.");
   document.querySelector('meta[property="og:title"]')?.setAttribute("content", fullTitle);
   document.querySelector('meta[property="og:description"]')?.setAttribute("content", description ?? "대한성공회 공동번역성서. 구약·신약 73권 전문을 오프라인에서도 읽을 수 있는 웹 앱.");
-  document.querySelector('meta[property="og:url"]')?.setAttribute("content", `https://bible.anglican.kr${location.pathname}`);
-  document.querySelector('link[rel="canonical"]')?.setAttribute("href", `https://bible.anglican.kr${location.pathname}`);
+  document.querySelector('meta[property="og:url"]')?.setAttribute("content", `https://viamedia.anglican.kr${location.pathname}`);
+  document.querySelector('link[rel="canonical"]')?.setAttribute("href", `https://viamedia.anglican.kr${location.pathname}`);
 }
 
 // ── BEGIN PAGE_VIEW ──

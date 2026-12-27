@@ -248,10 +248,12 @@ function _bookmarkHref(bm) {
 // copied from localhost / dev must still open the real app, and the domain may
 // change later (e.g. a unified bok.anglican.kr — "book of prayer"). Change it
 // HERE to repoint every shared link. NOTE: the canonical URL also appears in
-// index.html (<link rel="canonical">, og:*) and in the data repo's
-// scripts/build_sitemap.py (BASE_URL), which builds sitemap.xml for each data
-// deploy (ADR-061 §6) — update those too if the domain moves.
-const SITE_BASE = "https://bible.anglican.kr";
+// index.html (<link rel="canonical">, og:*), routing.js (updatePageMeta),
+// robots.txt and in the data repo's scripts/build_sitemap.py (BASE_URL), which
+// builds sitemap.xml for each data deploy (ADR-061 §6) — update those too if the
+// domain moves. 3.0 moved it from bible.anglican.kr, which keeps serving 2.4.x
+// (ADR-114 §6).
+const SITE_BASE = "https://viamedia.anglican.kr";
 
 // Build a Web Share API payload for one or more bookmarks. A single bookmark
 // shares as {title, url} (the native sheet shows a rich link); multiple share as
