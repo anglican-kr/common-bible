@@ -37,6 +37,8 @@ def main():
             page.evaluate("""() => { for (const e of document.querySelectorAll('*')) {
                 if (getComputedStyle(e).fontFamily.includes('-apple-system')) e.style.setProperty('font-family', '"PretendardLocal", sans-serif', 'important'); } }""")
             dots = page.locator(".install-dot")
+            if dots.count() == 0:
+                sys.exit(f"{scheme}: the install modal shows no slider (is the page detected as ios-safari?)")
             for i in range(dots.count()):
                 dots.nth(i).click()
                 page.wait_for_timeout(500)

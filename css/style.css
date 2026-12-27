@@ -5671,6 +5671,8 @@ a.search-tab:active { opacity: 0.7; }
   #bm-save-close:hover,
   #bm-new-folder-close:hover { color: var(--text); }
 }
+/* Korean wraps between words, not inside one (「누|릅니다」), in every text of the guide. */
+#install-modal-body { word-break: keep-all; overflow-wrap: anywhere; }
 #install-modal-body p { margin: var(--space-2) 0; line-height: var(--leading-normal); }
 #install-modal-body ol { padding-left: var(--space-6); margin: var(--space-2) 0; }
 #install-modal-body ol li { margin: var(--space-2) 0; line-height: var(--leading-normal); }
@@ -5982,9 +5984,6 @@ a.search-tab:active { opacity: 0.7; }
   min-height: calc(2em * var(--leading-normal));
   box-sizing: content-box;
   color: var(--text);
-  /* Korean wraps between words, not inside one (「누|릅니다」). */
-  word-break: keep-all;
-  overflow-wrap: anywhere;
 }
 .install-bookmark-notice {
   margin: var(--space-3) var(--space-6) 0;

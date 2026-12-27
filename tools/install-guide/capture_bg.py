@@ -32,7 +32,10 @@ FONT_CSS = "".join(
 
 def route_fonts(ctx, font_dir: Path):
     def handle(route):
-        name = route.request.url.removeprefix(FONT_HOST)
+        name = route.request.url.removeprefix(FONT_HOST).split("?", 1)[0]
+        if Path(name).name != name or not (font_dir / name).is_file():   # plain file names in font_dir only
+            route.fulfill(status=404, body="")
+            return
         route.fulfill(status=200, body=(font_dir / name).read_bytes(), content_type="font/woff2",
                       headers={"access-control-allow-origin": "*"})
     ctx.route(FONT_HOST + "*", handle)
@@ -61,7 +64,6 @@ def main():
             if (getComputedStyle(e).fontFamily.includes('-apple-system')) e.style.setProperty('font-family', '"PretendardLocal", sans-serif', 'important'); } }""")
         page.wait_for_timeout(800)
         ok = page.evaluate('document.fonts.check("16px PretendardLocal")')
-        print("greeting font:", page.evaluate('getComputedStyle(document.querySelector(".home-greeting-text")).fontFamily'))
         page.screenshot(path=str(out / "bg-home.png"))
         print("saved home; font loaded:", ok)
         browser.close()

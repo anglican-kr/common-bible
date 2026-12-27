@@ -581,7 +581,7 @@ function buildInstallBody(platform) {
       },
       {
         img: "/assets/install-guide/ios26-step-5.webp",
-        alt: "홈 화면에 추가 화면 오른쪽 위의 추가 단추",
+        alt: "홈 화면에 추가 화면 오른쪽 위의 추가 버튼",
         caption: "오른쪽 위의 ‘추가’를 누르면 홈 화면에 아이콘이 생깁니다.",
         objectPosition: "50% 0%",
       },
@@ -598,7 +598,9 @@ function buildInstallBody(platform) {
         id: `install-slide-${i}`,
         "aria-label": `${i + 1}단계`,
       });
-      const image = el("img", { src: img, alt, loading: "lazy" });
+      // Eager: the track slides sideways inside overflow:hidden, where a lazy image would start loading only when its
+      // slide comes in and show blank meanwhile. The images exist only once the modal opens, so nothing is saved by lazy.
+      const image = el("img", { src: img, alt });
       image.style.objectPosition = objectPosition;
       slide.appendChild(image);
       track.appendChild(slide);

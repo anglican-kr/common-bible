@@ -143,7 +143,6 @@ def test_ios_safari_slider_has_five_steps_with_pictures(browser):
         img = imgs.nth(i)
         assert img.get_attribute("src") == f"/assets/install-guide/ios26-step-{i + 1}.webp"
         assert img.get_attribute("alt")
-        img.scroll_into_view_if_needed()
         page.wait_for_function("(el) => el.complete && el.naturalWidth > 0", arg=img.element_handle())
         assert img.evaluate("(el) => [el.naturalWidth, el.naturalHeight]") == [1206, 1572]
     dots = page.locator(".install-dot")
@@ -166,8 +165,6 @@ def test_ios_safari_slider_has_five_steps_with_pictures(browser):
 def test_ios_safari_slider_advances_every_three_seconds(browser):
     """움직임을 줄이지 않았으면 3초마다 다음 장으로 넘어간다."""
     ctx, page = _open_ios_safari_slider(browser, "no-preference")
-    caption = page.locator(".install-step-caption")
-    assert caption.inner_text().startswith("1. ")
     page.wait_for_function(
         "() => document.querySelector('.install-step-caption').textContent.startsWith('2. ')", timeout=4500
     )

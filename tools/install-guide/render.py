@@ -30,10 +30,16 @@ def serve(work: Path):
             path, ctype = HERE / name, "text/html"
         elif name == "icon-512-maskable.png":
             path, ctype = REPO / "assets/icons" / name, "image/png"
-        elif name.startswith("fonts/"):
+        elif name.startswith("fonts/") and Path(name[len("fonts/"):]).name == name[len("fonts/"):]:
             path, ctype = work / name, "font/woff2"
-        else:
+        elif Path(name).name == name:
             path, ctype = work / name, "image/png"
+        else:   # plain file names only: nothing outside the work folder
+            route.fulfill(status=404, body="")
+            return
+        if not path.is_file():
+            route.fulfill(status=404, body="")
+            return
         route.fulfill(status=200, body=path.read_bytes(), content_type=ctype)
     return handle
 

@@ -1185,6 +1185,8 @@ test("ios-safari guide: every picture the steps name exists, five steps in order
   assert.deepEqual(imgs, [1, 2, 3, 4, 5].map((n) => `/assets/install-guide/ios26-step-${n}.webp`));
   for (const img of imgs) assert.ok(fs.existsSync(path.resolve(__dirname, "../..", img.slice(1))), `${img} is missing`);
   // Pictures no step names would still be deployed with the folder.
-  const onDisk = fs.readdirSync(path.resolve(__dirname, "../../assets/install-guide")).map((f) => `/assets/install-guide/${f}`);
+  const onDisk = fs.readdirSync(path.resolve(__dirname, "../../assets/install-guide"))
+    .filter((f) => /\.(webp|png|jpe?g|svg)$/i.test(f))   // not .DS_Store and the like
+    .map((f) => `/assets/install-guide/${f}`);
   assert.deepEqual(onDisk.sort(), [...imgs].sort());
 });
