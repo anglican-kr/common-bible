@@ -2,6 +2,7 @@
 date: 2026-12-27
 branch: fix/offline-notice-1104
 title: "fix: 오디오 바의 오프라인 안내를 「오프라인 상태」로 짧게 (anglican-kr/common-bible#1104)"
+pr: 1291
 ---
 
 ## 요약
