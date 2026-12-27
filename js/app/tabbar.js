@@ -359,7 +359,7 @@ function positionTabIndicator(active) {
     } else {
       // 스냅: 움직임 없이 자리만 잡는다(처음 그릴 때, 리사이즈, 움직임 줄이기). 나타나는 것은 opacity의 전환이다.
       // 한 번의 이동에 위치를 두 번 정하는 일이 있어(같은 프레임의 syncTabBarActive 둘), 같은 곳으로 가는 움직임은 끊지 않는다
-      if (!(TAB.move && Math.abs(TAB.target - left) < 1)) {
+      if (!(moving(TAB) && Math.abs(TAB.target - left) < 1)) {
         stopIndicator(ind);
         ind.style.transform = `translate(${left}px, -50%)`;
       }
@@ -382,6 +382,15 @@ function stopIndicator(ind, st = TAB) {
   st.icons = [];
   ind.style.removeProperty("transition");
   ind.classList.remove("is-moving");
+}
+
+/**
+ * 움직임이 돌고 있는가. 표시의 움직임이나, 표시가 먼저 멈춘 뒤에도 도는 아이콘의 움직임(다시 누를 때의 출렁임)이 있으면 참이다. 같은 자리로 다시
+ * 세울 때 이 움직임을 끊지 않으려고 본다.
+ * @param {MoveState} st
+ */
+function moving(st) {
+  return !!st.move || st.icons.some((a) => a.playState !== "finished" && a.playState !== "idle");
 }
 
 /**
@@ -868,7 +877,7 @@ function positionHeaderIndicator(current) {
     const appear = motion && !slide && from === "none";
     if (slide) moveRect(link);
     else if (appear) appearRect(link);
-    else if (!(HEAD.move && Math.abs(HEAD.target - x1) < 1 && Math.abs(HEAD.size - w1) < 1)) {
+    else if (!(moving(HEAD) && Math.abs(HEAD.target - x1) < 1 && Math.abs(HEAD.size - w1) < 1)) {
       stopIndicator($headInd, HEAD);
       placeRect(x1, w1, h);
     }
@@ -964,22 +973,19 @@ const REPRESS_MS = 320;
 const _repressAnims = new WeakSet();
 
 /**
- * 다시 누를 때 표시의 키프레임: 납작해졌다(가로 +6%, 세로 -12%) 조금 되튀고(가로 -2%, 세로 +4%) 돌아온다. 가운데와 폭은 그대로다. 아이콘의
- * 출렁임과 같은 시간선(길이 `total`)에 두어, 앞 REPRESS_MS 동안 움직이고 그 뒤에는 제자리에 서 있다. 표시와 아이콘이 한 움직임으로 끝나야
- * 화면이 바뀌어 곧이어 위치를 다시 정할 때 아이콘의 출렁임이 끊기지 않는다(positionTabIndicator).
- * @param {number} c @param {number} w @param {number} k 세기(--tab-liquid-strength) @param {number} ax @param {number} ay @param {number} total
+ * 다시 누를 때 표시의 키프레임(길이 REPRESS_MS): 납작해졌다(가로 +6%, 세로 -12%) 조금 되튀고(가로 -2%, 세로 +4%) 돌아온다. 가운데와 폭은
+ * 그대로다. 아이콘의 출렁임과 함께 시작하고 먼저 멈춘다. 그 뒤에 화면이 바뀌어 같은 자리로 다시 세워도 아이콘의 출렁임은 끊기지 않는다(moving).
+ * @param {number} c @param {number} w @param {number} k 세기(--tab-liquid-strength) @param {number} ax @param {number} ay
  * @returns {LiquidFrame[]}
  */
-function repressFrames(c, w, k, ax, ay, total) {
-  const end = Math.min(1, REPRESS_MS / total);
+function repressFrames(c, w, k, ax, ay) {
   /** @param {number} sx @param {number} sy @param {number} offset @param {string} [easing] */
   const at = (sx, sy, offset, easing) => ({ c, w, sx: 1 + (sx - 1) * ax, sy: 1 + (sy - 1) * ay, offset, ...(easing ? { easing } : {}) });
   return [
     at(1, 1, 0, "cubic-bezier(0.2, 0, 0.4, 1)"),
-    at(1 + 0.06 * k, 1 - 0.12 * k, 0.3 * end, SINE),
-    at(1 - 0.02 * k, 1 + 0.04 * k, 0.65 * end, SINE),
-    at(1, 1, end),
-    ...(end < 1 ? [at(1, 1, 1)] : []),
+    at(1 + 0.06 * k, 1 - 0.12 * k, 0.3, SINE),
+    at(1 - 0.02 * k, 1 + 0.04 * k, 0.65, SINE),
+    at(1, 1, 1),
   ];
 }
 
@@ -1008,7 +1014,7 @@ function repressTab(tab) {
     const w = ind.offsetWidth;
     const box = ind.offsetParent instanceof HTMLElement ? ind.offsetParent : null;
     const tall = box && w > 0 ? box.clientHeight / w : Infinity;
-    const main = ind.animate(circleKeyframes(repressFrames(x + w / 2, w, k, 1, 1, wobble), tall), { duration: wobble });
+    const main = ind.animate(circleKeyframes(repressFrames(x + w / 2, w, k, 1, 1), tall), { duration: REPRESS_MS });
     _repressAnims.add(main);
     trackIndicator(ind, main, settle(item.querySelector(".tab-icon")));
   }
@@ -1020,7 +1026,7 @@ function repressTab(tab) {
     const { x, w, h } = tabBox(link);
     placeRect(x, w, h);
     // 직사각형은 원보다 길어 가로의 퍼짐을 줄이고, 세로의 눌림은 가로세로 같은 비율로 줄여 모서리가 둥근 채로 납작해진다
-    const [main, ...rest] = drawRect(repressFrames(x + w / 2, w, k, w > 0 ? (0.5 * h) / w : 0, 0.5, wobble), { duration: wobble });
+    const [main, ...rest] = drawRect(repressFrames(x + w / 2, w, k, w > 0 ? (0.5 * h) / w : 0, 0.5), { duration: REPRESS_MS });
     if (main) {
       _repressAnims.add(main);
       trackIndicator($headInd, main, [...rest, ...settle(link.querySelector("svg"))], HEAD);
