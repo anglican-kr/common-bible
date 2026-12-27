@@ -150,13 +150,14 @@ gh api -X POST repos/anglican-kr/common-bible/actions/workflows/deploy-dev.yml/d
 ```bash
 git fetch origin
 tmp=$(mktemp -d)
-python3 scripts/release_notes.py 2.4.x > "$tmp/notes.md"
+# 원장이나 tag_title이 없으면 여기서 멈춘다(종료 코드 3). 태그는 만든 뒤 관리자만 지울 수 있다
+python3 scripts/release_notes.py 2.4.x > "$tmp/notes.md" && title=$(python3 scripts/release_notes.py 2.4.x --tag-title) && echo "$title"
 git show origin/dev:scripts/publish_release.sh > "$tmp/publish_release.sh"
 git show origin/dev:scripts/prune_prereleases.sh > "$tmp/prune_prereleases.sh"
-export GITHUB_REPOSITORY=anglican-kr/common-bible GH_TOKEN="$(gh auth token)"
-MAKE_LATEST=false bash "$tmp/publish_release.sh" 2.4.x <배포한 커밋 40자> final "$tmp/notes.md" "$(python3 scripts/release_notes.py 2.4.x --tag-title)"
+GITHUB_REPOSITORY=anglican-kr/common-bible GH_TOKEN="$(gh auth token)" MAKE_LATEST=false \
+  bash "$tmp/publish_release.sh" 2.4.x <배포한 커밋 40자> final "$tmp/notes.md" "$title"
 gh api repos/anglican-kr/common-bible/releases/latest --jq .tag_name   # 3.x의 버전이어야 한다
-bash "$tmp/prune_prereleases.sh" 2.4.x
+GITHUB_REPOSITORY=anglican-kr/common-bible GH_TOKEN="$(gh auth token)" bash "$tmp/prune_prereleases.sh" 2.4.x
 ```
 
 - **데이터 포인터**: 데이터 포인터를 올리는 자동 PR(`sync-data.yml`)은 dev로만 간다. `release/2.0`의 포인터는 2.4.x를 고칠 때 필요하면 손으로 올린다. 운영 데이터는 두 사이트가 함께 쓰고, 데이터 저장소의 호환 검사가 `release/2.0`으로도 돈다(ADR-114 §4).

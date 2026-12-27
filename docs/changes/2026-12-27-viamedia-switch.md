@@ -99,3 +99,8 @@ PR 전 리뷰(superpowers `requesting-code-review`, 설계 §4 표와 #1245 이�
 - 2.4.x Release 뒤 pre-release 정리를 `docs/workflow.md`에 더했다.
 - ADR-114의 상태는 「머지 전에 할 일」 3으로 전환하는 날 바꾼다.
 - 넘긴 것: `release/2.0`의 옛 서버 커밋이 seoul의 새 수신 스크립트와 맞는지, `promote-build`가 `viamedia`를 읽는지(서버 저장소의 PR), 공유 데이터의 `sitemap.xml`(데이터 저장소), 이름을 바꿀 때의 push 이벤트와 보호 규칙(설계 §10, 전환하는 날 확인).
+
+PR 뒤 `/code-review high --fix --include-pre-existing --include-nits` 1회차. 중요 1건, 작은 것 5건을 모두 고쳤다.
+
+- 중요: `docs/workflow.md`의 2.4.x Release 명령이 원장이나 `tag_title`이 없어도 멈추지 않아, 빈 노트와 제목 없는 태그로 Release를 만들 수 있었다. 노트와 제목을 먼저 받고 실패하면 멈추게 했다. `GH_TOKEN`도 셸에 `export`하지 않고 명령마다 준다.
+- ADR-114 「배경」의 근거(디자인은 ADR-088, 이름은 ADR-090), `tests/README.md`의 `bookmark.test.js` 건수(179)와 설명, 워크플로 머리 주석의 긴 줄, `workflows.test.js`의 원장 검사 시험을 `release/2.0` 기준으로 고쳤다.
