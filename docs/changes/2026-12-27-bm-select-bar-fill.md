@@ -2,6 +2,7 @@
 date: 2026-12-27
 branch: feat/999-bm-select-fill
 title: "style: 북마크 선택 바의 공유, 이동, 삭제를 채운 아이콘으로"
+pr: 1297
 ---
 
 ## 요약
