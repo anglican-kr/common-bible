@@ -91,8 +91,9 @@ def _open_chapter(browser, path: str, *, audio_404: bool = True, init_script: st
         def drop(route):
             resp = route.fetch()
             body = resp.json()
+            # No assert in here (a handler that raises leaves the request hanging): one already missing stays missing
             for chapter in unlisted:
-                assert body["entries"].pop(f"audio/{chapter}.mp3", None) is not None, chapter
+                body["entries"].pop(f"audio/{chapter}.mp3", None)
             route.fulfill(response=resp, json=body)
         page.route("**/data/audio-manifest-v2.json*", drop)
     page.goto(f"{BASE}/{path}")

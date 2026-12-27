@@ -737,10 +737,10 @@ function redrawIfSyncedSettingsChanged() {
         || !(window.syncStoreV2?.sameReading({ reading: placeRecord(window.syncStoreV2.loadReading()) }, _drawnWith) ?? true)));
   if (!changed) return undefined;
   // route()가 열린 창을 닫아, 쓰던 북마크 이름이 창과 함께 사라졌다. 뒤를 막는 창이 모두 닫힌 뒤에 그린다(ADR-041 §8). 뒤를 막지 않는
-  // 패널(큰 화면의 옆 패널, 설정 팝오버, 작은 화면의 달력)과 같은 주소를 다시 그려도 닫히지 않는 창(큰 화면의 설정)은 아래에서 연 채로 다시 그린다. 그때 값을 다시 견주므로 받은 횟수와 상관없이 한 번 그린다.
+  // 패널(큰 화면의 옆 패널, 작은 화면의 달력)과 같은 주소를 다시 그려도 닫히지 않는 창(큰 화면의 설정 팝오버)은 아래에서 연 채로 다시 그린다. 그때 값을 다시 견주므로 받은 횟수와 상관없이 한 번 그린다.
   // Asked again after the timeout: another window waiting for this one to close (the 완독 congratulation, the update
   // dialog) opens at that same moment, and the redraw would close it.
-  // A blocking window the redraw keeps open (the large layout's settings at `/settings`, its `staysOnNavigate`) is no reason to wait.
+  // A blocking window the redraw keeps open (the large layout's settings popover, its `staysOnNavigate`) is no reason to wait.
   const { anyOverlayOpen, whenNoOverlayOpen } = window.appOverlay;
   const opts = { exceptStaying: true };
   if (anyOverlayOpen(opts)) {
