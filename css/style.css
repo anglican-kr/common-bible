@@ -4036,8 +4036,8 @@ html.drop-push .drop-backing {
   word-break: keep-all;
 }
 
-/* The text beside the name (「해 질 때 저녁기도」's time, 「오프라인 저장」's size). It goes below the name when the line
-   has no room for it. */
+/* The text beside the name (「해 질 때 저녁기도」's time, 「오프라인 저장」's size, 「업데이트」's version). It goes below the
+   name when the line has no room for it. 「오프라인 저장」's saved / total pair is always below the name (#1294). */
 .settings-toggle-caption {
   font-size: var(--font-xs);
   word-break: keep-all;
@@ -4135,7 +4135,8 @@ html.drop-push .drop-backing {
   color: var(--text-secondary);
 }
 
-/* 「오프라인 저장」 (ADR-045 §2): the caption sits beside the name (or below it, when long) and the progress bar goes
+/* 「오프라인 저장」 (ADR-045 §2): the caption sits beside the name (or below it, when long; the saved / total pair always
+   below, #1294) and the progress bar goes
    across the row below. 「자동 업데이트」 (ADR-067 §3)
    has no caption; the grid keeps its switch on the label line too, where the wrapping flex row would drop it below. */
 .offline-row,
@@ -4232,7 +4233,8 @@ html[data-dev-seed] .stats-view::before {
 }
 
 /* 「해 질 때 저녁기도」 and 「오프라인 저장」 (#1048): the text sits in the name's cell, so a long one (320px, large text)
-   makes the cell taller. The switch stays on the name's first line, as when the text went across the row below. Both
+   makes the cell taller; the offline saved / total pair is its own full-width cell below (#1294). The switch stays on
+   the name's first line, as when the text went across the row below. Both
    cells start at the top and are centred on one first line: the row's inner height (52px less the padding) or the name's
    line (font size × --leading-relaxed) when that is taller. Centring only the text in the row (a one-line row is taller
    than its text) left the switch 2-4px above the name's middle, unlike the other switch rows (#1105). */
@@ -4300,7 +4302,15 @@ html[data-dev-seed] .stats-view::before {
   .sunset-refresh[data-state="asking"] { opacity: 0.5; }
 }
 @keyframes sunset-refresh-turn { to { transform: rotate(360deg); } }
-.offline-caption { line-height: var(--leading-normal); }
+/* 「오프라인 저장」의 진행 중인 크기(「12.3MB / 45.6MB」)는 길이와 상관없이 늘 이름 아래, 줄 전체 폭의 칸이다(ADR-045 §2, 사용자 결정
+   2026-12-27, #1294). 스크립트가 그 동안만 글을 줄의 칸으로 옮긴다(`offlineCaptionShowsProgress`). 이름 옆에 두면 저장 중에 숫자의
+   자릿수가 바뀌어 글이 옆과 아래를 오가고 줄의 높이가 바뀌었다. 스위치 아래까지 쓰므로 320px의 가장 큰 글자에서도 저장 중의 글이
+   한 줄이다. 마친 뒤의 글은 이름 옆이다. 숫자는 고정폭이라 같은 자릿수에서 폭이 흔들리지 않는다 */
+.offline-caption {
+  line-height: var(--leading-normal);
+  font-variant-numeric: tabular-nums;
+}
+.offline-row > .offline-caption { grid-column: 1 / -1; }
 .offline-caption--warn { color: var(--danger-text); }
 
 .offline-progress {

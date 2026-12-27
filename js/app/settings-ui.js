@@ -865,11 +865,21 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   /**
-   * The text beside the name for each state (ADR-045 §2). Sizes are what the device stores.
+   * Whether the caption can show the saved / total pair. offlineCaption and offlineCaptionShowsProgress share it, so the
+   * pair is never printed beside the name (#1294).
+   * @param {number | null | undefined} saved @param {number | null | undefined} total
+   * @returns {saved is number}
+   */
+  function hasSavedPair(saved, total) {
+    return saved != null && total != null;
+  }
+
+  /**
+   * The text beside (or below) the name for each state (ADR-045 §2). Sizes are what the device stores.
    * @param {import("../types.js").OfflineSaveState} s @returns {string}
    */
   function offlineCaption({ status, saved, total }) {
-    const of = saved != null && total != null ? ` ${formatMB(saved)} / ${formatMB(total)}` : "";
+    const of = hasSavedPair(saved, total) ? ` ${formatMB(saved)} / ${formatMB(/** @type {number} */ (total))}` : "";
     switch (status) {
       case "saving": return `저장 중${of}`;
       case "done": return total != null ? `${formatMB(total)} 모두 저장됨` : "모두 저장됨";
@@ -879,6 +889,15 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       // 꺼져 있을 때는 받을 크기만이다(사용자 결정 2026-12-23, #1048). 무엇을 받는지는 ⓘ 설명이 말한다
       default: return total != null ? formatMB(total) : "";
     }
+  }
+
+  /**
+   * Whether the caption shows the saved / total pair (saving, waiting for the internet, a server failure). That text
+   * sits on its own line below the name, so the growing digits never move it beside the name and back (#1294).
+   * @param {import("../types.js").OfflineSaveState} s @returns {boolean}
+   */
+  function offlineCaptionShowsProgress({ status, saved, total }) {
+    return (status === "saving" || status === "offline" || status === "failed") && hasSavedPair(saved, total);
   }
 
   // 설정 「해 질 때 저녁기도」(ADR-074 §3)
@@ -1097,8 +1116,9 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const id = `settings-offline-${++_toggleIdSeq}`;
     const row = el("div", { className: "settings-row offline-row" });
 
-    // 이름과 ⓘ 옆에 받을 자료의 크기를 둔다(사용자 결정 2026-12-23, #1048). 저장 중, 멈춤, 공간 부족의 긴 글은 이름 아래로 넘어가고, 진행 막대는
-    // 그 아래 줄 전체다
+    // 이름과 ⓘ 옆에 받을 자료의 크기를 둔다(사용자 결정 2026-12-23, #1048). 들어가지 않으면 이름 아래로 넘어간다. 진행 중인 크기
+    // (「12.3MB / 45.6MB」)를 보이는 동안은 길이와 상관없이 늘 이름 아래 줄 전체(스위치 아래까지)에 둔다(사용자 결정 2026-12-27, #1294).
+    // 숫자의 자릿수가 바뀌어도 글이 옆과 아래를 오가지 않는다. 진행 막대는 그 아래 줄 전체다
     const textWrap = el("div", { className: "settings-toggle-text" });
     const labelWrap = el("span", { className: "settings-label" });
     labelWrap.appendChild(el("label", { for: id, id: `${id}-label` }, "오프라인 저장"));
@@ -1128,6 +1148,10 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       // Before the size is known the text is empty; hidden, it takes no gap beside the name.
       caption.hidden = !caption.textContent;
       caption.classList.toggle("offline-caption--warn", s.status === "no-space");
+      // 진행 중인 크기를 보이면 줄의 칸(이름 아래 줄 전체)으로, 아니면 이름의 칸(이름 옆)으로 옮긴다
+      const below = offlineCaptionShowsProgress(s);
+      if (below && caption.parentNode !== row) row.insertBefore(caption, progress);
+      else if (!below && caption.parentNode !== textWrap) textWrap.appendChild(caption);
       const showBar = (s.status === "saving" || s.status === "offline" || s.status === "failed") && !!s.total;
       progress.hidden = !showBar;
       if (showBar) {
@@ -1213,7 +1237,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
    */
   function makeUpdateCheckRow() {
     const updateRow = el("div", { className: "settings-row update-row" });
-    // 이름 옆에 지금의 앱 버전(사용자 결정 2026-12-24, #1098). 「오프라인 저장」의 저장한 크기와 같이 이름 옆에 두고, 들어가지 않으면
+    // 이름 옆에 지금의 앱 버전(사용자 결정 2026-12-24, #1098). 「해 질 때 저녁기도」의 시각과 같이 이름 옆에 두고, 들어가지 않으면
     // 이름 아래로 넘어간다. 화면 읽기 프로그램에는 「업데이트, 지금 버전 3.0.0」으로 읽힌다
     const textWrap = el("div", { className: "settings-toggle-text" });
     textWrap.appendChild(el("span", { className: "settings-label" }, "업데이트"));
