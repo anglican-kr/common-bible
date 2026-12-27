@@ -164,6 +164,6 @@ git branch -D <topic-branch>   # squash 커밋은 브랜치 커밋과 이어지�
 
 되돌리기는 실행 단추 워크플로 `rollback.yml`이다(ADR-072 §7). GitHub나 계정에 문제가 생겨 워크플로를 쓸 수 없을 때만 PC에서 서버 저장소의 `deploy.sh dev`, `deploy.sh promote`, `deploy-data.sh promote`, `deploy.sh rollback`, `deploy-data.sh rollback`을 실행한다(비상 경로). pre-release를 만드는 잡이 실패하면 그 잡만 다시 실행하고, `prerelease.sh`는 GitHub Actions를 쓸 수 없을 때만 쓴다.
 
-**2.4.x**(bible.anglican.kr)는 CI로 운영에 배포하지 않는다(ADR-114 §3). `release/2.0`에 머지하고 실행 단추로 dev.anglican.kr에서 확인한 뒤, PC에서 서버 저장소의 스크립트로 배포하고 정식 태그와 Release를 손으로 만든다. Release는 dev의 `scripts/publish_release.sh`를 `MAKE_LATEST=false`로 실행해 만들고 3.x의 Release를 「Latest」로 남긴다(ADR-114 §5). `release/2.0`의 스크립트는 이 값을 모른다. 순서는 `docs/workflow.md` 「2.4.x의 브랜치」에 있다.
+**2.4.x**(bible.anglican.kr)는 CI로 운영에 배포하지 않는다(ADR-114 §3). `release/2.0`에 머지하고 실행 단추로 dev.anglican.kr에서 확인한 뒤, PC에서 서버 저장소의 `deploy.sh bible`로 배포하고(되돌리기는 `deploy.sh rollback bible`) 정식 태그와 Release를 손으로 만든다. Release는 dev의 `scripts/publish_release.sh`를 `MAKE_LATEST=false`로 실행해 만들고 3.x의 Release를 「Latest」로 남긴다(ADR-114 §5). `release/2.0`의 스크립트는 이 값을 모른다. 순서는 `docs/workflow.md` 「2.4.x의 브랜치」에 있다.
 
 `deploy.sh`는 dev 배포에 dev(환경 변수 `DEV_BRANCH`로 고르면 `release/X.Y`, ADR-089 §5)에 있는 커밋만, 운영 배포에 main과 같은 커밋만 받는다(ADR-051 §4). `promote`는 dev가 가리키는 빌드가 main의 빌드(같은 빌드 커밋의 폴더, ADR-072 §2)일 때만 운영을 바꾸므로 main의 끝이 문서 커밋이어도 된다. 앱 빌드에는 데이터가 없으므로, 그 사이트가 데이터 빌드를 내고 있고 그 형식을 이 앱이 읽을 때만 올린다(ADR-061 §4). 앱 빌드에는 데이터 서브모듈이 필요 없다.

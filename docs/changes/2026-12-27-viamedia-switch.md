@@ -9,7 +9,7 @@ title: "chore: 3.0을 viamedia.anglican.kr에서 여는 전환"
 
 ## 머지 전에 할 일
 
-1. `dev`를 `release/3.0`에 합치는 PR(#1245 전환 준비의 첫 항목)이 `release/3.0`에 들어간 뒤, 이 브랜치에 `origin/release/3.0`을 **merge로** 받는다. rebase하지 않는다. 충돌이 나면 `CLAUDE.md`, `docs/workflow.md`, ADR 같은 문서는 이 PR의 것을 바탕으로 합친 쪽의 새 사실을 더한다.
+1. `dev`를 `release/3.0`에 합치는 PR(#1303)이 들어간 `release/3.0`(`13e241f6`)은 이미 **merge로** 받았다. 그 뒤 `release/3.0`이 더 앞당겨졌으면 다시 merge로 받는다. rebase하지 않는다. 충돌이 나면 `CLAUDE.md`, `docs/workflow.md`, ADR 같은 문서는 이 PR의 것을 바탕으로 합친 쪽의 새 사실을 더한다.
 2. 서버 저장소의 PR을 머지한 커밋으로 `.github/server-commit`을 바꾸는 커밋 하나를 더한다(그 줄만 바꾼다). 지금 값은 전환 전의 서버 커밋이다. 이 파일을 바꾸는 커밋은 빌드 커밋이다(ADR-072 §9).
 3. ADR-114의 상태를 「승인됨 — 구현 완료(날짜)」로 바꾸고, 서버와 데이터 저장소의 PR도 머지됐는지 적는다(CLAUDE.md 「ADR 워크플로우」 3).
 4. 1-3 뒤에 필수 검사(`Unit tests`, `Change ledger`)가 다시 통과했는지 본다.
@@ -111,3 +111,10 @@ PR 뒤 `/code-review high --fix --include-pre-existing --include-nits` 1회차. 
 - 자리 표시 `<배포한 커밋 40자>`가 bash의 리디렉션으로 읽히던 것을 맨 위의 변수(`version`, `commit`)로 바꿨다. `deploy-prod.yml` 머리 주석의 긴 줄을 나눴다.
 
 `/code-review` 3회차. 지적 없음.
+
+`release/3.0`(`13e241f6`, dev를 합친 #1303 PR과 설치 안내 #1301 PR이 들어간 커밋)을 merge로 받았다.
+
+- 충돌은 `docs/architecture.md` 부록 A의 ADR 표 한 곳이었다. 113 다음에 114를 두었다.
+- 합친 쪽의 새 주소 안내(ADR-113, 2.4.x에만 두고 3.0에서는 뺐다)와 #1267 PR의 이식(`routing.js`의 다시 그리기, `overlay.js`)은 이 PR이 바꾼 대표 주소, 워크플로, 시험, 문서와 겹치지 않는다. `install.js`의 옮겨 온 표시(`?from=bible`)는 옛 주소를 가리키는 것이라 그대로 둔다(「주소 분류」).
+- 서버 세션이 알린 2.4.x의 손 배포 명령 이름(`deploy.sh bible`, 되돌리기는 `deploy.sh rollback bible`)을 `CLAUDE.md`, `docs/workflow.md` 「2.4.x의 브랜치」, ADR-114 §3과 §7, `rollback.yml` 머리 주석에 적었다.
+- 합친 뒤 유닛 3819개와 타입 검사가 통과했다. 데이터 서브모듈은 합친 쪽의 `2c85804`로 받았다. e2e `test_bookmark_select_delete.py` 12개가 다시 통과했다. 문장 검사의 확정 위반은 없다.

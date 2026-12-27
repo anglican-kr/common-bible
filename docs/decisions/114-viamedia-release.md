@@ -55,7 +55,7 @@ ADR-089 §1의 표를 대체한다.
 ADR-089 §4를 대체한다. ADR-072 §1의 운영 사이트를 `viamedia.anglican.kr`로 바꾼다.
 
 - **3.x**: 빌드를 바꾸는 PR을 dev에 머지하면 dev.anglican.kr에, main을 dev의 커밋으로 앞당기고 환경 `prod`에서 승인하면 `viamedia.anglican.kr`에 배포한다. 순서와 확인은 ADR-051 §3, ADR-072와 같다.
-- **2.4.x**: 고친 것을 `release/2.0`에 머지하고, `deploy-dev.yml`의 실행 단추로 `release/2.0`을 골라 dev.anglican.kr에서 확인한 뒤, PC에서 서버 저장소의 스크립트로 `bible.anglican.kr`에 배포한다. 다 본 뒤에는 실행 단추로 `dev`를 다시 배포한다.
+- **2.4.x**: 고친 것을 `release/2.0`에 머지하고, `deploy-dev.yml`의 실행 단추로 `release/2.0`을 골라 dev.anglican.kr에서 확인한 뒤, PC에서 서버 저장소의 `deploy.sh bible`로 `bible.anglican.kr`에 배포한다. 다 본 뒤에는 실행 단추로 `dev`를 다시 배포한다.
   - 까닭: 닫을 사이트를 위해 환경, 키, 수신 스크립트를 하나씩 더 두지 않는다. 운영 배포의 길이 하나로 남는다.
 - **막는 것**: 운영 수신 스크립트는 `viamedia.anglican.kr`의 앱 링크만 옮기고, 버전의 첫 숫자가 3보다 작은 빌드를 받지 않는다. 그래서 CI로는 `bible.anglican.kr`을 바꿀 수 없고 2.x가 `viamedia.anglican.kr`에 나가지 않는다. PC의 배포 스크립트는 사이트마다 버전의 첫 숫자를 보고 맞지 않으면 멈춘다.
 - 빌드 폴더의 이름(`bible-X.Y.Z-<빌드 커밋>`)은 바꾸지 않는다. 이름의 형식을 확인하는 곳이 많고, 사용자에게 보이지 않는다.
@@ -86,7 +86,7 @@ ADR-061 §4의 `deploy-data.sh promote` 줄을 바꾼다.
 
 ### 7. 되돌리기
 
-- `rollback.yml`의 `app-prod`는 `viamedia.anglican.kr`의 앱을 되돌린다. `bible.anglican.kr`의 앱은 PC에서 서버 저장소의 스크립트로 되돌린다.
+- `rollback.yml`의 `app-prod`는 `viamedia.anglican.kr`의 앱을 되돌린다. `bible.anglican.kr`의 앱은 PC에서 서버 저장소의 `deploy.sh rollback bible`로 되돌린다.
 - 3.0을 `viamedia.anglican.kr`에 처음 배포한 직후에는 앞 빌드가 손으로 올린 미리 보기라 되돌리기가 거절된다. 그때는 고친 빌드를 다시 배포한다. 둘째 배포부터 되돌릴 수 있다.
 - 전환한 뒤 main은 2.4.x로 되돌리지 않는다. `bible.anglican.kr`은 처음부터 끝까지 그대로라, 안내를 켜기 전이면 사용자에게 영향이 없다.
 

@@ -144,7 +144,7 @@ gh api -X POST repos/anglican-kr/common-bible/actions/workflows/deploy-dev.yml/d
 - **dev로 돌아오기**: 같은 명령을 `inputs[branch]=dev`로 실행한다. 빌드를 바꾸는 PR이 dev에 머지되어도 돌아온다.
 - **지금 올라가 있는 버전**은 버전 줄(3.x는 프로필 메뉴 맨 아래, ADR-092 §4. 2.4.x는 설정 화면)이나 `https://dev.anglican.kr/version.json`의 `version`으로 안다.
 - 실행하는 동안 그 브랜치에 새 빌드가 머지되면 배포하지 않고 멈춘다. 다시 실행한다.
-- **bible.anglican.kr에 배포하기**(ADR-114 §3): CI는 2.4.x를 운영에 배포하지 않는다. 버전을 올리는 릴리스 PR(`pre-release: 2.4.x`, 원장 머리말 `branch: release/2.4.x`)을 `release/2.0`에 머지하고, dev.anglican.kr에서 확인한 뒤, PC에서 서버 저장소의 2.4.x 배포 명령(서버 저장소 README)으로 배포한다. 운영의 승인 단계가 없으므로 배포하기 전에 사용자에게 묻는다.
+- **bible.anglican.kr에 배포하기**(ADR-114 §3): CI는 2.4.x를 운영에 배포하지 않는다. 버전을 올리는 릴리스 PR(`pre-release: 2.4.x`, 원장 머리말 `branch: release/2.4.x`)을 `release/2.0`에 머지하고, dev.anglican.kr에서 확인한 뒤, PC에서 서버 저장소의 `deploy.sh bible`로 배포한다(서버 저장소 README). 되돌리기는 `deploy.sh rollback bible`이다. 운영의 승인 단계가 없으므로 배포하기 전에 사용자에게 묻는다.
 - **정식 태그와 Release**(ADR-114 §5): 배포가 끝나면 손으로 만든다. 앱의 버전 줄과 업데이트 알림이 그 Release를 연다. `MAKE_LATEST=false`를 주어 3.x의 Release를 「Latest」로 남긴다. 노트와 태그 제목은 운영 배포 워크플로처럼 릴리스 PR 원장에서 읽으므로 `origin/release/2.0`을 받은 작업 폴더에서 실행한다. 스크립트(`publish_release.sh`, `prune_prereleases.sh`)는 dev의 것을 쓴다. `release/2.0`의 `publish_release.sh`는 `MAKE_LATEST`를 몰라, 그대로 실행하면 2.4.x가 「Latest」가 된다. 끝나면 「Latest」가 3.x인지 보고, 그 버전 이하의 pre-release(`2.4.x.N`)를 지운다.
 
 ```bash

@@ -6,7 +6,7 @@ name: Rollback
 #   - `app-prod`: viamedia.anglican.kr의 앱(`deploy.sh rollback-ci prod`, 환경 `prod`, 승인을 기다린다)
 #   - `data-prod`: 운영 데이터(`deploy-data.sh rollback-ci prod`, 환경 `data-prod`, 승인을 기다린다). viamedia.anglican.kr과
 #     bible.anglican.kr이 같은 데이터를 쓰므로 두 사이트가 함께 되돌아간다(ADR-114 §4)
-# bible.anglican.kr의 앱(2.4.x)은 이 워크플로로 되돌리지 않는다. PC에서 서버 저장소의 스크립트로 한다(ADR-114 §3).
+# bible.anglican.kr의 앱(2.4.x)은 이 워크플로로 되돌리지 않는다. PC에서 서버 저장소의 `deploy.sh rollback bible`로 한다(ADR-114 §3).
 # viamedia.anglican.kr에 3.0을 처음 배포한 직후에는 앞 빌드가 손으로 올린 미리 보기라 `app-prod`가 거절된다. 그때는 고친
 # 빌드를 다시 배포한다. 둘째 배포부터 되돌릴 수 있다(ADR-114 §7).
 # 데이터 dev의 되돌리기는 이 워크플로에 없고 데이터 저장소의 실행 단추(`rollback-dev.yml`)에 있다. dev.anglican.kr의
