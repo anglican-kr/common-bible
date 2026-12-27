@@ -2,6 +2,7 @@
 date: 2026-12-27
 branch: feat/audio-icons
 title: "style: 플레이어의 재생, 일시정지, 앞 장, 다음 장을 Phosphor의 채운 아이콘으로 (anglican-kr/common-bible#1204)"
+pr: 1292
 ---
 
 ## 요약
