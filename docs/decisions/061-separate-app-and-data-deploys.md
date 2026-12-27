@@ -30,7 +30,7 @@ ADR-052 §5가 다음 단계로 적어 둔 일이다. 사용자 기기의 데이
 | 무엇 | 어디 |
 | --- | --- |
 | 데이터 빌드 | `/var/www/data-<데이터 커밋 7자>`. 안에 `data/`(앱이 부르는 경로 그대로)와 `sitemap.xml`이 있다 |
-| 사이트가 쓰는 데이터 | 링크 `/var/www/data-dev`(dev.anglican.kr), `/var/www/data-prod`(bible.anglican.kr) |
+| 사이트가 쓰는 데이터 | 링크 `/var/www/data-dev`(dev.anglican.kr), `/var/www/data-prod`(viamedia.anglican.kr과 bible.anglican.kr이 함께 쓴다, ADR-114 §4) |
 | 되돌릴 곳 | 링크 `/var/www/data-dev-previous`, `/var/www/data-prod-previous` |
 | 오디오 | 지금처럼 `/var/www/audio` 하나를 두 사이트가 함께 쓴다 |
 
@@ -67,6 +67,8 @@ ADR-052 §5가 다음 단계로 적어 둔 일이다. 사용자 기기의 데이
 - 앱도 시작할 때 서버 데이터의 형식 번호를 확인해, 읽지 못하면 새 앱으로 바꾼다(ADR-063 §5). 그래도 두 단계와 기다림은 그대로 둔다. 새 앱으로 바뀌는 동안은 옛 앱이 잠깐 돈다.
 
 ### 4. 배포의 확인
+
+3.0부터 운영 데이터는 `viamedia.anglican.kr`과 `bible.anglican.kr`이 함께 쓴다. `deploy-data.sh promote`의 확인은 두 사이트의 앱으로 한다. `viamedia.anglican.kr`은 앱 `origin/main`으로, `bible.anglican.kr`은 그 사이트가 배포하고 있는 버전의 정식 태그로 실데이터 유닛 테스트를 실행하고, 두 앱이 모두 그 형식을 읽어야 한다. 미리 알리는 검사인 데이터 저장소의 CI는 앱의 `release/2.0` 끝으로도 같은 검사를 돌린다(ADR-114 §4).
 
 | 명령 | 확인 |
 | --- | --- |

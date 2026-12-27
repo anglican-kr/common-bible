@@ -10,7 +10,7 @@
 
 저장소는 넷으로 나뉜다(ADR-020). 이 앱 저장소(공개), `common-bible-data`(비공개. 마크다운 원본, 파이프라인, 빌드 출력), `common-bible-audio`(비공개 LFS. mp3), `common-bible-server`(비공개. nginx 설정과 배포 스크립트)다. 앱 저장소가 데이터 저장소를 서브모듈로 연결하고 데이터 저장소가 오디오 저장소를 중첩 서브모듈로 연결하므로, 문서 루트 기준 URL은 `/data/...`로 그대로 유지된다.
 
-운영 도메인 `bible.anglican.kr`과 개발 도메인 `dev.anglican.kr`이 같은 웹 서버에서 가상 호스트로 제공된다. 각 도메인의 문서 루트는 `/var/www/{bible,dev}` 심볼릭 링크가 가리키는 디렉터리(`bible-{version}-{shortsha}`)이고, 배포와 롤백은 심볼릭 링크 교체 한 줄로 끝난다(`common-bible-server/scripts/deploy.sh` 참조).
+운영 도메인 `viamedia.anglican.kr`(3.x), 2.4.x가 남은 옛 운영 도메인 `bible.anglican.kr`, 개발 도메인 `dev.anglican.kr`이 같은 웹 서버에서 가상 호스트로 제공된다([ADR-114](decisions/114-viamedia-release.md)). 각 도메인의 문서 루트는 `/var/www/{viamedia,bible,dev}` 심볼릭 링크가 가리키는 디렉터리(`bible-{version}-{shortsha}`)이고, 배포와 롤백은 심볼릭 링크 교체 한 줄로 끝난다(`common-bible-server/scripts/deploy.sh` 참조).
 
 Google Drive 동기화와 OAuth는 외부 서비스에 의존한다. 서버가 중간에서 맡는 곳은 `/oauth/token` POST 한 군데뿐이다. nginx가 서버 쪽에서 `client_secret`을 넣은 뒤 `oauth2.googleapis.com/token`으로 전달하는 BFF 패턴이다. 나머지는 클라이언트가 Google 엔드포인트와 직접 통신한다([ADR-017](decisions/017-oauth-bff-proxy.md)).
 
@@ -39,7 +39,8 @@ Google Drive 동기화와 OAuth는 외부 서비스에 의존한다. 서버가 �
         │   nginx/  (BFF·보안 헤더)                                  │
         │   scripts/deploy.sh  → seoul:/var/www/bible-{ver}-{sha}/   │
         │                                                            │
-        │   bible.anglican.kr → /var/www/bible →                     │
+        │   viamedia.anglican.kr → /var/www/viamedia →               │
+        │   bible.anglican.kr → /var/www/bible →  (2.4.x)            │
         │   dev.anglican.kr   → /var/www/dev   →                     │
         │     (각 심볼릭 링크가 bible-{ver}-{sha}/ 가리킴)           │
         │                                                            │
@@ -526,7 +527,7 @@ E2E는 의도적으로 CI에서 제외한다. 본문 텍스트가 있는 환경�
 
 ## 8. 빌드, 배포, 릴리스
 
-배포 대상은 운영 도메인 `bible.anglican.kr`과 개발 도메인 `dev.anglican.kr` 둘이고, 같은 nginx 호스트에서 가상 호스트로 나뉜다. 앱이 옮겨 갈 `viamedia.anglican.kr`은 같은 호스트에 있으나 아직 배포 대상이 아니다. 2026-12-26에 복제한 운영 빌드(2.4.2)의 사본을 제공하고, 배포 스크립트가 바꾸지 않는다(#1245). 그 사본은 이 주소를 운영으로 인식하도록 `js/drive-sync.js`와 `js/sync/debug-log.js`를 고친 것이라, 2.4.2를 다시 복제하면 두 파일도 다시 고쳐야 Google 로그인이 된다. 각 문서 루트는 `/var/www/{bible,dev}` 심볼릭 링크가 가리키는 앱 빌드 디렉터리이고, 배포와 롤백은 심볼릭 링크 교체 한 번으로 끝난다(원자적). 데이터는 앱과 따로 배포한다([ADR-061](decisions/061-separate-app-and-data-deploys.md)). nginx가 `/data/` 아래의 JSON과 `/sitemap.xml`을 사이트의 데이터 링크(`/var/www/data-{dev,prod}`)가 가리키는 데이터 빌드(`/var/www/data-<커밋>`)에서, `/data/audio/`를 `/var/www/audio`에서 내준다.
+CI의 배포 대상은 운영 도메인 `viamedia.anglican.kr`(main)과 개발 도메인 `dev.anglican.kr`(dev, 실행 단추로 `release/2.0`) 둘이고, 같은 nginx 호스트에서 가상 호스트로 나뉜다. 같은 호스트의 `bible.anglican.kr`에는 2.4.x가 남고, PC에서 서버 저장소의 스크립트로만 배포한다([ADR-114](decisions/114-viamedia-release.md) §3). 두 운영 도메인은 데이터 링크 `/var/www/data-prod`를 함께 쓴다(§4). 각 문서 루트는 `/var/www/{viamedia,bible,dev}` 심볼릭 링크가 가리키는 앱 빌드 디렉터리이고, 배포와 롤백은 심볼릭 링크 교체 한 번으로 끝난다(원자적). 데이터는 앱과 따로 배포한다([ADR-061](decisions/061-separate-app-and-data-deploys.md)). nginx가 `/data/` 아래의 JSON과 `/sitemap.xml`을 사이트의 데이터 링크(`/var/www/data-{dev,prod}`)가 가리키는 데이터 빌드(`/var/www/data-<커밋>`)에서, `/data/audio/`를 `/var/www/audio`에서 내준다.
 
 릴리스 단계(`release.py`)는 앱 저장소에 남아 있고, 빌드와 배포 단계(`build-deploy.sh`, `deploy.sh`)는 `common-bible-server` 저장소로 옮겼다(ADR-020).
 
@@ -541,9 +542,10 @@ python scripts/release.py patch                       # 또는 minor / major / X
 #    아래 명령은 워크플로를 쓸 수 없을 때의 비상 경로다(common-bible-server 저장소에서 실행, $APP_ROOT 자동 감지 또는 명시)
 ~/projects/common-bible-server/scripts/prerelease.sh <초안>  # Actions를 쓸 수 없을 때, 워크플로가 만들지 못한 pre-release만 (평소에는 prerelease 잡을 다시 실행)
 ~/projects/common-bible-server/scripts/deploy.sh dev      # /var/www/bible-{ver}-{빌드 커밋} 생성 + /var/www/dev 교체
-~/projects/common-bible-server/scripts/deploy.sh prod     # 동일하게 생성 + /var/www/bible 교체 (확인 프롬프트)
-~/projects/common-bible-server/scripts/deploy.sh promote  # /var/www/bible -> readlink(/var/www/dev), 재빌드 X (보통은 main을 앞당기면 CI deploy-prod.yml이 promote-ci로 한다)
-~/projects/common-bible-server/scripts/deploy.sh rollback dev|prod  # -previous와 swap (reversible)
+~/projects/common-bible-server/scripts/deploy.sh prod     # 동일하게 생성 + /var/www/viamedia 교체 (origin/main, 3.x만, 확인 프롬프트)
+~/projects/common-bible-server/scripts/deploy.sh promote  # /var/www/viamedia -> readlink(/var/www/dev), 재빌드 X (보통은 main을 앞당기면 CI deploy-prod.yml이 promote-ci로 한다)
+~/projects/common-bible-server/scripts/deploy.sh bible    # 2.4.x: 생성 + /var/www/bible 교체 (origin/release/2.0, 2.x만, 확인 프롬프트. 비상 경로가 아니라 늘 이것으로, ADR-114 §3)
+~/projects/common-bible-server/scripts/deploy.sh rollback dev|prod|bible  # -previous와 swap (reversible, prod는 viamedia)
 
 # 3. 데이터 배포 (앱과 따로, ADR-061. $DATA_ROOT는 common-bible-data 클론)
 ~/projects/common-bible-server/scripts/deploy-data.sh dev       # /var/www/data-{sha} 생성 + /var/www/data-dev 교체 (보통은 데이터 저장소 CI가 한다)
@@ -706,7 +708,7 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 | [086](decisions/086-eucharist-rite.md) | 감사성찬례 탭의 예식문은 설정 「전례/예식문 보기」(성무일과와 함께, 처음 값 켬)와 주소의 `rite=1`로 보고, 제목 줄의 「예식문」 스위치가 그날 그 탭만 바꾼다. 1형식과 2형식, 양식은 칩으로 고르고 처음 값은 기도서의 절기 규칙을 따른다. 그날의 본기도와 독서를 제자리에 넣는다. 1형식에 인쇄된 기본 글은 늘 보이고, 그날의 특정문은 글이 인쇄되지 않은 자리(복음환호송, 감사서문 특송)만 채운다. 절기와 축일의 다른 글은 안내의 「절기에 맞는 다른 …」을 눌러 여는 시트에서 본다. 특별절기 예식(주의 봉헌, 재의 수요일, 성지주일, 성 목요일, 성 금요일, 부활밤)은 인쇄된 안내대로 잇는다. ADR-059 §1의 감사성찬례 탭의 `rite`와 §2의 감사성찬례 탭 ⓘ를 대체한다(구현 완료 2026-12-16, `js/app/eucharist-rite.js`) |
 | [087](decisions/087-status-bar-blur-reload.md) | 홈 화면 앱이 페이지를 상태 표시줄 밑까지 그리는 방식(위쪽 안전 영역이 0보다 크고 창이 화면 높이)으로 열려 iOS가 상태 표시줄 자리를 흐리게 하면, dev에서만 앱을 연 한 번에 한해 페이지를 다시 불러와 방식이 바뀌는지 시험한다. 쓰던 것이 있으면 기다리고 보던 화면은 되살린다(시험 중, `js/app/bars.js`의 `watchStatusBarMode`) |
 | [088](decisions/088-seasonal-visual-system.md) | 화면의 바탕은 그 절기의 옅은 색 한 가지이고, 히어로가 있는 홈만 위에서 그 색이 더 짙다. 설정의 스위치로 끄면 모든 화면이 종이 색이다. 루브릭 색(적갈색)은 읽는 글의 표지와 지시문에만 쓰고, 고른 탭과 단추는 본문 색으로 그린다. 테마색 네 가지와 설정 「색상」을 없앤다. 다크 테마의 바탕은 차콜이다. 시작 화면은 홈의 맨 위 색으로 시작한다. ADR-028 §6과 ADR-007 §1, §2의 색을 대체한다(구현 대기) |
-| [089](decisions/089-next-version-branch.md) | 다음 버전의 작업은 `release/3.0`에 모으고 dev는 운영 중인 버전을 유지보수한다. GitHub 이슈와 관련한 작업은 `release/3.0`에서 시작해 그 브랜치로 PR을 연다. dev의 수정은 머지 커밋으로 `release/3.0`에 합치고, 3.0을 배포할 때 dev를 `release/3.0`의 커밋으로 앞당긴다. dev.anglican.kr에는 실행 단추로 dev나 `release/3.0`을 골라 배포한다. ADR-051 §1과 §2의 작업을 모으는 브랜치를 대체한다 |
+| [089](decisions/089-next-version-branch.md) | (3.0을 배포한 뒤의 브랜치와 배포는 ADR-114가 대체) 다음 버전의 작업은 `release/3.0`에 모으고 dev는 운영 중인 버전을 유지보수한다. GitHub 이슈와 관련한 작업은 `release/3.0`에서 시작해 그 브랜치로 PR을 연다. dev의 수정은 머지 커밋으로 `release/3.0`에 합치고, 3.0을 배포할 때 dev를 `release/3.0`의 커밋으로 앞당긴다. dev.anglican.kr에는 실행 단추로 dev나 `release/3.0`을 골라 배포한다. ADR-051 §1과 §2의 작업을 모으는 브랜치를 대체한다 |
 | [090](decisions/090-home-tab-and-navigation.md) | 앱을 새로 열면 홈(`/`)이다. 홈은 인사말, 히어로(날짜, 전례일, 전례독서 화면과 같은 시각표로 바뀌는 기도의 단추), 읽던 위치, 최근 북마크를 보인다. 휴대폰의 탭은 홈, 성서, 캘린더(북마크 탭은 #997까지)와 검색 원형이고, 성서 탭이 마지막으로 본 성서 화면을 기억한다. 설정 탭, 「시작 화면」, 「읽던 페이지에서 시작」, 이어 읽기 알약과 배너를 없애고 없앤 설정의 값은 지우지 않는다. 홈 화면 아이콘 아래의 이름은 「비아 메디아」다. ADR-029 §1과 §2, ADR-031 §2, ADR-024 §1의 「/」와 §4, ADR-041 §1의 「시작」 섹션과 §2, §3, ADR-030 「적용 확장」의 이어 읽기 알약을 대체한다(구현 완료 2026-12-23) |
 | [091](decisions/091-search-screen.md) | 검색 창 안의 깔때기와 ▾ 단추를 없애고, 검색 창 아래 패널에 「책 선택」 줄, 최근 검색, 「검색 방법」 줄을 둔다. 책, 장, 절, 전례일, 날짜로 읽히는 검색어는 치는 동안 「바로 가기」 줄(다섯 줄까지)로 보이고, 날짜는 그 줄에서만 읽는다. 결과의 묶음과 고른 책은 밑줄 탭, 쪽 넘기기는 쪽 번호다. 「/」와 「?」 단축키를 둔다. ADR-033 「깔때기는 늘 보인다」, ADR-044 §1과 ADR-046 §3과 ADR-049 §2, §4, §5의 알약을 대체한다 |
 | [092](decisions/092-profile-menu-and-settings-list.md) | 프로필 단추는 휴대폰에서 홈의 인사말 줄 끝, 큰 화면에서 상단 바의 오른쪽 끝에 있고 연결하지 않아도 보인다. 메뉴는 「Google 계정 연결」이나 계정 줄, 「앱 설치」, 「독서 여정」, 「설정」, 저작권과 버전 줄이다. 휴대폰의 「설정」은 설정 화면을 열고 그 화면의 ‹ 단추가 프로필 메뉴를 연 홈으로 돌아가며, 큰 화면은 설정 팝오버를 연다. 설정 화면은 묶음마다 카드이고 맨 아래의 버전 줄을 없앤다. 설정 「외경을 구약에 포함」의 처음 값은 켬이다. ADR-041 §1의 가로선과 저작권 줄을 대체하고 ADR-063 §1, ADR-070 §4의 자리를 고친다(구현 완료 2026-12-23, #939의 1부) |
@@ -730,6 +732,7 @@ Phase 1(성경 읽기 PWA)은 완성됐고, Phase 3(교회력)은 일부 구현�
 | [111](decisions/111-church-finder.md) | 가까운 성당 찾기(#960)는 사용자가 단추를 누르고 동의했을 때만 위치를 한 번 받아 기기에서 거리를 계산하고 저장하지 않는다. 목록을 먼저 배포하고, 네이버 지도는 다음 단계에 따로 된 문서에 넣는다. 교회의 자료는 주소록에서 손으로 옮긴 표이고 사람의 이름과 개인 번호를 싣지 않는다. 일부 승인, 구현 대기 |
 | [112](decisions/112-sync-sort-auto-update-sunset.md) | 북마크 정렬 기준과 방향, 설정 「자동 업데이트」, 설정 「해 질 때 저녁기도」의 위치(약 10km 단위)를 Google Drive로 동기화한다. 정렬과 「자동 업데이트」는 전에 고른 값도 옮기고, 전에 저장한 위치는 다시 켜거나 다시 확인할 때부터 보낸다. 위치를 끄면 다른 기기가 올린 파일에서도 지운다. ADR-067 §3과 ADR-074 §4를 대체한다(구현 완료 2026-12-26) |
 | [113](decisions/113-move-notice.md) | 앱의 새 주소(`viamedia.anglican.kr`)를 2.4.x에서 대화상자로 알린다. 데이터의 `moved_to`가 켜고 끄며, 동기화를 연결했는지에 따라 글과 단추가 다르다. 3.0에는 두지 않는다 |
+| [114](decisions/114-viamedia-release.md) | 3.0부터는 `viamedia.anglican.kr`에서만 열고 `bible.anglican.kr`에는 2.4.x가 남는다. 전환하는 날 `dev`를 `release/2.0`으로, `release/3.0`을 `dev`로 이름을 바꾸고 main은 `viamedia.anglican.kr`에 배포한다. 2.4.x는 PC에서 손으로 배포하고 그 Release는 「Latest」로 만들지 않는다. 두 사이트는 운영 데이터 하나를 함께 쓰고 호환 검사는 두 앱으로 한다 |
 
 026의 처음 버전(1.6.0 노트와 캘린더 설계)은 개발을 멈춘 `release/1.6.0` 브랜치에 있고, 위 표의 026은 2026-12-07에 다시 쓴 버전이다. 데이터 저장소의 ADR(002, 003, 006, 039 전례시편 DSL, 073 웹 성경에서 주석과 병행 들여오기)은 그 저장소의 `docs/decisions/`에 있다.
 

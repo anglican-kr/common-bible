@@ -1392,7 +1392,7 @@ test("_bookmarkHref: a whole chapter with `at` opens at that verse (?at=); a ver
 test("_buildSharePayload: the verse it was being read at stays out of a shared link", () => {
   const h = loadBookmarkHref();
   assert.equal(h._buildSharePayload([{ label: "창세 1장", bookId: "gen", chapter: 1, verseSpec: "all", at: 12 }]).url,
-    "https://bible.anglican.kr/gen/1");
+    "https://viamedia.anglican.kr/gen/1");
   assert.ok(!h._buildSharePayload([
     { label: "가", bookId: "gen", chapter: 1, verseSpec: "all", at: 12 },
     { label: "나", bookId: "gen", chapter: 2, verseSpec: "all", at: 3 },
@@ -1416,7 +1416,7 @@ test("_buildSharePayload: single bookmark → {title, url} (absolute SITE_BASE l
   const h = loadBookmarkHref();
   const p = h._buildSharePayload([{ label: "창세기 1장", bookId: "gen", chapter: 1, verseSpec: "all" }]);
   assert.equal(p.title, "창세기 1장");
-  assert.equal(p.url, "https://bible.anglican.kr/gen/1");
+  assert.equal(p.url, "https://viamedia.anglican.kr/gen/1");
   assert.equal(p.text, undefined);
 });
 
@@ -1429,8 +1429,28 @@ test("_buildSharePayload: multiple → {title, text} list of label + absolute ur
   assert.equal(p.url, undefined);
   assert.equal(
     p.text,
-    "창세기 1장\nhttps://bible.anglican.kr/gen/1\n\n요한 3장\nhttps://bible.anglican.kr/john/3/16",
+    "창세기 1장\nhttps://viamedia.anglican.kr/gen/1\n\n요한 3장\nhttps://viamedia.anglican.kr/john/3/16",
   );
+});
+
+// ADR-114 §6: 공유 링크, 대표 주소(canonical, og:*), 구조화 데이터, 사이트맵, 화면마다 고치는 대표 주소가 같은 출처를 쓴다.
+// bookmark-core.js의 SITE_BASE 주석이 이 목록을 함께 고치라고 적는다. 하나만 바뀌면 검색엔진과 공유 링크가 다른 사이트를 가리킨다.
+test("SITE_BASE: index.html, robots.txt, routing.js의 대표 주소가 같은 출처다", () => {
+  const root = path.resolve(__dirname, "../..");
+  const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
+  const base = new URL(loadBookmarkHref()._buildSharePayload([{ label: "x", bookId: "gen", chapter: 1, verseSpec: "all" }]).url).origin;
+  assert.equal(base, "https://viamedia.anglican.kr");
+  const html = read("index.html");
+  const found = [
+    html.match(/<link rel="canonical" href="([^"]+)"/)?.[1],
+    html.match(/<meta property="og:url" content="([^"]+)"/)?.[1],
+    html.match(/<meta property="og:image" content="([^"]+)"/)?.[1],
+    html.match(/"url": "([^"]+)"/)?.[1],
+    read("robots.txt").match(/^Sitemap: (\S+)$/m)?.[1],
+    ...[...read("js/app/routing.js").matchAll(/`(https:\/\/[^`$]+)\$\{location\.pathname\}`/g)].map((m) => m[1]),
+  ];
+  assert.equal(found.length, 7);
+  for (const u of found) assert.equal(u && new URL(u).origin, base, String(u));
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
