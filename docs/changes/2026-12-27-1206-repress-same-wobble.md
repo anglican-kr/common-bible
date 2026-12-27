@@ -34,11 +34,12 @@ title: "feat: 고른 탭을 다시 누르면 탭을 옮길 때처럼 출렁이�
 - e2e: `test_tabbar.py`의 다시 누르기 시험을 새 동작으로 바꿨다. 브라우저에서 돌고 있는 원과 아이콘의 키프레임을 읽어 다른 탭에서 옮겨 온 뒤의 키프레임과 같은지(원은 가로세로 비), 원이 옮겨 가지 않는지, Regular와 Fill에 움직임이 없고 불투명도가 1과 0 그대로인지, 내려 본 성서 목록과 맨 위와 장에서 누른 것이 모두 같은지, 다시 누르는 중에 또 누르면 처음부터인지, 화면이 바뀐 400ms 뒤에 위치를 다시 정해도 원과 아이콘이 계속 움직이는지 본다. `test_top_bar.py`의 상단 바 시험은 직사각형이 제자리에서 폭이 출렁이고 모서리가 둥근 채인지, 아이콘이 닿은 뒤와 같은지 본다.
 - e2e `test_tabbar.py`와 `test_top_bar.py` 104개가 모두 통과했다(헤드리스 Chromium). 전체 e2e는 돌리지 않았다.
 - 변이 검사: Fill을 다시 그리게 하면 새 e2e가 실패한다.
-- PR 뒤 코드 리뷰(`/code-review high --fix --include-pre-existing --include-nits`): 처음 안에서 1회차 important 한 건(표시를 아이콘과 같은 길이로 늘이면 큰 화면의 직사각형이 멈춘 뒤에도 세 조각으로 그려짐)을 고쳤고 2회차는 지적이 없었다. 표시도 출렁이는 안으로 바꾼 뒤 다시 돌린다.
+- PR 뒤 코드 리뷰(`/code-review high --fix --include-pre-existing --include-nits`): 처음 안에서 1회차 important 한 건(표시를 아이콘과 같은 길이로 늘이면 큰 화면의 직사각형이 멈춘 뒤에도 세 조각으로 그려짐)을 고쳤고 2회차는 지적이 없었다. 표시도 출렁이는 안으로 바꾼 뒤의 1회차는 nit 한 건(주제 문서가 지운 함수 이름을 가리킴)을 고쳤다.
 
 ## 갱신한 문서
 
 - `docs/decisions/030-morphing-tab-bar.md` §1 「활성 표시」의 다시 누르기와 「검토한 대안」
 - `DESIGN.md` §7: 탭 바의 움직임
+- `docs/topics/design-system.md` 「아이콘」: 다시 누를 때의 함수
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
