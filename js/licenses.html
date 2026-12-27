@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#faf8f5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#232229" media="(prefers-color-scheme: dark)">
+  <title>오픈소스 라이선스 — 공동번역성서</title>
+  <script>
+    (function () {
+      try {
+        var theme = localStorage.getItem('bible-theme') || 'system';
+        var isDark = theme === 'dark' ||
+          (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+        if (theme === 'system') {
+          window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function (e) {
+            document.documentElement.setAttribute('data-theme', e.matches ? 'dark' : 'light');
+          });
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <style>
+    /* css/style.css의 같은 토큰과 값이 같다. 이 화면은 앱과 따로 열리는 문서라 절기의 바탕 대신 종이 색을 쓴다(ADR-088) */
+    :root {
+      --bg: #faf8f5;
+      --text: #2a2520;
+      --text-muted: #5a554d;
+      --border: #e6e1d9;
+      --accent: #3a3a42;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    }
+    [data-theme="dark"] {
+      --bg: #232229;
+      --text: #d3cec6;
+      --text-muted: #b5ada1;
+      --border: #403f48;
+      --accent: #b8b8c2;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.75;
+      padding: 2rem 1.25rem 4rem;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    header { margin-bottom: 2.5rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border); }
+    header a { color: var(--accent); text-decoration: none; font-size: 0.9rem; }
+    h1 { font-size: 1.5rem; font-weight: 700; margin-bottom: 0.4rem; }
+    .meta { font-size: 0.85rem; color: var(--text-muted); }
+    h2 { font-size: 1.1rem; font-weight: 700; margin: 2rem 0 0.6rem; }
+    p { margin-bottom: 0.75rem; }
+    ul { padding-left: 1.4rem; margin-bottom: 0.75rem; }
+    li { margin-bottom: 0.3rem; }
+    a { color: var(--accent); }
+    .license {
+      padding: 0.75rem 1rem;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-size: 0.85rem;
+      line-height: 1.6;
+      overflow-wrap: anywhere;
+    }
+    .license p:last-child { margin-bottom: 0; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <!-- 배포되는 앱에 실린 제3자 저작물의 고지(이슈 #1205, ADR-092 §4). 프로필 메뉴 맨 아래의 「오픈소스 라이선스」가 연다.
+       저장소의 THIRD-PARTY-NOTICES.md와 함께 고친다. js/ 아래에 두는 까닭은 ADR-111 「검토한 대안」의 지도 문서와 같다. -->
+  <header>
+    <a href="/">← 공동번역성서로 돌아가기</a>
+    <h1>오픈소스 라이선스</h1>
+    <p class="meta">앱에 쓰인 다른 분들의 저작물과 그 라이선스입니다.</p>
+  </header>
+
+  <h2>아이콘: Phosphor Icons</h2>
+  <p>앱의 아이콘은 <a href="https://phosphoricons.com" target="_blank" rel="noopener">Phosphor Icons</a> 2.1.1에서 가져왔습니다.</p>
+  <div class="license" lang="en">
+    <p>MIT License</p>
+    <p>Copyright (c) 2023 Phosphor Icons</p>
+    <p>Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:</p>
+    <p>The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.</p>
+    <p>THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p>
+  </div>
+
+  <h2>성당의 좌표: OpenStreetMap</h2>
+  <p>
+    ‘가까운 성당 찾기’의 지도는 네이버 지도이고, 성당의 위치(좌표)는 OpenStreetMap의 자료로 찾아 앱의 자료에 저장한 것입니다.
+    이 자료는 <a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener">Open Database License(ODbL)</a>를 따릅니다.
+  </p>
+  <p><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></p>
+
+  <h2>글꼴</h2>
+  <p>글꼴은 앱에 들어 있지 않고, 설정에서 고른 글꼴만 배포하는 곳에서 받습니다.</p>
+  <ul>
+    <li><a href="https://openfontlicense.org" target="_blank" rel="noopener">SIL Open Font License 1.1</a>: 본명조, 고운바탕, 나눔명조, 본고딕, Pretendard, 스위트, 마루 부리</li>
+    <li>네이버가 배포하는 나눔 글꼴의 라이선스: 나눔바른고딕, 나눔스퀘어 네오</li>
+    <li>한국출판인회의의 KoPub 서체 이용 약관: KoPub 바탕 2.0, KoPub 돋움 2.0</li>
+  </ul>
+</div>
+</body>
+</html>

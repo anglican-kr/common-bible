@@ -697,7 +697,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
    * copies of some of these (helpers.test.js holds them equal); the chapter ribbon, the letter button's 「가」 and the doves
    * are drawn by hand and are not here (ADR-108 §3).
    */
-  /*
+  /*! Phosphor Icons, @phosphor-icons/core 2.1.1. The deployed copy keeps this notice (scripts/strip_deploy.mjs, `!`).
    * MIT License
    *
    * Copyright (c) 2023 Phosphor Icons

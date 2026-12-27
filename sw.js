@@ -44,6 +44,7 @@ const KNOWN_CACHES = new Set([SHELL_CACHE, DATA_CACHE, AUDIO_CACHE, FONT_CACHE, 
 const SHELL_FILES = [
   "/index.html",
   "/privacy.html",
+  "/js/licenses.html",
   "/js/app.js",
   "/js/app/helpers.js",
   "/js/app/bars.js",
@@ -304,7 +305,7 @@ const REVISION_HEADER = "X-Shell-Revision";
 // headers it was stored with, and the server sends these documents headers of their own (X-Frame-Options, COOP,
 // Permissions-Policy, Referrer-Policy). Fetching them keeps a server header change reaching every device on its next
 // app update, as before. The fetch handler's navigate branch answers with exactly these (tests/unit/sw.test.js).
-const DOCUMENT_FILES = new Set(["/index.html", "/privacy.html"]);
+const DOCUMENT_FILES = new Set(["/index.html", "/privacy.html", "/js/licenses.html"]);
 
 /** Revision of a body: the first 16 hex digits of its SHA-256, as scripts/shell_revisions.mjs writes them. */
 async function contentRevision(/** @type {ArrayBuffer} */ body) {
@@ -434,9 +435,9 @@ function askClientIdle(client, timeoutMs) {
   });
 }
 
-const NOT_APP_WINDOWS = ["/privacy.html", "/js/map/map.html"];
+const NOT_APP_WINDOWS = ["/privacy.html", "/js/licenses.html", "/js/map/map.html"];
 /**
- * Whether every app window is hidden and answers idle. `/privacy.html` and the church map's frame (`/js/map/map.html`,
+ * Whether every app window is hidden and answers idle. `/privacy.html`, `/js/licenses.html` and the church map's frame (`/js/map/map.html`,
  * a client of its own when it is not sandboxed) do not run the app (no answer, nothing to lose), so they are left out.
  * A visible window refuses without asking anyone.
  * @param {{ url: string, visibilityState?: string }[]} clientList
@@ -733,7 +734,7 @@ self.addEventListener("fetch", (event) => {
   // Serve app shell for all navigation requests (History API SPA routing).
   // Exception: standalone HTML pages (e.g. privacy.html) are served directly.
   if (event.request.mode === "navigate") {
-    const standalonePages = ["/privacy.html"];
+    const standalonePages = ["/privacy.html", "/js/licenses.html"];
     const shellPath = standalonePages.includes(pathname) ? pathname : "/index.html";
     // dev: network-first(최신 shell), 실패 시 캐시 폴백. prod: cache-first.
     event.respondWith(

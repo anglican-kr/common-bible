@@ -162,6 +162,7 @@ iOS Safari ITP가 저장 공간을 정리하면 동기화 말고 다른 로컬 �
 ```
 index.html              ← SPA 진입점 (단일 HTML)
 privacy.html            ← 개인정보처리방침
+js/licenses.html        ← 오픈소스 라이선스(THIRD-PARTY-NOTICES.md와 함께 고친다)
 sw.js                   ← 서비스 워커 (오프라인, 루트 필수)
 sw-version.js           ← 셸 캐시 이름의 버전 — release.py가 갱신, sw.js가 importScripts (ADR-021)
 manifest.webmanifest    ← PWA 매니페스트
