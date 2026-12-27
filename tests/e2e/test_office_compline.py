@@ -488,6 +488,13 @@ def _frames(page):
     return page.evaluate("() => { window.__rowOn = false; return window.__row; }")
 
 
+def _wait_row_settled(page):
+    """`TRACE_ROW`로 적는 밑줄의 움직임이 시작했다가 끝나고, 그 뒤의 프레임이 몇 장 쌓일 때까지 기다린다. 정한 시간만 기다리면 부하가 있는 PC에서
+    늦게 시작한 움직임이 끝나기 전에 읽는다(#1063)."""
+    page.wait_for_function("""() => { const r = window.__row; let last = -1; r.forEach((f, i) => { if (f.p !== null) last = i; });
+      return last >= 0 && r.length - 1 - last >= 6; }""", timeout=15_000)
+
+
 def _row_overflows(frame):
     """이 시험들의 전제다. 탭 줄이 화면에 다 들어가면 시험할 것이 없으니 크게 실패한다."""
     assert frame["sw"] > frame["cw"], f"폭 320px, 글자 {LARGEST_FONT}px에서 탭 줄이 넘치지 않는다: {frame['sw']} <= {frame['cw']}"
@@ -549,10 +556,16 @@ def _open_by_the_hour(page, hour, minute=30, reduced=False):
     else:
         page.wait_for_selector("#launch-screen", state="detached", timeout=5_000)
     page.evaluate("document.documentElement.style.setProperty('--duration-slow', '1.2s')")
+    # 열 때의 밑줄은 `--duration-fast`(0.15초) 동안 처음 자리에 머문 뒤 움직인다. 부하가 있는 PC에서는 새 줄의 첫 프레임이 그보다 늦어 이미 움직인
+    # 뒤를 찍으므로 길게 늘린다(#1063)
+    page.evaluate("document.documentElement.style.setProperty('--duration-fast', '1s')")
     page.evaluate(TRACE_ROW)
     page.locator('li[data-date="2026-12-10"] a.cal-row').click()
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
-    page.wait_for_timeout(1_800)
+    if reduced:
+        page.wait_for_timeout(1_800)   # 움직임이 없는지 본다
+    else:
+        _wait_row_settled(page)
 
 
 def test_narrow_row_opened_from_the_address_shows_the_tab_without_moving(browser):
@@ -686,7 +699,7 @@ def test_narrow_row_follows_the_pressed_tab(browser):
             page.evaluate(TRACE_ROW)
             _press_visible_part(page, key)
             page.wait_for_url(url)
-            page.wait_for_timeout(1_800)
+            _wait_row_settled(page)
             frames = _frames(page)
             _row_overflows(frames[0])
             assert not _shows(frames[0], key), (key, frames[0])   # 누를 때는 다 보이지 않았다

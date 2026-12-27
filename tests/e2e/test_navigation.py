@@ -350,16 +350,26 @@ def test_lectionary_tab_underline_keeps_sliding_when_the_row_is_drawn_again(mobi
         route.continue_()
 
     page.route("**/data/bible/**", slow)   # 아침기도의 시편과 독서는 아직 받지 않았다
-    page.evaluate("() => { window.__pressedAt = document.timeline.currentTime; }")
+    # 프레임마다 밑줄의 움직임이 어디까지 갔는지(ms)와 그때의 탭 줄을 적는다
+    page.evaluate("""() => {
+      window.__slide = []; const rows = [];
+      const look = () => {
+        const on = document.querySelector('#lect-tabs-slot .top-tab.is-active'), row = on?.closest('.lect-tabs');
+        const a = document.getAnimations().find((x) => x.effect && x.effect.target === on && x.effect.pseudoElement === '::after');
+        if (a) { if (!rows.includes(row)) rows.push(row); window.__slide.push([rows.indexOf(row), Math.round(Number(a.currentTime))]); }
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look); }""")
     page.locator("#lect-tabs-slot .lect-tab[href$='office=morning']").click()
     page.wait_for_selector(".lect-reading[data-slot='first'] .verse", timeout=20_000)
-    slide = page.evaluate("""() => {
-      const on = document.querySelector('#lect-tabs-slot .top-tab.is-active');
-      const a = document.getAnimations().find((x) => x.effect && x.effect.target === on && x.effect.pseudoElement === '::after');
-      return a ? { startedAfterPress: a.startTime - window.__pressedAt, now: document.timeline.currentTime - window.__pressedAt } : null;
-    }""")
-    # 탭 줄은 누른 지 0.5초가 지나서 다시 그렸고, 그 줄의 밑줄은 누른 때 시작한 움직임 그대로다
-    assert slide and slide["now"] > 500 and slide["startedAfterPress"] < 200, slide
+    page.wait_for_function("() => window.__slide.some(([row]) => row === 1)", timeout=5_000)
+    slide = page.evaluate("window.__slide")
+    before = [t for row, t in slide if row == 0]
+    after = [t for row, t in slide if row == 1]
+    # 탭 줄은 누른 지 0.5초가 지나서 다시 그렸고, 새 줄의 밑줄은 앞 줄에서 마지막으로 보인 자리부터 이어 간다. 시작한 시각을 비교하지 않는다. 화면을 그리느라
+    # 멈춘 시간만큼 늦어지는 것이 맞고(그동안 밑줄도 멈춰 보인다), 그 시간은 PC의 부하에 따라 다르다(#1063)
+    assert before and before[-1] > 400, slide[-5:]
+    assert after[0] >= before[-1] - 1, (before[-3:], after[:3])
 
 
 def _tab_centre(page, key):
@@ -840,7 +850,8 @@ def test_prologue_title_opens_the_chapter_picker(browser):
         btn = page.locator("#page-title .title-picker-btn")
         assert btn.inner_text().strip() == "집회서 머리말"
         # 보이는 제목이 단추의 이름 안에 있어 음성 제어가 「집회서 머리말」로 누를 수 있다(WCAG 2.5.3)
-        assert page.get_by_role("button", name="집회서 머리말").count() == 1
+        # 제목 줄 안에서만 센다. 오디오 바의 「플레이어 열기, 집회서 머리말, …」은 녹음을 받지 못한 것을 알기 전까지 함께 있다(#1063)
+        assert page.locator("#page-title").get_by_role("button", name="집회서 머리말").count() == 1
         assert page.locator("#page-title .title-bookmark-btn").count() == 1
         assert page.locator("#chapter-ribbon").is_hidden()
         btn.click()
