@@ -112,12 +112,12 @@ let topOnNextDraw = null;
 let slotReading = null;
 /**
  * 「오늘」이 읽던 자리로 연 라우트의 순번과 그 스크롤(ADR-084 §3). 그 라우트의 그리기는 맨 위가 아니라 이 자리에서 시작한다(`scrollAfterDraw`).
- * 감사성찬례 탭의 그날 스위치를 누른 라우트도 누를 때의 스크롤을 여기에 둔다(ADR-086 §2, `switchRite`). 순번이 다르면 그 라우트가 그리지 못하고 끝난 것이라 쓰지 않는다.
+ * 그날의 스위치(감사성찬례, 아침기도, 저녁기도 탭)를 누른 라우트도 누를 때의 스크롤을 여기에 둔다(ADR-086 §2, `switchRite`). 순번이 다르면 그 라우트가 그리지 못하고 끝난 것이라 쓰지 않는다.
  * @type {{ y: number, seq: number | null } | null}
  */
 let resumeOnNextDraw = null;
 /**
- * 감사성찬례 탭의 그날 스위치를 누른 라우트의 순번과 그때 ⓘ 안내가 열려 있었는가(`switchRite`). 그 라우트의 그리기는 안내를 연 채 그린다.
+ * 그날의 스위치(감사성찬례, 아침기도, 저녁기도 탭)를 누른 라우트의 순번과 그때 ⓘ 안내가 열려 있었는가(`switchRite`). 그 라우트의 그리기는 안내를 연 채 그린다.
  * 스위치를 누른 그리기의 스크롤은 `resumeOnNextDraw`가 보던 자리로 돌려놓는다. 형식이 바뀌어 맨 위부터일 그리기여도 그렇다.
  * @type {{ open: boolean, seq: number | null } | null}
  */
