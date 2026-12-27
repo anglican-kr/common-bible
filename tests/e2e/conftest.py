@@ -6,6 +6,7 @@ Prerequisites: a dev server must be running at BASE_URL.
 
 import datetime
 import gc
+import json
 import os
 import re
 import threading
@@ -118,6 +119,22 @@ FULL_STORAGE = """
   };
 })();
 """
+
+
+def serve_duplicated_verse_marker(target) -> None:
+    """집회 29장을 받을 때 15절을 한 번 더 넣어, 원본에 절 표시가 중복된 장으로 만든다(known-issues §11.2). 실제 데이터의 마지막
+    중복이었던 집회 29:15는 데이터 저장소 PR #137(2026-12-26)이 하나를 지웠다. 두 본문은 글자까지 같았으므로 받은 15절을 그대로
+    복사하면 그때의 장이다. 중복을 견디는 코드(`verseInstanceKeys`의 순번 `15~2`, id `v15-2`)를 실제 화면에서 시험하려고 둔다.
+    `target`은 페이지나 컨텍스트다."""
+    def handle(route):
+        resp = route.fetch()
+        body = resp.json()
+        verses = body["verses"]
+        i = next(i for i, v in enumerate(verses) if v["number"] == 15)
+        assert not any(v["number"] == 15 for v in verses[i + 1:]), "데이터에 중복이 다시 생겼다. 이 도우미를 지운다"
+        verses.insert(i + 1, json.loads(json.dumps(verses[i])))
+        route.fulfill(response=resp, json=body)
+    target.route("**/data/bible/sir-29.json*", handle)
 
 
 def fill_storage(page, keys, grow_only=False, longer_than=None) -> None:

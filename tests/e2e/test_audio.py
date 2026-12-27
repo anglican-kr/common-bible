@@ -69,12 +69,13 @@ PHONE = {"width": 390, "height": 844}
 
 
 def _open_chapter(browser, path: str, *, audio_404: bool = True, init_script: str = "", clock: bool = False,
-                  viewport: dict = PHONE, keep_bar: bool = True):
+                  viewport: dict = PHONE, keep_bar: bool = True, unlisted: tuple = ()):
     """Open a chapter page. Routes audio to 404 by default to avoid network dependency. `clock` installs Playwright's
     fake clock before the page loads (it keeps flowing until a test moves it).
 
     The mp3 that cannot load would take the bar away (ADR-016 D4), so the player does not hear its `error` unless
-    `keep_bar` is False: the tests of that path pass it."""
+    `keep_bar` is False: the tests of that path pass it. `unlisted` takes those chapters (`"neh-6"`) out of the audio
+    list the page gets: 녹음이 없는 장은 데이터에서 줄어 가므로(2026-12-26 느헤미야 6장을 채웠다) 시험이 정한다."""
     ctx = browser.new_context(service_workers="block", viewport=viewport)
     ctx.add_init_script("localStorage.clear();")
     if keep_bar:
@@ -86,6 +87,14 @@ def _open_chapter(browser, path: str, *, audio_404: bool = True, init_script: st
         page.clock.install()
     if audio_404:
         page.route("**/data/audio/**", lambda route: route.fulfill(status=404))
+    if unlisted:
+        def drop(route):
+            resp = route.fetch()
+            body = resp.json()
+            for chapter in unlisted:
+                assert body["entries"].pop(f"audio/{chapter}.mp3", None) is not None, chapter
+            route.fulfill(response=resp, json=body)
+        page.route("**/data/audio-manifest-v2.json*", drop)
     page.goto(f"{BASE}/{path}")
     page.wait_for_selector("article.chapter-text .verse")
     page.wait_for_timeout(200)
