@@ -3,7 +3,7 @@
 대한성공회를 위한 공동번역성서 프로그레시브 웹 앱(PWA).
 장기적으로 기도서, 교회력, 성무일과까지 통합하는 전례 앱으로 넓힐 예정이다.
 
-배포 URL: https://viamedia.anglican.kr (3.x). https://bible.anglican.kr 에는 2.4.x가 남는다(ADR-114).
+배포 URL: https://viamedia.anglican.kr (3.x). 2.4.x는 옛 주소(https://bible.anglican.kr)에 남는다(ADR-114).
 
 > 실제 공동번역성서 개정판의 저작권은 대한성서공회에 있으며, 이 프로젝트는 비상업적 용도로만 사용됩니다. 성경 원본 텍스트와 음원은 비공개 서브모듈로 관리되며, 접근 권한이 있는 사용자만 이용할 수 있습니다.
 
