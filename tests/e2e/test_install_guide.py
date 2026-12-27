@@ -60,20 +60,20 @@ def _open_modal_body(browser, ua: str) -> str | None:
         (
             "iOS Safari shows Add-to-Home-Screen guide",
             _IOS_SAFARI_UA,
-            ["··· 버튼", "홈 화면에 추가"],
+            ["주소창의 왼쪽 끝에 있는 버튼", "홈 화면에 추가"],
             [],
         ),
         (
             "iOS 17 Chrome shows share-menu Add-to-Home-Screen guide",
             _IOS_CHROME_UA,
             ["Chrome", "홈 화면에 추가"],
-            ["··· 버튼", "Safari에서만", "주소 복사"],
+            ["왼쪽 끝에 있는 버튼", "Safari에서만", "주소 복사"],
         ),
         (
             "iOS 16 Chrome prompts to open in Safari",
             _IOS16_CHROME_UA,
             ["Safari", "주소 복사"],
-            ["··· 버튼"],
+            ["왼쪽 끝에 있는 버튼"],
         ),
         (
             "Android shows install CTA",
@@ -108,6 +108,70 @@ def test_install_guide_content(browser, label, ua, must_contain, must_not_contai
         assert s in text, f"[{label}] expected {s!r} in modal body"
     for s in must_not_contain:
         assert s not in text, f"[{label}] unexpected {s!r} in modal body"
+
+
+# ── iOS Safari 슬라이더 (ADR-008 §5): iOS 26의 다섯 단계 ──────────────────────
+
+_IOS_SAFARI_CAPTIONS = [
+    "Safari 주소창의 왼쪽 끝에 있는 버튼을 누릅니다.",
+    "메뉴에서 ‘공유’를 선택합니다.",
+    "아래쪽의 ‘더 보기’를 누릅니다.",
+    "펼쳐진 목록에서 ‘홈 화면에 추가’를 누릅니다.",
+    "오른쪽 위의 ‘추가’를 누르면 홈 화면에 아이콘이 생깁니다.",
+]
+
+
+def _open_ios_safari_slider(browser, reduced_motion: str):
+    ctx = browser.new_context(user_agent=_IOS_SAFARI_UA, reduced_motion=reduced_motion)
+    page = ctx.new_page()
+    page.add_init_script(
+        "localStorage.setItem('bible-install-nudge', JSON.stringify({visits: 0, nextShow: 2, neverShow: true}));"
+    )
+    page.goto(BASE)
+    page.wait_for_selector("#settings-anchor .profile-btn")
+    page.evaluate("window.openInstallModal()")
+    page.wait_for_selector("#install-modal:not([hidden]) .install-slide")
+    return ctx, page
+
+
+def test_ios_safari_slider_has_five_steps_with_pictures(browser):
+    """다섯 장의 그림이 모두 읽히고, 점 다섯과 화살표 키가 다섯 단계를 돈다."""
+    ctx, page = _open_ios_safari_slider(browser, "reduce")
+    imgs = page.locator(".install-slide img")
+    assert imgs.count() == 5
+    for i in range(5):
+        img = imgs.nth(i)
+        assert img.get_attribute("src") == f"/assets/install-guide/ios26-step-{i + 1}.webp"
+        assert img.get_attribute("alt")
+        img.scroll_into_view_if_needed()
+        page.wait_for_function("(el) => el.complete && el.naturalWidth > 0", arg=img.element_handle())
+        assert img.evaluate("(el) => [el.naturalWidth, el.naturalHeight]") == [1206, 1572]
+    dots = page.locator(".install-dot")
+    assert dots.count() == 5
+    caption = page.locator(".install-step-caption")
+    assert caption.inner_text() == f"1. {_IOS_SAFARI_CAPTIONS[0]}"
+    dots.nth(0).focus()
+    page.keyboard.press("ArrowLeft")   # 첫 장에서 왼쪽은 마지막 장으로 돈다
+    assert caption.inner_text() == f"5. {_IOS_SAFARI_CAPTIONS[4]}"
+    assert dots.nth(4).get_attribute("aria-selected") == "true"
+    page.keyboard.press("ArrowRight")
+    assert caption.inner_text() == f"1. {_IOS_SAFARI_CAPTIONS[0]}"
+    for i in (2, 3, 1):
+        dots.nth(i).click()
+        assert caption.inner_text() == f"{i + 1}. {_IOS_SAFARI_CAPTIONS[i]}"
+        assert page.locator(".install-slide").nth(i).get_attribute("aria-hidden") == "false"
+    ctx.close()
+
+
+def test_ios_safari_slider_advances_every_three_seconds(browser):
+    """움직임을 줄이지 않았으면 3초마다 다음 장으로 넘어간다."""
+    ctx, page = _open_ios_safari_slider(browser, "no-preference")
+    caption = page.locator(".install-step-caption")
+    assert caption.inner_text().startswith("1. ")
+    page.wait_for_function(
+        "() => document.querySelector('.install-step-caption').textContent.startsWith('2. ')", timeout=4500
+    )
+    ctx.close()
 
 
 # ── 인앱브라우저 자동 전환 (maybeLeaveInAppBrowser, ADR-008 §7) ─────────────

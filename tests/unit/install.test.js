@@ -1174,3 +1174,17 @@ test("nudge: state persistence — repeated calls increment visits monotonically
   assert.equal(h.getState().visits, 3);
   assert.equal(h.timers.length, 0);
 });
+
+// ── iOS Safari guide pictures (ADR-008 §5) ───────────────────────────────────
+// The deploy manifest ships assets/install-guide/ as a folder, so a picture the code names but the folder lacks
+// would show as a broken image only on an iPhone. The slider's DOM is e2e's (test_install_guide.py).
+
+test("ios-safari guide: every picture the steps name exists, five steps in order", () => {
+  const block = SOURCE.slice(SOURCE.indexOf('if (platform === "ios-safari")'), SOURCE.indexOf('if (platform === "ios-other")'));
+  const imgs = [...block.matchAll(/img: "(\/assets\/install-guide\/[^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(imgs, [1, 2, 3, 4, 5].map((n) => `/assets/install-guide/ios26-step-${n}.webp`));
+  for (const img of imgs) assert.ok(fs.existsSync(path.resolve(__dirname, "../..", img.slice(1))), `${img} is missing`);
+  // Pictures no step names would still be deployed with the folder.
+  const onDisk = fs.readdirSync(path.resolve(__dirname, "../../assets/install-guide")).map((f) => `/assets/install-guide/${f}`);
+  assert.deepEqual(onDisk.sort(), [...imgs].sort());
+});

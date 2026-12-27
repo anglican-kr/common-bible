@@ -5978,8 +5978,13 @@ a.search-tab:active { opacity: 0.7; }
   padding: var(--space-2) var(--space-6) var(--space-1);
   font-size: var(--font-base);
   line-height: var(--leading-normal);
-  min-height: 2.8em;
+  /* Two lines tall, so the modal keeps its height while the slider moves between one- and two-line captions. */
+  min-height: calc(2em * var(--leading-normal));
+  box-sizing: content-box;
   color: var(--text);
+  /* Korean wraps between words, not inside one (「누|릅니다」). */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .install-bookmark-notice {
   margin: var(--space-3) var(--space-6) 0;
