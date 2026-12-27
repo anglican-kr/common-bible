@@ -109,3 +109,5 @@ PR 뒤 `/code-review high --fix --include-pre-existing --include-nits` 1회차. 
 
 - 중요: 1회차의 고침은 실패한 줄만 끝내고 다음 줄의 Release 만들기를 막지 못했다. 커밋이 40자인지, 원장과 `tag_title`을 읽었는지를 `if`의 조건에 두고 Release, 「Latest」 확인, pre-release 정리를 그 안에 넣었다. 커밋을 비우고 실행하면 `gh`를 부르기 전에 멈추는 것을 봤고, 원장이 없는 버전에서 `release_notes.py`가 종료 코드 3으로 끝나는 것을 봤다.
 - 자리 표시 `<배포한 커밋 40자>`가 bash의 리디렉션으로 읽히던 것을 맨 위의 변수(`version`, `commit`)로 바꿨다. `deploy-prod.yml` 머리 주석의 긴 줄을 나눴다.
+
+`/code-review` 3회차. 지적 없음.
