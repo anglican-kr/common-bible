@@ -2055,7 +2055,7 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   cursor: pointer;
 }
 .lect-info-btn svg { width: 1.3rem; height: 1.3rem; }
-/* 감사성찬례 탭 제목 줄의 「예식문」 라벨, ⓘ, 그날 스위치(ADR-086 §2). 라벨, ⓘ, 스위치를 따로 누르고 셋 다 누르는 자리의 높이가 44px이다.
+/* 감사성찬례 탭과 아침기도, 저녁기도 탭 제목 줄의 「예식문」 라벨, ⓘ, 그날 스위치(ADR-086 §2). 라벨, ⓘ, 스위치를 따로 누르고 셋 다 누르는 자리의 높이가 44px이다.
    음수 여백으로 제목 줄 높이를 늘리지 않는다(ⓘ 단추와 같다) */
 .lect-rite-ctl {
   flex: none;
