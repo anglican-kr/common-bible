@@ -83,6 +83,24 @@ class ReleaseNotesTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout, "늦은 원장의 노트입니다.\n")
 
+    def test_same_title_other_branch_is_not_used(self):
+        # The version-bump ledger of a next-version branch (ADR-089 §1) shares the
+        # release PR's title but not its `branch`; only `branch` picks the ledger.
+        self.write(
+            "2026-12-28-version-3.0.0.md",
+            ledger("chore/version-3.0.0", "2026-12-28", notes="버전만 올린 원장", title="pre-release: 3.0.0"),
+        )
+        r = self.run_script("3.0.0")
+        self.assertEqual(r.returncode, 3)
+        self.assertEqual(r.stdout, "")
+        self.write(
+            "2026-12-27-release-3.0.0.md",
+            ledger("release/3.0.0", "2026-12-27", notes="3.0.0의 노트입니다."),
+        )
+        r = self.run_script("3.0.0")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, "3.0.0의 노트입니다.\n")
+
     def test_other_version_is_not_used(self):
         self.write(
             "2026-12-05-release-2.3.12.md",
