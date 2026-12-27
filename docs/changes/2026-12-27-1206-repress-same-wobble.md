@@ -1,4 +1,5 @@
 ---
+pr: 1287
 date: 2026-12-27
 branch: feat/1206-repress-same-wobble
 title: "feat: 고른 탭을 다시 누를 때 아이콘을 탭을 옮길 때처럼 출렁이게"
@@ -41,3 +42,5 @@ title: "feat: 고른 탭을 다시 누를 때 아이콘을 탭을 옮길 때처�
 
 - `docs/decisions/030-morphing-tab-bar.md` §1 「활성 표시」의 다시 누르기와 「검토한 대안」
 - `DESIGN.md` §7: 탭 바의 움직임
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
