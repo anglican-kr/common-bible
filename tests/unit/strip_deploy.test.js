@@ -41,6 +41,18 @@ async function runBoth(src) {
 
 // ── JS: 주석처럼 보이는 글 ──
 
+test("strip_deploy: `/*! … */` 고지는 남기고 다른 주석은 뺀다. 배포되는 helpers.js에 Phosphor의 저작권 표시와 허락 문구가 있다(#1205)", async () => {
+  const { code } = await stripJs("/* gone */ const f = () => {\n  /*! kept: © someone */\n  const a = 1; // gone too\n  return a;\n};");
+  assert.match(code, /\/\*! kept: © someone \*\//);
+  assert.doesNotMatch(code, /gone/);
+  const helpers = fs.readFileSync(path.join(ROOT, "js/app/helpers.js"), "utf8");
+  const out = (await stripJs(helpers)).code;
+  const notice = fs.readFileSync(path.join(ROOT, "THIRD-PARTY-NOTICES.md"), "utf8").split("```")[1];
+  const plain = (/** @type {string} */ t) => t.replace(/^\s*\*/gm, "").replace(/<\/?p>/g, " ").replace(/\s+/g, " ").trim();
+  assert.ok(plain(out).includes(plain(notice)), "줄인 helpers.js에 고지가 없다");
+  assert.ok(plain(fs.readFileSync(path.join(ROOT, "js/licenses.html"), "utf8")).includes(plain(notice)), "js/licenses.html의 고지가 THIRD-PARTY-NOTICES.md와 다르다");
+});
+
 test("strip_deploy: 정규식, 문자열, 템플릿 안의 // 와 /* 는 남고 주석만 빠진다", async () => {
   const src = [
     "// line comment",

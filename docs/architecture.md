@@ -411,7 +411,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | GET이 아닌 요청 (POST `/oauth/token` 등) | 서비스 워커를 거치지 않는다 | Cache API는 GET만 받는다 |
 | OAuth/Drive 4개 호스트                                                  | **항상 네트워크 직행**, 서비스 워커 우회                          | 캐시하면 토큰과 동기화 데이터가 깨진다                             |
 | 가까운 성당 찾기의 지도 문서(`/js/map/`)와 네이버 지도의 호스트 | **항상 네트워크 직행**, 미리 받지 않는다 | 네이버의 약관이 결과 데이터의 저장을 막고, 지도는 오프라인에서 그려지지 않는다([ADR-111](decisions/111-church-finder.md) §4). sandbox 프레임의 요청을 워커가 가로채는지와 상관없이 이 규칙으로 막는다 |
-| 페이지 이동 요청 (HTML)                                                 | `/index.html`로 대체(단, `/privacy.html`은 통과). 운영은 캐시 우선, 개발 도메인과 localhost는 네트워크 우선 | SPA 라우팅                                                      |
+| 페이지 이동 요청 (HTML)                                                 | `/index.html`로 대체(단, `/privacy.html`과 `/js/licenses.html`은 통과). 운영은 캐시 우선, 개발 도메인과 localhost는 네트워크 우선 | SPA 라우팅                                                      |
 | 셸(JS, CSS, HTML, 아이콘, `books.json`, `search-meta.json`) | 캐시 우선, `SHELL_CACHE`에 저장(개발 도메인과 localhost는 네트워크 우선이고 캐시는 오프라인 폴백). `books.json`과 `search-meta.json`은 운영에서 캐시의 사본을 먼저 내고 뒤에서 새로 받아 바꾼다([ADR-061](decisions/061-separate-app-and-data-deploys.md) §6) | 코드와 강하게 묶여 있어 릴리스마다 함께 갱신한다. 그 두 파일은 데이터만 낸 배포에서도 바뀌어야 한다 |
 | 본문, 검색, 교회력(`/data/bible/*`, `/data/search-{ot,nt,dc,lit}.json`, `/data/lectionary/*`) | 캐시 우선, `DATA_CACHE`에 저장(이름은 `"data"`로 고정)                     | 누적 캐시이고, 콘텐츠 해시 매니페스트를 비교해 항목 단위로 갱신한다        |
 | 오디오 (`/data/audio/*`)                                                | 캐시 우선, `AUDIO_CACHE`에 저장(이름은 `"audio"`로 고정). 넣을 때 용량 상한을 적용한다([ADR-016](decisions/016-audio-cache-lru.md)) | 필요할 때 내려받고, 콘텐츠 해시 매니페스트를 비교해 항목 단위로 갱신한다 |
