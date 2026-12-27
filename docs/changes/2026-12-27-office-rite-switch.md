@@ -11,9 +11,9 @@ title: "feat: 아침기도와 저녁기도 탭에 그날의 예식문 스위치 
 ## 확정 · 근거
 
 - 아침기도와 저녁기도 탭에도 스위치를 두는 것은 사용자가 정했다(2026-12-27). ADR-059 「검토한 대안」의 「탭 안에서 「독서 | 예식문」을 바꾼다」(2026-11-30에 버림, 재검토 조건 「형식을 자주 바꾼다는 요청이 있을 때」)를 되살린 결정이다. 그 안에서 버린 것은 머리 아래에 따로 된 줄로 두는 모양만 남겼다. ADR-086 「검토한 대안」에는 「성무일과 탭에는 스위치를 두지 않는다」를 옮겼다.
+- **스위치가 미치는 범위**도 사용자가 정했다(2026-12-27, 「그날에만 적용」). 감사성찬례 탭과 한 규칙이다. 스위치는 그날 그 탭만 바꾸고 설정은 그대로이며, 날짜를 옮기거나(‹ ›, 「오늘」, 내려오는 달력의 날짜) 탭을 바꾸면 설정의 형식으로 연다. 받은 링크로 연 예식문도 다음 날은 설정의 형식이다. ADR-059 §1의 「화면 안에서 옮겨 갈 때는 보던 형식을 이어 간다」를 같은 날짜로 「검토한 대안」에 옮겼다. ADR-086 「검토한 대안」의 「스위치를 화면 안에서 이어 간다」(감사성찬례에서 버린 안)와 같은 쪽이다.
+  - 처음에는 PM의 기본값으로 구현하며 이어 가기로 되돌릴 수 있게 상수 하나에 모았다. 사용자의 답이 온 뒤 그 상수를 걷어 내고, 날짜 이동, 다른 성무일과 탭의 링크, 내려오는 달력의 날짜(calendar.js `pickerTabOf`)가 설정의 형식(`settingForm`)을 바로 쓰게 했다.
 - 아래는 PM의 기본값을 따라 구현한 것이고 사용자 확인을 기다린다.
-  - **스위치가 미치는 범위**: 감사성찬례 탭과 한 규칙이다. 스위치는 그날 그 탭만 바꾸고 설정은 그대로이며, 날짜를 옮기거나(‹ ›, 「오늘」, 내려오는 달력의 날짜) 탭을 바꾸면 설정의 형식으로 연다. 이것은 ADR-059 §1의 「화면 안에서 옮겨 갈 때는 보던 형식을 이어 간다」를 바꾸는 결정이다. 받은 링크로 연 예식문도 다음 날은 설정의 형식이다. ADR-086 「검토한 대안」의 「스위치를 화면 안에서 이어 간다」(감사성찬례에서 버린 안)와 같은 쪽이다.
-  - 이어 가기로 되돌릴 수 있게 구현을 `lectionary.js`의 `OFFICE_CARRIES_FORM` 하나에 모았다. 날짜 이동, 다른 성무일과 탭의 링크, 내려오는 달력의 날짜(`officeMoveFormOf`, `officeMoveForm`, calendar.js `pickerTabOf`)와 「오늘」이 돌아가는 읽던 화면(`noteSlotReading`)이 이 값을 따른다. 이 값을 `true`로 바꾸면 2026-12-27 전의 동작이고, 그때는 ⓘ 문구의 「이 날에만」과 e2e 넷(`test_date_steps_and_drop_calendar_open_the_setting_form`, `test_choices_keep_the_canticles_and_date_steps_open_the_setting_form`, `test_switch_is_for_this_day_and_tab_only`, `test_today_does_not_return_to_a_switched_office`)과 유닛 하나(`officeMoveFormOf`)를 함께 고친다(변이 검사로 이 다섯이 실패하는 것을 확인했다).
   - **켰을 때의 송가**: 설정 「요일과 절기에 맞춘 송가」에 저장된 값이다. 「전례/예식문 보기」가 꺼져 그 줄이 숨어 있어도 저장된 값을 따른다(ADR-059 §1). 끄면 `rite`, `canticles`, `invitatory`, `collect`를 주소에서 빼고, 「또는」의 칸에서 고른 것(`psalm` 등)은 두 형식이 함께 쓰므로 남긴다(`officeSwitchSearch`).
   - **ⓘ 안내 문구**: 감사성찬례 탭과 같은 틀의 1안을 넣었다. 성무일과의 독서만은 「본기도와 독서」가 아니라 「시편과 독서」다.
     - 1안(넣은 것): 켬 「예식문 스위치는 이 날에만 적용됩니다. 늘 시편과 독서만 보려면 설정의 ‘전례/예식문 보기’를 끕니다.」, 끔 「예식문 스위치는 이 날에만 적용됩니다. 늘 예식문으로 보려면 설정의 ‘전례/예식문 보기’를 켭니다.」
@@ -26,10 +26,10 @@ title: "feat: 아침기도와 저녁기도 탭에 그날의 예식문 스위치 
 
 ## 검증
 
-- 유닛: `officeSwitchSearch`, `officeMoveFormOf`, `buildOfficeTabModel`의 날짜 이동 형식(`stepForm`) 시험을 더했다. `node --test tests/unit/*.test.js`는 작업 폴더에 `npm ci`를 하지 않아 실패하는 `strip_deploy` 하나(terser 버전 검사)를 빼고 통과했다. `npm run typecheck` 통과.
+- 유닛: `officeSwitchSearch`와 `buildOfficeTabModel`의 날짜 이동 형식(`stepForm`) 시험을 더했다. `node --test tests/unit/*.test.js`는 작업 폴더에 `npm ci`를 하지 않아 실패하는 `strip_deploy` 하나(terser 버전 검사)를 빼고 통과했다. `npm run typecheck` 통과.
 - e2e(`pyenv exec python -m pytest`, 작업 폴더 서버 8193): `test_office_rite.py`에 ⑧ 「그날의 예식문 스위치」 시험 여덟을 더했다. 라벨, ⓘ, 스위치의 차례와 이름, 켜기와 끄기(방문 기록, 보던 자리, 포커스, 열린 ⓘ, `officeBody: null`, 빠지는 쿼리와 남는 쿼리), 저장된 송가, 그날 그 탭에만(‹ ›, 탭, 달력, 뒤로 가기), 설정을 바꾸고 돌아왔을 때, 「오늘」, 낮기도와 밤기도에 스위치 없음, 320px의 줄 내림과 44px이다. 「이어 간다」를 전제로 한 시험 둘은 지우지 않고 새 규칙으로 바꿨다. 설정이 「예식문 전체」(요일별 송가)일 때 날짜 이동이 그 형식인지를 더 본다. ⓘ 문구 시험은 새 문구로 바꿨다.
 - 관련 e2e: (실행 결과를 적는다)
-- 변이 검사: `OFFICE_CARRIES_FORM`을 `true`로 바꾸면 유닛 하나와 e2e 넷이 실패했다. 켤 때 저장된 송가를 무시하고, 열린 ⓘ를 닫힌 채 그리게 바꾸면 e2e 둘이 실패했다.
+- 변이 검사: 옮겨 갈 때 보던 형식을 이어 가게 되돌리면 e2e 넷(`test_date_steps_and_drop_calendar_open_the_setting_form`, `test_choices_keep_the_canticles_and_date_steps_open_the_setting_form`, `test_switch_is_for_this_day_and_tab_only`, `test_today_does_not_return_to_a_switched_office`)이 실패했다. 켤 때 저장된 송가를 무시하고, 열린 ⓘ를 닫힌 채 그리게 바꾸면 e2e 둘이 실패했다.
 - 화면 그림: `common-bible-newdesign/1293-office-rite-switch.png`(저장소 밖). 390px와 320px, 밝은 테마와 어두운 테마, 아침기도 탭의 끈 상태, 켠 상태, ⓘ를 연 상태다. 320px에서 「연중 34주 목요일」은 묶음이 다음 줄 오른쪽으로 내려간다.
 
 ## 갱신한 문서

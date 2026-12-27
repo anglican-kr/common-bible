@@ -38,7 +38,7 @@ import {
 } from "./views.js";
 import {
   LECTIONARY_TODAY_BY_TIME, shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
-  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER, EUCHARIST_FEAST_NAME, officeMoveForm,
+  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER, EUCHARIST_FEAST_NAME, settingForm,
 } from "./lectionary.js";
 import { preloadOffice, isOfficeLoaded, findOffice } from "./office-engine.js";
 import { DOT_OFFICES, officesOn } from "./office-log.js";
@@ -460,7 +460,7 @@ function listPathOf(date, today) {
  * @param {string} date  "YYYY-MM-DD"
  * @param {string} today  "YYYY-MM-DD"
  * @param {"morning" | "midday" | "evening" | "compline" | null} [office]
- * @param {import("../types.js").OfficeForm} [form]  그 탭의 형식. 아침기도와 저녁기도는 옮겨 갈 때의 형식이다(`pickerTabOf`, ADR-086 §2). 낮기도와 밤기도는 늘 예식문이라 적지 않는다.
+ * @param {import("../types.js").OfficeForm} [form]  그 탭의 형식. 아침기도와 저녁기도는 설정의 형식이다(`pickerTabOf`, ADR-086 §2). 낮기도와 밤기도는 늘 예식문이라 적지 않는다.
  *   쿼리는 lectionary.js `officeQuery`, `eucharistTabQuery`와 같다
  */
 function lectionaryPathOf(date, today, office = null, form = "readings") {
@@ -1159,8 +1159,8 @@ function buildPickerDay(c, m, today, view, tab) {
 }
 
 /**
- * 전례독서에서 연 달력의 날이 가는 탭과 형식. 달력 한 장에 한 번 읽는다(`buildPickerDays`). 성무일과 탭에서 연 달력은 그날의 같은 탭으로, 옮겨
- * 갈 때의 형식으로 간다(ADR-060 §1, ADR-059 §1, ADR-068 §1, ADR-071 §1, lectionary.js `officeMoveForm`). 감사성찬례 탭에서 연 달력은 그날의 설정 형식으로 간다(날마다 묻는다,
+ * 전례독서에서 연 달력의 날이 가는 탭과 형식. 달력 한 장에 한 번 읽는다(`buildPickerDays`). 성무일과 탭에서 연 달력은 그날의 같은 탭으로, 설정의
+ * 형식으로 간다(ADR-060 §1, ADR-059 §1, ADR-068 §1, ADR-071 §1, lectionary.js `settingForm`). 감사성찬례 탭에서 연 달력은 그날의 설정 형식으로 간다(날마다 묻는다,
  * `buildPickerDay`, ADR-093 §6). 그날 스위치로 바꾼 형식은 넘기지 않는다(ADR-086 §2). 목록에서 연 달력은 null이다.
  * @typedef {{ office: "morning" | "midday" | "evening" | "compline" | null, form: import("../types.js").OfficeForm }} PickerTab
  * @param {PickerView} view @returns {PickerTab | null}
@@ -1169,9 +1169,8 @@ function pickerTabOf(view) {
   if (view !== "lectionary") return null;
   const here = window.parsePath?.();
   const office = here && here.view === "lectionary" ? here.office ?? null : null;
-  // 아침기도와 저녁기도 탭은 옮겨 갈 때의 형식이다. 그날의 스위치로 바꾼 형식은 그날에만 쓰므로 설정의 형식이다(lectionary.js `officeMoveForm`, ADR-086 §2)
-  const form = office === null ? window.appStorage.loadOfficeBody()
-    : officeMoveForm(here && here.view === "lectionary" && here.rite ? (here.canticles ? "weekly" : "rite") : "readings");
+  // 아침기도와 저녁기도 탭도 설정의 형식이다. 그날의 스위치로 바꾼 형식은 그날 그 탭에만 쓴다(ADR-086 §2, 사용자 결정 2026-12-27)
+  const form = office === null ? window.appStorage.loadOfficeBody() : settingForm();
   return { office, form };
 }
 

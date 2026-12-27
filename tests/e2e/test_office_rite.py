@@ -995,7 +995,7 @@ def test_switch_turns_on_the_saved_canticles(mobile_context):
 
 def test_switch_is_for_this_day_and_tab_only(mobile_context):
     """스위치로 켠 예식문에서 ‹ ›, 다른 성무일과 탭, 내려오는 달력의 날짜는 설정의 형식(독서만)이다. 감사성찬례 탭도 설정의 형식이다. 다음 날로 가면
-    스위치는 꺼진 채다. 뒤로 가기는 스위치를 되돌리지 않고 스위치로 켠 예식문으로 돌아온다(ADR-086 §2, PM의 기본값 #1293)."""
+    스위치는 꺼진 채다. 뒤로 가기는 스위치를 되돌리지 않고 스위치로 켠 예식문으로 돌아온다(ADR-086 §2, 사용자 결정 2026-12-27)."""
     page = mobile_context.new_page()
     _open(page, f"{DAY}?office=evening")
     page.wait_for_selector(".lect-reading .verse", timeout=20_000)

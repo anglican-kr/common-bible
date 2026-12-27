@@ -1878,11 +1878,11 @@ test("lectionaryTabs: 아침기도와 저녁기도 탭은 주어진 형식으로
   // 요일별 송가도 켰으면 두 탭의 주소에 canticles=1이 붙는다
   same(ctx.lectionaryTabs("/lectionary/2026-11-26", null, null, "weekly").map((t) => t.href),
     ["/lectionary/2026-11-26", "/lectionary/2026-11-26?office=morning&rite=1&canticles=1", "/lectionary/2026-11-26?office=evening&rite=1&canticles=1"]);
-  // 저녁기도 탭에서 옮겨 갈 때의 형식(`officeMoveForm`)이 예식문이면 아침기도 탭도 예식문이고, 고른 탭은 이 화면의 주소(본기도 대체안까지)다
+  // 설정의 형식(`settingForm`)이 예식문이면 아침기도 탭도 예식문이고, 고른 탭은 이 화면의 주소(본기도 대체안까지)다
   const here = "/lectionary/2026-11-26?office=evening&rite=1&collect=2";
   same(ctx.lectionaryTabs("/lectionary/2026-11-26", "evening", here, "rite").map((t) => t.href),
     ["/lectionary/2026-11-26", "/lectionary/2026-11-26?office=morning&rite=1", here]);
-  // 옮겨 갈 때의 형식이 독서만이면 독서만이다. 스위치로 예식문을 켠 탭에서도 다른 탭은 설정의 형식이다(ADR-086 §2)
+  // 설정의 형식이 독서만이면 독서만이다. 스위치로 예식문을 켠 탭에서도 다른 탭은 설정의 형식이다(ADR-086 §2)
   same(ctx.lectionaryTabs("/lectionary", "morning", null, "readings").map((t) => t.href),
     ["/lectionary", "/lectionary?office=morning", "/lectionary?office=evening"]);
 });
@@ -1968,13 +1968,6 @@ test("officeSwitchSearch: 그날의 스위치는 탭과 형식을 앞에 적고,
   assert.strictEqual(ctx.officeSwitchSearch("?rite=1&office=evening&canticles=1&invitatory=2", "evening", "rite"), "?office=evening&rite=1&invitatory=2");
 });
 
-test("officeMoveFormOf: 아침기도와 저녁기도 탭에서 옮겨 갈 때는 보던 형식이 아니라 설정의 형식이다(ADR-086 §2, PM의 기본값 #1293)", () => {
-  assert.strictEqual(K("OFFICE_CARRIES_FORM"), false);
-  for (const viewed of ["readings", "rite", "weekly"]) {
-    for (const setting of ["readings", "rite", "weekly"]) assert.strictEqual(ctx.officeMoveFormOf(viewed, setting), setting, `${viewed} → ${setting}`);
-  }
-});
-
 /** 그날의 기본 독서의 모델 가운데 성무일과 탭이 읽는 곳만. */
 const dayModel = (date, extra = {}) => ({ date, dayName: "연중 34주 목요일", selected: { observance: { id: "grid:ordinary-34-weekday-thu" } }, colors: ["green"], colorAlt: [], ownColor: false, colorsOr: false, ...extra });
 const officeReading = (slotName, label, refs, extra = {}) => ({ slot: slotName, bookId: slotName === "psalm" ? "lps" : "x", label, refs, ...extra });
@@ -2007,7 +2000,7 @@ test("buildOfficeTabModel: 머리는 그날의 이름과 색, 그 기도에 쓴 
     prev: "/lectionary/2026-11-25?office=evening&rite=1&canticles=1", next: "/lectionary/2026-11-27?office=evening&rite=1&canticles=1",
     today: "/lectionary?office=auto",
   });
-  // 그날의 스위치로 켠 예식문: 화면은 예식문이고 날짜 이동은 옮겨 갈 때의 형식(설정의 독서만)이다(ADR-086 §2, #1293)
+  // 그날의 스위치로 켠 예식문: 화면은 예식문이고 날짜 이동은 설정의 형식(독서만)이다(ADR-086 §2, 사용자 결정 2026-12-27)
   const switched = ctx.buildOfficeTabModel(dayModel("2026-11-26"), "morning", office, true, "rite", "readings");
   assert.strictEqual(switched.rite, true);
   same(switched.hrefs, { prev: "/lectionary/2026-11-25?office=morning", next: "/lectionary/2026-11-27?office=morning", today: "/lectionary?office=auto" });

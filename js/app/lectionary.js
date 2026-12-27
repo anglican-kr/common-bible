@@ -165,7 +165,7 @@ const OFFICE_LOAD_FAILURE = "성무일과 독서를 불러오지 못했습니다
 /**
  * 아침기도나 저녁기도 탭이 그리는 것 — 순수 함수 `buildOfficeTabModel`의 반환(ADR-060 §1, ADR-057 §3). `cycle`은 성무일과의 해이고 그 기도에 쓴 줄의
  * 해가 정해져 있을 때만 있다. `eveName`은 저녁이 전일이나 전야의 줄일 때 그 이름이다. `loaded`가 거짓이면 성무일과 독서 표를 받지 못한 것이다.
- * `rite`는 예식문 전체로 보는가이고(주소의 `rite=1`, ADR-059 §1), 날짜 이동은 옮겨 갈 때의 형식(`officeMoveForm`)으로 간다(ADR-086 §2).
+ * `rite`는 예식문 전체로 보는가이고(주소의 `rite=1`, ADR-059 §1), 날짜 이동은 설정의 형식으로 간다(ADR-086 §2).
  * @typedef {{
  *   date: string, tab: "morning" | "midday" | "evening" | "compline", dayName: string,
  *   colors: string[], colorAlt: string[], ownColor: boolean, colorsOr: boolean,
@@ -1107,7 +1107,7 @@ function endingCodeOf(/** @type {CollectOption | null | undefined} */ last) {
  * (캘린더의 이전 · 다음 달과 같다). 범위 끝에서 누르면 「계산할 수 없는 날짜」 화면이었고, 다시 그린 뒤 포커스를 돌려줄
  * 같은 단추도 「오늘」도 없었다.
  * 아침기도와 저녁기도 탭에서는 옮겨도 같은 탭이다(ADR-060 §1).
- * 아침기도와 저녁기도 탭은 `form`의 형식으로 간다. 그 형식은 옮겨 갈 때의 형식(`officeMoveForm`)이다(ADR-059 §1, ADR-086 §2). 낮기도와 밤기도는 그 탭으로 간다(ADR-071 §1, ADR-068 §1).
+ * 아침기도와 저녁기도 탭은 `form`의 형식으로 간다. 그 형식은 보던 형식이 아니라 설정의 형식이다(ADR-059 §1, ADR-086 §2). 낮기도와 밤기도는 그 탭으로 간다(ADR-071 §1, ADR-068 §1).
  * 감사성찬례 탭(`office`가 null)은 `form`이 감사성찬례 설정의 형식이다. 예식문(`rite`)이면 `?rite=1`이고, 보던 형식과 고른 값은 넘기지 않는다(ADR-086 §2).
  * @param {string} date @param {number} n @param {"morning" | "midday" | "evening" | "compline" | null} [office] @param {OfficeForm} [form]
  * @returns {string | null}
@@ -1188,22 +1188,6 @@ function officeQuery(office, form = "readings") {
 }
 
 /**
- * 아침기도와 저녁기도 탭에서 옮겨 갈 때 보던 형식을 이어 가는가(ADR-086 §2, ADR-059 §1). 그날의 스위치는 그날 그 탭만 바꾸므로 이어 가지 않는다.
- * 감사성찬례 탭과 한 규칙인 이 값은 PM의 기본값이다(2026-12-27, 이슈 #1293, 사용자 확인 대기). 2026-11-30부터 12-27까지는 이어 갔다(ADR-059 「검토한
- * 대안」). 사용자가 이어 가기를 고르면 이 값만 바꾼다. 날짜 이동, 다른 성무일과 탭, 내려오는 달력의 날짜(`officeMoveFormOf`)와 「오늘」이 돌아가는
- * 읽던 화면(`noteSlotReading`)이 이 값을 따른다.
- */
-const OFFICE_CARRIES_FORM = false;
-
-/**
- * 아침기도나 저녁기도 탭에서 날짜나 탭을 옮겨 갈 때 여는 형식(ADR-086 §2, ADR-059 §1). 설정의 형식이고, 이어 가면(`OFFICE_CARRIES_FORM`) 보던 형식이다.
- * @param {OfficeForm} viewed  보던 형식(주소의 형식) @param {OfficeForm} setting  지금 설정의 형식(`settingForm`) @returns {OfficeForm}
- */
-function officeMoveFormOf(viewed, setting) {
-  return OFFICE_CARRIES_FORM ? viewed : setting;
-}
-
-/**
  * 아침기도나 저녁기도 탭의 그날 스위치가 바꿔 쓰는 쿼리(ADR-086 §2, ADR-059 §1, 이슈 #1293). 탭과 형식은 `officeQuery`로 앞에 적고, 나머지는 차례
  * 그대로 뒤에 남긴다. 독서만(`readings`)으로 끄면 예식문에서만 읽는 값(`invitatory`, `collect`)도 뺀다. 「또는」의 칸에서 고른 것(`psalm` 등)은 두
  * 형식이 함께 쓰므로 남는다. 값의 차례는 화면이 그리며 고쳐 쓴다.
@@ -1219,8 +1203,8 @@ function officeSwitchSearch(search, office, form) {
  * 탭의 링크(ADR-060 §1). `path`는 그날의 전례독서 주소이고 오늘은 날짜 없이 `/lectionary`다. 감사성찬례는 그 주소 그대로라 이미 공유된 주소가
  * 감사성찬례를 연다. 탭을 바꾸면 감사성찬례 탭에서 고른 전례일과 독서 세트는 주소에 남기지 않고, 뒤로 가기가 그 화면으로 돌아간다.
  * 고른 탭은 `here`(이 화면의 주소, 고른 전례일과 독서 세트가 든 쿼리까지)로 가서, 다시 눌러도 고른 것이 그대로다.
- * 아침기도와 저녁기도 탭은 `form`의 형식으로 연다(ADR-059 §1). 어느 탭에서든 설정의 형식이다. 아침기도와 저녁기도 탭에서는 옮겨 갈 때의 형식
- * (`officeMoveForm`)이다. `fixed`에 든 낮기도와 밤기도를 기도하는 때의 차례로 둔다. 낮기도는 아침기도와 저녁기도 사이, 밤기도는 끝이다(ADR-071 §1,
+ * 아침기도와 저녁기도 탭은 `form`의 형식으로 연다(ADR-059 §1). 어느 탭에서든 설정의 형식이다. 그날의 스위치로 바꾼 형식은 그날 그 탭에만 쓴다
+ * (ADR-086 §2). `fixed`에 든 낮기도와 밤기도를 기도하는 때의 차례로 둔다. 낮기도는 아침기도와 저녁기도 사이, 밤기도는 끝이다(ADR-071 §1,
  * ADR-068 §1).
  * @param {string} path @param {"morning" | "midday" | "evening" | "compline" | null} active @param {string | null} [here]  없으면 고른 탭의 기본 주소다
  * 감사성찬례 탭은 고른 탭이 아니면 `eucharistForm`(감사성찬례 설정의 형식)으로 열고, 고른 형식과 값은 넘기지 않는다(ADR-086 §1).
@@ -1253,7 +1237,7 @@ function lectionaryTabs(path, active, here = null, form = "readings", fixed = []
  * @param {OfficeDay | null} office  그날의 아침기도와 저녁기도. 성무일과 독서 표를 받지 못했으면 null
  * @param {boolean} loaded  성무일과 독서 표를 받았는가
  * @param {OfficeForm} [form]  보이는 형식(ADR-059 §1). 독서만이 아니면 예식문이다
- * @param {OfficeForm} [stepForm]  날짜 이동(‹ ›)이 여는 형식. 아침기도와 저녁기도 탭은 옮겨 갈 때의 형식(`officeMoveForm`, ADR-086 §2)이다
+ * @param {OfficeForm} [stepForm]  날짜 이동(‹ ›)이 여는 형식. 아침기도와 저녁기도 탭은 설정의 형식이다(`settingForm`, ADR-086 §2)
  * @returns {OfficeTabModel}
  */
 function buildOfficeTabModel(day, tab, office, loaded, form = "readings", stepForm = form) {
@@ -2885,7 +2869,7 @@ function buildRiteSwitch(on, infoButton, spec) {
 /**
  * 그날의 스위치를 켜고 끈다(ADR-086 §2). 주소의 형식을 바꿔 쓰고(`spec.search`) 방문 기록을 늘리지 않는다. 이 기록은 스위치로 정한 형식이라
  * 설정을 따라 연 기록이 아니다(`eucharistBody: null`, `officeBody: null`). 다시 그리면 보던 자리이고, 열려 있던 ⓘ 안내는 열린 채이며, 포커스는
- * 새 스위치다. 날짜나 탭을 옮기면 설정의 형식으로 연다(`stepHref`, `lectionaryTabs`, `officeMoveForm`).
+ * 새 스위치다. 날짜나 탭을 옮기면 설정의 형식으로 연다(`stepHref`, `lectionaryTabs`, calendar.js `pickerTabOf`).
  * @param {RiteSwitchSpec} spec @param {boolean} on
  */
 async function switchRite(spec, on) {
@@ -4638,15 +4622,6 @@ function settingForm() {
 }
 
 /**
- * 아침기도나 저녁기도 탭에서 날짜나 탭을 옮겨 갈 때 여는 형식(`officeMoveFormOf`에 지금 설정의 형식을 넘긴다). 날짜 이동(‹ ›), 다른 성무일과 탭의
- * 링크, 내려오는 달력의 날짜(calendar.js `pickerTabOf`)가 쓴다.
- * @param {OfficeForm} viewed  보던 형식(주소의 형식) @returns {OfficeForm}
- */
-function officeMoveForm(viewed) {
-  return officeMoveFormOf(viewed, settingForm());
-}
-
-/**
  * 탭 줄에 두는 낮기도와 밤기도 탭(ADR-071 §1, ADR-068 §1). 설정 「성무일과」가 예식문 전체이면 둘 다다. 독서만이어도 그 탭을 보고 있으면(받은
  * 링크, 보던 중에 설정을 바꾼 화면) 고른 탭이 탭 줄에 있어야 하므로 그 탭만 둔다.
  * @param {LectionaryTabKey | null} active  고른 탭. 감사성찬례는 null도 받는다
@@ -4929,8 +4904,8 @@ async function renderLectionaryView(parsed) {
     const day = lectionaryModelOf(resolved, { obs: null, track: null, set: null, collect: null }, false);
     if (!day) return pickAnotherDate("이 날짜는 교회력에 없습니다");
     const officeDay = loaded ? findOffice(date) : null;
-    // 날짜 이동과 다른 성무일과 탭은 옮겨 갈 때의 형식이다(ADR-086 §2). 스위치로 바꾼 형식은 그날 이 탭에만 쓴다
-    const moveForm = officeMoveForm(body.form);
+    // 날짜 이동과 다른 성무일과 탭은 설정의 형식이다. 스위치로 바꾼 형식은 그날 이 탭에만 쓴다(ADR-086 §2, 사용자 결정 2026-12-27)
+    const moveForm = settingForm();
     const tab = buildOfficeTabModel(day, office, officeDay, loaded, body.form, moveForm);
     const here = `${base}${officeQuery(office, body.form)}`;
     const blocks = rite && loaded && riteLoaded ? findRite(date, office, parsed.invitatory ?? null, body.form === "weekly") : null;
@@ -4981,8 +4956,7 @@ async function renderLectionaryView(parsed) {
     commitOffice(tab, lectionaryTabs(base, office, address, moveForm, showsFixed(office), loadEucharistBodyOn(date)), officeChapters,
       { blocks, collects, pickHref, picks });
     // 「오늘」은 스위치로 바꾸거나 받은 링크로 연 화면(`officeBody: null`)에 돌아가지 않고 설정의 형식으로 연다(감사성찬례 탭과 같다, ADR-086 §2)
-    noteSlotReading(date, resolved, office, null, null,
-      OFFICE_CARRIES_FORM ? settingForm() : /** @type {OfficeForm | null} */ (body.state.officeBody ?? null));
+    noteSlotReading(date, resolved, office, null, null, /** @type {OfficeForm | null} */ (body.state.officeBody ?? null));
     noteDrawnTab(date, office);
     return `${shortName(tab.dayName)} ${OFFICE_NAME[office]}`;
   }
@@ -5132,5 +5106,5 @@ function nextReadingHref(found) {
 export {
   renderLectionaryView, buildLectionaryModel, eucharistDayOf, LECTIONARY_TODAY_BY_TIME,
   shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
-  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER, EUCHARIST_FEAST_NAME, officeMoveForm,
+  CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER, EUCHARIST_FEAST_NAME, settingForm,
 };
