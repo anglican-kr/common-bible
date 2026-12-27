@@ -29,7 +29,7 @@ import pytest
 from playwright.sync_api import expect
 
 from .conftest import RECORD_ANNOUNCEMENTS
-from .test_audio import BAR_GONE, BASE, OFFLINE_NOTICE, UNAVAILABLE_NOTICE, _STUB_AUDIO, _continuous_off, _count, _is_visible, _open_chapter, open_player_sheet
+from .test_audio import BAR_GONE, BASE, OFFLINE_ANNOUNCEMENT, OFFLINE_NOTICE, UNAVAILABLE_NOTICE, _STUB_AUDIO, _continuous_off, _count, _is_visible, _open_chapter, open_player_sheet
 from .test_navigation import _page_view_context, _sent
 
 
@@ -358,9 +358,9 @@ def test_넘어간_장의_mp3를_받지_못하면_바를_숨기고_화면을_옮
     ctx.close()
 
 
-def test_넘어간_장이_오프라인이면_그_장의_이름과_연결_안내를_보인다(browser):
-    """넘어간 장의 mp3를 오프라인이라 받지 못하면 「인터넷에 연결하면 들을 수 있습니다.」 안내는 그대로 보이고, 화면은 앞 장에 있으므로
-    그 장의 이름을 앞에 둔다(known-issues §118). 바를 숨기는 것은 오프라인이 아닌 까닭뿐이다(2026-12-24, 이슈 #1180)."""
+def test_넘어간_장이_오프라인이면_안내를_보이고_그_장의_이름을_알린다(browser):
+    """넘어간 장의 mp3를 오프라인이라 받지 못하면 「오프라인 상태」를 보인다(이슈 #1104). 화면은 앞 장에 있으므로 화면 읽기
+    프로그램에 알리는 글은 그 장의 이름을 앞에 둔다(known-issues §118). 바를 숨기는 것은 오프라인이 아닌 까닭뿐이다(2026-12-24, 이슈 #1180)."""
     ctx, page = _open_chapter(browser, "gen/1", init_script=_STUB_AUDIO, keep_bar=False)
     # The server does not answer: the check finds the device offline (ADR-016 D4).
     page.route("**/data/audio/**", lambda route: route.abort("internetdisconnected") if route.request.method == "HEAD"
@@ -375,10 +375,10 @@ def test_넘어간_장이_오프라인이면_그_장의_이름과_연결_안내�
       };
       a.dispatchEvent(new Event('ended'));
     }""")
-    expect(page.locator(".audio-unavailable")).to_have_text("창세기 2장은 " + OFFLINE_NOTICE)
+    expect(page.locator(".audio-unavailable")).to_have_text(OFFLINE_NOTICE)
     assert page.evaluate("() => location.pathname") == "/gen/1"
     assert _is_visible(page, "#audio-bar")
-    assert page.evaluate("() => window.__said") == ["창세기 2장은 " + OFFLINE_NOTICE]
+    assert page.evaluate("() => window.__said") == ["창세기 2장은 " + OFFLINE_ANNOUNCEMENT]
     ctx.close()
 
 

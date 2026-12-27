@@ -8631,6 +8631,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
     z-index: var(--nav-z);
   }
   body.tabbar-collapsed #audio-bar:not([hidden]) .audio-player { width: 100%; gap: var(--space-2); }
+  /* 오프라인 안내는 폭 320px, 가장 큰 글자(24px)에서도 한 줄이 되게 좌우 여백과 아이콘 옆 간격을 줄인다(이슈 #1104). */
+  body.tabbar-collapsed #audio-bar:not([hidden]):has(.audio-unavailable) { padding-inline: var(--space-2); }
+  body.tabbar-collapsed #audio-bar .audio-unavailable { gap: 0.2em; }
   /* 축소 시 오디오는 dock 행에 들어오므로 #app 추가 하단 여유 불필요(탭 바 footprint 만). */
   body.tabbar-collapsed #app:has(~ #audio-bar:not([hidden])) {
     padding-bottom: var(--tabbar-reserve);
@@ -9096,6 +9099,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
    footprint when the notice replaces the player. */
 .audio-unavailable {
   display: flex;
+  flex: 1;   /* 줄인 바는 flex 상자라, 폭을 채워야 안내가 가운데에 온다 */
   align-items: center;
   justify-content: center;
   gap: 0.4em;
@@ -9108,6 +9112,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
 /* Phosphor headphones(ADR-108)를 본문 색으로 칠하는 마스크 */
 .audio-unavailable-icon {
   display: inline-block;
+  flex: none;
   width: 1em;
   height: 1em;
   background: currentColor;

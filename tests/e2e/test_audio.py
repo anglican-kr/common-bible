@@ -8,7 +8,7 @@ Tests cover the bar's teardown (AbortController) and rebuild:
   - error state (404 audio) takes the bar and the headphone button away with no notice (2026-12-24, 이슈 #1180)
 
 and what takes the player's place when the mp3 cannot load (ADR-016 D4, known-issues §26):
-  - offline, a chapter with audio that this device has not saved: 「인터넷에 연결하면 들을 수 있습니다.」
+  - offline, a chapter with audio that this device has not saved: 「오프라인 상태」
   - offline, a chapter with no audio (Tobit 1): no notice, the bar goes
   - a Wi-Fi with no internet (navigator.onLine stays true): the offline notice
   - a check still waiting when the user moves on does not cover the next chapter's bar
@@ -54,7 +54,8 @@ from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, assert_sheet_close_button
 BASE = "http://localhost:8080"
 DATA = Path(__file__).resolve().parents[2] / "data"
 
-OFFLINE_NOTICE = "인터넷에 연결하면 들을 수 있습니다."
+OFFLINE_NOTICE = "오프라인 상태"   # shown in the bar (#1104)
+OFFLINE_ANNOUNCEMENT = "인터넷에 연결하면 들을 수 있습니다."   # said to a screen reader
 UNAVAILABLE_NOTICE = "오디오 파일을 준비 중입니다."  # said to screen readers only, when the sound it stops was asked for
 # The mp3 failed for a reason other than being offline: the bar and the headphone button are gone and the player emptied
 # (ADR-016 D4). The chapter's bar is drawn with the page, so a hidden bar after the verses means it went.
@@ -310,12 +311,39 @@ def _go_to_chapter(page, path: str):
 
 
 def test_offline_chapter_with_audio_says_connect(browser):
-    """오프라인에서 오디오가 있는 장의 mp3가 이 기기에 없으면 「인터넷에 연결하면 들을 수 있습니다.」"""
+    """오프라인에서 오디오가 있는 장의 mp3가 이 기기에 없으면 「오프라인 상태」"""
     ctx, page = _open_home_with_saved_manifest(browser)
     ctx.set_offline(True)
     _go_to_chapter(page, "gen/1")
 
     expect(page.locator(".audio-unavailable")).to_have_text(OFFLINE_NOTICE)
+    ctx.close()
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_offline_notice_fits_the_bar_at_the_largest_text(browser, width):
+    """가장 큰 글자(24px)에서도 오프라인 안내는 한 줄이고 바 안에 있다. 스크롤로 줄인 바도 같다(이슈 #1104)."""
+    ctx = browser.new_context(service_workers="block", viewport={"width": width, "height": 700}, is_mobile=True, has_touch=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script("localStorage.setItem('bible-font-size', '24')")
+    page = ctx.new_page()
+    page.route("**/data/audio/**", lambda route: route.abort("internetdisconnected"))
+    page.goto(f"{BASE}/gen/1")
+    page.wait_for_selector(".audio-unavailable")
+    measure = """() => {
+      const notice = document.querySelector('.audio-unavailable'), text = document.createRange();
+      text.selectNodeContents(notice);
+      const words = document.createRange(); words.selectNodeContents(notice.lastChild);
+      const bar = document.getElementById('audio-bar').getBoundingClientRect(), t = text.getBoundingClientRect();
+      return { font: parseFloat(getComputedStyle(document.documentElement).fontSize), lines: words.getClientRects().length,
+               inside: t.top >= bar.top && t.bottom <= bar.bottom && t.left >= bar.left && t.right <= bar.right }; }"""
+    fits = {"font": 24, "lines": 1, "inside": True}
+    assert page.evaluate(measure) == fits
+    page.wait_for_selector("#launch-screen", state="detached")
+    page.evaluate("window.scrollTo({ top: 500, behavior: 'instant' })")
+    page.wait_for_selector("#tab-dock.collapsed")
+    page.wait_for_function("() => !document.getElementById('audio-bar').getAnimations().length")
+    assert page.evaluate(measure) == fits
     ctx.close()
 
 
