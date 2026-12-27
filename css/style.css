@@ -9414,11 +9414,11 @@ body.cites-shown .note-anchor--variant:focus-visible {
 
   /* 오른쪽 끝 단추의 그림이 제목의 왼쪽 끝과 같은 여백에서 끝나게 단추를 바깥으로 민다(사용자 결정 2026-11-28).
      누르는 영역은 상단 바의 바깥 여백으로 넓어진다. 그림(--bar-icon, Phosphor 256칸)은 단추 가운데에 있다(ADR-108).
-     --bar-icon-shift는 44px 단추(날짜 이동 줄)의 것이다. 맨 오른쪽의 월간 달력 그림(grid-nine)은 256칸의 24칸 안쪽에서 끝난다(목록 그림은
-     32칸이라 1px 안쪽). --bar-icon-shift-sm은 2.45rem 단추(북마크 목록, 더 보기)의 것이고 북마크 목록 그림(bookmarks)이 끝나는 48칸에
+     --bar-icon-shift는 44px 단추(날짜 이동 줄)의 것이다. 맨 오른쪽의 월간 달력 그림(calendar-dots, 사용자 결정 2026-12-27)과 목록 그림은 둘 다
+     256칸의 32칸 안쪽에서 끝난다. --bar-icon-shift-sm은 2.45rem 단추(북마크 목록, 더 보기)의 것이고 북마크 목록 그림(bookmarks)이 끝나는 48칸에
      맞춘다. 휴대폰의 리본은 이 그림의 오른쪽 끝에 선다(ADR-096 §1). 그림을 바꾸면 이 값도 다시 잰다(helpers.js ICON_PATHS). */
   #app-header {
-    --bar-glyph-inset: calc(var(--bar-icon) * 24 / 256);
+    --bar-glyph-inset: calc(var(--bar-icon) * 32 / 256);
     --bar-glyph-inset-list: calc(var(--bar-icon) * 48 / 256);
     --bar-icon-shift: calc((var(--touch-target) - var(--bar-icon)) / 2 + var(--bar-glyph-inset));
     --bar-icon-shift-sm: calc((var(--icon-btn-touch) - var(--bar-icon)) / 2 + var(--bar-glyph-inset-list));

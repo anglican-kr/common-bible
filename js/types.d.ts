@@ -1689,7 +1689,7 @@ export interface AppBuild {
 }
 
 /** `ICON_PATHS`의 이름(Phosphor 아이콘, ADR-108). */
-export type IconName = "house" | "houseFill" | "bookOpen" | "bookOpenFill" | "calendarBlank" | "calendarBlankFill" | "notepad" | "notepadFill" | "magnifyingGlass" | "magnifyingGlassFill" | "magnifyingGlassPlus" | "magnifyingGlassMinus" | "cornersIn" | "caretLeft" | "caretRight" | "caretUp" | "gridNine" | "listBullets" | "skipBack" | "skipForward" | "moon" | "headphones" | "funnel" | "book" | "clockCounterClockwise" | "bookmarks" | "bookmarkSimple" | "bookmarkSimpleFill" | "folder" | "folderOpen" | "folderPlus" | "bookOpenText" | "list" | "dotsThree" | "dotsSixVerticalBold" | "check" | "checkBold" | "checkCircle" | "listChecks" | "uploadSimple" | "downloadSimple" | "export" | "trash" | "x" | "copy" | "notePencil" | "user" | "chartBar" | "gear" | "pencilSimple" | "camera" | "image" | "info" | "arrowClockwise" | "mapPin" | "phone" | "globe" | "mapTrifold";
+export type IconName = "house" | "houseFill" | "bookOpen" | "bookOpenFill" | "calendarBlank" | "calendarBlankFill" | "calendarDots" | "notepad" | "notepadFill" | "magnifyingGlass" | "magnifyingGlassFill" | "magnifyingGlassPlus" | "magnifyingGlassMinus" | "cornersIn" | "caretLeft" | "caretRight" | "caretUp" | "listBullets" | "skipBack" | "skipForward" | "moon" | "headphones" | "funnel" | "book" | "clockCounterClockwise" | "bookmarks" | "bookmarkSimple" | "bookmarkSimpleFill" | "folder" | "folderOpen" | "folderPlus" | "bookOpenText" | "list" | "dotsThree" | "dotsSixVerticalBold" | "check" | "checkBold" | "checkCircle" | "listChecks" | "uploadSimple" | "downloadSimple" | "export" | "trash" | "x" | "copy" | "notePencil" | "user" | "chartBar" | "gear" | "pencilSimple" | "camera" | "image" | "info" | "arrowClockwise" | "mapPin" | "phone" | "globe" | "mapTrifold";
 
 export interface AppHelpers {
   /** 「북.」으로 시작하는 성당(북한에 있던 성당)인가 — 축성일 줄과 소속교회 목록에서 뺀다(ADR-038 §3, ADR-041 §6). */
@@ -1753,7 +1753,7 @@ export interface AppHelpers {
   headerIcon: (d: string) => SVGSVGElement;
   /** 앱의 아이콘 경로 — Phosphor 2.1.1, 글리프마다 하나. `Fill`로 끝나는 이름은 채운 모양, `Bold`로 끝나는 이름은 굵은 모양이다(ADR-108). */
   ICON_PATHS: Readonly<Record<IconName, string>>;
-  /** 헤더 아이콘의 역할마다 그리는 글리프(`ICON_PATHS`의 항목. `back` 왼쪽 꺾쇠 · `home` 집 · `viewMonth` 칸 아홉 개 · `viewList` 점과 줄 · `stepPrev` `stepNext` 날짜 이동 줄과 날짜 고르기 판의 ‹ › · `chapterPrev` `chapterNext` 플레이어 시트의 앞 장과 다음 장 · `moon` 타이머 · `headphones` 큰 화면 제목 줄의 플레이어 단추). 같은 역할의 단추는 모두 이것을 `headerIcon` 에 넘긴다. */
+  /** 헤더 아이콘의 역할마다 그리는 글리프(`ICON_PATHS`의 항목. `back` 왼쪽 꺾쇠 · `home` 집 · `viewMonth` 점 찍힌 달력 · `viewList` 점과 줄 · `stepPrev` `stepNext` 날짜 이동 줄과 날짜 고르기 판의 ‹ › · `chapterPrev` `chapterNext` 플레이어 시트의 앞 장과 다음 장 · `moon` 타이머 · `headphones` 큰 화면 제목 줄의 플레이어 단추). 같은 역할의 단추는 모두 이것을 `headerIcon` 에 넘긴다. */
   HEADER_ICON_PATHS: Readonly<{ back: string; home: string; viewMonth: string; viewList: string; stepPrev: string; stepNext: string; chapterPrev: string; chapterNext: string; moon: string; headphones: string }>;
   isModifiedClick: (e: Event) => boolean;
   /** 위쪽 내용이 바뀌어도 브라우저가 보던 내용을 그 자리에 두는가(스크롤 고정 — Chrome · Edge · Firefox, Safari 27+). */

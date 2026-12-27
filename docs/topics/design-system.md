@@ -183,7 +183,7 @@
     | 검색 원형, 큰 화면 검색 창, 검색 화면의 검색 칸, 바로 가기의 검색 줄, 빈 결과 | 직접 그림 | `magnifying-glass`. 검색 화면의 검색 원형은 Fill |
     | 제목 줄의 뒤로(설정, 프로필 편집, 인용 시트), ‹ ›(장, 날짜 이동, 날짜 고르기) | 직접 그림 | `caret-left`, `caret-right` |
     | 장 고르기 판의 닫기 | 직접 그림 | `caret-up` |
-    | 월간 보기, 목록 보기 | 직접 그림 | `grid-nine`, `list-bullets`(확인 대기: 시안은 `grid-four`, `list`) |
+    | 월간 보기, 목록 보기 | 직접 그림 | `calendar-dots`(사용자 결정 2026-12-27, 그전에는 `grid-nine`), `list-bullets`(확인 대기: 시안은 `list`) |
     | 「오늘」 | 직접 그림(탭 바 캘린더) | `calendar-blank`와 날짜 숫자 |
     | 플레이어의 앞 장, 다음 장, 타이머, 큰 화면의 헤드폰 단추 | 직접 그림 | `skip-back`, `skip-forward`(확인 대기: 시안은 Fill), `moon`, `headphones` |
     | 플레이어의 닫기, 오디오가 없다는 안내(CSS 마스크) | 직접 그림, Feather | `x`, `headphones` |
