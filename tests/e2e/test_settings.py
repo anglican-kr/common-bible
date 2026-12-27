@@ -1212,12 +1212,73 @@ def test_offline_save_row_sits_above_backup_and_shows_the_total(browser):
         switch = system.get_by_role("switch", name=OFFLINE_SWITCH)
         assert switch.is_checked() is False
         page.wait_for_function("() => /MB$/.test(document.querySelector('.settings-popover .offline-caption').textContent)")
-        # 크기만 이름 옆 같은 줄에 있다(사용자 결정 2026-12-23, #1048)
+        # 크기만 적고, 짧아도 이름 아래 줄에 있다(사용자 결정 2026-12-27, #1294. 2026-12-23부터는 이름 옆이었다, #1048)
         assert re.fullmatch(r"\d+\.\dMB", _caption(system).inner_text())
-        assert system.locator(".offline-row .settings-toggle-text .offline-caption").evaluate("""(c) => {
+        assert system.locator(".offline-row > .offline-caption").evaluate("""(c) => {
             const l = c.closest('.offline-row').querySelector('label').getBoundingClientRect(), b = c.getBoundingClientRect();
-            return b.top < l.bottom - 2 && b.left > l.right; }""")
+            return b.top >= l.bottom - 1; }""")
         assert system.locator(".offline-progress").is_hidden()
+    finally:
+        ctx.close()
+
+
+# 설정의 줄이 구독하기 전에 offlineSave.subscribe를 감싸, 시험이 상태를 바꿔 보낼 수 있게 한다
+_CAPTURE_OFFLINE_LISTENERS = """(() => {
+  let v;
+  Object.defineProperty(window, 'offlineSave', { configurable: true, get: () => v, set(x) {
+    const sub = x.subscribe;
+    window.__offlineListeners = new Set();
+    x.subscribe = (fn) => { window.__offlineListeners.add(fn); const off = sub(fn); return () => { window.__offlineListeners.delete(fn); off(); }; };
+    v = x;
+  } });
+})()"""
+
+# 「오프라인 저장」 줄의 높이, 글의 위치와 줄 수, 스위치의 세로 가운데와 이름 첫 줄의 세로 가운데의 차이(다른 스위치 줄의 값과 비교한다)
+_OFFLINE_ROW_FACTS = """(state) => {
+  for (const fn of window.__offlineListeners) fn(state);
+  const row = document.querySelector('.settings-view .offline-row');
+  const label = row.querySelector('label'), cap = row.querySelector('.offline-caption');
+  const range = document.createRange(); range.selectNodeContents(label); const t = range.getClientRects()[0];
+  const sw = row.querySelector('.switch').getBoundingClientRect(), c = cap.getBoundingClientRect();
+  const lh = parseFloat(getComputedStyle(cap).lineHeight);
+  const plain = [...document.querySelectorAll('.settings-view .settings-row')]
+    .filter((r) => r.querySelector('.switch') && r.getClientRects().length && !r.matches('.offline-row, .sunset-row'))
+    .map((r) => { const s = r.querySelector('.switch').getBoundingClientRect();
+      const n = r.querySelector('.settings-label label') || r.querySelector('.settings-label');
+      const rg = document.createRange(); rg.selectNodeContents(n); const nt = rg.getClientRects()[0];
+      return (s.top + s.bottom) / 2 - (nt.top + nt.bottom) / 2; }).sort((a, b) => a - b);
+  return { text: cap.textContent, h: row.getBoundingClientRect().height, capTop: c.top - row.getBoundingClientRect().top,
+           below: c.top >= label.getBoundingClientRect().bottom - 1, lines: Math.round(c.height / lh),
+           off: (sw.top + sw.bottom) / 2 - (t.top + t.bottom) / 2, reference: plain[Math.floor(plain.length / 2)] };
+}"""
+
+# 저장 중의 값은 지어낸 것이다. 자릿수가 바뀌는 차례로 늘어난다. 마지막이 저장 중의 가장 긴 글이다
+_SAVING_STATES = [(1.2e6, 17.5e6), (9.9e6, 17.5e6), (12.3e6, 17.5e6), (12.3e6, 123.4e6), (123.4e6, 123.4e6)]
+
+
+@pytest.mark.parametrize(("width", "font"), [(390, 16), (390, 24), (320, 16), (320, 24)], ids=lambda v: str(v))
+def test_offline_save_caption_stays_below_the_name_while_the_numbers_grow(browser, width, font):
+    """저장 중에 숫자의 자릿수가 바뀌어도 크기의 글은 늘 이름 아래 한 줄이고(스위치 아래까지 쓰는 줄 전체 폭이라 320px의 가장 큰 글자에서도
+    한 줄이다), 줄의 높이와 글의 세로 위치가 변하지 않는다. 다 저장한 글도 같은 자리다. 스위치는 다른 스위치 줄처럼 이름 첫 줄의 세로 가운데에 있다(사용자 결정 2026-12-27, #1294)."""
+    ctx = _offline_ctx(browser, viewport={"width": width, "height": 900}, user_agent=IPHONE_UA)
+    page = ctx.new_page()
+    try:
+        page.add_init_script(f"try {{ localStorage.setItem('bible-font-size', '{font}') }} catch (e) {{}}")
+        page.add_init_script(_CAPTURE_OFFLINE_LISTENERS)
+        page.goto(f"{BASE}/settings")
+        page.locator(".settings-view .offline-row").wait_for(state="visible")
+        page.wait_for_function("() => window.__offlineListeners && window.__offlineListeners.size > 0")
+        saving = [page.evaluate(_OFFLINE_ROW_FACTS, {"status": "saving", "saved": s, "total": t}) for s, t in _SAVING_STATES]
+        done = page.evaluate(_OFFLINE_ROW_FACTS, {"status": "done", "saved": 123.4e6, "total": 123.4e6})
+        assert saving[-1]["text"] == "저장 중 123.4MB / 123.4MB", saving[-1]
+        for f in saving + [done]:
+            assert f["below"] and f["lines"] == 1, json.dumps(f, ensure_ascii=False)
+            assert abs(f["off"] - f["reference"]) <= 0.6, f
+        # 저장 중에는 줄의 높이가 변하지 않는다. 다 저장하면 진행 막대만 빠지고 글은 같은 자리다
+        assert len({round(f["h"], 1) for f in saving}) == 1, saving
+        assert len({round(f["capTop"], 1) for f in saving + [done]}) == 1, saving + [done]
+        # 숫자는 고정폭이다
+        assert page.locator(".settings-view .offline-caption").evaluate("(c) => getComputedStyle(c).fontVariantNumeric") == "tabular-nums"
     finally:
         ctx.close()
 
@@ -1613,7 +1674,7 @@ def test_update_row_shows_the_running_version_as_the_version_line(browser):
         page.wait_for_function(f"() => (document.querySelector('.settings-view {UPDATE_VERSION}')?.textContent || '').includes('2.2.11')")
         assert app_line == f"Via Media {_visible_version(page)}"
         assert _visible_version(page) == "2.2.11.3"
-        # 이름 옆의 보조 글자(「오프라인 저장」의 크기와 같은 규칙), 읽히는 글
+        # 이름 옆의 보조 글자(「해 질 때 저녁기도」의 시각과 같은 규칙), 읽히는 글
         cls = page.locator(f".settings-view {UPDATE_VERSION}").get_attribute("class")
         assert "settings-toggle-caption" in cls
         assert page.locator(f".settings-view {UPDATE_TEXT}").text_content() == "업데이트, 지금 버전 2.2.11.3"

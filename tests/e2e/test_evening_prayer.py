@@ -428,7 +428,7 @@ _SWITCH_ROWS = """() => [...document.querySelectorAll('.settings-view .settings-
     (320, 16, True), (320, 16, False), (320, 24, True), (320, 24, False),
 ], ids=lambda v: str(v))
 def test_저녁기도_줄의_스위치는_다른_줄처럼_이름과_세로_가운데가_맞다(browser, width, font, on):
-    """「해 질 때 저녁기도」와 「오프라인 저장」 줄(이름 옆의 글이 이름 아래로 내려갈 수 있는 줄)의 스위치는 다른 스위치 줄과 같이 이름의
+    """「해 질 때 저녁기도」와 「오프라인 저장」 줄(이름 칸 안의 글이 이름 아래에 올 수 있는 줄. 오프라인 저장은 늘 아래다, #1294)의 스위치는 다른 스위치 줄과 같이 이름의
     세로 가운데에 있다. 시각이 이름 아래로 내려가도 스위치는 이름 줄에 있다. 한 줄일 때 줄의 높이는 다른 줄과 같다(2026-12-24 아이폰 보고, #1105)."""
     ctx = _place_context(browser, viewport={"width": width, "height": 900})
     try:

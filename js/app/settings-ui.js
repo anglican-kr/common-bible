@@ -851,7 +851,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   /**
-   * The ⓘ text (ADR-045 §2). The sizes stay in the caption beside the name. The Safari sentence is for an iPhone
+   * The ⓘ text (ADR-045 §2). The sizes stay in the caption below the name. The Safari sentence is for an iPhone
    * Safari tab only — the home-screen app keeps its data, a Safari tab loses it after 7 days unopened (ADR-045 §5).
    * @returns {string}
    */
@@ -865,7 +865,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   }
 
   /**
-   * The text beside the name for each state (ADR-045 §2). Sizes are what the device stores.
+   * The text below the name for each state (ADR-045 §2). Sizes are what the device stores.
    * @param {import("../types.js").OfflineSaveState} s @returns {string}
    */
   function offlineCaption({ status, saved, total }) {
@@ -1097,8 +1097,8 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const id = `settings-offline-${++_toggleIdSeq}`;
     const row = el("div", { className: "settings-row offline-row" });
 
-    // 이름과 ⓘ 옆에 받을 자료의 크기를 둔다(사용자 결정 2026-12-23, #1048). 저장 중, 멈춤, 공간 부족의 긴 글은 이름 아래로 넘어가고, 진행 막대는
-    // 그 아래 줄 전체다
+    // 받을 자료의 크기와 상태의 글은 길이와 상관없이 늘 이름 아래 줄 전체(스위치 아래까지)이고, 진행 막대는 그 아래 줄 전체다(사용자 결정
+    // 2026-12-27, #1294. 2026-12-23부터는 이름 옆에 두고 길면 아래로 넘겼다, #1048)
     const textWrap = el("div", { className: "settings-toggle-text" });
     const labelWrap = el("span", { className: "settings-label" });
     labelWrap.appendChild(el("label", { for: id, id: `${id}-label` }, "오프라인 저장"));
@@ -1115,7 +1115,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     row.appendChild(sw);
 
     const caption = el("span", { className: "settings-toggle-caption offline-caption", id: `${id}-cap` });
-    textWrap.appendChild(caption);
+    row.appendChild(caption);
     const progress = /** @type {HTMLProgressElement} */ (el("progress", { className: "offline-progress", "aria-labelledby": `${id}-label` }));
     row.appendChild(progress);
 
@@ -1125,7 +1125,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     const render = (s) => {
       input.checked = os.isEnabled();
       caption.textContent = offlineCaption(s);
-      // Before the size is known the text is empty; hidden, it takes no gap beside the name.
+      // Before the size is known the text is empty; hidden, it takes no line below the name.
       caption.hidden = !caption.textContent;
       caption.classList.toggle("offline-caption--warn", s.status === "no-space");
       const showBar = (s.status === "saving" || s.status === "offline" || s.status === "failed") && !!s.total;
@@ -1213,7 +1213,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
    */
   function makeUpdateCheckRow() {
     const updateRow = el("div", { className: "settings-row update-row" });
-    // 이름 옆에 지금의 앱 버전(사용자 결정 2026-12-24, #1098). 「오프라인 저장」의 저장한 크기와 같이 이름 옆에 두고, 들어가지 않으면
+    // 이름 옆에 지금의 앱 버전(사용자 결정 2026-12-24, #1098). 「해 질 때 저녁기도」의 시각과 같이 이름 옆에 두고, 들어가지 않으면
     // 이름 아래로 넘어간다. 화면 읽기 프로그램에는 「업데이트, 지금 버전 3.0.0」으로 읽힌다
     const textWrap = el("div", { className: "settings-toggle-text" });
     textWrap.appendChild(el("span", { className: "settings-label" }, "업데이트"));
