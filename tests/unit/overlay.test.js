@@ -749,6 +749,29 @@ test("whenNoOverlayOpen: an open non-blocking overlay does not hold the work bac
   assert.deepStrictEqual(ran, ["now", "later"]);
 });
 
+test("whenNoOverlayOpen({ exceptStaying }): a blocking overlay a redraw keeps open does not hold the redraw back (ADR-041 §8)", async () => {
+  const env = makeEnv();
+  // 큰 화면의 설정처럼 뒤를 막지만 같은 주소를 다시 그려도 닫히지 않는 창
+  const stayOv = env.createOverlay({ panel: new env.StubEl(), modal: () => true, staysOnNavigate: () => true });
+  const modalOv = env.createOverlay({ panel: new env.StubEl(), modal: () => true });
+  const ran = [];
+  stayOv.open();
+  assert.equal(env.anyOverlayOpen(), true);
+  assert.equal(env.anyOverlayOpen({ exceptStaying: true }), false);
+  env.whenNoOverlayOpen(() => ran.push("redraw"), { exceptStaying: true });
+  env.whenNoOverlayOpen(() => ran.push("plain"));
+  assert.deepStrictEqual(ran, ["redraw"]);   // the plain one still waits for every blocking window
+  modalOv.open();
+  assert.equal(env.anyOverlayOpen({ exceptStaying: true }), true);
+  env.whenNoOverlayOpen(() => ran.push("after dialog"), { exceptStaying: true });
+  modalOv.close();
+  await Promise.resolve();
+  assert.deepStrictEqual(ran, ["redraw", "after dialog"]);
+  stayOv.close();
+  await Promise.resolve();
+  assert.deepStrictEqual(ran, ["redraw", "after dialog", "plain"]);
+});
+
 test("open: a blocking overlay closes an open non-blocking one first, which hands focus back before the capture (ADR-058 §3)", () => {
   const env = makeEnv();
   const drop = new env.StubEl();

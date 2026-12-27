@@ -164,13 +164,18 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   }
 
   // 열린 창이 하나도 없을 때 실행할 일. route()가 열린 창을 모두 닫으므로, 화면을 다시 그리는 일은 열린 창이 없을 때로 미룬다.
-  /** @type {Array<() => void>} */
+  /** @type {Array<{ fn: () => void, exceptStaying: boolean }>} */
   const _whenClear = [];
 
   // 뒤를 막는 창만 센다. 뒤를 막지 않는 패널(작은 화면의 달력)은 같은 주소를 다시 그려도 열린 채로 있으므로(`closeAllOverlays`의
   // `keepNonBlocking`) 다시 그리기를 미룰 까닭이 없다. 미루면 달력을 닫을 때까지 아래 화면이 옛 내용이다(코드 리뷰 2026-11-28)
-  function anyOverlayOpen() {
-    return _overlayRegistry.some(({ panel, controller, blocking }) => panel.isConnected && controller.isOpen && blocking());
+  // `exceptStaying`: not counting a blocking one that a redraw of this same address keeps open (its `staysOnNavigate`,
+  // asked at the current address) — the large layout's settings over the book list (ADR-092 §3). 다시 그려도 닫히지 않는
+  // 창을 기다리면 그 창을 닫을 때까지 뒤의 목록이 옛 내용이다(ADR-041 §8).
+  /** @param {{ exceptStaying?: boolean }} [opts] */
+  function anyOverlayOpen({ exceptStaying = false } = {}) {
+    return _overlayRegistry.some(({ panel, controller, blocking, staysOnNavigate }) =>
+      panel.isConnected && controller.isOpen && blocking() && !(exceptStaying && staysOnNavigate?.()));
   }
 
   // 뒤를 막지 않는 패널까지 열린 창을 모두 센다. 자동 업데이트는 창이 하나라도 열려 있으면 화면을 다시 불러오지 않는다(ADR-067 §2).
@@ -184,17 +189,23 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   }
 
   function flushWhenClear() {
-    if (anyOverlayOpen()) return;
-    for (const fn of _whenClear.splice(0)) fn();
+    if (!_whenClear.length) return;
+    const all = anyOverlayOpen();
+    if (all && anyOverlayOpen({ exceptStaying: true })) return;
+    const due = _whenClear.filter((w) => !all || w.exceptStaying);
+    for (const w of due) _whenClear.splice(_whenClear.indexOf(w), 1);
+    for (const { fn } of due) fn();
   }
 
   /**
    * 뒤를 막는 창이 하나도 없으면 `fn`을 바로 실행하고, 있으면 마지막 창이 닫힌 뒤에 실행한다. 설정 팝오버를 닫으면서 다른 창(동기화 해제
    * 확인)을 연 경우에 그 창을 닫지 않고 다시 그리려는 것이다(ADR-041 §6, PR #542 리뷰).
+   * `exceptStaying`: also when the only ones left stay open over a redraw of this address (`anyOverlayOpen`).
    * @param {() => void} fn
+   * @param {{ exceptStaying?: boolean }} [opts]
    */
-  function whenNoOverlayOpen(fn) {
-    _whenClear.push(fn);
+  function whenNoOverlayOpen(fn, { exceptStaying = false } = {}) {
+    _whenClear.push({ fn, exceptStaying });
     flushWhenClear();
   }
 
