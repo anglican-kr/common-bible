@@ -2,6 +2,7 @@
 date: 2026-12-27
 branch: fix/nanum-font-license-1205
 title: "fix: 오픈소스 라이선스의 글꼴 표기와 메뉴의 줄 간격 (anglican-kr/common-bible#1205)"
+pr: 1288
 ---
 
 ## 요약
