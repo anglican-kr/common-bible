@@ -20,10 +20,11 @@ pr: 1297
 
 ## 검증
 
-- 유닛: `node --test tests/unit/*.test.js` 3,813건 통과. 타입 검사 통과. `helpers.test.js`가 선택 바의 세 단추는 Fill, 취소는 Regular `x`인지 본다(옛 `index.html`로 바꾸면 실패한다).
+- 유닛: `node --test tests/unit/*.test.js` 3,814건 통과. 타입 검사 통과. `helpers.test.js`가 선택 바의 세 단추는 Fill, 취소는 Regular `x`인지 본다(옛 `index.html`로 바꾸면 실패한다).
 - e2e: `test_bookmark_select_delete.py`, `test_bookmark_popover.py` 29건 통과.
 - 전후 비교 그림: `common-bible-newdesign/999-bm-select-bar-fill-before-after.png`(시험 데이터, 390px, 밝은 테마, 어두운 테마, forced-colors, 고른 것 없음과 1개 고름). 절 선택 바의 Fill 시안: `common-bible-newdesign/999-verse-select-bar-fill-mock.png`(화면에서만 경로를 바꿔 찍었다).
 - 실제 아이폰에서는 확인하지 않았다.
+- 코드 리뷰(`/code-review high`) 1회: 고칠 버그는 없었다. 사소한 지적 2건을 고쳤다. 선택 바 아이콘의 시험을 따로 떼어 이름을 붙였고, `index.html`에서만 쓰는 Fill 경로 셋에 쓰는 자리를 주석으로 적었다.
 
 ## 갱신한 문서
 
