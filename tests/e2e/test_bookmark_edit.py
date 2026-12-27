@@ -1,6 +1,6 @@
 """E2E: 북마크 항목 편집 — 레이블 변경, 메모, 빈 레이블 거부."""
 import json
-from .conftest import CLEAR_APP_STORAGE
+from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT
 
 BASE = "http://localhost:8080"
 
@@ -286,3 +286,113 @@ def test_note_counter_fits_320px_in_both_themes(browser):
             assert m["color"] != m["bg"], m
         finally:
             ctx.close()
+
+
+_REDRAW_COUNTER = """() => {
+  window.__redraws = 0;
+  window.addEventListener('route:before-redraw', () => { window.__redraws++; });
+}"""
+# 병합 결과를 저장한 뒤 상태 기계가 부르는 것과 같다(state-machine.js `_applyMergedDoc`). 받을 때마다 부르므로 두 번
+_RECEIVE_BOOK_ORDER = """() => {
+  localStorage.setItem('bible-book-order', 'canonical');
+  window.redrawIfSyncedSettingsChanged();
+  window.redrawIfSyncedSettingsChanged();
+}"""
+
+
+def test_동기화로_뒤_화면을_다시_그려도_쓰던_창이_닫히지_않는다(browser):
+    """휴대폰에서 성서 목록의 북마크 시트를 열고 이름을 쓰는 동안 다른 기기에서 외경을 따로 두는 설정을 받으면 목록을 다시 그린다. 라우터는
+    열린 창을 모두 닫으므로, 뒤를 막는 창이 모두 닫힌 뒤에 한 번 그린다(ADR-041 §8). 전에는 쓰던 이름이 창과 함께 사라졌다."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/old_testament")
+        page.wait_for_selector(".book-list")
+        page.evaluate("(s) => window.syncStoreV2.saveBookmarks(s)", [_BM_A])
+        page.evaluate("() => window.openBookmarkDrawer()")
+        page.wait_for_selector("li.bm-bookmark")
+        assert page.evaluate("() => window.appOverlay.anyOverlayOpen()"), "휴대폰의 북마크 시트는 뒤를 막는다"
+        # 휴대폰의 「수정」은 줄을 밀어야 보인다. 누른 것과 같게 클릭 이벤트를 보낸다
+        page.locator("li.bm-bookmark[data-id='bm-a'] .bm-edit-btn").dispatch_event("click")
+        page.wait_for_selector("#bm-save-modal:not([hidden])")
+        page.fill("#bm-label-input", "쓰는 중인 이름")
+        page.evaluate(_REDRAW_COUNTER)
+        page.evaluate(_RECEIVE_BOOK_ORDER)
+        page.wait_for_timeout(400)
+        assert page.locator("#bm-save-modal").is_visible()
+        assert page.input_value("#bm-label-input") == "쓰는 중인 이름"
+        page.locator("#bm-save-confirm").click()
+        page.wait_for_selector("#bm-save-modal", state="hidden")
+        page.wait_for_timeout(400)
+        assert page.locator("#bookmark-drawer").is_visible(), "북마크 시트도 아직 열려 있으므로 그리지 않는다"
+        assert page.evaluate("() => window.__redraws") == 0
+        assert _get_store(page)[0]["label"] == "쓰는 중인 이름"
+        page.keyboard.press("Escape")
+        page.wait_for_function("() => window.__redraws === 1")
+        page.wait_for_timeout(300)
+        assert page.evaluate("() => window.__redraws") == 1, "받은 횟수만큼 다시 그리지 않는다"
+    finally:
+        ctx.close()
+
+
+def test_큰_화면의_옆_패널은_연_채로_뒤의_목록을_다시_그린다(browser):
+    """큰 화면의 북마크 패널은 뒤를 막지 않는다. 그 위에서 연 이름 창이 닫히면 바로 목록을 다시 그리고, 패널은 열려 있다(ADR-041 §8)."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/old_testament")
+        page.wait_for_selector(".book-list")
+        page.evaluate("(s) => window.syncStoreV2.saveBookmarks(s)", [_BM_A])
+        page.evaluate("() => window.openBookmarkDrawer()")
+        page.wait_for_selector("li.bm-bookmark")
+        _open_edit_modal(page)
+        page.fill("#bm-label-input", "쓰는 중인 이름")
+        page.evaluate(_REDRAW_COUNTER)
+        page.evaluate(_RECEIVE_BOOK_ORDER)
+        page.wait_for_timeout(400)
+        assert page.input_value("#bm-label-input") == "쓰는 중인 이름"
+        assert page.evaluate("() => window.__redraws") == 0
+        page.locator("#bm-save-confirm").click()
+        page.wait_for_function("() => window.__redraws === 1")
+        page.wait_for_timeout(300)
+        assert page.evaluate("() => window.__redraws") == 1
+        assert page.locator("#bookmark-drawer").is_visible()
+        assert _get_store(page)[0]["label"] == "쓰는 중인 이름"
+    finally:
+        ctx.close()
+
+
+def test_동기화로_성서_목록을_다시_그려도_보던_자리와_쓰던_검색어가_그대로다(browser):
+    """다른 기기에서 읽던 위치를 받을 때마다 성서 목록을 다시 그린다. 전에는 그때마다 맨 위로 올라가고 상단 바에 쓰던 검색어가 사라졌다."""
+    redraw = "() => { localStorage.setItem('bible-book-order', 'canonical'); return window.redrawIfSyncedSettingsChanged(); }"
+    ctx = browser.new_context(viewport={"width": 390, "height": 600})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/old_testament")
+        page.wait_for_selector(".book-list")
+        page.evaluate("() => { window.__list = document.querySelector('.book-list'); window.scrollTo({ top: 150, behavior: 'instant' }); }")
+        assert page.evaluate("() => window.scrollY") == 150
+        page.evaluate(redraw)
+        page.wait_for_timeout(300)
+        assert page.evaluate("() => !window.__list.isConnected"), "다시 그렸다"
+        assert page.evaluate("() => window.scrollY") == 150
+    finally:
+        ctx.close()
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/old_testament")
+        page.wait_for_selector(".book-list")
+        page.evaluate("() => { window.__list = document.querySelector('.book-list'); }")
+        page.locator("#search-input").click()
+        page.keyboard.type("사랑")
+        page.evaluate(redraw)
+        page.wait_for_function("() => !window.__list.isConnected")
+        assert page.input_value("#search-input") == "사랑"
+        assert page.locator("#search-clear").is_visible()
+    finally:
+        ctx.close()

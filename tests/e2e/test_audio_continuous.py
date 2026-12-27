@@ -78,8 +78,8 @@ def test_연속_재생을_끄면_장이_끝나도_머문다(browser):
 
 
 def test_녹음이_없는_장은_건너뛴다(browser):
-    """느헤미야 6장은 오디오 목록에 없다."""
-    ctx, page = _open_chapter(browser, "neh/5", init_script=_STUB_AUDIO)
+    """오디오 목록에서 느헤미야 6장을 뺀다."""
+    ctx, page = _open_chapter(browser, "neh/5", init_script=_STUB_AUDIO, unlisted=("neh-6",))
     _end(page)
     _wait_path(page, "/neh/7")
     ctx.close()

@@ -747,8 +747,9 @@ def test_two_fingers_spread_zoom_about_their_middle(browser):
 
 def test_pressing_a_cell_names_it_and_says_it(browser):
     """칸을 누르면 그림 아래의 한 줄에 「창세기 1:1 · 읽음」이 보이고 스크린 리더에는 「창세기 1장 1절, 읽음」을 알린다. 읽지 않은 칸은
-    「· 아직 읽지 않음」이다. 상태의 한 줄과는 따로다. 오른쪽 아래 끝은 마지막 책의 마지막 절이다(격자 밖을 누르면 한 줄이 사라지는 것은
-    유닛 시험 `cellAtPoint`가 본다. 지금의 데이터는 마지막 줄이 다 찬다)."""
+    「· 아직 읽지 않음」이다. 상태의 한 줄과는 따로다. 마지막 칸은 마지막 책의 마지막 절이다(격자 밖을 누르면 한 줄이 사라지는 것은
+    유닛 시험 `cellAtPoint`가 본다). 마지막 줄은 다 차지 않을 수 있다: 데이터 저장소 PR #137(2026-12-26)이 집회 29:15의 중복을
+    지워 절 항목이 35,481개가 되었고, 오른쪽 아래 끝의 한 칸이 빈다. 그래서 끝 자리가 아니라 마지막 칸의 자리를 누른다."""
     ctx, page, _ = _stats_page(browser, reading={"counts": {"dev": {"gen": [1]}}})
     try:
         _wait_picture(page)
@@ -764,7 +765,8 @@ def test_pressing_a_cell_names_it_and_says_it(browser):
         page.touchscreen.tap(b["x"] + (i % COLS + 0.5) * cw, b["y"] + (i // COLS + 0.5) * cw)
         page.wait_for_function("() => document.querySelector('.stats-cell-line')?.textContent === '창세기 2:1 · 아직 읽지 않음'")
         last = BOOKS[-1]
-        page.touchscreen.tap(b["x"] + b["width"] - 1, b["y"] + b["height"] - 1)
+        i = TOTAL - 1
+        page.touchscreen.tap(b["x"] + (i % COLS + 0.5) * cw, b["y"] + (i // COLS + 0.5) * cw)
         page.wait_for_function("(p) => (document.querySelector('.stats-cell-line')?.textContent || '').startsWith(p)",
                                arg=f"{last['name_ko']} {last['chapter_count']}:")
     finally:

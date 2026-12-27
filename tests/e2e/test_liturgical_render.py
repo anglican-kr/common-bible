@@ -15,7 +15,7 @@
 """
 import json
 
-from .conftest import CLEAR_APP_STORAGE
+from .conftest import CLEAR_APP_STORAGE, serve_duplicated_verse_marker
 
 BASE = "http://localhost:8080"
 
@@ -132,11 +132,13 @@ _SIR29_BOOKMARK = [{
 
 
 def test_중복_마커_장의_발췌_id가_전체_장_렌더와_일치한다(browser):
-    """집회 29:15 는 원본 절 마커 중복으로 number=15 가 둘이다(서수 폴백 `~2`, known-issues §11.2).
+    """원본 절 마커가 중복되어 number=15 가 둘인 집회 29장이다(서수 폴백 `~2`, known-issues §11.2).
     발췌 렌더의 DOM id 는 전체 장 렌더와 같아야 한다 — selKeys 전달이
     어긋나면(정렬 밀림 등) 여기서 갈라진다. 처음에는 욥 32:9 로 시험했는데, 데이터 PR #116(2026-12-09)이
-    그 절 번호를 고쳐 중복이 없어졌다. 집회 29:15 도 고쳐지면 이 시험은 맞는 장을 다시 찾거나 지운다."""
+    그 절 번호를 고쳐 중복이 없어졌다. 집회 29:15 도 데이터 저장소 PR #137(2026-12-26)이 고쳐 실제 데이터에는 중복이 없으므로,
+    받은 장에 15절을 한 번 더 넣는다(`serve_duplicated_verse_marker`)."""
     ctx = browser.new_context()
+    serve_duplicated_verse_marker(ctx)
     page = ctx.new_page()
     page.add_init_script("localStorage.removeItem('bible-bookmarks');")
     _open(page, "sir/29")

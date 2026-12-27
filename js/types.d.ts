@@ -1996,9 +1996,9 @@ export interface AppOverlay {
   // `keepFollowsAudio`: 소리를 따라 화면을 옮기므로 `followsAudio` 시트는 닫지 않는다(ADR-073 §3).
   closeAllOverlays: (opts?: { keepNonBlocking?: boolean, keepFollowsAudio?: boolean }) => void;
   // 뒤를 막는 창이 하나도 없으면 바로, 있으면 마지막 창이 닫힌 뒤에 실행한다(route()가 그 창들을 닫으므로 다시 그리기를 미룬다).
-  whenNoOverlayOpen: (fn: () => void) => void;
+  whenNoOverlayOpen: (fn: () => void, opts?: { exceptStaying?: boolean }) => void;
   // 지금 뒤를 막는 창이 열려 있는가. 날짜 고르기 판을 늦게 불러온 사이 다른 창이 열렸으면 판을 열지 않는다(lectionary.js `openDatePicker`).
-  anyOverlayOpen: () => boolean;
+  anyOverlayOpen: (opts?: { exceptStaying?: boolean }) => boolean;
   // 열린 창이 하나라도 있는가. 뒤를 막지 않는 판(작은 화면의 달력과 장 고르기 판)도 센다. 자동 업데이트가 미루는 때다(ADR-067 §2).
   // `exceptFollowsAudio`: `followsAudio` 시트는 세지 않는다(`window.userBusy`). `exceptPanel`: 그 판 하나를 세지 않는다(업데이트 모달, ADR-075 §2).
   anyOverlayShown: (opts?: { exceptFollowsAudio?: boolean, exceptPanel?: HTMLElement | null }) => boolean;
