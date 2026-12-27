@@ -2,6 +2,7 @@
 date: 2026-12-27
 branch: feat/999-timer-icon
 title: "style: 플레이어의 타이머 아이콘을 Phosphor timer로"
+pr: 1295
 ---
 
 ## 요약
