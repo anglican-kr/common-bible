@@ -542,9 +542,10 @@ python scripts/release.py patch                       # 또는 minor / major / X
 #    아래 명령은 워크플로를 쓸 수 없을 때의 비상 경로다(common-bible-server 저장소에서 실행, $APP_ROOT 자동 감지 또는 명시)
 ~/projects/common-bible-server/scripts/prerelease.sh <초안>  # Actions를 쓸 수 없을 때, 워크플로가 만들지 못한 pre-release만 (평소에는 prerelease 잡을 다시 실행)
 ~/projects/common-bible-server/scripts/deploy.sh dev      # /var/www/bible-{ver}-{빌드 커밋} 생성 + /var/www/dev 교체
-~/projects/common-bible-server/scripts/deploy.sh prod     # 동일하게 생성 + /var/www/bible 교체 (확인 프롬프트)
-~/projects/common-bible-server/scripts/deploy.sh promote  # /var/www/bible -> readlink(/var/www/dev), 재빌드 X (보통은 main을 앞당기면 CI deploy-prod.yml이 promote-ci로 한다)
-~/projects/common-bible-server/scripts/deploy.sh rollback dev|prod  # -previous와 swap (reversible)
+~/projects/common-bible-server/scripts/deploy.sh prod     # 동일하게 생성 + /var/www/viamedia 교체 (origin/main, 3.x만, 확인 프롬프트)
+~/projects/common-bible-server/scripts/deploy.sh promote  # /var/www/viamedia -> readlink(/var/www/dev), 재빌드 X (보통은 main을 앞당기면 CI deploy-prod.yml이 promote-ci로 한다)
+~/projects/common-bible-server/scripts/deploy.sh bible    # 2.4.x: 생성 + /var/www/bible 교체 (origin/release/2.0, 2.x만, 확인 프롬프트. 비상 경로가 아니라 늘 이것으로, ADR-114 §3)
+~/projects/common-bible-server/scripts/deploy.sh rollback dev|prod|bible  # -previous와 swap (reversible, prod는 viamedia)
 
 # 3. 데이터 배포 (앱과 따로, ADR-061. $DATA_ROOT는 common-bible-data 클론)
 ~/projects/common-bible-server/scripts/deploy-data.sh dev       # /var/www/data-{sha} 생성 + /var/www/data-dev 교체 (보통은 데이터 저장소 CI가 한다)

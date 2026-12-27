@@ -118,3 +118,9 @@ PR 뒤 `/code-review high --fix --include-pre-existing --include-nits` 1회차. 
 - 합친 쪽의 새 주소 안내(ADR-113, 2.4.x에만 두고 3.0에서는 뺐다)와 #1267 PR의 이식(`routing.js`의 다시 그리기, `overlay.js`)은 이 PR이 바꾼 대표 주소, 워크플로, 시험, 문서와 겹치지 않는다. `install.js`의 옮겨 온 표시(`?from=bible`)는 옛 주소를 가리키는 것이라 그대로 둔다(「주소 분류」).
 - 서버 세션이 알린 2.4.x의 손 배포 명령 이름(`deploy.sh bible`, 되돌리기는 `deploy.sh rollback bible`)을 `CLAUDE.md`, `docs/workflow.md` 「2.4.x의 브랜치」, ADR-114 §3과 §7, `rollback.yml` 머리 주석에 적었다.
 - 합친 뒤 유닛 3819개와 타입 검사가 통과했다. 데이터 서브모듈은 합친 쪽의 `2c85804`로 받았다. e2e `test_bookmark_select_delete.py` 12개가 다시 통과했다. 문장 검사의 확정 위반은 없다.
+
+전환하는 날(2026-12-27), seoul에 새 수신 스크립트를 설치하고 서버 저장소의 #47 PR을 머지한 뒤 「머지 전에 할 일」 2와 3을 했다.
+
+- `.github/server-commit`을 서버 저장소 main의 머지 커밋 `c2130f07`로 바꿨다.
+- ADR-114의 상태를 「승인됨 — 구현 완료(2026-12-27)」로 바꿨다.
+- 서버 README와 다르던 비상 경로의 서술을 맞췄다. `docs/architecture.md`의 손 배포 명령에서 `deploy.sh prod`와 `promote`가 옮기는 링크를 `/var/www/viamedia`로 고치고 `deploy.sh bible`과 `rollback bible`을 더했다. `docs/workflow.md`의 비상 경로에는 `prod`가 `viamedia.anglican.kr`이고 2.4.x의 두 명령은 늘 쓰는 명령이라고 적었다.
