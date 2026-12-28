@@ -1482,6 +1482,36 @@ def test_choosing_search_wobbles_the_right_end_of_the_open_bar(browser, width):
         ctx.close()
 
 
+def test_choosing_search_right_after_unfolding_keeps_the_running_wobble(browser):
+    """접힌 원형을 눌러 펼친 뒤의 출렁임이 도는 동안 검색을 눌러도 탭 바의 그 움직임을 이어 가고, 바로 탭으로 돌아와도 오디오 바의
+    출렁임을 끊지 않는다. 그 자리에서 튀지 않는다."""
+    ctx, page = _reading_with_audio(browser, MOBILE_VIEWPORT)
+    try:
+        page.evaluate("window.scrollTo({ top: 600, behavior: 'instant' })")
+        page.wait_for_selector("#tab-dock.collapsed", timeout=5_000)
+        page.wait_for_timeout(400)
+        page.evaluate("document.querySelector(\"#tab-dock.collapsed .tab-item[data-tab='bible']\").click()")
+        same = page.evaluate("""async () => {
+          const run = (sel) => document.querySelector(sel).getAnimations().find((a) => !(a instanceof CSSTransition));
+          const frame = () => new Promise((r) => requestAnimationFrame(r));
+          let bar; for (let i = 0; i < 200 && !(bar = run('#tab-bar')); i++) await frame();
+          if (!bar) return 'no wobble';
+          document.querySelector('#tab-search').click();
+          for (let i = 0; i < 60 && !run('#tab-search'); i++) await frame();
+          if (!run('#tab-search')) return 'no search wobble';
+          if (run('#tab-bar') !== bar || bar.playState !== 'running') return 'bar restarted';
+          const audio = run('#audio-bar');
+          if (!audio) return 'no audio wobble';
+          document.querySelector("#tab-bar .tab-item[data-tab='home']").click();   // 바로 탭으로 돌아온다
+          for (let i = 0; i < 60 && run('#tab-bar') === bar; i++) await frame();
+          return audio.playState === 'idle' ? 'audio cut' : 'ok'; }""")
+        assert same == "ok", same
+        page.wait_for_timeout(1100)
+        assert page.evaluate("() => document.querySelector('#tab-bar').style.justifyContent") == ""
+    finally:
+        ctx.close()
+
+
 def test_returning_to_a_tab_while_the_bar_wobbles_puts_the_circle_in_place(mobile_context):
     """탭 바가 출렁이는 골에서 탭으로 돌아와도 원은 다 멈춘 뒤 그 탭의 가운데에 있다. 탭 바는 짧게 제자리로 돌아온다."""
     page = mobile_context.new_page()

@@ -268,12 +268,17 @@ function wobbleUnfolded() {
   }
   if (_curTabActive !== "search") repressTab(_curTabActive, { fadeIn: true });
 }
-/** 탭 바와 오디오 바의 출렁임을 그만두고 탭을 붙이던 인라인 스타일을 거둔다 */
-function stopBarWobble() {
+/**
+ * 탭 바와 오디오 바의 출렁임을 그만두고 탭을 붙이던 인라인 스타일을 거둔다
+ * @param {boolean} [keepAudio] 오디오 바의 출렁임은 끝까지 둔다(`settleBar`. 그 순간에 그만두면 오디오 바가 튄다)
+ */
+function stopBarWobble(keepAudio = false) {
   _barWobble?.cancel();
   _barWobble = null;
-  _audioWobble?.cancel();
-  _audioWobble = null;
+  if (!keepAudio) {
+    _audioWobble?.cancel();
+    _audioWobble = null;
+  }
   $tabBar?.style.removeProperty("justify-content");
 }
 /**
@@ -285,7 +290,7 @@ function settleBar() {
   if (_barWobble?.playState !== "running" || !$tabBar) return () => {};
   const bar = $tabBar;
   const now = bar.getBoundingClientRect().width;
-  stopBarWobble();
+  stopBarWobble(true);
   const rest = bar.getBoundingClientRect().width;
   return () => {
     if (Math.abs(now - rest) < 0.5) return;
@@ -293,7 +298,7 @@ function settleBar() {
     const anim = bar.animate([now, rest].map((v) => ({ width: `${v}px`, justifyContent: "flex-start" })),
       { duration: 180, easing: "cubic-bezier(0.33, 0, 0.3, 1)" });
     _barWobble = anim;
-    anim.finished.then(() => { if (_barWobble === anim) stopBarWobble(); }, () => {});
+    anim.finished.then(() => { if (_barWobble === anim) stopBarWobble(true); }, () => {});
   };
 }
 /** 탭들에서 돌고 있는 폭(`max-width`)의 전환. getAnimations()가 바뀐 클래스의 스타일을 먼저 계산하므로 방금 시작한 전환도 보인다 */
@@ -780,7 +785,8 @@ function wobbleSearch(withBar) {
   const moves = [$searchBtn.animate([sc(0, 0, 0), sc(-0.03, -0.03, p), sc(-0.05, -0.05, W(0.12 / n)), ...beats, sc(0, 0, 1)], { duration: total })];
   const glyph = $searchBtn.querySelector(".tab-search-icon");
   if (glyph) moves.push(...animateGlyph(glyph, total, p, k, { tilt: SEARCH_TILT }));
-  const bar = withBar ? wobbleBar(total, k, p) : null;
+  // 탭 바가 이미 출렁이고 있으면(접힌 원형을 눌러 펼친 바로 뒤) 그 움직임을 둔다. 새로 시작하면 탭 바와 오디오 바가 그 순간의 자리에서 튄다
+  const bar = withBar && !_barWobble ? wobbleBar(total, k, p) : null;
   const [main, ...rest] = moves;
   if (bar) rest.push(bar.anim);
   main.ready.then(() => { for (const a of rest) if (a.playState !== "idle") a.startTime = main.startTime; }, () => {});
