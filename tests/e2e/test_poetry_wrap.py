@@ -879,3 +879,35 @@ def test_poetry_verse_number_keeps_the_line_height(browser, path, width, font):
     assert rows
     for vref, height, line in rows:
         assert height / line == pytest.approx(round(height / line), abs=0.02), (path, vref, height, line)
+
+
+@pytest.mark.parametrize("v, poetry", [("54", False), ("55", True)])
+def test_mixed_verse_number_follows_its_first_line(browser, v, poetry):
+    """한 절에 산문과 운문이 함께 있으면 절 번호가 붙은 첫 줄이 모양을 정한다(ADR-054 §3, 사용자 요청 2026-12-28).
+
+    1고린 15:54는 산문으로 시작해 운문("승리가 죽음을 삼켜버렸다.")이 이어지므로 위 첨자이고, 15:55는 운문으로 시작해 산문("한 성서
+    말씀이 이루어질 것입니다.")이 이어지므로 첫 줄의 세로 가운데다. 절 번호는 첫 줄의 요소 안에 있고 그 요소의 `verse-poetry`가 그 줄의
+    것이다(`views.js` `appendVerses`).
+    """
+    first = f".chapter-text .verse:has(> .verse-num[data-v='{v}'])"
+    ctx = _phone_hi(browser)
+    try:
+        page = _open(ctx, "/1cor/15", ".chapter-text .verse")
+        _scroll_to(page, first)
+        shape = page.evaluate("""(sel) => {
+          const span = document.querySelector(sel);
+          const lines = [...document.querySelectorAll(`.chapter-text .verse[data-vref^="${span.dataset.vref.replace(/[a-z]$/, '')}"]`)];
+          return { first: span.classList.contains('verse-poetry'), kinds: lines.map(l => l.classList.contains('verse-poetry')),
+                   align: getComputedStyle(span.querySelector('.verse-num')).verticalAlign };
+        }""", first)
+        got = _mark_offsets(page, first)
+    finally:
+        ctx.close()
+    assert shape["first"] is poetry, shape
+    assert (not poetry) in shape["kinds"], ("the verse mixes prose and poetry", shape)
+    assert len(got) == 1, got
+    dy = got[0][2]
+    if poetry:
+        assert abs(dy) <= 1.6, (v, dy)
+    else:
+        assert shape["align"] == "super" and dy < -3, (v, shape, dy)
