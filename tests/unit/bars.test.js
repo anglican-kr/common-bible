@@ -505,6 +505,67 @@ test("style.css: 큰 화면의 플레이어는 어긋난 동안 처음 자리에
   }
 });
 
+// 창, 시트, 그 뒤의 어두운 막도 어긋난 동안 보이는 화면에 붙잡는다(2026-12-28). 다른 앱에서 키보드를 띄운 채 돌아온 아이폰에서 보이는 영역이 337px
+// 내려간 채 남은 진단 정보를 받았다. 고정 위치의 요소를 새로 만들고 보정을 빠뜨리면 이 시험이 실패한다.
+test("style.css: 고정 위치의 요소는 모두 어긋난 동안의 보정이 있거나 까닭을 적은 예외다 — 막은 상단 바의 길이, 시트는 하단 막대의 길이, 가운데 창은 그 평균", () => {
+  const css = fs.readFileSync(path.resolve(__dirname, "../../css/style.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const AVERAGE = "translate: 0 calc((var(--vv-shift) + var(--vv-bottom-shift)) / 2)";
+  const TOP = "translate: 0 var(--vv-shift)";
+  const BOTTOM = "translate: 0 var(--vv-bottom-shift)";
+  const NOT_MOVED = new Map([
+    [".skip-link", "포커스를 받은 동안만 보인다"],
+    [".cal-peek", "마우스로 여는 큰 화면의 미리 보기"],
+    ["#note-tooltip", "누른 낱말의 자리를 재서 놓는다"],
+    ["#verse-select-bar", "고른 절의 자리를 재서 놓는다"],
+    ["#launch-screen", "앱을 여는 동안만 보이고 pre-fetch.js의 launchShift가 맞춘다"],
+    ["#notice-stack", "보이는 하단 막대의 자리를 재서 그 위에 놓는다"],
+    [".install-copy-source", "화면 밖에 두는 복사용 글"],
+    [".bm-drag-ghost", "끄는 동안만 보인다"],
+    [".profile-photo-menu", "단추의 자리를 재서 놓는 메뉴"],
+    [".dock-drop-zones", "큰 화면에서 끄는 동안만 보인다"],
+    [".dock-drop-zone", "큰 화면에서 끄는 동안만 보인다"],
+    [".dock-drag-ghost", "큰 화면에서 끄는 동안만 보인다"],
+    [".dock-menu", "손잡이의 자리를 재서 놓는 메뉴"],
+  ]);
+  /** The ids and classes of the last compound of each selector in a list: what the rule is about. */
+  const subjects = (list) => {
+    const last = list.replace(/:(?:not|has)\((?:[^()]|\([^()]*\))*\)/g, "").split(/,(?![^(]*\))/)
+      .map((sel) => /** @type {string} */ (sel.trim().split(/\s+(?![^(]*\))/).pop()));
+    return last.flatMap((sel) => sel.match(/[#.][\w-]+/g) ?? []);
+  };
+  /** @type {Map<string, string[]>} an id or class → the declarations of its html.vv-shifted rules */
+  const moved = new Map();
+  /** @type {Array<{ names: string[], body: string }>} */
+  const fixed = [];
+  for (const [, selector, raw] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const body = raw.replace(/\s+/g, " ");
+    if (selector.includes("html.vv-shifted")) {
+      for (const name of subjects(selector)) moved.set(name, [...(moved.get(name) ?? []), body]);
+    } else if (/position: fixed/.test(body)) {
+      for (const sel of selector.trim().split(/,(?![^(]*\))/)) {
+        // `:is(#a, #b).c` is two elements, each with the class outside the list as well.
+        const any = sel.match(/:is\(([^()]*)\)/);
+        const outside = subjects(sel.replace(/:is\([^()]*\)/, ""));
+        if (any) for (const name of subjects(any[1])) fixed.push({ names: [name, ...outside], body });
+        else fixed.push({ names: outside, body });
+      }
+    }
+  }
+  assert.ok(fixed.length > 40, `the scan found the fixed elements (${fixed.length})`);
+  const kinds = { scrim: 0, sheet: 0, dialog: 0 };
+  for (const { names, body } of fixed) {
+    const label = names.join("");
+    if (names.some((n) => NOT_MOVED.has(n))) continue;
+    const rules = names.flatMap((n) => moved.get(n) ?? []);
+    assert.ok(rules.length > 0, `${label}: no html.vv-shifted rule (known-issues §88), and not in NOT_MOVED`);
+    const has = (decl) => rules.some((r) => r.includes(decl));
+    if (/inset: 0;/.test(body)) { kinds.scrim++; assert.ok(has(TOP), `${label}: a scrim moves with the top bar`); }
+    else if (/top: 50%/.test(body)) { kinds.dialog++; assert.ok(has(AVERAGE), `${label}: a centred dialog moves by the average`); }
+    else if (/(?:^|[ ;])bottom: 0;/.test(body)) { kinds.sheet++; assert.ok(has(BOTTOM), `${label}: a bottom sheet moves with the bottom bars`); }
+  }
+  assert.ok(kinds.scrim >= 10 && kinds.dialog >= 10 && kinds.sheet >= 3, JSON.stringify(kinds));
+});
+
 // ── pageUnderStatusBar · statusBarAction (STATUS_BAR_BLUR, sliced out and run alone) ──────
 
 function statusBarCtx() {
