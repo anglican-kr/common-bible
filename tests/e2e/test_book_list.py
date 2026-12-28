@@ -487,3 +487,28 @@ def test_bible_tab_from_a_chapter_keeps_the_bible_address_on_large(open_list):
     page.wait_for_selector(".book-list a[data-book-id='matt']")
     page.wait_for_function("() => document.activeElement?.getAttribute('data-book-id') === 'matt'")
     assert page.evaluate("() => location.pathname") == "/bible"
+
+
+def test_pressing_the_selected_tab_at_the_bible_address_adds_no_history(open_list):
+    """휴대폰의 `/bible`에서 이미 고른 「구약」 탭을 눌러도 같은 목록이 방문 기록에 하나 더 쌓이지 않는다(ADR-090 §2)."""
+    page = open_list("/bible", PHONE, touch=True)
+    before = page.evaluate("() => history.length")
+    page.locator("#division-tabs-slot .top-tab.is-active").click()
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => [location.pathname, history.length]") == ["/bible", before]
+    # 다른 구분으로 갔다가 「구약」을 누르면 구분 주소다
+    page.locator("#division-tabs-slot a[href='/new_testament']").click()
+    page.wait_for_selector(".book-group[data-div='new_testament']")
+    page.locator("#division-tabs-slot a[href='/old_testament']").click()
+    page.wait_for_url("**/old_testament")
+
+
+def test_back_leaves_the_redirected_deuterocanon_address(open_list):
+    """외경을 구약에 포함한 채 `/deuterocanon`으로 가면 `/old_testament`로 옮기고, 뒤로 가면 그 앞 화면이다(다시 옮겨 오지 않는다)."""
+    page = open_list("/new_testament", PHONE, touch=True)
+    page.evaluate("() => window.navigate('/deuterocanon')")
+    page.wait_for_function("() => location.pathname === '/old_testament'")
+    page.wait_for_selector(".book-group[data-div='old_testament']")
+    page.go_back()
+    page.wait_for_selector(".book-group[data-div='new_testament']", timeout=5_000)
+    assert page.evaluate("() => location.pathname") == "/new_testament"

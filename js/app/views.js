@@ -741,7 +741,9 @@ function buildDivisionTabs(activeDivision) {
     // `data-focus-key`: route() clears this slot and redraws the list, so the router puts focus back on the
     // pressed tab once the list is drawn (routing.js — WCAG 2.4.3; the slot lives outside #app, sticky, so no
     // scroll restore).
-    const a = el("a", { className: active ? "top-tab is-active" : "top-tab", href: `/${div}`, "data-focus-key": `div:${div}` }, labels[div] ?? div);
+    // At `/bible` the selected tab links to `/bible` itself: its division address would add a history entry for the same list.
+    const href = active && location.pathname === bibleListPath() ? bibleListPath() : `/${div}`;
+    const a = el("a", { className: active ? "top-tab is-active" : "top-tab", href, "data-focus-key": `div:${div}` }, labels[div] ?? div);
     if (active) a.setAttribute("aria-current", "page");
     nav.appendChild(a);
   }
@@ -2989,7 +2991,7 @@ window.buildDivisionTabs = buildDivisionTabs;
 window.divisionLabels = divisionLabels;
 window.divisionOrder = divisionOrder;
 window.effectiveDivision = effectiveDivision;
-window.bookListPath = bookListPath;   // tabbar.js — the 성서 tab lands on the book's division
+window.bookListPath = bookListPath;   // tabbar.js — the 성서 tab from a book: its division's tab, or `/bible` on the large layout
 window.bibleListPath = bibleListPath;   // tabbar.js — the 성서 tab with no Bible screen remembered
 window.initScrollElevation = initScrollElevation;
 window.setPendingBookFocus = setPendingBookFocus;

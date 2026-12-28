@@ -811,7 +811,8 @@ async function route(opts) {
   // so a caller of route() holds the number of the route that draws the view (settings-ui.js redrawThenAnnounce).
   const target = parsePath();
   if (target.view === "division" && target.division === "deuterocanon" && loadBookOrder() === "vulgate") {
-    history.pushState(null, "", "/old_testament");
+    // Replaced, not pushed: Back would return to /deuterocanon and be sent here again.
+    history.replaceState(history.state, "", "/old_testament");
     return route(opts);
   }
   const leaving = leavesReading(_shownView, target.view);

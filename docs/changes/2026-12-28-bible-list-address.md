@@ -28,3 +28,11 @@ title: "fix: 성서 목록의 주소 /bible"
 - ADR-090 §2, §3과 「검토한 대안」, ADR-024 §1, ADR-096 §6, ADR-099 §5
 - `docs/topics/routing.md`, `docs/topics/bookmark.md`, `docs/architecture.md`의 라우트 표
 - `tests/README.md`
+
+## 리뷰 반영
+
+- 1회차(code-review high) — 넷을 모두 고쳤다.
+  - 휴대폰의 `/bible`에서 이미 고른 「구약」 탭을 누르면 같은 목록이 방문 기록에 하나 더 쌓였다. `/bible`에서는 고른 탭의 링크도 `/bible`이다.
+  - 외경을 구약에 포함한 채 `/deuterocanon`을 열면 뒤로 가기가 그 주소로 돌아갔다가 다시 `/old_testament`로 옮겨 와 앞 화면으로 나갈 수 없었다(이 변경 전부터 있던 버그). 주소를 더하지 않고 바꾼다.
+  - 옛 목적지를 적은 주석과 `tests/README.md`의 두 줄을 고쳤다.
+  - 새 e2e 둘은 고치기 전에 실패했다. 고친 뒤 유닛, 타입 검사, `test_book_list.py`, `test_tabbar.py`, `test_navigation.py` 전체와 동기화, 설정의 관련 시험을 통과했다.

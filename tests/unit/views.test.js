@@ -276,7 +276,7 @@ function loadTitle() {
 
 // ── DIVISION_TABS loader ─────────────────────────────────────────────────────
 
-function loadDivisionTabs(order = ["old_testament", "deuterocanon", "new_testament"]) {
+function loadDivisionTabs(order = ["old_testament", "deuterocanon", "new_testament"], pathname = "/old_testament") {
   const { document } = makeDom();
   const labels = {
     old_testament: "구약",
@@ -291,6 +291,8 @@ function loadDivisionTabs(order = ["old_testament", "deuterocanon", "new_testame
     // The DIVISION block's: the Bible's divisions, then 「성시」(ADR-099 §5)
     LIST_LITURGICAL: "liturgical",
     listTabOrder: () => [...order, "liturgical"],
+    bibleListPath: () => "/bible",
+    location: { pathname },
   };
   vm.createContext(ctx);
   vm.runInContext(EL_SHIM + extractBlock("DIVISION_TABS"), ctx, {
@@ -786,6 +788,14 @@ test("buildDivisionTabs: canonical → 4 tab anchors in order with labels, 「�
     ["/old_testament", "/deuterocanon", "/new_testament", "/liturgical"]
   );
   for (const a of tabs) assert.equal(a.tagName, "A");
+});
+
+test("buildDivisionTabs: /bible에서는 고른 탭만 /bible이다. 같은 목록이 방문 기록에 쌓이지 않는다(ADR-090 §2)", () => {
+  const h = loadDivisionTabs(undefined, "/bible");
+  assert.deepEqual(
+    h.buildDivisionTabs("old_testament").children.map((a) => a.getAttribute("href")),
+    ["/bible", "/deuterocanon", "/new_testament", "/liturgical"]
+  );
 });
 
 test("buildDivisionTabs: vulgate → 외경 dropped", () => {

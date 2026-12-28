@@ -1072,7 +1072,7 @@ def _sent(page, n):
 
 def test_each_screen_sends_one_page_view_with_its_title_and_address(browser):
     """첫 화면, 링크로 옮긴 화면, 뒤로 가기와 앞으로 가기는 방문을 1건씩 보낸다. 제목과 주소는 다 그린 화면의 것이다. 태그가 첫 화면을
-    스스로 보내면 첫 화면이 2건이 된다(known-issues §46). 성서 목록은 구분 주소다(「/」는 홈, ADR-090 §2)."""
+    스스로 보내면 첫 화면이 2건이 된다(known-issues §46). 「구약」 탭의 주소로 연다(「/」는 홈, ADR-090 §2)."""
     ctx = _page_view_context(browser)
     page = ctx.new_page()
     try:
