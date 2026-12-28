@@ -1,6 +1,6 @@
 """E2E: 프로필 단추와 메뉴, 설정으로 가는 길(ADR-092 §1-§3), 프로필 편집(ADR-094 §3, §4).
 
-휴대폰은 홈의 인사말 줄 끝, 큰 화면은 상단 바의 오른쪽 끝에 프로필 단추가 있다. 메뉴는 그 아래에 열리고, 휴대폰에서는 뒤를 덮는다.
+휴대폰은 홈의 인사말 줄 끝, 큰 화면은 상단 바의 오른쪽 끝에 프로필 단추가 있다. 메뉴는 그 아래에 열리고, 뒤를 어둡게 덮지 않는다.
 연결한 상태는 동기화 모듈의 두 함수(`isAuthenticated`, `getUserEmail`)를 바꾸고 로그인 상태가 바뀔 때 부르는 함수
 (`rebuildDriveSyncSection`)를 불러 흉내 낸다. 실제 로그인은 test_drive_sync.py가 본다.
 """
@@ -63,7 +63,7 @@ def _box(page, selector):
 
 def test_menu_for_someone_not_connected(browser):
     """연결하지 않은 사람의 메뉴는 「Google 계정 연결」 단추와 설명, 「프로필 편집」, 「독서 여정」(ADR-102 §1), 「설정」, 맨 아래의
-    저작권과 버전이다. 기능이 없는 줄(알림)과 머리 줄의 「편집」은 없다. 줄 묶음은 위아래 구분선에서 띄운다(#1171). 휴대폰에서는 뒤를 덮고, 메뉴는 단추 바로 아래에서 단추의 오른쪽
+    저작권과 버전이다. 기능이 없는 줄(알림)과 머리 줄의 「편집」은 없다. 줄 묶음은 위아래 구분선에서 띄운다(#1171). 휴대폰에서도 뒤를 어둡게 하지 않고(막은 투명하다), 메뉴는 단추 바로 아래에서 단추의 오른쪽
     끝에 맞춘다(ADR-092 §2)."""
     ctx, page = _phone(browser)
     try:
@@ -82,7 +82,7 @@ def test_menu_for_someone_not_connected(browser):
         for gone in ("알림", "편집"):
             assert menu.get_by_text(gone, exact=True).count() == 0, gone
         assert menu.locator(".profile-menu-about").inner_text().startswith("© 대한성공회, Via Media")
-        assert page.locator(".profile-menu-scrim").is_visible()
+        assert page.locator(".profile-menu-scrim").evaluate("(e) => getComputedStyle(e).backgroundColor") == "rgba(0, 0, 0, 0)"
         for name, height in page.evaluate(TARGETS):
             assert height >= 44, (name, height)
         assert all(gap >= 12 for gap in page.evaluate(ITEM_GAPS)), page.evaluate(ITEM_GAPS)
@@ -134,7 +134,14 @@ def test_menu_closes_on_escape_or_outside_and_gives_focus_back(browser):
         assert page.locator(HOME_BTN).get_attribute("aria-expanded") == "false"
         page.locator(HOME_BTN).click()
         page.locator(MENU).wait_for(state="visible")
-        page.mouse.click(30, 700)   # 뒤를 덮은 곳
+        # 메뉴 밖에 보이는 홈의 「감사성찬례」 같은 링크를 눌러도 메뉴만 닫힌다(투명한 막이 누름을 받는다)
+        spot = page.evaluate(f"""() => {{ const m = document.querySelector('{MENU}').getBoundingClientRect();
+          for (const a of document.querySelectorAll('#app a[href], #tab-bar a[href]')) {{
+            const r = a.getBoundingClientRect(), x = r.left + 12, y = r.top + r.height / 2;
+            if (r.width && y > 0 && y < innerHeight && x > 0 && (x < m.left || y > m.bottom) && a.getAttribute('href') !== '/') return [x, y];
+          }} return null; }}""")
+        assert spot, "메뉴 밖에 보이는 링크가 없다"
+        page.touchscreen.tap(*spot)
         page.locator(MENU).wait_for(state="hidden")
         assert page.locator(".profile-menu-scrim").is_hidden()
         assert page.evaluate("() => location.pathname") == "/"
