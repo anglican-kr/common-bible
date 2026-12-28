@@ -1,6 +1,7 @@
 ---
 date: 2026-12-28
 branch: style/title-tap-shape
+pr: 1323
 title: "style: 제목 표시줄 단추의 누르는 모양을 네모로 맞춤 (anglican-kr/common-bible#1322)"
 ---
 
