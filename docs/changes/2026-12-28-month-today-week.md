@@ -1,7 +1,7 @@
 ---
 date: 2026-12-28
 branch: feat/month-today-week
-pr:
+pr: 1314
 title: "feat: 월간 표의 「오늘」을 오늘이 있는 주로"
 ---
 
