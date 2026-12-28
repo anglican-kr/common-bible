@@ -260,7 +260,7 @@ const NO_PICKS = { of: {}, href: () => "" };
 /** @type {Record<1 | 2, string>} */
 const OFFICE_CYCLE_LABEL = { 1: "홀수해", 2: "짝수해" };
 /**
- * 「오늘」이 가는 주소(ADR-084 §2, ADR-066 §2). 월간 표와 전례독서의 「오늘」이 같고(캘린더 목록의 「오늘」은 오늘 줄이다, ADR-038 §2), 탭은 전례독서 화면이 기기의 시각으로 고른다. 오늘은 날짜 없이
+ * 「오늘」이 가는 주소(ADR-084 §2, ADR-066 §2). 전례독서의 「오늘」이고(캘린더의 「오늘」은 목록과 월간 표에 머문다, ADR-038 §2, ADR-093 §1), 탭은 전례독서 화면이 기기의 시각으로 고른다. 오늘은 날짜 없이
  * `/lectionary`라 다음 날 다시 열면 그날이다.
  */
 const LECTIONARY_TODAY_BY_TIME = "/lectionary?office=auto";
@@ -2254,7 +2254,7 @@ function todaySlotDay(now) {
 /**
  * 날짜 이동 줄의 「오늘」 자리(ADR-084 §1). 전례독서가 그린 날(`shownDate`)이 기기의 오늘이면 그리지 않는 빈 요소라(CSS `span.lect-today`) 그
  * 왼쪽의 글자 단추가 오른쪽으로 붙는다. 날짜의 표기는 이 자리에 「오늘」이 있다고 치고 고른다(휴대폰은 CSS의 글자 칸 여백, 큰 화면은 views.js `hiddenTodayWidth`). 캘린더는 그린 날을
- * 주지 않아 늘 단추다. 빈 요소는 스크린 리더에 숨기고 포커스 열쇠가 없어, 다른 날이나 캘린더에서 누른 「오늘」의 포커스는 날짜 고르기 단추가
+ * 주지 않아 늘 단추다. 빈 요소는 스크린 리더에 숨기고 포커스 열쇠가 없어, 다른 날에서 누른 「오늘」의 포커스는 날짜 고르기 단추가
  * 넘겨받는다(`data-focus-fallback`, 라우터의 `restoreFocusSpot`). 그린 날과 가는 곳을 적어 두어 날이 바뀌면 바꿔 그린다(아래 `visibilitychange`).
  * 오늘은 「오늘」이 여는 날이다(`todaySlotDay`, ADR-084 §1). 새벽 1시에 전날의 밤기도를 보면 숨는다.
  * @param {string} href @param {string | null} shownDate  "YYYY-MM-DD"
@@ -5115,7 +5115,7 @@ function nextReadingHref(found) {
 
 // 캘린더 탭(calendar.js — ADR-038 §2 A2)이 같은 이름 · 날짜 · 색 규칙을 쓴다(복제 금지 — 칸 · 줄의 이름이 전례독서 목록과 같아야 한다).
 export {
-  renderLectionaryView, buildLectionaryModel, eucharistDayOf, LECTIONARY_TODAY_BY_TIME,
+  renderLectionaryView, buildLectionaryModel, eucharistDayOf,
   shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
   CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER, EUCHARIST_FEAST_NAME, settingForm,
 };
