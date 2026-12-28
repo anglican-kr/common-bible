@@ -1,6 +1,7 @@
 ---
 date: 2026-12-28
 branch: claude/youthful-fermi-z8mymc
+pr: 1315
 title: "style: 휴대폰 프로필 메뉴 뒤의 어두운 막 제거"
 ---
 
