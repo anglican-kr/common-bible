@@ -25,3 +25,7 @@ title: "feat: 월간 표의 「오늘」을 오늘이 있는 주로"
 
 - ADR-093 §1과 「검토한 대안」, ADR-038 §2, ADR-060 §1, ADR-066 §2, ADR-084 §2: 월간 표의 「오늘」이 가는 곳.
 - `DESIGN.md`, `docs/topics/liturgical.md` 「캘린더 월간 표」와 「캘린더 탭과 상단 바」.
+
+## 리뷰 반영
+
+1회차(자체 `/code-review high`). 버그는 없었다. 월간 표의 「오늘」이 전례독서를 연다고 남아 있던 유닛 시험의 이름과 `js/app/lectionary.js`의 주석을 고쳤다.
