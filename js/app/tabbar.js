@@ -225,7 +225,7 @@ let _audioWobble = null;
 const UNFOLD_OVERSHOOT = 7;
 /**
  * 탭 바의 오른쪽 끝을 세 주기로 출렁인다(`settleFrames`). 왼쪽 끝은 그대로다. 접힌 탭 바를 다 펼친 뒤(`wobbleUnfolded`)에 쓴다. 검색을 오갈
- * 때는 검색 원형의 왼쪽 끝과 함께 `wobbleSeam`이 움직인다. 탭 바의 폭은 배치 속성(`width`)으로 움직이고, 움직이는 동안 탭은 왼쪽에 붙여(`justify-content: flex-start`)
+ * 때는 `wobbleBarEnd`가 검색 원형의 출렁임과 반대쪽으로 움직인다. 탭 바의 폭은 배치 속성(`width`)으로 움직이고, 움직이는 동안 탭은 왼쪽에 붙여(`justify-content: flex-start`)
  * 늘어난 자리가 오른쪽에만 생긴다.
  * @param {number} duration @param {number} k 세기 @param {number} p 출렁이기 시작하는 때(전체에 대한 비율). 그 전에는 움직이지 않는다
  * @returns {{ anim: Animation, frames: LiquidFrame[], w: number } | null}
@@ -275,24 +275,20 @@ function wobbleUnfolded() {
 function stopBarWobble(keepAudio = false) {
   _barWobble?.cancel();
   _barWobble = null;
-  _barSeam = false;
+  _barEnd = false;
   if (!keepAudio) {
     _audioWobble?.cancel();
     _audioWobble = null;
   }
   $tabBar?.style.removeProperty("justify-content");
 }
-/** @type {Animation | null} */
-let _searchSeam = null;   // 검색 원형의 폭(왼쪽 끝)의 움직임(이슈 #1317)
-let _barSeam = false;     // `_barWobble`이 검색을 오갈 때의 두 끝의 움직임이다(펼친 뒤의 출렁임이 아니다)
-// 검색을 오갈 때 두 끝의 첫 마루가 가는 쪽(1은 오른쪽, -1은 왼쪽. 이슈 #1317, PM의 기본값, 사용자 확인 대기). 서로 거울상이다. 탭에서 검색으로 갈
-// 때는 탭 바의 오른쪽 끝이 먼저 오른쪽으로 늘어나고(검색 원형의 왼쪽 끝은 줄어들고), 검색에서 탭으로 돌아올 때는 검색 원형의 왼쪽 끝이 먼저
-// 왼쪽으로 늘어난다(탭 바의 오른쪽 끝은 들어간다)
-const SEAM_TO_SEARCH = 1;
-const SEAM_TO_TAB = -1;
+let _barEnd = false;   // `_barWobble`이 검색을 오갈 때의 탭 바의 오른쪽 끝의 움직임이다(펼친 뒤의 출렁임이 아니다, 이슈 #1317)
+// 검색 원형이 부풀 때 탭 바의 오른쪽 끝은 왼쪽으로 들어가고, 줄어들 때 오른쪽으로 늘어난다(사용자 결정 2026-12-28). 검색 원형의 마루에 탭 바의 끝이
+// 가는 쪽이다(-1은 왼쪽)
+const BAR_END_DIR = -1;
 
 /**
- * 배치의 폭(px). 누를 때의 눌림(`transform`, `scale`)은 빼고, Web Animations가 폭을 그리는 동안은 그 순간의 값이다. 숨어 있으면(큰 화면) 0이다
+ * 배치의 폭(px). 누를 때의 눌림(`transform`)은 빼고, Web Animations가 폭을 그리는 동안은 그 순간의 값이다. 숨어 있으면(큰 화면) 0이다
  * @param {HTMLElement | null} el
  */
 function layoutWidth(el) {
@@ -300,109 +296,75 @@ function layoutWidth(el) {
   return parseFloat(getComputedStyle(el).width) || el.offsetWidth;
 }
 
-function stopSearchSeam() {
-  _searchSeam?.cancel();
-  _searchSeam = null;
-}
-
 /**
- * 두 끝의 움직임을 그만두고, 그 순간 두 끝이 쉬는 자리에서 떨어져 있던 거리(오른쪽이 +)를 돌려준다. 새 움직임이 그 자리에서 이어받는다(`seamFrames`의 `x0`).
+ * 탭 바의 폭의 움직임을 그만두고, 그 순간 쉬는 폭에서 떨어져 있던 거리(넓으면 +)를 돌려준다. 새 움직임이 그 폭에서 이어받는다(`barEndFrames`의 `x0`).
  * 그만둔 뒤에는 쉬는 폭이라 탭의 자리를 잴 수 있다.
- * @param {boolean} withBar 탭 바의 움직임도 거둔다(거짓이면 탭 바는 그대로 둔다)
- * @returns {{ bar: number, search: number }}
+ * @returns {number}
  */
-function releaseSeam(withBar) {
-  const barNow = withBar && _barWobble ? layoutWidth($tabBar) : 0;
-  const searchNow = _searchSeam ? layoutWidth($searchBtn) : 0;
-  if (withBar && _barWobble) stopBarWobble(true);
-  stopSearchSeam();
-  return { bar: barNow ? barNow - layoutWidth($tabBar) : 0, search: searchNow ? layoutWidth($searchBtn) - searchNow : 0 };
+function releaseBarEnd() {
+  const now = _barWobble ? layoutWidth($tabBar) : 0;
+  if (_barWobble) stopBarWobble(true);
+  return now ? now - layoutWidth($tabBar) : 0;
 }
 
 /**
- * 검색을 오갈 때 두 끝을 출렁인다(이슈 #1317, ADR-030 §1 「두 끝의 출렁임」). 탭 바는 오른쪽 끝만(폭, 탭은 왼쪽에 붙인다), 검색 원형은 왼쪽 끝만(폭,
- * 오른쪽 끝은 검색 묶음의 `margin-left:auto`가 붙잡는다) 같은 키프레임(`seamFrames`)으로 움직여, 두 끝이 늘 같은 쪽으로 같은 거리만큼 함께 간다.
- * 둘 다 배치 속성이라 iOS Safari에서 같은 프레임에 그려지고, 둥근 끝과 돋보기가 일그러지지 않으며, 누를 때의 눌림(`transform`)과 겹치지 않는다.
- * @param {{ dir: number, total: number, p: number, k: number, withBar: boolean, x0: { bar: number, search: number } }} a
- * @returns {{ anims: Animation[], barFrames: LiquidFrame[] | null }}
+ * 검색을 오갈 때 탭 바의 오른쪽 끝을 검색 원형의 출렁임과 같은 시간선에 출렁인다(이슈 #1317, ADR-030 §1 「검색 원형과 탭 바의 오른쪽 끝」). 검색 원형의
+ * 마루(부풂)에 들어가고 골에 늘어난다(`BAR_END_DIR`). 폭은 배치 속성이라 iOS Safari에서 오디오 바와 같은 프레임에 그려지고, 움직이는 동안 탭은 왼쪽에 붙인다.
+ * @param {{ total: number, p: number, k: number, x0: number }} a
+ * @returns {{ anim: Animation, frames: LiquidFrame[] } | null}
  */
-function wobbleSeam({ dir, total, p, k, withBar, x0 }) {
-  const o = UNFOLD_OVERSHOOT * k;
-  /** @type {Animation[]} */
-  const anims = [];
-  /** @type {LiquidFrame[] | null} */
-  let barFrames = null;
-  const bw = withBar ? layoutWidth($tabBar) : 0;
-  if ($tabBar && bw > 0 && typeof $tabBar.animate === "function") {
-    stopBarWobble(true);
-    barFrames = seamFrames({ x0: x0.bar, dir, o, k, p });
-    $tabBar.style.justifyContent = "flex-start";
-    const anim = $tabBar.animate(barFrames.map(({ c, offset, easing }) => ({
-      width: `${bw + c}px`, justifyContent: "flex-start", offset, ...(easing ? { easing } : {}),
-    })), { duration: total });
-    _barWobble = anim;
-    _barSeam = true;
-    anim.finished.then(() => { if (_barWobble === anim) stopBarWobble(true); }, () => {});
-    anims.push(anim);
-  }
-  const sw = layoutWidth($searchBtn);
-  if ($searchBtn && sw > 0 && typeof $searchBtn.animate === "function") {
-    stopSearchSeam();
-    const anim = $searchBtn.animate(seamFrames({ x0: x0.search, dir, o, k, p }).map(({ c, offset, easing }) => ({
-      width: `${sw - c}px`, offset, ...(easing ? { easing } : {}),
-    })), { duration: total });
-    _searchSeam = anim;
-    anim.finished.then(() => { if (_searchSeam === anim) _searchSeam = null; }, () => {});
-    anims.push(anim);
-  }
-  return { anims, barFrames };
+function wobbleBarEnd({ total, p, k, x0 }) {
+  const w = layoutWidth($tabBar);
+  if (!$tabBar || !(w > 0) || typeof $tabBar.animate !== "function") return null;
+  stopBarWobble(true);
+  const frames = barEndFrames({ x0, dir: BAR_END_DIR, o: UNFOLD_OVERSHOOT * k, k, p });
+  $tabBar.style.justifyContent = "flex-start";
+  const anim = $tabBar.animate(frames.map(({ c, offset, easing }) => ({
+    width: `${w + c}px`, justifyContent: "flex-start", offset, ...(easing ? { easing } : {}),
+  })), { duration: total });
+  _barWobble = anim;
+  _barEnd = true;
+  anim.finished.then(() => { if (_barWobble === anim) stopBarWobble(true); }, () => {});
+  return { anim, frames };
 }
 
 /**
- * 탭 바나 검색 원형의 폭이 아직 출렁이고 있으면(빠르게 이어 누름) 쉬는 폭으로 되돌려 원의 자리를 잴 수 있게 하고, 보이는 폭은 그 순간에서 짧게
- * 제자리로 돌아온다(`settleSearch`와 같은 길이와 곡선). 출렁이는 폭에서 재면 탭 바가 들어간 때 탭의 칸이 좁아져 원이 몇 px 어긋난 채 남는다.
+ * 탭 바의 폭이 아직 출렁이고 있으면(빠르게 이어 누름) 쉬는 폭으로 되돌려 원의 자리를 잴 수 있게 하고, 보이는 폭은 그 순간에서 짧게 제자리로
+ * 돌아온다(`settleSearch`와 같은 길이와 곡선). 출렁이는 폭에서 재면 탭 바가 들어간 때 탭의 칸이 좁아져 원이 몇 px 어긋난 채 남는다.
  * @returns {() => void}  자리를 잰 뒤에 부르면 돌아오는 움직임을 시작한다
  */
 function settleBar() {
-  const bar = _barWobble?.playState === "running" ? $tabBar : null;
-  const btn = _searchSeam?.playState === "running" ? $searchBtn : null;
-  if (!bar && !btn) return () => {};
-  const barNow = layoutWidth(bar), btnNow = layoutWidth(btn);
-  if (bar) stopBarWobble(true);
-  if (btn) stopSearchSeam();
-  const barRest = layoutWidth(bar), btnRest = layoutWidth(btn);
+  if (_barWobble?.playState !== "running" || !$tabBar) return () => {};
+  const bar = $tabBar;
+  const now = layoutWidth(bar);
+  stopBarWobble(true);
+  const rest = layoutWidth(bar);
   return () => {
-    const opts = { duration: 180, easing: "cubic-bezier(0.33, 0, 0.3, 1)" };
-    if (bar && Math.abs(barNow - barRest) >= 0.5) {
-      bar.style.justifyContent = "flex-start";
-      const anim = bar.animate([barNow, barRest].map((v) => ({ width: `${v}px`, justifyContent: "flex-start" })), opts);
-      _barWobble = anim;
-      _barSeam = true;   // 곧 검색을 누르면 새 움직임이 이 순간의 폭에서 이어받는다(wobbleSearch)
-      anim.finished.then(() => { if (_barWobble === anim) stopBarWobble(true); }, () => {});
-    }
-    if (btn && Math.abs(btnNow - btnRest) >= 0.5) {
-      const anim = btn.animate([btnNow, btnRest].map((v) => ({ width: `${v}px` })), opts);
-      _searchSeam = anim;
-      anim.finished.then(() => { if (_searchSeam === anim) _searchSeam = null; }, () => {});
-    }
+    if (Math.abs(now - rest) < 0.5) return;
+    bar.style.justifyContent = "flex-start";
+    const anim = bar.animate([now, rest].map((v) => ({ width: `${v}px`, justifyContent: "flex-start" })),
+      { duration: 180, easing: "cubic-bezier(0.33, 0, 0.3, 1)" });
+    _barWobble = anim;
+    _barEnd = true;   // 곧 검색을 누르면 새 움직임이 이 순간의 폭에서 이어받는다(wobbleSearch)
+    anim.finished.then(() => { if (_barWobble === anim) stopBarWobble(true); }, () => {});
   };
 }
+
 /**
- * 탭 바와 검색 원형의 폭을 움직이는 Web Animations를 잠깐 떼어 쉬는 폭에서 `fn`을 실행한다(재기만 하고 움직임은 그대로 이어 간다). 탭 바가 들어간
- * 때 재면 탭의 칸과 고른 탭의 활성 원이 좁아져 원의 자리와 크기가 어긋난다. 같은 동기 구간에서 다시 붙이므로 화면에는 그려지지 않는다.
+ * 탭 바의 폭을 움직이는 Web Animations를 잠깐 떼어 쉬는 폭에서 `fn`을 실행한다(재기만 하고 움직임은 그대로 이어 간다). 탭 바가 들어간 때 재면 탭의
+ * 칸과 고른 탭의 활성 원이 좁아져 원의 자리와 크기가 어긋난다. 같은 동기 구간에서 다시 붙이므로 화면에는 그려지지 않는다.
  * @template T @param {() => T} fn @returns {T}
  */
 function measureAtRest(fn) {
-  const effects = [_barWobble, _searchSeam].map((a) => a?.effect)
-    .filter((e) => typeof KeyframeEffect !== "undefined" && e instanceof KeyframeEffect && e.target);
-  const targets = effects.map((e) => /** @type {KeyframeEffect} */ (e).target);
-  /** @param {(e: KeyframeEffect, i: number) => void} f */
-  const each = (f) => effects.forEach((e, i) => { try { f(/** @type {KeyframeEffect} */ (e), i); } catch { /* target을 바꿀 수 없는 엔진: 떼지 않고 잰다 */ } });
-  each((e) => { e.target = null; });
+  const effect = _barWobble?.effect;
+  const target = typeof KeyframeEffect !== "undefined" && effect instanceof KeyframeEffect ? effect.target : null;
+  /** @param {Element | null} t */
+  const set = (t) => { try { /** @type {KeyframeEffect} */ (effect).target = t; } catch { /* target을 바꿀 수 없는 엔진: 떼지 않고 잰다 */ } };
+  if (target) set(null);
   try {
     return fn();
   } finally {
-    each((e, i) => { e.target = targets[i]; });
+    if (target) set(target);
   }
 }
 /** 탭들에서 돌고 있는 폭(`max-width`)의 전환. getAnimations()가 바뀐 클래스의 스타일을 먼저 계산하므로 방금 시작한 전환도 보인다 */
@@ -595,17 +557,17 @@ function positionTabIndicator(active) {
     // 접힌 캡슐 안에 원이 하나 더 보인다. 나타나기 시작한 뒤에 접히면 `reposition`(`window.syncTabIndicator`)이 멈춘다
     const folded = foldedNow();
     const appear = !slide && motion && from === "search" && !folded;
-    // 두 끝(탭 바, 검색 원형)이 출렁이는 폭에서 탭의 자리를 재면 탭 바가 들어간 때 탭의 칸이 좁아져 원이 어긋난 채 남는다. 원이 나타나면 두 끝의
-    // 새 움직임이 그 순간의 자리에서 이어받고(releaseSeam), 다른 탭으로 옮겨 가면 짧게 제자리로 돌아온다(settleBar). 그 밖에(같은 프레임에 한 번 더
-    // 정할 때, 리사이즈, 펼친 뒤의 출렁임 중에 옮길 때) 움직임은 그대로 두고 쉬는 폭에서 잰다(measureAtRest)
-    const seamX0 = appear ? releaseSeam(true) : null;
-    const settleWidth = !appear && (from === "search" || (_barSeam && from !== active)) ? settleBar() : null;
+    // 탭 바가 출렁이는 폭에서 탭의 자리를 재면 탭 바가 들어간 때 탭의 칸이 좁아져 원이 어긋난 채 남는다. 원이 나타나면 탭 바와 검색 원형의 새
+    // 움직임이 그 순간에서 이어받고(releaseBarEnd), 다른 탭으로 옮겨 가면 둘은 짧게 제자리로 돌아온다(settleBar, settleSearch). 그 밖에(같은 프레임에
+    // 한 번 더 정할 때, 리사이즈, 펼친 뒤의 출렁임 중에 옮길 때) 움직임은 그대로 두고 쉬는 폭에서 잰다(measureAtRest)
+    const barX0 = appear ? releaseBarEnd() : null;
+    const settleWidth = !appear && (from === "search" || (_barEnd && from !== active)) ? settleBar() : null;
     const left = measureAtRest(() => activeEl.offsetLeft + (activeEl.offsetWidth - ind.offsetWidth) / 2);
-    if (from === "search") settleSearch();
+    if (!appear && from !== active) settleSearch();
     if (slide) {
       moveIndicator(ind, left, activeEl, folded);
     } else if (appear) {
-      appearIndicator(ind, left, activeEl, seamX0);
+      appearIndicator(ind, left, activeEl, barX0);
     } else {
       // 스냅: 움직임 없이 자리만 잡는다(처음 그릴 때, 리사이즈, 움직임 줄이기). 나타나는 것은 opacity의 전환이다.
       // 한 번의 이동에 위치를 두 번 정하는 일이 있어(같은 프레임의 syncTabBarActive 둘), 같은 곳으로 가는 움직임은 끊지 않는다
@@ -662,7 +624,7 @@ function trackIndicator(ind, main, rest, st = TAB) {
 function indicatorNow(ind) {
   const cs = getComputedStyle(ind);
   const now = new DOMMatrixReadOnly(cs.transform);
-  // 두 끝이 출렁이는 동안 원이 탭의 가운데를 따라가는 몫(따로 떨어진 `translate`, appearIndicator)
+  // 탭 바가 출렁이는 동안 원이 탭의 가운데를 따라가는 몫(따로 떨어진 `translate`, appearIndicator)
   const tx = parseFloat(cs.translate) || 0;
   return { x: now.m41 + tx, sx: Math.hypot(now.a, now.b) || 1, sy: Math.hypot(now.c, now.d) || 1, op: parseFloat(cs.opacity) };
 }
@@ -763,17 +725,42 @@ function settleFrames({ c1, w1, dir, o, k, p, ax, ay, fade = false }) {
 }
 
 /**
- * 검색을 오갈 때 두 끝(탭 바의 오른쪽 끝과 검색 원형의 왼쪽 끝)의 키프레임(이슈 #1317). `c`는 두 끝이 쉬는 자리에서 옮겨 간 거리(px, 오른쪽이 +)다.
- * 탭 바의 폭은 쉬는 폭 + `c`, 검색 원형의 폭은 쉬는 폭 − `c`라 두 끝이 늘 같은 쪽으로 함께 움직인다. 이동 단계(`p`까지) 동안 `x0`(앞의 출렁임이
- * 남긴 자리)에서 쉬는 자리로 돌아오고, 출렁임 단계에 `dir` 쪽으로 `o`만큼 지나쳤다 그 WOBBLE_BACK만큼 반대로 넘어가기를 세 주기 되풀이한다
- * (settleFrames. 접힌 탭 바를 다 펼친 뒤의 출렁임과 같은 키프레임이다).
+ * 검색을 오갈 때 탭 바의 오른쪽 끝의 키프레임(이슈 #1317). `c`는 쉬는 폭에서 바뀐 폭(px, 넓으면 +)이다. 이동 단계(`p`까지) 동안 `x0`(앞의 출렁임이
+ * 남긴 폭)에서 쉬는 폭으로 돌아오고, 출렁임 단계에 `dir` 쪽으로 `o`만큼 지나쳤다 그 WOBBLE_BACK만큼 반대로 넘어가기를 세 주기 되풀이한다
+ * (settleFrames. 접힌 탭 바를 다 펼친 뒤의 출렁임과 같은 키프레임이다). 마루와 골은 검색 원형의 마루와 골(`searchFrames`)과 같은 때다.
  * @param {{ x0: number, dir: number, o: number, k: number, p: number }} a
  * @returns {LiquidFrame[]}
  */
-function seamFrames({ x0, dir, o, k, p }) {
+function barEndFrames({ x0, dir, o, k, p }) {
   const frames = settleFrames({ c1: 0, w1: 0, dir, o, k, p, ax: 0, ay: 0 });
   if (p > 0) frames.unshift({ ...frames[0], c: x0, offset: 0, easing: "cubic-bezier(0.33, 0, 0.3, 1)" });
   return frames;
+}
+
+// 검색 원형의 출렁임(이슈 #1206). 유리와 그림자가 함께 움직이므로 탭의 원보다 작게 움직인다(마루에서 가로 6%, 세로 3.5%)
+const SEARCH_CREST = [0.06, 0.035];
+const SEARCH_TROUGH = [-0.03, -0.015];
+
+/**
+ * 검색 원형의 크기(`scale`에서 1을 뺀 가로 `x`와 세로 `y`)의 키프레임. `from`(앞의 출렁임이 남긴 크기)에서 시작하고, `press`면 이동 단계 동안
+ * 조금 눌렸다가(탭에서 검색으로), 아니면 그 동안 제자리로 돌아와 그대로 있다가(검색에서 탭으로) 출렁임 단계에 세 주기로 부풀었다 줄었다 한다.
+ * @param {{ from: number[], p: number, k: number, press: boolean }} a
+ * @returns {Array<{ x: number, y: number, offset: number, easing: string }>}
+ */
+function searchFrames({ from, p, k, press }) {
+  const n = WOBBLE_DECAY.length;
+  /** @param {number} f */
+  const W = (f) => p + (1 - p) * f;
+  /** @param {number} x @param {number} y @param {number} offset */
+  const at = (x, y, offset) => ({ x, y, offset, easing: SINE });
+  const head = press
+    ? [at(from[0], from[1], 0), at(-0.03 * k, -0.03 * k, p), at(-0.05 * k, -0.05 * k, W(0.12 / n))]
+    : [at(from[0], from[1], 0), at(0, 0, p)];
+  const beats = wobbleBeats().map(({ f, kind, d }) => {
+    const [x, y] = kind === "crest" ? SEARCH_CREST : SEARCH_TROUGH;
+    return at(x * d * k, y * d * k, W(f));
+  });
+  return [...head, ...beats, at(0, 0, 1)];
 }
 
 /**
@@ -892,11 +879,11 @@ function leaveIndicator(ind) {
 /**
  * 검색에서 탭으로 돌아올 때 원이 그 탭 자리에 나타나는 움직임(이슈 #1206): 이동 단계 동안 작은 원이 부풀어 그 탭의 원이 되고, 닿은 순간부터
  * 탭 사이를 옮길 때와 같은 세 주기로 부풀었다 줄었다 하며 진폭을 줄이고, 그 탭의 아이콘도 탭 사이를 옮길 때와 같게 움직인다. 같은 시간선이다.
- * 사라지는 움직임이 돌고 있었으면 그 순간의 자리와 크기에서 이어받는다. 끝 탭에서도 탭 바의 안쪽을 넘지 않는다. `seamX0`가 있으면 같은 시간선에
- * 두 끝(탭 바의 오른쪽 끝과 검색 원형의 왼쪽 끝)이 그 자리에서 이어받아 출렁인다(이슈 #1317, `wobbleSeam`).
- * @param {HTMLElement} ind @param {number} x1 @param {HTMLElement} tab @param {{ bar: number, search: number } | null} [seamX0]
+ * 사라지는 움직임이 돌고 있었으면 그 순간의 자리와 크기에서 이어받는다. 끝 탭에서도 탭 바의 안쪽을 넘지 않는다. `barX0`가 있으면(검색에서 돌아올 때)
+ * 같은 시간선에 검색 원형이 부풀었다 줄어들고 탭 바의 오른쪽 끝이 그 반대로 출렁인다(이슈 #1317). 탭 바는 `barX0`의 폭에서 이어받는다.
+ * @param {HTMLElement} ind @param {number} x1 @param {HTMLElement} tab @param {number | null} [barX0]
  */
-function appearIndicator(ind, x1, tab, seamX0 = null) {
+function appearIndicator(ind, x1, tab, barX0 = null) {
   const { strength: k, travel, wobble } = liquidParams();
   const cur = indicatorNow(ind);
   const w = ind.offsetWidth;
@@ -910,19 +897,20 @@ function appearIndicator(ind, x1, tab, seamX0 = null) {
   const box = ind.offsetParent instanceof HTMLElement ? ind.offsetParent : null;
   const total = travel + wobble;
   const p = travel / total;
-  // 두 끝이 출렁인다(이슈 #1317). 탭 바가 들어가 탭의 칸이 좁아지는 동안 원은 따로 떨어진 `translate`로 그 탭의 가운데를 따라간다.
-  // 탭의 쉬는 폭은 두 끝이 움직이기 전에 잰다(이어받는 움직임은 그 순간의 자리에서 시작한다)
+  // 검색 원형과 탭 바의 오른쪽 끝이 출렁인다(이슈 #1317). 탭 바가 들어가 탭의 칸이 좁아지는 동안 원은 따로 떨어진 `translate`로 그 탭의 가운데를
+  // 따라간다. 탭의 쉬는 폭은 탭 바가 움직이기 전에 잰다(이어받는 움직임은 그 순간의 폭에서 시작한다)
   const tabs = $tabBar ? [...$tabBar.querySelectorAll(".tab-item:not([hidden])")] : [];
   const i = tabs.indexOf(tab);
   const s0 = tab.getBoundingClientRect().width;
   const basis = parseFloat(getComputedStyle(tab).maxWidth) || Infinity;
-  const boxW = box ? box.clientWidth : Infinity;   // 쉬는 안쪽 폭. 두 끝이 움직이기 시작하면 첫 키프레임(쉬는 폭 + x0)이 바로 그려진다
-  const seam = seamX0 ? wobbleSeam({ dir: SEAM_TO_TAB, total, p, k, withBar: true, x0: seamX0 }) : null;
-  const barFrames = seam?.barFrames && i >= 0 ? seam.barFrames : null;
+  const boxW = box ? box.clientWidth : Infinity;   // 쉬는 안쪽 폭. 탭 바가 움직이기 시작하면 첫 키프레임(쉬는 폭 + x0)이 바로 그려진다
+  const bar = barX0 !== null ? wobbleBarEnd({ total, p, k, x0: barX0 }) : null;
+  const searchMoves = barX0 !== null ? wobbleSearchButton({ total, p, k, press: false }) : [];
+  const barFrames = bar && i >= 0 ? bar.frames : null;
   /** @param {number} x */
   const shiftAt = (x) => tabShift(x, i, tabs.length, s0, basis);
   // 가로로 부풀 때 탭 바의 안쪽(반원의 끝에서 1px 안)을 넘지 않고, 세로로는 탭 바의 안쪽 높이를 넘지 않는다(원은 탭 바보다 4px 작다).
-  // 두 끝이 출렁이면 탭 바가 가장 들어간 때의 안쪽으로 잰다
+  // 탭 바가 출렁이면 가장 들어간 때의 안쪽으로 잰다
   let room = box ? Math.min(x1, boxW - (x1 + w)) : Infinity;
   if (box && barFrames) for (const { c } of barFrames) room = Math.min(room, x1 + shiftAt(c), boxW + c - (x1 + w + shiftAt(c)));
   const gx = w > 0 ? Math.max(0, Math.min(0.08 * k, (2 * (room - 1)) / w)) : 0;
@@ -932,12 +920,13 @@ function appearIndicator(ind, x1, tab, seamX0 = null) {
   const glyph = tab.querySelector(".tab-icon");
   const rest = glyph ? animateGlyph(glyph, total, p, k) : [];
   if (barFrames) {
-    // 칸이 좁아질 때만 옮겨 가므로(`tabShift`) 키프레임 사이에서도 맞게 촘촘히(48칸과 두 끝의 키프레임마다) 셈해 곧게 잇는다
+    // 칸이 좁아질 때만 옮겨 가므로(`tabShift`) 키프레임 사이에서도 맞게 촘촘히(48칸과 탭 바의 키프레임마다) 셈해 곧게 잇는다
     const offsets = [...new Set([...barFrames.map((f) => f.offset), ...Array.from({ length: 49 }, (_, j) => j / 48)])].sort((a, b) => a - b);
     rest.push(ind.animate(offsets.map((offset) => ({ translate: `${shiftAt(frameValueAt(barFrames, offset))}px 0px`, offset })), { duration: total }));
   }
   trackIndicator(ind, main, rest);
-  if (seam) main.ready.then(() => { for (const a of seam.anims) if (a.playState !== "idle") a.startTime = main.startTime; }, () => {});
+  const together = [...(bar ? [bar.anim] : []), ...searchMoves];
+  if (together.length) main.ready.then(() => { for (const a of together) if (a.playState !== "idle") a.startTime = main.startTime; }, () => {});
 }
 
 /** @type {Animation[]} */
@@ -945,39 +934,52 @@ let _searchMoves = [];
 const SEARCH_TILT = 12;   // 돋보기가 첫 마루에서 왼쪽으로 기우는 각도(도)
 
 /**
- * 탭에서 검색으로 갈 때 검색 원형과 돋보기의 움직임(이슈 #1206). 원이 사라지는 이동 단계 동안 검색 원형이 가로세로 같은 비율로 조금 눌렸다가
- * 출렁임 단계의 첫 마루에서 제자리로 돌아온다. 출렁임 단계에는 검색 원형의 왼쪽 끝이 탭 바의 오른쪽 끝과 함께 출렁인다(`wobbleSeam`, 이슈 #1317).
- * 돋보기는 탭과 같은 세 주기로 커졌다 돌아오며 왼쪽으로 기울었다 흔들리며 서고, Fill은 탭과 같은 때 들어온다. 원이 사라지는 움직임과 같은 프레임에
- * 시작하고 같은 길이다. 누를 때의 눌림(CSS `transform`의 전환)과 겹치지 않게 이동 단계의 눌림은 따로 떨어진 `scale` 속성으로 그린다. 접힌 탭 바에서
- * 누르면(`withBar`가 거짓) 검색 원형의 왼쪽 끝만 출렁인다.
- * @param {boolean} withBar
+ * 검색 원형의 출렁임(이슈 #1206, #1317). 가운데를 기준으로 탭과 같은 세 주기로 부풀었다 줄었다 하며 진폭을 줄인다(`searchFrames`). 앞의 출렁임이
+ * 남아 있으면 그 순간의 크기에서 이어받는다. 누를 때의 눌림(CSS `transform`의 전환)과 겹치지 않게 따로 떨어진 `scale` 속성으로 그린다.
+ * - 탭에서 검색으로(`press`): 이동 단계 동안 조금 눌리고, 돋보기는 같은 박자로 커졌다 돌아오며 왼쪽으로 기울었다 흔들리며 서고 Fill은 탭과 같은 때
+ *   들어온다.
+ * - 검색에서 탭으로: 이동 단계에는 그대로이고, 돋보기는 움직이지 않는다(PM의 기본값). 돋보기가 출렁이고 있었으면 그 순간에서 짧게 제자리로 돌아오고,
+ *   Fill은 CSS의 전환으로 빠진다.
+ * @param {{ total: number, p: number, k: number, press: boolean }} a
+ * @returns {Animation[]} 검색 원형의 움직임이 맨 앞이다
  */
-function wobbleSearch(withBar) {
-  if (!$searchBtn || typeof $searchBtn.animate !== "function") return;
-  for (const a of _searchMoves) a.cancel();
-  const { strength: k, travel, wobble } = liquidParams();
-  const total = travel + wobble;
-  const p = travel / total;
-  const n = WOBBLE_DECAY.length;
-  /** @param {number} f */
-  const W = (f) => p + (1 - p) * f;
-  /** @param {number} v @param {number} offset */
-  const sc = (v, offset) => ({ scale: `${1 + v * k}`, offset, easing: SINE });
-  const moves = [$searchBtn.animate([sc(0, 0), sc(-0.03, p), sc(-0.05, W(0.12 / n)), sc(0, W(wobbleBeats()[0].f)), sc(0, 1)], { duration: total })];
+function wobbleSearchButton({ total, p, k, press }) {
+  if (!$searchBtn || typeof $searchBtn.animate !== "function") return [];
   const glyph = $searchBtn.querySelector(".tab-search-icon");
-  if (glyph) moves.push(...animateGlyph(glyph, total, p, k, { tilt: SEARCH_TILT }));
-  // 펼친 뒤의 출렁임이 돌고 있으면(접힌 원형을 눌러 펼친 바로 뒤) 탭 바는 그 움직임을 둔다. 새로 시작하면 탭 바와 오디오 바가 그 순간의 자리에서
-  // 튄다. 검색에서 돌아온 탭의 두 끝이 아직 출렁이고 있으면 그 순간의 자리에서 이어받는다
-  const bar = withBar && !(_barWobble && !_barSeam);
-  const seam = wobbleSeam({ dir: SEAM_TO_SEARCH, total, p, k, withBar: bar, x0: releaseSeam(bar) });
-  const [main, ...rest] = moves;
-  rest.push(...seam.anims);
-  main.ready.then(() => { for (const a of rest) if (a.playState !== "idle") a.startTime = main.startTime; }, () => {});
+  const s = getComputedStyle($searchBtn).scale;
+  const [sx, sy = sx] = !s || s === "none" ? [1] : s.split(" ").map(Number);
+  const glyphNow = !press && glyph ? getComputedStyle(glyph).transform : "none";
+  for (const a of _searchMoves) a.cancel();
+  const moves = [$searchBtn.animate(searchFrames({ from: [sx - 1, sy - 1], p, k, press })
+    .map(({ x, y, offset, easing }) => ({ scale: `${1 + x} ${1 + y}`, offset, easing })), { duration: total })];
+  if (glyph && press) moves.push(...animateGlyph(glyph, total, p, k, { tilt: SEARCH_TILT }));
+  else if (glyph && glyphNow !== "none") {
+    moves.push(glyph.animate([{ transform: glyphNow }, { transform: "none" }], { duration: 180, easing: "cubic-bezier(0.33, 0, 0.3, 1)" }));
+  }
   _searchMoves = moves;
+  return moves;
 }
 
 /**
- * 검색에서 탭으로 돌아올 때 검색 원형이 아직 출렁이고 있으면(빠르게 이어 누름) 그 순간의 크기와 기울기에서 짧게 제자리로 돌아온다. 그만두기만
+ * 탭에서 검색으로 갈 때 검색 원형과 돋보기의 움직임(`wobbleSearchButton`, 이슈 #1206). 원이 사라지는 움직임과 같은 프레임에 시작하고 같은 길이다.
+ * 펼친 탭 바에서 누르면(`withBar`) 같은 시간선에 탭 바의 오른쪽 끝이 검색 원형이 부풀 때 들어가고 줄어들 때 늘어난다(`wobbleBarEnd`, 이슈 #1317).
+ * @param {boolean} withBar
+ */
+function wobbleSearch(withBar) {
+  const { strength: k, travel, wobble } = liquidParams();
+  const total = travel + wobble;
+  const p = travel / total;
+  const [main, ...rest] = wobbleSearchButton({ total, p, k, press: true });
+  if (!main) return;
+  // 펼친 뒤의 출렁임이 돌고 있으면(접힌 원형을 눌러 펼친 바로 뒤) 탭 바는 그 움직임을 둔다. 새로 시작하면 탭 바와 오디오 바가 그 순간의 자리에서
+  // 튄다. 검색에서 돌아온 탭의 출렁임이 아직 돌고 있으면 그 순간의 폭에서 이어받는다
+  const bar = withBar && !(_barWobble && !_barEnd) ? wobbleBarEnd({ total, p, k, x0: releaseBarEnd() }) : null;
+  if (bar) rest.push(bar.anim);
+  main.ready.then(() => { for (const a of rest) if (a.playState !== "idle") a.startTime = main.startTime; }, () => {});
+}
+
+/**
+ * 탭으로 옮겨 가거나 접힌 탭 바로 돌아올 때 검색 원형이 아직 출렁이고 있으면(빠르게 이어 누름) 그 순간의 크기와 기울기에서 짧게 제자리로 돌아온다. 그만두기만
  * 하면 그 자리로 튄다. Fill은 CSS의 전환으로 빠진다.
  */
 function settleSearch() {

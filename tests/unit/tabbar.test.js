@@ -13,7 +13,7 @@
 //   (viewportShift, layoutSurplus, bottomShift, isTextEntry와 html.vv-shifted의 CSS는 2026-12-11에 bars.js와 함께 bars.test.js로 옮겼다)
 //   - pushDiag, diagLine, diagName, diagTop (VIEWPORT_DIAG): dev의 화면 진단 기록 — 바뀐 값만 한 줄씩, 처음 줄과 최근 줄을 남긴다(known-issues §93).
 //     상태 표시줄 높이와 상태 표시줄 색을 찾는 자리의 요소도 적는다(known-issues §126)
-//   - seamFrames, frameValueAt, tabShift (LIQUID): 검색을 오갈 때 두 끝의 출렁임과 그동안 원이 탭을 따라가는 거리(이슈 #1317)
+//   - barEndFrames, searchFrames, frameValueAt, tabShift (LIQUID): 검색을 오갈 때 검색 원형과 탭 바의 오른쪽 끝의 출렁임, 그동안 원이 탭을 따라가는 거리(이슈 #1317)
 //   - animateGlyph, moveFrames, settleFrames (WOBBLE, LIQUID): 고른 아이콘과 표시의 출렁임 — 다시 누를 때(이동 단계 없음)도 탭을 옮겨 닿은 뒤와 같은
 //     키프레임이고(표시는 제자리), 아이콘의 Fill을 다시 그리지 않는다
 // The bottom-dock keyboard handling (KEYBOARD) went with the search morph (ADR-048).
@@ -302,27 +302,46 @@ for (const [label, ax, ay] of [["원", 1, 1], ["직사각형", 0.24, 0.3]]) {
   });
 }
 
-// ── seamFrames, frameValueAt, tabShift (LIQUID 블록) — 검색을 오갈 때 두 끝의 출렁임(이슈 #1317) ──────────────
+// ── barEndFrames, searchFrames, frameValueAt, tabShift (LIQUID 블록) — 검색을 오갈 때의 출렁임(이슈 #1317) ──────────────
 
-test("seamFrames: 이동 단계에는 앞의 자리(x0)에서 쉬는 자리로 돌아오고, 출렁임 단계는 펼친 뒤의 출렁임과 같은 키프레임이며 첫 마루가 dir 쪽이다", () => {
-  const { seamFrames, settleFrames } = glyphCtx();
+test("barEndFrames: 이동 단계에는 앞의 폭(x0)에서 쉬는 폭으로 돌아오고, 출렁임 단계는 펼친 뒤의 출렁임과 같은 키프레임이며 첫 마루가 dir 쪽이다", () => {
+  const { barEndFrames, settleFrames } = glyphCtx();
   const p = 220 / 940;
   for (const dir of [1, -1]) {
-    const f = seamFrames({ x0: -3, dir, o: 7, k: 1, p });
+    const f = barEndFrames({ x0: -3, dir, o: 7, k: 1, p });
     assert.equal(f[0].offset, 0);
     assert.equal(f[0].c, -3);
     assert.equal(f[1].offset, p);
     assert.equal(f[1].c, 0);
     assert.equal(f[f.length - 1].c, 0);
-    // 출렁임 단계는 settleFrames의 가로 자리(c)와 같다(펼친 뒤의 출렁임과 같은 키프레임)
     const settle = settleFrames({ c1: 0, w1: 0, dir, o: 7, k: 1, p, ax: 0, ay: 0 });
     assert.deepEqual(f.slice(1).map((x) => [x.c, x.offset, x.easing]), settle.map((x) => [x.c, x.offset, x.easing]));
-    // 첫 마루는 dir 쪽으로 7px, 첫 골은 반대쪽으로 4.2px
     assert.ok(Math.abs(f[2].c - dir * 7) < 1e-9 && Math.abs(f[3].c + dir * 4.2) < 1e-9, JSON.stringify(f));
   }
-  // 두 방향은 거울상이다
-  const a = seamFrames({ x0: 0, dir: 1, o: 7, k: 1, p }), b = seamFrames({ x0: 0, dir: -1, o: 7, k: 1, p });
-  assert.deepEqual(a.map((x) => x.c), b.map((x) => (x.c === 0 ? 0 : -x.c)));
+});
+
+test("searchFrames: 검색 원형의 마루와 골은 탭 바의 끝의 마루와 골과 같은 때이고, 돌아올 때는 이동 단계의 눌림이 없다(이슈 #1317)", () => {
+  const { searchFrames, barEndFrames } = glyphCtx();
+  const p = 220 / 940;
+  const go = searchFrames({ from: [0, 0], p, k: 1, press: true });
+  const back = searchFrames({ from: [0, 0], p, k: 1, press: false });
+  const bar = barEndFrames({ x0: 0, dir: -1, o: 7, k: 1, p });
+  // 출렁임 단계(첫 마루부터)의 키프레임은 두 방향이 같다
+  const beats = (f) => f.filter((x) => x.offset > p + 0.05).map((x) => [x.x, x.y, Math.round(x.offset * 1e6)]);
+  assert.deepEqual(beats(go), beats(back));
+  // 가는 쪽은 이동 단계에 눌리고, 돌아오는 쪽은 그대로다
+  assert.ok(go.some((x) => x.offset <= p + 1e-9 && x.x < 0));
+  assert.ok(back.every((x) => x.offset > p + 1e-9 || (x.x === 0 && x.y === 0)));
+  // 검색 원형이 부풀 때(마루, x > 0) 탭 바는 들어가고(c < 0), 줄어들 때(골) 늘어난다
+  for (const b of bar.filter((x) => x.c !== 0)) {
+    const at = back.find((x) => Math.abs(x.offset - b.offset) < 1e-9);
+    assert.ok(at && Math.sign(at.x) === -Math.sign(b.c), JSON.stringify([b, at]));
+  }
+  // 첫 마루에서 가로 6%, 세로 3.5%
+  const crest = back.find((x) => x.x > 0);
+  assert.ok(Math.abs(crest.x - 0.06) < 1e-9 && Math.abs(crest.y - 0.035) < 1e-9);
+  // 앞의 출렁임이 남긴 크기에서 시작한다
+  assert.deepEqual([searchFrames({ from: [0.02, 0.01], p, k: 1, press: false })[0].x], [0.02]);
 });
 
 test("frameValueAt: 키프레임 위에서는 그 값이고, 사이에서는 앞 키프레임의 곡선을 따른다", () => {
