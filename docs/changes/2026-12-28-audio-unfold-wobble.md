@@ -1,6 +1,7 @@
 ---
 date: 2026-12-28
 branch: style/audio-unfold-wobble
+pr: 1311
 title: "style: 제자리로 돌아온 오디오 바의 출렁임"
 ---
 
