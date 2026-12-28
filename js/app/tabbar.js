@@ -396,11 +396,13 @@ function measureAtRest(fn) {
   const effects = [_barWobble, _searchSeam].map((a) => a?.effect)
     .filter((e) => typeof KeyframeEffect !== "undefined" && e instanceof KeyframeEffect && e.target);
   const targets = effects.map((e) => /** @type {KeyframeEffect} */ (e).target);
-  for (const e of effects) /** @type {KeyframeEffect} */ (e).target = null;
+  /** @param {(e: KeyframeEffect, i: number) => void} f */
+  const each = (f) => effects.forEach((e, i) => { try { f(/** @type {KeyframeEffect} */ (e), i); } catch { /* target을 바꿀 수 없는 엔진: 떼지 않고 잰다 */ } });
+  each((e) => { e.target = null; });
   try {
     return fn();
   } finally {
-    effects.forEach((e, i) => { /** @type {KeyframeEffect} */ (e).target = targets[i]; });
+    each((e, i) => { e.target = targets[i]; });
   }
 }
 /** 탭들에서 돌고 있는 폭(`max-width`)의 전환. getAnimations()가 바뀐 클래스의 스타일을 먼저 계산하므로 방금 시작한 전환도 보인다 */
@@ -875,7 +877,8 @@ function leaveIndicator(ind) {
   if (typeof ind.animate !== "function" || op0 < 0.05) return;
   const w = ind.offsetWidth;
   const box = ind.offsetParent instanceof HTMLElement ? ind.offsetParent : null;
-  const right = box ? box.clientWidth - 2 : Infinity;
+  // 탭 바의 폭이 출렁이는 중이면 지금과 쉬는 폭 가운데 좁은 쪽으로 잰다(이동 단계 동안 쉬는 폭으로 돌아온다)
+  const right = box ? Math.min(box.clientWidth, measureAtRest(() => box.clientWidth)) - 2 : Infinity;
   // 쏠린 자리에서 원의 오른쪽 끝이 탭 바의 안쪽(반원의 끝에서 2px 안)을 넘지 않게. 가로로 늘어나는 것도 그 안에서다
   const shift = Math.max(0, Math.min(10 * k, right - x0 - w * 1.5 / 2));
   // 가운데 키프레임에서는 원이 아직 다 크다(가로 1 이상). 끝 탭에서는 그 크기로 쏠리면 오른쪽 끝을 넘으므로, 남은 자리만큼만 쏠린다
@@ -913,14 +916,15 @@ function appearIndicator(ind, x1, tab, seamX0 = null) {
   const i = tabs.indexOf(tab);
   const s0 = tab.getBoundingClientRect().width;
   const basis = parseFloat(getComputedStyle(tab).maxWidth) || Infinity;
+  const boxW = box ? box.clientWidth : Infinity;   // 쉬는 안쪽 폭. 두 끝이 움직이기 시작하면 첫 키프레임(쉬는 폭 + x0)이 바로 그려진다
   const seam = seamX0 ? wobbleSeam({ dir: SEAM_TO_TAB, total, p, k, withBar: true, x0: seamX0 }) : null;
   const barFrames = seam?.barFrames && i >= 0 ? seam.barFrames : null;
   /** @param {number} x */
   const shiftAt = (x) => tabShift(x, i, tabs.length, s0, basis);
   // 가로로 부풀 때 탭 바의 안쪽(반원의 끝에서 1px 안)을 넘지 않고, 세로로는 탭 바의 안쪽 높이를 넘지 않는다(원은 탭 바보다 4px 작다).
   // 두 끝이 출렁이면 탭 바가 가장 들어간 때의 안쪽으로 잰다
-  let room = box ? Math.min(x1, box.clientWidth - (x1 + w)) : Infinity;
-  if (box && barFrames) for (const { c } of barFrames) room = Math.min(room, x1 + shiftAt(c), box.clientWidth + c - (x1 + w + shiftAt(c)));
+  let room = box ? Math.min(x1, boxW - (x1 + w)) : Infinity;
+  if (box && barFrames) for (const { c } of barFrames) room = Math.min(room, x1 + shiftAt(c), boxW + c - (x1 + w + shiftAt(c)));
   const gx = w > 0 ? Math.max(0, Math.min(0.08 * k, (2 * (room - 1)) / w)) : 0;
   const tall = box && w > 0 ? box.clientHeight / w : Infinity;
   const gy = Math.max(0, Math.min(0.05 * k, tall - 1));
