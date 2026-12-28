@@ -83,7 +83,7 @@ $bible?.addEventListener("click", (e) => {
   if (isModifiedClick(e)) return;
   if (collapsed) {
     e.preventDefault();
-    applyCollapsed(false);
+    applyCollapsed(false, true);
     return;
   }
   enterBibleTab(e);
@@ -163,14 +163,18 @@ document.querySelector('#tab-bar [data-tab="calendar"]')?.addEventListener("clic
 document.getElementById("header-calendar")?.addEventListener("click", enterCalendarTab);
 
 // ── 스크롤 축소 적용 ──
-/** @param {boolean} v */
-function applyCollapsed(v) {
+/**
+ * @param {boolean} v
+ * @param {boolean} [wobble] 펼칠 때 다 펼친 뒤 탭 바의 오른쪽 끝과 고른 탭이 출렁인다(접힌 원형을 누르거나 맨 위로 스크롤해 펼칠 때, 이슈 #1308).
+ *   화면을 옮겨 펼칠 때(`resetTabCollapse`)는 출렁이지 않는다
+ */
+function applyCollapsed(v, wobble = false) {
   if (v === collapsed) return;
   collapsed = v;
   $dock?.classList.toggle("collapsed", collapsed);
   // body 클래스 — 오디오 바(별도 요소)가 축소 시 dock 행으로 들어오는 CSS 트리거.
   document.body.classList.toggle("tabbar-collapsed", collapsed);
-  holdIndicatorWhileUnfolding();
+  holdIndicatorWhileUnfolding(wobble);
   // 축소 진입·해제로 .tab-item 폭이 바뀌면 슬라이딩 인디케이터 위치가 달라진다.
   // 라우트 변경이 없어 syncTabBarActive 가 호출되지 않고, reduced-motion 에선 max-width
   // transitionend 도 안 떠(트랜지션 없음) 인디케이터가 stale 위치에 남는다 → 명시적
@@ -184,9 +188,13 @@ let _unfoldRun = 0;   // 펼침마다 하나씩 늘린다. 다시 접히거나 �
  * 모두 끝나면 제자리에 놓은 다음 프레임에 클래스를 빼서 CSS의 불투명도 전환(--duration-fast)으로 나타나게 한다. 전환이 없으면(움직임 줄이기,
  * 탭 바를 접지 않는 가로) 아무것도 하지 않는다. 접을 때도 부른다: 펼치던 중에 다시 접으면 숨김을 거둔다(접힌 동안은 CSS가 숨긴다).
  */
-function holdIndicatorWhileUnfolding() {
+/** @param {boolean} [wobble] 다 펼친 뒤 출렁인다(`wobbleUnfolded`) */
+function holdIndicatorWhileUnfolding(wobble = false) {
   const run = ++_unfoldRun;
   $dock?.classList.remove("unfolding");
+  // 출렁이던 탭 바의 폭을 그만둔다(곧 다시 접히면 폭의 움직임이 접힌 원형의 폭을 덮는다)
+  _barWobble?.cancel();
+  _barWobble = null;
   if (collapsed || !$dock || !$tabBar) return;
   const widths = widthTransitions();
   if (!widths.length) return;
@@ -195,7 +203,11 @@ function holdIndicatorWhileUnfolding() {
     if (run !== _unfoldRun) return;
     W.syncTabIndicator?.();   // 다 늘어난 슬롯에 원을 놓는다(positionTabIndicator는 다음 프레임에 놓는다)
     // 원을 놓는 프레임 콜백보다 뒤에 등록되므로 같은 프레임에, 놓은 뒤에 숨김을 푼다
-    requestAnimationFrame(() => { if (run === _unfoldRun) $dock.classList.remove("unfolding"); });
+    requestAnimationFrame(() => {
+      if (run !== _unfoldRun) return;
+      $dock.classList.remove("unfolding");
+      if (wobble) wobbleUnfolded();
+    });
   };
   // 전환이 끊기면(다시 접힘) finished는 거절된다. 그때는 위의 run 검사가 걸러 낸다. 하나만 끊기고 나머지가 아직 돌면 그것까지 기다린다
   /** @param {Animation[]} runs */
@@ -205,6 +217,29 @@ function holdIndicatorWhileUnfolding() {
     if (left.length) settle(left); else reveal();
   });
   settle(widths);
+}
+/** @type {Animation | null} */
+let _barWobble = null;
+// 펼친 탭 바의 오른쪽 끝이 첫 마루에서 지나치는 길이(px, 세기 1). 고른 탭의 원이 옮겨 가 닿은 뒤 처음 지나치는 길이와 같다(moveIndicator)
+const UNFOLD_OVERSHOOT = 7;
+/**
+ * 접힌 탭 바를 다 펼친 뒤의 출렁임(이슈 #1308, 사용자 결정 2026-12-28). 왼쪽 끝은 그대로 두고 오른쪽 끝이 고른 탭의 원이 옮겨 가 닿은 뒤와 같은
+ * 세 주기로(`settleFrames`, 같은 세기와 `--tab-liquid-wobble`) 오른쪽으로 지나쳤다 돌아오기를 되풀이하며 멈추고, 같은 시간선에 고른 탭을 다시
+ * 누를 때의 움직임(원과 아이콘의 출렁임, `repressTab`)이 돈다. 원은 이때 나타난다. 탭 바의 폭은 배치 속성(`width`)으로 움직인다(오디오 바와 같은
+ * 방식, ADR-030 §5 「전환」). 움직이는 동안 탭은 왼쪽에 붙여(`justify-content: flex-start`) 늘어난 자리가 오른쪽에만 생긴다.
+ */
+function wobbleUnfolded() {
+  if ((_tabIndicMQL && _tabIndicMQL.matches) || !$tabBar || typeof $tabBar.animate !== "function") return;
+  const { strength: k, wobble } = liquidParams();
+  const w = $tabBar.getBoundingClientRect().width;
+  if (!(w > 0)) return;
+  const frames = settleFrames({ c1: w, w1: w, dir: 1, o: UNFOLD_OVERSHOOT * k, k, p: 0, ax: 0, ay: 0 });
+  _barWobble = $tabBar.animate(frames.map(({ c, offset, easing }) => ({
+    width: `${c}px`, justifyContent: "flex-start", offset, ...(easing ? { easing } : {}),
+  })), { duration: wobble });
+  const bar = _barWobble;
+  bar.finished.then(() => { if (_barWobble === bar) _barWobble = null; }, () => {});
+  if (_curTabActive !== "search") repressTab(_curTabActive, { fadeIn: true });
 }
 /** 탭들에서 돌고 있는 폭(`max-width`)의 전환. getAnimations()가 바뀐 클래스의 스타일을 먼저 계산하므로 방금 시작한 전환도 보인다 */
 function widthTransitions() {
@@ -236,7 +271,8 @@ function onScroll() {
     scrollRAF = 0;
     const y = window.scrollY || 0;
     // 축소 비대상 화면이면 항상 펼친 상태 유지.
-    applyCollapsed(collapseEnabled() && nextScrollCollapsed(y, lastScrollY, collapsed));
+    // 맨 위에 닿아 펼칠 때도 접힌 원형을 눌러 펼칠 때처럼 출렁인다(사용자 결정 2026-12-28)
+    applyCollapsed(collapseEnabled() && nextScrollCollapsed(y, lastScrollY, collapsed), true);
     lastScrollY = y;
   });
 }
@@ -1019,8 +1055,9 @@ const _repressAnims = new WeakSet();
  * 고른 탭 `tab`을 다시 누른 움직임을 탭 바의 원과 상단 바의 직사각형 가운데 보이는 쪽에 그린다. 탭을 옮기는 움직임이 아직 돌고 있으면 끊지 않고
  * 그대로 둔다. 다시 누르는 움직임이 돌고 있으면 처음부터 다시 한다. 움직임 줄이기에서는 없다.
  * @param {string} tab
+ * @param {{ fadeIn?: boolean }} [opts] `fadeIn`이면 원이 숨어 있다가 첫 마루까지 나타난다(접힌 탭 바를 다 펼친 뒤, `wobbleUnfolded`)
  */
-function repressTab(tab) {
+function repressTab(tab, { fadeIn = false } = {}) {
   if (_tabIndicMQL && _tabIndicMQL.matches) return;
   const { strength: k, wobble } = liquidParams();
   // 아이콘은 탭을 옮겨 닿은 뒤의 출렁임 단계만 한다(이동 단계 없음, p = 0). 이미 Fill이므로 Regular와 Fill은 그리지 않는다
@@ -1040,7 +1077,8 @@ function repressTab(tab) {
     const w = ind.offsetWidth;
     const box = ind.offsetParent instanceof HTMLElement ? ind.offsetParent : null;
     const tall = box && w > 0 ? box.clientHeight / w : Infinity;
-    const frames = settleFrames({ c1: x + w / 2, w1: w, dir: 0, o: 0, k, p: 0, ax: 1, ay: 1 });
+    const frames = settleFrames({ c1: x + w / 2, w1: w, dir: 0, o: 0, k, p: 0, ax: 1, ay: 1, fade: fadeIn });
+    if (fadeIn) frames[0] = { ...frames[0], op: 0 };
     const main = ind.animate(circleKeyframes(frames, tall), { duration: wobble });
     _repressAnims.add(main);
     trackIndicator(ind, main, settle(item.querySelector(".tab-icon")));
