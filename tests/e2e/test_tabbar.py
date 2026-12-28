@@ -1121,6 +1121,128 @@ def test_tab_bar_moves_up_while_the_fixed_rectangle_is_taller_than_the_window(mo
     assert {**during, "inner": before["inner"]} == before, during
 
 
+@pytest.mark.parametrize("shift,surplus", [(337, 0), (62, 62), (0, 62)])
+def test_dialogs_sheets_and_scrims_stay_on_the_visible_page(mobile_context, shift, surplus):
+    """known-issues §88: an iPhone came back from another app with its keyboard's height still taken off the visible page
+    (the diagnostics of 2026-12-17: visualViewport 425 of 762, offsetTop 337), so what is fixed stood 337px too high. The
+    scrims cover the visible page, the sheets stand on its bottom edge and the dialogs in its middle, also while the fixed
+    rectangle is taller than the window (§93, surplus 62). Chromium cannot slide the visible page, so the lengths bars.js
+    would set are set by hand and the visible page is worked out from them: `shift` px down the fixed rectangle, `surplus`
+    px shorter than it."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE_URL}/settings")
+    page.wait_for_selector(".settings-view .btn-group")
+    page.wait_for_selector("#tab-dock")
+    page.evaluate(ADD_STYLE_RULE, "*, *::before, *::after { animation: none !important; transition: none !important; }")
+    boxes = page.evaluate("""([shift, surplus]) => {
+        const root = document.documentElement;
+        const kinds = {
+            scrim: ['#diag-scrim', '#update-scrim', '#install-scrim', '#bookmark-scrim', '#bm-save-scrim', '#bm-confirm-scrim',
+                    '#drive-disconnect-scrim', '#church-consent-scrim', '.book-filter-scrim', '.profile-crop-scrim', '.side-panel-scrim'],
+            sheet: ['#cite-sheet', '#audio-sheet', '#propers-sheet', '#type-sheet', '#bookmark-drawer', '.book-filter-sheet'],
+            dialog: ['#diag-modal', '#update-modal', '#install-modal', '#bm-save-modal', '#bm-new-folder-modal', '#bm-confirm-modal',
+                     '#bm-merge-modal', '#bm-import-modal', '#bm-move-modal', '#drive-disconnect-modal', '#church-consent-modal', '.profile-crop'],
+        };
+        const height = innerHeight;   // of the fixed rectangle, here the window's
+        const out = [];
+        for (const [kind, selectors] of Object.entries(kinds)) for (const sel of selectors) {
+            // Some are made when first opened: an empty element with the name takes the same rules.
+            let node = document.querySelector(sel);
+            const made = !node;
+            if (made) {
+                node = document.createElement('div');
+                node[sel[0] === '#' ? 'id' : 'className'] = sel.slice(1);
+                document.body.append(node);
+            }
+            const was = node.hidden;
+            node.hidden = false;
+            const at = () => { const r = node.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, middle: (r.top + r.bottom) / 2 }; };
+            const before = at();
+            root.classList.add('vv-shifted');
+            root.style.setProperty('--vv-shift', `${shift}px`);
+            root.style.setProperty('--vv-bottom-shift', `${shift - surplus}px`);
+            const now = at();
+            root.classList.remove('vv-shifted');
+            root.style.removeProperty('--vv-shift');
+            root.style.removeProperty('--vv-bottom-shift');
+            node.hidden = was;
+            if (made) node.remove();
+            out.push({ kind, sel, before, now });
+        }
+        return { height, out };
+    }""", [shift, surplus])
+    top, bottom = shift, shift + boxes["height"] - surplus   # the visible page, in the fixed rectangle's coordinates
+    for box in boxes["out"]:
+        before, now, sel = box["before"], box["now"], box["sel"]
+        if box["kind"] == "scrim":
+            assert now["top"] <= top and now["bottom"] >= bottom, (sel, box, top, bottom)
+        elif box["kind"] == "sheet":
+            assert before["bottom"] == pytest.approx(boxes["height"], abs=1), (sel, "precondition: on the bottom edge")
+            assert now["bottom"] == pytest.approx(bottom, abs=1), (sel, box, bottom)
+        else:
+            assert before["middle"] == pytest.approx(boxes["height"] / 2, abs=1), (sel, "precondition: in the middle")
+            assert now["middle"] == pytest.approx((top + bottom) / 2, abs=1), (sel, box, top, bottom)
+    page.close()
+
+
+def test_side_panels_follow_the_top_bar_in_every_mode_while_the_visible_page_is_shifted(desktop_context):
+    """The same sheets stand beside the screen on the large layout, placed from the top bar: they move by the top bar's
+    length (`--vv-shift`), the covering one too, not by the bottom bars' as the phone's sheets do (known-issues §88)."""
+    page = desktop_context.new_page()
+    page.goto(f"{BASE_URL}/settings")
+    wait_app_ready(page)
+    page.evaluate(ADD_STYLE_RULE, "*, *::before, *::after { animation: none !important; transition: none !important; }")
+    moved = page.evaluate("""() => {
+        const root = document.documentElement;
+        const out = {};
+        for (const id of ['cite-sheet', 'bookmark-drawer', 'propers-sheet']) for (const mode of ['dock', 'float', 'popover', 'cover']) {
+            const panel = document.getElementById(id);
+            panel.hidden = false;
+            panel.dataset.sideMode = mode;
+            const before = panel.getBoundingClientRect().top;
+            root.classList.add('vv-shifted');
+            root.style.setProperty('--vv-shift', '62px');
+            root.style.setProperty('--vv-bottom-shift', '20px');
+            out[`${id} ${mode}`] = Math.round(panel.getBoundingClientRect().top - before);
+            root.classList.remove('vv-shifted');
+            root.style.removeProperty('--vv-shift');
+            root.style.removeProperty('--vv-bottom-shift');
+            delete panel.dataset.sideMode;
+            panel.hidden = true;
+        }
+        return out;
+    }""")
+    assert len(moved) == 12 and set(moved.values()) == {62}, moved
+    page.close()
+
+
+def test_a_notice_is_placed_again_when_only_the_shift_changes(mobile_context):
+    """bars.js가 막대를 옮기면(html의 클래스와 두 길이) 떠 있는 하단 알림의 자리도 다시 잰다(known-issues §88). 입력란의 포커스가 빠지고
+    0.6초 뒤의 보정은 스크롤이나 resize 이벤트 없이 적용되어, 저장하자마자 뜬 알림이 보정 전에 잰 자리에 남았다."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE_URL}/settings")
+    wait_app_ready(page)
+    page.evaluate("""() => {
+        const note = document.createElement('div');
+        note.className = 'snackbar';
+        note.textContent = '알림 시험';
+        document.getElementById('notice-stack').append(note);
+    }""")
+    bottom = "() => parseFloat(document.getElementById('notice-stack').style.getPropertyValue('--notice-bottom'))"
+    page.wait_for_function(f"() => ({bottom})() > 0")
+    page.wait_for_timeout(600)   # the notice's own motion, whose end measures as well
+    before = page.evaluate(bottom)
+    page.evaluate("""() => {
+        const root = document.documentElement;
+        root.style.setProperty('--vv-shift', '0px');
+        root.style.setProperty('--vv-bottom-shift', '-62px');
+        root.classList.add('vv-shifted');
+    }""")
+    page.wait_for_timeout(300)
+    assert page.evaluate(bottom) == pytest.approx(before + 62, abs=1), "measured from where the tab bar stands now"
+    page.close()
+
+
 # 탭 아이콘마다 Regular와 Fill 두 그림의 불투명도(ADR-108 §2). 바뀌는 동안이 아니라 다 바뀐 뒤를 읽는다
 ICON_FILLS = """(sel) => [...document.querySelectorAll(sel)].map((svg) => ({
   regular: getComputedStyle(svg.querySelector('.icon-regular')).opacity,

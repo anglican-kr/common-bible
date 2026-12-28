@@ -462,7 +462,7 @@ test("style.css: 어긋난 동안(html.vv-shifted) 상단 바는 고정 자리�
     assert.ok(decl(bar).some((d) => /translate: 0 var\(--vv-shift\)/.test(d)), bar);
   }
   // 화면 아래의 막대는 아래 값으로 옮긴다. 상단 바의 값으로 옮기면 기준 영역이 긴 동안 그 차이만큼 화면 밖에 놓인다(known-issues §93).
-  for (const bar of ["#tab-dock", "#audio-bar", "#bm-select-bar"]) {
+  for (const bar of ["#tab-dock", "#audio-bar", "#bm-select-bar", "#notice-stack", "#cite-coachmark"]) {
     assert.ok(decl(bar).some((d) => /translate: 0 var\(--vv-bottom-shift\)/.test(d)), bar);
     assert.ok(!decl(bar).some((d) => /var\(--vv-shift\)/.test(d)), `${bar} must not read --vv-shift`);
   }
@@ -503,6 +503,65 @@ test("style.css: 큰 화면의 플레이어는 어긋난 동안 처음 자리에
   for (const sel of ['#audio-sheet[data-place="float"][data-at="free"]', '#audio-sheet[data-place="dock"]']) {
     assert.ok(large(sel).some((d) => /translate: 0 var\(--vv-shift\)/.test(d)), sel);
   }
+});
+
+// 대화상자, 바텀 시트, 어두운 배경도 뷰포트가 밀린 동안 위치를 보정한다(2026-12-28). 다른 앱을 쓰다 돌아온 iPhone에서 visualViewport.offsetTop이
+// 337px로 남은 진단 정보를 받았다. position: fixed 요소를 새로 만들고 보정을 빠뜨리면 이 테스트가 실패한다.
+test("style.css: position: fixed 요소는 모두 보정 규칙이 있거나 이유를 적은 예외다 — 어두운 배경은 --vv-shift, 바텀 시트는 --vv-bottom-shift, 대화상자는 두 값의 평균", () => {
+  const css = fs.readFileSync(path.resolve(__dirname, "../../css/style.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const AVERAGE = "translate: 0 calc((var(--vv-shift) + var(--vv-bottom-shift)) / 2)";
+  const TOP = "translate: 0 var(--vv-shift)";
+  const BOTTOM = "translate: 0 var(--vv-bottom-shift)";
+  const NOT_MOVED = new Map([
+    [".skip-link", "포커스를 받은 동안만 보인다"],
+    [".cal-peek", "마우스로 여는 큰 화면의 미리 보기"],
+    ["#note-tooltip", "누른 낱말의 자리를 재서 놓는다"],
+    ["#verse-select-bar", "고른 절의 자리를 재서 놓는다"],
+    ["#launch-screen", "앱을 여는 동안만 보이고 pre-fetch.js의 launchShift가 맞춘다"],
+    [".install-copy-source", "화면 밖에 두는 복사용 글"],
+    [".bm-drag-ghost", "끄는 동안만 보인다"],
+    [".profile-photo-menu", "단추의 자리를 재서 놓는 메뉴"],
+    [".profile-menu", "단추의 자리를 재서 놓는 메뉴. 상단 바의 단추에서 연 것(.from-bar)만 옮긴다"],
+    [".dock-drop-zones", "큰 화면에서 끄는 동안만 보인다"],
+    [".dock-drop-zone", "큰 화면에서 끄는 동안만 보인다"],
+    [".dock-drag-ghost", "큰 화면에서 끄는 동안만 보인다"],
+    [".dock-menu", "손잡이의 자리를 재서 놓는 메뉴"],
+  ]);
+  /**
+   * The elements a selector list is about: the ids and classes of each selector's last compound. `:is(#a, #b).c` is two
+   * elements, each with the class outside the list as well.
+   * @param {string} list @returns {string[][]}
+   */
+  const subjects = (list) => list.replace(/:(?:not|has)\((?:[^()]|\([^()]*\))*\)/g, "").split(/,(?![^(]*\))/).flatMap((sel) => {
+    const last = /** @type {string} */ (sel.trim().split(/\s+(?![^(]*\))/).pop());
+    const names = (/** @type {string} */ part) => part.match(/[#.][\w-]+/g) ?? [];
+    const outside = names(last.replace(/:is\([^()]*\)/, ""));
+    const any = last.match(/:is\(([^()]*)\)/);
+    return any ? any[1].split(",").map((one) => [...names(one), ...outside]) : [outside];
+  });
+  /** @type {Array<{ names: string[], body: string }>} the html.vv-shifted rules */
+  const moved = [];
+  /** @type {Array<{ names: string[], body: string }>} */
+  const fixed = [];
+  for (const [, selector, raw] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const body = raw.replace(/\s+/g, " ");
+    const into = selector.includes("html.vv-shifted") ? moved : /position: fixed/.test(body) ? fixed : null;
+    if (into) for (const names of subjects(selector)) into.push({ names, body });
+  }
+  assert.ok(fixed.length > 40, `the scan found the fixed elements (${fixed.length})`);
+  const kinds = { scrim: 0, sheet: 0, dialog: 0 };
+  for (const { names, body } of fixed) {
+    const label = names.join("");
+    if (names.some((n) => NOT_MOVED.has(n))) continue;
+    // A rule that asks for a class the element may lack (.profile-menu.from-bar) does not count for it.
+    const rules = moved.filter((m) => m.names.length > 0 && m.names.every((n) => names.includes(n))).map((m) => m.body);
+    assert.ok(rules.length > 0, `${label}: no html.vv-shifted rule (known-issues §88), and not in NOT_MOVED`);
+    const has = (decl) => rules.some((r) => r.includes(decl));
+    if (/inset: 0;/.test(body)) { kinds.scrim++; assert.ok(has(TOP), `${label}: a scrim moves with the top bar`); }
+    else if (/top: 50%/.test(body)) { kinds.dialog++; assert.ok(has(AVERAGE), `${label}: a centred dialog moves by the average`); }
+    else if (/(?:^|[ ;])bottom: 0;/.test(body)) { kinds.sheet++; assert.ok(has(BOTTOM), `${label}: a bottom sheet moves with the bottom bars`); }
+  }
+  assert.ok(kinds.scrim >= 10 && kinds.dialog >= 10 && kinds.sheet >= 3, JSON.stringify(kinds));
 });
 
 // ── pageUnderStatusBar · statusBarAction (STATUS_BAR_BLUR, sliced out and run alone) ──────

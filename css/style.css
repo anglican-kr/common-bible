@@ -513,8 +513,22 @@ html.vv-shifted #bm-select-bar { translate: 0 var(--vv-bottom-shift); }
    상단 바와 같이 옮긴다. 그래야 스크롤해 길이가 바뀌어도 상단 바에 붙어 있다 */
 html.vv-shifted .drop-panel,
 html.vv-shifted .drop-backing,
-html.vv-shifted .side-panel[data-side-mode]:not([data-side-mode="cover"]) { translate: 0 var(--vv-shift); }
+html.vv-shifted .side-panel[data-side-mode] { translate: 0 var(--vv-shift); }
 html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
+/* 대화상자와 바텀 시트의 위치도 보정한다(2026-12-28). 어두운 배경은 --vv-shift로 화면 전체를 덮고, 바텀 시트와 하단 알림은 --vv-bottom-shift로
+   화면 아래쪽 끝에, 대화상자는 두 값의 평균으로 화면 가운데에 둔다. position: fixed 요소를 새로 만들면 여기에 추가한다(bars.test.js가 검사한다). */
+html.vv-shifted :is(#diag-scrim, #update-scrim, #install-scrim, #bookmark-scrim, #bm-save-scrim, #bm-new-folder-scrim, #bm-confirm-scrim,
+  #bm-import-scrim, #bm-merge-scrim, #bm-move-scrim, #drive-disconnect-scrim, #church-consent-scrim, .book-filter-scrim, .profile-crop-scrim,
+  .side-panel-scrim, .profile-menu-scrim) { translate: 0 var(--vv-shift); }
+/* Not the right panels and the large layout's player, which have rules of their own here: an id outweighs those. */
+html.vv-shifted :is(#cite-sheet, #propers-sheet, #type-sheet, #bookmark-drawer, .book-filter-sheet):not([data-side-mode]),
+html.vv-shifted #audio-sheet:not([data-place]),
+html.vv-shifted #cite-coachmark,
+html.vv-shifted #notice-stack { translate: 0 var(--vv-bottom-shift); }
+html.vv-shifted :is(#diag-modal, #update-modal, #install-modal, #bm-save-modal, #bm-new-folder-modal, #bm-confirm-modal, #bm-import-modal,
+  #bm-merge-modal, #bm-move-modal, #drive-disconnect-modal, #church-consent-modal, .profile-crop) {
+  translate: 0 calc((var(--vv-shift) + var(--vv-bottom-shift)) / 2);
+}
 @media not all and (min-width: 700px) and (min-height: 600px) {
   html.vv-shifted #audio-bar { translate: 0 var(--vv-bottom-shift); }
 }

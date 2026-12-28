@@ -237,6 +237,33 @@ def test_a_chip_already_in_view_does_not_move(browser):
         ctx.close()
 
 
+def test_a_covered_chip_comes_up_above_a_sheet_ios_moved_up(browser):
+    """레이아웃 뷰포트가 창보다 62px 길어(known-issues §93) CSS가 시트를 그만큼 올린 동안에도, 누른 칩은 보이는 시트의 위 끝에서 12px 위에 오고
+    본문 아래의 여백은 시트가 가린 높이와 같다. Chromium은 이 상태를 만들지 못해 bars.js가 정하는 두 보정값을 직접 넣는다."""
+    ctx, page = _ctx_at(browser, 390, 844, touch=True, reduced=True)
+    try:
+        page.goto(f"{BASE}/matt/21")
+        page.wait_for_selector(".cite-chip", timeout=10_000)
+        page.wait_for_timeout(500)
+        _scroll_to(page, page.evaluate("() => document.querySelector('.cite-chip').getBoundingClientRect().bottom + scrollY - (innerHeight - 20)"))
+        page.evaluate("""() => {
+            const root = document.documentElement;
+            root.classList.add('vv-shifted');
+            root.style.setProperty('--vv-shift', '0px');
+            root.style.setProperty('--vv-bottom-shift', '-62px');
+            document.querySelector('.cite-chip').click();
+        }""")
+        page.wait_for_selector("#cite-sheet:not([hidden])")
+        page.wait_for_timeout(1000)
+        st = page.evaluate("""() => ({ chip: document.querySelector('.cite-chip').getBoundingClientRect().bottom,
+            sheet: document.getElementById('cite-sheet').getBoundingClientRect().top, inner: innerHeight,
+            room: parseFloat(document.documentElement.style.getPropertyValue('--cite-sheet-room')) })""")
+        assert abs(st["chip"] - (st["sheet"] - 12)) <= 2, st
+        assert abs(st["room"] - (st["inner"] - st["sheet"])) <= 2, st
+    finally:
+        ctx.close()
+
+
 def test_closing_takes_the_room_away_with_the_sheet(browser):
     """닫으면 여백은 시트가 내려가는 동안 함께 줄어 0이 된다. 장의 끝에서 본문이 한 번에 튀지 않는다."""
     ctx, page = _ctx_at(browser, 390, 844, touch=True)
