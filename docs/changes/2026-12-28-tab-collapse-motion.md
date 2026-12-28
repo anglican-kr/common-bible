@@ -41,3 +41,12 @@ title: "style: 접힌 탭 바의 눌림 표시와 펼침 전환"
 - `docs/topics/routing.md`: 「홈과 탭」의 접힌 탭 바 항목에 눌림과 전환을 더했다.
 - `DESIGN.md` §7 「모핑」: 접고 펴는 전환, 원, 눌림을 더했다.
 - `docs/coding-pitfalls.md` §41: 스타일시트가 늦게 올 때 배치 속성의 전환이 처음 그리는 순간에 도는 사례와 규칙을 더했다.
+
+## 리뷰 반영
+
+1회차(`/code-review high`, 세 건 모두 고침):
+
+- 펼치는 동안에도 원의 불투명도를 Web Animations로 그리지 않게, 원을 숨겨야 하는 때의 판정(`foldedNow`)에 `.unfolding`을 넣었다. 접힌 상태만 보던 때는 펼치는 중에 다른 탭이나 검색을 오가면 움직임이 CSS의 숨김을 덮을 수 있었다. 실제로 그 순서가 생기는 경로는 찾지 못했지만(장에서 다른 화면으로 가면 원은 움직이지 않고 그 자리에 놓인다) 같은 판정을 쓰게 했다. 그 경로의 e2e를 더했다(`test_circle_stays_hidden_when_a_route_change_unfolds_the_bar`).
+- 폭의 전환 하나가 끊기면 나머지가 도는 중에도 원을 내보이던 것을, 모두 끝났는지 다시 보고 남은 전환을 기다리게 고쳤다(`Promise.allSettled`).
+- 접기 시작할 때 원을 바로 숨기는 규칙(`transition: none`)을 세로에만 두었다. 가로는 접혀도 원을 보이므로 원래의 나타나는 전환을 남긴다.
+- 고친 뒤 `tests/e2e/test_tabbar.py` 52 통과, 타입 검사 오류 없음.

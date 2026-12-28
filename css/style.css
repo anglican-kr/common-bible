@@ -8487,7 +8487,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
 /* 스크롤 축소 중에는 60px 캡슐이 인디케이터라 슬라이딩 인디케이터를 숨긴다(이중 원 회피).
    ID 선택자라 `.is-shown`보다 우선한다. 접기 시작할 때 바로 숨긴다: 남겨 두면 성서 아이콘이 왼쪽으로 옮겨 가는 동안 원만 옛 자리에 남는다.
    펼칠 때는 탭의 폭이 다 늘어날 때까지(`.unfolding`, tabbar.js `holdIndicatorWhileUnfolding`) 숨겼다가 제자리에서 나타난다(이슈 #1308). */
-#tab-dock.collapsed .tab-indicator { opacity: 0; transition: none; }
+#tab-dock.collapsed .tab-indicator { opacity: 0; }
+/* 가로는 접혀도 탭 바를 펴 두고 원을 보이므로(아래 「가로 모드」) 바로 숨기는 것은 세로에만 둔다 */
+@media (orientation: portrait) { #tab-dock.collapsed .tab-indicator { transition: none; } }
 #tab-dock.unfolding .tab-indicator { opacity: 0; }
 
 /* ── 분리된 검색 원형 버튼 (ADR-030 §1) ──────────────────────────────────────────

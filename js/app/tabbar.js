@@ -188,10 +188,7 @@ function holdIndicatorWhileUnfolding() {
   const run = ++_unfoldRun;
   $dock?.classList.remove("unfolding");
   if (collapsed || !$dock || !$tabBar) return;
-  // getAnimations()가 바뀐 클래스의 스타일을 먼저 계산하므로 방금 시작한 전환이 보인다
-  const widths = [...$tabBar.querySelectorAll(".tab-item")]
-    .flatMap((el) => (typeof el.getAnimations === "function" ? el.getAnimations() : []))
-    .filter((a) => typeof CSSTransition !== "undefined" && a instanceof CSSTransition && a.transitionProperty === "max-width");
+  const widths = widthTransitions();
   if (!widths.length) return;
   $dock.classList.add("unfolding");
   const reveal = () => {
@@ -200,8 +197,29 @@ function holdIndicatorWhileUnfolding() {
     // 원을 놓는 프레임 콜백보다 뒤에 등록되므로 같은 프레임에, 놓은 뒤에 숨김을 푼다
     requestAnimationFrame(() => { if (run === _unfoldRun) $dock.classList.remove("unfolding"); });
   };
-  // 전환이 끊기면(다시 접힘) finished는 거절된다. 그때는 위의 run 검사가 걸러 내거나, 끊긴 채 펼쳐진 상태면 바로 내보인다
-  Promise.all(widths.map((a) => a.finished)).then(reveal, reveal);
+  // 전환이 끊기면(다시 접힘) finished는 거절된다. 그때는 위의 run 검사가 걸러 낸다. 하나만 끊기고 나머지가 아직 돌면 그것까지 기다린다
+  /** @param {Animation[]} runs */
+  const settle = (runs) => Promise.allSettled(runs.map((a) => a.finished)).then(() => {
+    if (run !== _unfoldRun) return;
+    const left = widthTransitions();
+    if (left.length) settle(left); else reveal();
+  });
+  settle(widths);
+}
+/** 탭들에서 돌고 있는 폭(`max-width`)의 전환. getAnimations()가 바뀐 클래스의 스타일을 먼저 계산하므로 방금 시작한 전환도 보인다 */
+function widthTransitions() {
+  if (!$tabBar) return [];
+  return [...$tabBar.querySelectorAll(".tab-item")]
+    .flatMap((el) => (typeof el.getAnimations === "function" ? el.getAnimations() : []))
+    .filter((a) => typeof CSSTransition !== "undefined" && a instanceof CSSTransition && a.transitionProperty === "max-width"
+      && a.playState !== "finished" && a.playState !== "idle");
+}
+/**
+ * 고른 탭의 원이 CSS로 숨어 있어야 하는 때(접혔거나 펼치는 중). 그동안 원의 불투명도를 Web Animations로 그리면 CSS의 숨김보다 앞서 그려진다
+ * @returns {boolean}
+ */
+function foldedNow() {
+  return !!$dock && ($dock.classList.contains("collapsed") || $dock.classList.contains("unfolding"));
 }
 // 스크롤 축소는 (1) 오디오 북 설정이 켜져 있고(미니 오디오 전제) (2) 읽기 화면
 // (본문 chapter·프롤로그)일 때만. 책 목록·장 선택·검색·북마크·설정 화면에선 축소 안 함.
@@ -354,7 +372,7 @@ function positionTabIndicator(active) {
     ? $tabBar.querySelector(`.tab-item[data-tab="${active}"]:not([aria-disabled="true"])`)
     : null;
   // Read now: syncTabBarActive's resetTabCollapse unfolds the bar in an earlier frame callback than `apply`
-  const wasCollapsed = !!$dock?.classList.contains("collapsed");
+  const wasCollapsed = foldedNow();
   const apply = () => {
     const from = _placedFor;
     _placedFor = active;
@@ -376,7 +394,7 @@ function positionTabIndicator(active) {
     // 검색에서 탭으로 돌아오면 원이 그 탭 자리에 작게 나타나 부풀며 출렁인다(이슈 #1206). 탭 바가 이미 접혀 있으면 원은 숨어 있어야
     // 하므로 자리만 잡는다. 원의 불투명도를 Web Animations로 그리면 CSS의 숨김(`#tab-dock.collapsed .tab-indicator`)보다 앞서 그려져
     // 접힌 캡슐 안에 원이 하나 더 보인다. 나타나기 시작한 뒤에 접히면 `reposition`(`window.syncTabIndicator`)이 멈춘다
-    const folded = !!$dock?.classList.contains("collapsed");
+    const folded = foldedNow();
     const appear = !slide && motion && from === "search" && !folded;
     if (from === "search") settleSearch();
     if (slide) {

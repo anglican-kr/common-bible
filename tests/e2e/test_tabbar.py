@@ -719,6 +719,29 @@ def test_fold_and_unfold_move_as_one_motion_with_the_audio_bar(browser):
         ctx.close()
 
 
+def test_circle_stays_hidden_when_a_route_change_unfolds_the_bar(browser):
+    """접힌 장에서 다른 탭의 화면으로 가 탭 바가 펼쳐지는 동안에도 원은 숨어 있고, 다 펼친 뒤 그 탭 자리에서 나타난다(이슈 #1308 리뷰)."""
+    ctx, page = _reading_with_audio(browser, MOBILE_VIEWPORT)
+    try:
+        page.evaluate("window.scrollTo({ top: 600, behavior: 'instant' })")
+        page.wait_for_selector("#tab-dock.collapsed", timeout=5_000)
+        page.wait_for_timeout(400)
+        page.evaluate(_PAUSE_AT, ["navigate('/')", 125])
+        assert page.evaluate("() => document.querySelector('#tab-dock').classList.contains('unfolding')")
+        assert page.evaluate(_IND_OPACITY) == "0", "펼치는 동안 원은 숨어 있다"
+        page.evaluate(_FINISH_ALL)
+        page.wait_for_selector("#tab-dock:not(.unfolding)", state="attached", timeout=3_000)
+        page.wait_for_function(f"() => ({_IND_OPACITY})() === '1'", timeout=3_000)
+        off = page.evaluate("""() => {
+          const a = document.querySelector('#tab-bar .tab-indicator').getBoundingClientRect();
+          const b = document.querySelector("#tab-bar [data-tab='home'] .tab-icon-wrap").getBoundingClientRect();
+          return Math.abs(a.left + a.width / 2 - (b.left + b.width / 2));
+        }""")
+        assert off < 1, off
+    finally:
+        ctx.close()
+
+
 def test_fold_and_unfold_snap_with_reduced_motion(browser):
     """움직임 줄이기 설정이면 접고 펴는 전환이 없고, 펼치면 원이 바로 성서 탭 자리에 선다(이슈 #1308)."""
     ctx, page = _reading_with_audio(browser, MOBILE_VIEWPORT)
