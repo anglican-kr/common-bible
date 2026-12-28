@@ -1,6 +1,7 @@
 ---
 date: 2026-12-28
 branch: fix/vv-shift-overlays
+pr: 1326
 title: "fix: iOS에서 화면이 어긋난 동안 창과 시트도 제자리에 두기"
 ---
 
