@@ -1043,7 +1043,8 @@ function moveIndicator(ind, x1, tab, folded = false) {
   const dir = Math.sign(x1 - x0);
   const w = ind.offsetWidth;
   const box = ind.offsetParent instanceof HTMLElement ? ind.offsetParent : null;
-  const room = dir > 0 ? (box ? box.clientWidth : Infinity) - (x1 + w) : x1;
+  // 탭 바의 폭이 출렁이는 중이면(펼친 뒤의 출렁임) 지금과 쉬는 폭 가운데 좁은 쪽으로 잰다
+  const room = dir > 0 ? (box ? Math.min(box.clientWidth, measureAtRest(() => box.clientWidth)) : Infinity) - (x1 + w) : x1;
   // 끝 탭에서는 탭 바의 반원 안에 남게, 원이 좁아진 폭의 절반만큼만 더 간다
   const o = Math.max(0, Math.min(7 * k, room - 2 + w * 0.45 * 0.28 * k / 4));
   // 세로로 늘어날 때도 탭 바의 안쪽 높이를 넘지 않는다(원은 탭 바보다 4px 작다)
