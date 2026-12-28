@@ -134,11 +134,12 @@ function loadDataFetching() {
 
 // ── DIVISION loader ──────────────────────────────────────────────────────────
 
-function loadDivision(initialBookOrder = "canonical") {
+function loadDivision(initialBookOrder = "canonical", large = false) {
   const ctx = { Object, Array, String, Number, Boolean, console, Error };
   vm.createContext(ctx);
   let bookOrder = initialBookOrder;
   ctx._bookOrderImpl = () => bookOrder;
+  ctx.isLargeLayout = () => large;
   const prelude = `function loadBookOrder() { return _bookOrderImpl(); }`;
   vm.runInContext(prelude + extractBlock("DIVISION"), ctx, {
     filename: "views-division.js",
@@ -367,7 +368,7 @@ function loadPieceSpace() {
 // the vm's realm, so tests compare a JSON copy.
 
 function loadFailureText() {
-  const ctx = { String, ...realNaming(), bibleListPath: () => "/old_testament" };
+  const ctx = { String, ...realNaming(), bibleListPath: () => "/bible" };
   vm.createContext(ctx);
   vm.runInContext(extractBlock("FAILURE_TEXT"), ctx, { filename: "views-failure-text.js" });
   return {
@@ -693,6 +694,19 @@ test("bookListPath: 전례시편과 송가는 「성시」 탭이다(ADR-099 §5
     const h = loadDivision(order);
     assert.equal(h.bookListPath({ id: "lps", division: "liturgical" }), "/liturgical", order);
     assert.equal(h.bookListPath({ id: "cant", division: "liturgical" }), "/liturgical", order);
+  }
+});
+
+test("bookListPath: 큰 화면은 모든 구분을 한 화면에 보이므로 어느 책이든 /bible이다(ADR-090 §2)", () => {
+  const h = loadDivision("canonical", true);
+  for (const division of ["old_testament", "deuterocanon", "new_testament", "liturgical"]) {
+    assert.equal(h.bookListPath({ id: "x", division }), "/bible", division);
+  }
+});
+
+test("bibleListPath: 성서 목록의 대표 주소는 화면과 설정에 상관없이 /bible이다(ADR-090 §2)", () => {
+  for (const order of ["canonical", "vulgate"]) {
+    for (const large of [false, true]) assert.equal(loadDivision(order, large).ctx.bibleListPath(), "/bible");
   }
 });
 
@@ -2003,7 +2017,7 @@ test("bibleFailureText: 책을 모르는 없는 주소(/xyz)는 「성서 목록
   assert.deepEqual(bibleFailureText("no-page", null), {
     message: "없는 주소입니다",
     subtitle: "‘성서 목록’을 눌러 책을 골라 주세요.",
-    link: { label: "성서 목록", href: "/old_testament" },   // 「/」는 홈이다(ADR-090 §2)
+    link: { label: "성서 목록", href: "/bible" },   // 「/」는 홈이다(ADR-090 §2)
   });
 });
 

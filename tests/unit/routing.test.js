@@ -399,6 +399,10 @@ test("parsePath: 알려진 division id → division 뷰", () => {
     { view: "division", division: "deuterocanon" });
 });
 
+test("parsePath: /bible은 구분을 정하지 않은 성서 목록이다(ADR-090 §2)", () => {
+  assert.deepEqual(parse("/bible"), { view: "division", division: null });
+});
+
 test("parsePath: division이 아닌 단일 세그먼트는 책 chapters 뷰", () => {
   assert.deepEqual(parse("/genesis"), { view: "chapters", bookId: "genesis" });
 });

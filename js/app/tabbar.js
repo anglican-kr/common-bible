@@ -95,11 +95,11 @@ document.getElementById("header-bible")?.addEventListener("click", (e) => {
 });
 
 /**
- * 성서 탭이 가는 곳(ADR-090 §3, ADR-031 §2를 대체했다). 가로챌 일이 없으면 그대로 두어 전역 <a> 인터셉터가 그 탭의 href(성서 목록의 첫 구분)로 간다.
+ * 성서 탭이 가는 곳(ADR-090 §3, ADR-031 §2를 대체했다). 가로챌 일이 없으면 그대로 두어 전역 <a> 인터셉터가 그 탭의 href(성서 목록 `/bible`)로 간다.
  * @param {Event} e
  */
 function enterBibleTab(e) {
-  // 다른 탭에서 오면 마지막으로 본 성서 화면과 그 스크롤로. 본 성서 화면이 없으면 기본 href 진행(성서 목록의 첫 구분).
+  // 다른 탭에서 오면 마지막으로 본 성서 화면과 그 스크롤로. 본 성서 화면이 없으면 기본 href 진행(성서 목록 `/bible`).
   const th = W.tabHistory;
   if (th && th.tabOf(th.fullPath()) !== "bible") {
     const dest = th.lastPath("bible");
@@ -110,8 +110,8 @@ function enterBibleTab(e) {
     }
     return;
   }
-  // 이미 성서 탭이면 성서 목록으로 — iOS pop-to-root. 읽던 화면(장 · 머리말 · 장 목록)에서 눌렀다면 그 책의 구분 탭으로 가서 읽던 책
-  // 카드에 포커스를 맞춘다(키보드/스크린 리더 사용자가 맥락에 착지). 구분 탭이 없는 책(전례시편 · 송가)은 성서 목록의 첫 구분으로
+  // 이미 성서 탭이면 성서 목록으로 — iOS pop-to-root. 읽던 화면(장 · 머리말 · 장 목록)에서 눌렀다면 그 책의 구분 탭(큰 화면은 `/bible`)으로 가서 읽던 책
+  // 카드에 포커스를 맞춘다(키보드/스크린 리더 사용자가 맥락에 착지). 전례시편과 송가는 「성시」 탭이다
   // (views.js bookListPath). 목록 화면(bookId 없음)에선 기본 href 로 진행한다.
   const p = W.parsePath?.();
   const bookId = p && "bookId" in p ? p.bookId : null;
@@ -127,7 +127,7 @@ function enterBibleTab(e) {
     repressTab("bible");
     window.scrollTo({ top: 0, behavior: "smooth" });
   } else {
-    // 그 밖의 성서 화면(북마크 목록의 주소 등)은 기본 href(성서 목록의 첫 구분)로 간다
+    // 그 밖의 성서 화면(북마크 목록의 주소 등)은 기본 href(성서 목록 `/bible`)로 간다
     repressTab("bible");
   }
 }

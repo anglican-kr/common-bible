@@ -463,3 +463,27 @@ def test_장을_읽고_돌아오면_독서율과_선이_바뀐다(open_list):
     # 12장까지(24%) 짙고, 그 끝을 가운데에 둔 3%에 걸쳐 풀린다(이슈 #1195)
     assert "22.5%, transparent 25.5%" in page.evaluate("""() => document.querySelector('.book-list a[data-book-id="gen"] > .book-row-gauge')
       .style.getPropertyValue('--book-gauge-ink')""")
+
+
+def test_bible_address_shows_every_division_on_large_and_the_first_on_phone(open_list):
+    """성서 목록의 대표 주소 `/bible`(ADR-090 §2): 큰 화면은 모든 묶음, 휴대폰은 첫 구분이고 구분 탭은 구분 주소로 간다."""
+    page = open_list("/bible", PC)
+    shown = "() => [...document.querySelectorAll('.book-group')].map((g) => g.dataset.div)"
+    assert {"old_testament", "new_testament", "liturgical"} <= set(page.evaluate(shown))
+    assert page.locator("#header-bible").get_attribute("aria-current") == "page"
+    page = open_list("/bible", PHONE, touch=True)
+    assert page.evaluate(shown) == ["old_testament"]
+    page.locator("#division-tabs-slot a[href='/new_testament']").click()
+    page.wait_for_url("**/new_testament")
+    page.wait_for_selector(".book-group[data-div='new_testament']")
+
+
+def test_bible_tab_from_a_chapter_keeps_the_bible_address_on_large(open_list):
+    """큰 화면에서 신약의 장을 읽다 상단 바의 「성서」를 누르면 주소는 `/bible`이고 읽던 책에 포커스가 간다(ADR-090 §3)."""
+    page = open_list("/bible", PC)
+    page.evaluate("() => window.navigate('/matt/1')")
+    page.wait_for_selector("article.chapter-text .verse")
+    page.locator("#header-bible").click()
+    page.wait_for_selector(".book-list a[data-book-id='matt']")
+    page.wait_for_function("() => document.activeElement?.getAttribute('data-book-id') === 'matt'")
+    assert page.evaluate("() => location.pathname") == "/bible"

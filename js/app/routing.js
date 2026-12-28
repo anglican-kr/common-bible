@@ -26,7 +26,7 @@ import { pageViewAddress } from "./masked-address.js";
 import { startReadingTracker, stopReadingTracker, startLectionaryTracker, startPsalterTracker, placeRecord } from "./reading-progress.js";
 import {
   renderBookList, holdDivisionUnderline, renderChapterList, renderChapter, findVerseAnchor, renderPrologue,
-  renderLoading, renderBibleFailure, divisionOrder, DIVISION_LABELS, listTabLabel, renderLiturgicalLoadFailure,
+  renderLoading, renderBibleFailure, divisionOrder, bibleListPath, BOOK_LIST_TITLE, DIVISION_LABELS, listTabLabel, renderLiturgicalLoadFailure,
 } from "./views.js";
 import { renderHome } from "./home.js";
 import { weekMarksKey } from "./office-log.js";
@@ -261,7 +261,7 @@ function startScrollTracking(bookId, chapter) {
 /** @returns {Route} */
 function parsePath() {
   const pathname = location.pathname.replace(/^\//, "");
-  // 「/」는 홈이다(ADR-090 §2). 성서 목록은 구분 주소(`/old_testament` 등)로 연다
+  // 「/」는 홈이다(ADR-090 §2). 성서 목록은 `/bible`이고, 휴대폰의 구분 탭은 구분 주소(`/old_testament` 등)다
   if (!pathname) return { view: "home" };
 
   const query = new URLSearchParams(location.search || "");
@@ -302,6 +302,7 @@ function parsePath() {
   if (pathname.startsWith("read/")) {
     return { view: "bookmark-read", folderId: decodeOrRaw(pathname.slice("read/".length)) };
   }
+  if (pathname === "bible") return { view: "division", division: null };
   if (pathname === "bookmarks") return { view: "bookmarks" };
   if (pathname === "settings") return { view: "settings" };
   if (pathname === "profile") return { view: "profile" };
@@ -788,6 +789,15 @@ function redrawIfSyncedSettingsChanged() {
 }
 
 /**
+ * 성서 목록의 문서 제목과 설명. 대표 주소(`/bible`)는 화면의 제목 「성서 & 성시」이고, 구분 주소는 그 구분의 이름이다(ADR-090 §2).
+ * @param {string | null} division
+ */
+function bookListMeta(division) {
+  const title = division === null ? BOOK_LIST_TITLE : listTabLabel(division) ?? division;
+  return { title, description: `공동번역성서 ${title} 목록` };
+}
+
+/**
  * 주소의 화면을 그린다.
  * @param {{ pageView?: boolean, keepNonBlocking?: boolean, followsAudio?: boolean }} [opts]  `pageView: false`면 방문(page_view)을 보내지 않는다. 읽는 분이 화면을 연 것이
  *   아니라 창 크기가 바뀌어 다시 그릴 때 쓴다(calendar.js `redrawForLayout`). 주소를 바꿔도 방문이 늘지 않는 것과 같은 원칙이다(ADR-038 §2, 사용자 결정
@@ -936,18 +946,16 @@ async function route(opts) {
     }
 
     // `/bookmarks` (ADR-096 §6): the bookmark list is no screen of its own any more but the sheet of the 성서 tab. The
-    // address — shared or saved before — draws the book list's first division and opens the list over it. The address
-    // becomes that division's, so the 성서 tab's memory and a reload do not open the list again.
+    // address — shared or saved before — draws the book list and opens the list over it. The address
+    // becomes the book list's (`/bible`), so the 성서 tab's memory and a reload do not open the list again.
     if (view === "bookmarks") {
       const books = await loadBooks();
       if (isStale()) return;
-      const division = divisionOrder()[0];
-      history.replaceState(history.state, "", `/${division}`);
-      renderBookList(books, division);
+      history.replaceState(history.state, "", bibleListPath());
+      renderBookList(books, null);
       dismissLaunchScreen();
-      // The address is the division's now, so the title and the visit are the division's too (as when it is opened).
-      const divLabel = DIVISION_LABELS[division] ?? division;
-      updatePageMeta({ title: divLabel, description: `공동번역성서 ${divLabel} 목록` });
+      // The address is the book list's now, so the title and the visit are the book list's too (as when it is opened).
+      updatePageMeta(bookListMeta(null));
       // Closing the list gives focus to the book list's list button (commitBookListTitle has just drawn it).
       // The large layout's book list shows its button in the top bar (ADR-097 §2), the phone's in the title.
       openBookmarkDrawer(null, null, window.visibleBookmarkListBtn?.() ?? null);
@@ -1081,11 +1089,7 @@ async function route(opts) {
       const { division } = parsed;
       dismissLaunchScreen(); // Start fade-out immediately
       renderBookList(books, division);
-      const divLabel = listTabLabel(division) ?? division;
-      updatePageMeta({
-        title: divLabel,
-        description: `공동번역성서 ${divLabel} 목록`,
-      });
+      updatePageMeta(bookListMeta(division));
       trackPageView(pageView);
       return;
     }

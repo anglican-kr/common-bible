@@ -43,7 +43,7 @@ def test_tab_bar_present_and_search_separated(mobile_context):
     assert shown == ["home", "bible", "calendar"], shown
     assert page.locator("#tab-bar [data-tab='bookmarks']").count() == 0, "bookmarks tab removed (ADR-096)"
     assert page.locator("#tab-bar [data-tab='home']").get_attribute("href") == "/"
-    assert page.locator("#tab-bar [data-tab='bible']").get_attribute("href") == "/old_testament"
+    assert page.locator("#tab-bar [data-tab='bible']").get_attribute("href") == "/bible"
     assert page.locator("#tab-bar [data-tab='settings']").count() == 0, "settings tab removed (ADR-090 §1)"
     assert page.locator("#tab-bar .tab-item[data-tab='search']").count() == 0, \
         "search must NOT be a tab item (separated to #tab-search)"
@@ -429,15 +429,15 @@ def test_home_tab_returns_to_root(mobile_context):
 
 def test_home_tab_always_goes_home_and_bible_tab_remembers(mobile_context):
     """ADR-090 §3: 홈 탭은 어디서 누르든 홈(「/」)이고 홈 탭 안의 설정 화면은 기억하지 않는다. 성서 탭은 본 성서 화면이 없으면
-    성서 목록의 첫 구분, 있으면 다른 탭에서 눌렀을 때 마지막으로 본 성서 화면으로 돌아간다."""
+    성서 목록(`/bible`), 있으면 다른 탭에서 눌렀을 때 마지막으로 본 성서 화면으로 돌아간다."""
     page = mobile_context.new_page()
     page.goto(BASE_URL)
     wait_app_ready(page)
     path = "() => location.pathname"
 
-    # 본 성서 화면이 없으면 성서 목록의 첫 구분
+    # 본 성서 화면이 없으면 성서 목록
     page.locator("#tab-bar [data-tab='bible']").click()
-    page.wait_for_url("**/old_testament", timeout=5_000)
+    page.wait_for_url("**/bible", timeout=5_000)
     page.wait_for_selector(".book-list", timeout=8_000)
 
     # 장을 본 뒤 설정(홈 탭)으로 가면, 성서 탭은 그 장으로 돌아간다
@@ -462,7 +462,7 @@ def test_home_tab_always_goes_home_and_bible_tab_remembers(mobile_context):
 
 def test_bible_tab_from_reading_focuses_book_card(mobile_context):
     """ADR-031 개정, ADR-090 §3: 신약(matt/1) 읽는 중 하단 성서 탭 = pop-to-root 시 그 책의 구분
-    탭(신약)으로 가서 마태오 카드에 포커스. 기본 href='/old_testament'(구약만 렌더)였다면 신약 책이
+    탭(신약)으로 가서 마태오 카드에 포커스. 기본 href='/bible'(휴대폰은 구약만 렌더)였다면 신약 책이
     목록에 없어 포커스가 안 잡혔을 케이스를 책 자신의 구분으로 라우팅해 해소."""
     page = mobile_context.new_page()
     page.goto(f"{BASE_URL}/matt/1")

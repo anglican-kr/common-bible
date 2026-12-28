@@ -159,12 +159,12 @@ def test_ribbon_not_on_the_prologue_and_hidden_while_the_list_is_open(browser):
 
 
 def test_bookmarks_address_opens_the_list_over_the_book_list(browser):
-    """`/bookmarks`는 성서 목록의 첫 구분을 그리고 그 위에 목록을 연다. 주소는 `/old_testament`로 바뀐다."""
+    """`/bookmarks`는 성서 목록의 첫 구분을 그리고 그 위에 목록을 연다. 주소는 `/bible`로 바뀐다."""
     ctx, page = _phone(browser)
     try:
         page.goto(f"{BASE}/bookmarks")
         page.wait_for_selector(f"{DRAWER}:not([hidden])")
-        page.wait_for_function("() => location.pathname === '/old_testament'")
+        page.wait_for_function("() => location.pathname === '/bible'")
         assert page.locator("#app .book-list, #app a[href='/gen']").count() > 0
         assert page.locator("[data-tab='bookmarks']").count() == 0
     finally:

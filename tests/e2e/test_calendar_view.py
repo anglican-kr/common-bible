@@ -846,7 +846,7 @@ def test_desktop_top_bar_has_calendar_and_bible_tabs(desktop_context):
     bible = page.locator("#header-bible")
     assert bible.is_visible() and bible.inner_text().strip() == "성서"
     bible.click()
-    page.wait_for_url(f"{BASE}/old_testament")
+    page.wait_for_url(f"{BASE}/bible")
     page.wait_for_selector(".book-list")
 
 
@@ -868,7 +868,7 @@ def test_desktop_header_calendar_entry_goes_where_the_tab_goes(desktop_context):
     page.wait_for_selector(".cal-month:has-text('2026년 12월')")
     # 「성서」 탭으로 성서 목록에 가고, 「캘린더」 탭을 누르면 그 달로 돌아온다
     page.locator("#header-bible").click()
-    page.wait_for_url(f"{BASE}/old_testament")
+    page.wait_for_url(f"{BASE}/bible")
     page.wait_for_selector(".book-list")
     page.locator("#header-calendar").click()
     page.wait_for_url("**/calendar/2026-12")

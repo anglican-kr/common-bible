@@ -1234,7 +1234,8 @@ export type Route =
   | { view: "churches"; churchId: string | null }
   | CalendarRoute
   | LectionaryRoute
-  | { view: "division"; division: string }
+  // 성서 목록. `division: null`은 대표 주소 `/bible`이다(ADR-090 §2)
+  | { view: "division"; division: string | null }
   | { view: "chapters"; bookId: string }
   | { view: "prologue"; bookId: string }
   | {
@@ -2850,9 +2851,9 @@ declare global {
   function divisionLabels(): Readonly<Partial<Record<string, string>>>;
   function divisionOrder(): string[];
   function effectiveDivision(book: BookEntry): string;
-  // 「성서 목록으로」 destination — the book's division tab, or the list's first tab for a book in no tab (전례시편 · 송가).
+  // 「성서 목록으로」 destination — `/bible` on the large layout, the book's own tab on the phone (전례시편 · 송가 are in 「성시」).
   function bookListPath(book: BookEntry): string;
-  // The book list's first tab, where the 성서 tab goes with no Bible screen remembered (ADR-090 §3).
+  // The book list's own address (`/bible`), where the 성서 tab goes with no Bible screen remembered (ADR-090 §3).
   function bibleListPath(): string;
   function initScrollElevation(): void;
   // (Phase 7a's temporary DIVISION_LABELS / OT_SUBCATEGORY{,_ORDER,_LABELS}
