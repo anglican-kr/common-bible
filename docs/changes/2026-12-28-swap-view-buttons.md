@@ -1,7 +1,7 @@
 ---
 date: 2026-12-28
 branch: style/swap-view-buttons
-pr:
+pr: 1313
 title: "style: 전례독서 제목 줄의 월간 단추를 목록 단추 앞에"
 ---
 
