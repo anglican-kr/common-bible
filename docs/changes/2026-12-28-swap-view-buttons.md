@@ -34,3 +34,5 @@ title: "feat: 캘린더 목록의 「오늘」을 오늘 줄로, 월간 단추�
 ## 리뷰 반영
 
 1회차(자체 `/code-review high`). 이번 변경의 버그는 없었다. 전례독서의 오른쪽 단추가 하나이고 마지막으로 쓴 보기로 간다는 낡은 설명을 `DESIGN.md`, `docs/topics/liturgical.md`, `js/app/lectionary.js`의 주석에서 지금 동작으로 고쳤다.
+
+2회차(자체 `/code-review high`, 목록의 「오늘」을 더한 뒤). 버그는 없었다. 목록의 「오늘」이 전례독서를 연다고 남아 있던 설명을 ADR-060 §1과 `js/app/lectionary.js`, `js/app/routing.js`의 주석에서 고쳤다.

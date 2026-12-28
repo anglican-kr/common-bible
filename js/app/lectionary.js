@@ -260,7 +260,7 @@ const NO_PICKS = { of: {}, href: () => "" };
 /** @type {Record<1 | 2, string>} */
 const OFFICE_CYCLE_LABEL = { 1: "홀수해", 2: "짝수해" };
 /**
- * 「오늘」이 가는 주소(ADR-084 §2, ADR-066 §2). 캘린더와 전례독서의 「오늘」이 같고, 탭은 전례독서 화면이 기기의 시각으로 고른다. 오늘은 날짜 없이
+ * 「오늘」이 가는 주소(ADR-084 §2, ADR-066 §2). 월간 표와 전례독서의 「오늘」이 같고(캘린더 목록의 「오늘」은 오늘 줄이다, ADR-038 §2), 탭은 전례독서 화면이 기기의 시각으로 고른다. 오늘은 날짜 없이
  * `/lectionary`라 다음 날 다시 열면 그날이다.
  */
 const LECTIONARY_TODAY_BY_TIME = "/lectionary?office=auto";
