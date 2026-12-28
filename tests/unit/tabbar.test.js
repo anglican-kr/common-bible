@@ -13,6 +13,7 @@
 //   (viewportShift, layoutSurplus, bottomShift, isTextEntry와 html.vv-shifted의 CSS는 2026-12-11에 bars.js와 함께 bars.test.js로 옮겼다)
 //   - pushDiag, diagLine, diagName, diagTop (VIEWPORT_DIAG): dev의 화면 진단 기록 — 바뀐 값만 한 줄씩, 처음 줄과 최근 줄을 남긴다(known-issues §93).
 //     상태 표시줄 높이와 상태 표시줄 색을 찾는 자리의 요소도 적는다(known-issues §126)
+//   - seamFrames, frameValueAt, tabShift (LIQUID): 검색을 오갈 때 두 끝의 출렁임과 그동안 원이 탭을 따라가는 거리(이슈 #1317)
 //   - animateGlyph, moveFrames, settleFrames (WOBBLE, LIQUID): 고른 아이콘과 표시의 출렁임 — 다시 누를 때(이동 단계 없음)도 탭을 옮겨 닿은 뒤와 같은
 //     키프레임이고(표시는 제자리), 아이콘의 Fill을 다시 그리지 않는다
 // The bottom-dock keyboard handling (KEYBOARD) went with the search morph (ADR-048).
@@ -300,3 +301,51 @@ for (const [label, ax, ay] of [["원", 1, 1], ["직사각형", 0.24, 0.3]]) {
     }
   });
 }
+
+// ── seamFrames, frameValueAt, tabShift (LIQUID 블록) — 검색을 오갈 때 두 끝의 출렁임(이슈 #1317) ──────────────
+
+test("seamFrames: 이동 단계에는 앞의 자리(x0)에서 쉬는 자리로 돌아오고, 출렁임 단계는 펼친 뒤의 출렁임과 같은 키프레임이며 첫 마루가 dir 쪽이다", () => {
+  const { seamFrames, settleFrames } = glyphCtx();
+  const p = 220 / 940;
+  for (const dir of [1, -1]) {
+    const f = seamFrames({ x0: -3, dir, o: 7, k: 1, p });
+    assert.equal(f[0].offset, 0);
+    assert.equal(f[0].c, -3);
+    assert.equal(f[1].offset, p);
+    assert.equal(f[1].c, 0);
+    assert.equal(f[f.length - 1].c, 0);
+    // 출렁임 단계는 settleFrames의 가로 자리(c)와 같다(펼친 뒤의 출렁임과 같은 키프레임)
+    const settle = settleFrames({ c1: 0, w1: 0, dir, o: 7, k: 1, p, ax: 0, ay: 0 });
+    assert.deepEqual(f.slice(1).map((x) => [x.c, x.offset, x.easing]), settle.map((x) => [x.c, x.offset, x.easing]));
+    // 첫 마루는 dir 쪽으로 7px, 첫 골은 반대쪽으로 4.2px
+    assert.ok(Math.abs(f[2].c - dir * 7) < 1e-9 && Math.abs(f[3].c + dir * 4.2) < 1e-9, JSON.stringify(f));
+  }
+  // 두 방향은 거울상이다
+  const a = seamFrames({ x0: 0, dir: 1, o: 7, k: 1, p }), b = seamFrames({ x0: 0, dir: -1, o: 7, k: 1, p });
+  assert.deepEqual(a.map((x) => x.c), b.map((x) => (x.c === 0 ? 0 : -x.c)));
+});
+
+test("frameValueAt: 키프레임 위에서는 그 값이고, 사이에서는 앞 키프레임의 곡선을 따른다", () => {
+  const { frameValueAt, easeAt } = glyphCtx();
+  const frames = [{ c: 0, offset: 0, easing: "cubic-bezier(0.37, 0, 0.63, 1)" }, { c: 10, offset: 0.5 }, { c: -4, offset: 1 }];
+  assert.ok(Math.abs(frameValueAt(frames, 0)) < 1e-9);
+  assert.ok(Math.abs(frameValueAt(frames, 0.5) - 10) < 1e-9);
+  assert.ok(Math.abs(frameValueAt(frames, 1) + 4) < 1e-9);
+  // 대칭인 곡선의 가운데는 절반, 앞쪽은 곧은 선보다 느리다
+  assert.ok(Math.abs(frameValueAt(frames, 0.25) - 5) < 1e-3);
+  assert.ok(frameValueAt(frames, 0.1) < 2);
+  // 곡선이 없는 구간은 곧은 선이다
+  assert.ok(Math.abs(frameValueAt(frames, 0.75) - 3) < 1e-9);
+  assert.equal(easeAt(undefined, 0.3), 0.3);
+});
+
+test("tabShift: 탭 바가 들어가면 탭의 칸이 고르게 좁아져 오른쪽 탭일수록 많이 옮겨 가고, 늘어나도 칸은 쉬는 폭(max-width)보다 넓어지지 않는다", () => {
+  const { tabShift } = glyphCtx();
+  // 칸 60px 셋: 7px 들어가면 칸마다 7/3px 좁아진다
+  assert.ok(Math.abs(tabShift(-7, 0, 3, 60, 60) + 7 / 6) < 1e-9);
+  assert.ok(Math.abs(tabShift(-7, 2, 3, 60, 60) + 35 / 6) < 1e-9);
+  assert.equal(tabShift(4.2, 2, 3, 60, 60), 0);
+  // 좁은 화면에서 이미 좁아진 칸(54px)은 늘어나는 만큼 쉬는 폭까지 넓어진다
+  assert.ok(Math.abs(tabShift(9, 1, 3, 54, 60) - 1.5 * 3) < 1e-9);
+  assert.ok(Math.abs(tabShift(30, 1, 3, 54, 60) - 1.5 * 6) < 1e-9);
+});

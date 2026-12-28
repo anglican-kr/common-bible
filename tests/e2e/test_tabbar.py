@@ -1399,20 +1399,19 @@ def test_choosing_search_shrinks_the_circle_and_wobbles_the_search_button(mobile
     for t in range(0, int(travel), 40):
         st = page.evaluate(_SEARCH_STATE, t)
         assert abs(st["glyph"] - 1) < 1e-3 and st["fill"] < 0.01, (t, st)
-    # 출렁임: 검색 원형과 돋보기의 마루가 셋이고 차례로 작아지며 같은 때(20ms 안)다
+    # 출렁임: 돋보기의 마루가 셋이고 차례로 작아진다
     samples = [(t, page.evaluate(_SEARCH_STATE, t)) for t in range(int(travel), int(travel + wobble), 10)]
-    btn = [st["bx"] for _, st in samples]
     glyph = [st["glyph"] for _, st in samples]
-    bc, gc = _crests(btn, 1.005), _crests(glyph, 1.01)
-    assert len(bc) == 3 and btn[bc[0]] > btn[bc[1]] > btn[bc[2]], btn
+    gc = _crests(glyph, 1.01)
     assert len(gc) == 3 and glyph[gc[0]] > glyph[gc[1]] > glyph[gc[2]], glyph
-    assert all(abs(samples[i][0] - samples[j][0]) <= 20 for i, j in zip(bc, gc)), (bc, gc)
-    # 검색 원형은 탭의 원보다 작게 부푼다(유리가 일그러져 보이지 않게)
-    assert 1.03 < btn[bc[0]] < 1.08, btn[bc[0]]
+    # 검색 원형은 이동 단계에 가로세로 같은 비율로 조금 눌렸다가 첫 마루에서 제자리다. 출렁임은 왼쪽 끝이 맡는다(이슈 #1317)
+    press = page.evaluate(_SEARCH_STATE, travel)
+    assert 0.95 < press["bx"] < 0.99 and press["bx"] == press["by"], press
+    assert all(abs(st["bx"] - 1) < 1e-3 and abs(st["by"] - 1) < 1e-3 for t, st in samples if t >= samples[gc[0]][0]), samples
     first = samples[gc[0]][1]
     assert first["glyph"] > 1.12 and first["tilt"] < -8 and first["fill"] > 0.9, first
     end = page.evaluate(_SEARCH_STATE, travel + wobble - 1)
-    assert abs(end["bx"] - 1) < 0.005 and abs(end["glyph"] - 1) < 0.01 and abs(end["tilt"]) < 1, end
+    assert abs(end["glyph"] - 1) < 0.01 and abs(end["tilt"]) < 1, end
 
     # 오른쪽 끝 탭(캘린더)에서 검색으로 가도 원은 탭 바의 안쪽에 남는다
     page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
@@ -1429,6 +1428,17 @@ def test_choosing_search_shrinks_the_circle_and_wobbles_the_search_button(mobile
         assert box[0] >= inner[0] - 0.5 and box[1] <= inner[2] + 0.5, ("calendar", t, box, inner)
 
 
+# 탭 바의 왼쪽과 오른쪽 끝, 검색 원형의 왼쪽과 오른쪽 끝. 검색 원형은 배치의 폭으로 재어 이동 단계의 눌림(`scale`)을 뺀다
+_ENDS = """() => { const b = document.querySelector('#tab-bar').getBoundingClientRect(); const s = document.querySelector('#tab-search');
+  const r = s.getBoundingClientRect(); const w = parseFloat(getComputedStyle(s).width); const cx = (r.left + r.right) / 2;
+  const right = cx + r.width / 2 / (r.width / w || 1);
+  return [b.left, b.right, right - w, right]; }"""
+# 돋보기의 배치 폭과 높이(검색 원형의 폭이 바뀌어도 같다)
+_GLYPH_BOX = "() => { const cs = getComputedStyle(document.querySelector('#tab-search .tab-search-icon')); return [parseFloat(cs.width), parseFloat(cs.height)]; }"
+# 문서의 Web Animations(CSS의 전환과 애니메이션은 빼고)를 모두 시각 t에 멈춘다
+_PAUSE_ALL_AT = "(t) => { for (const a of document.getAnimations()) if (!(a instanceof CSSTransition) && !(a instanceof CSSAnimation)) { a.pause(); a.currentTime = t; } }"
+
+
 _BAR_WOBBLE = """() => { const b = document.querySelector('#tab-bar');
   const a = b.getAnimations().find((x) => !(x instanceof CSSTransition) && x.effect.getKeyframes()[0].width);
   return a ? { start: a.startTime, end: a.effect.getComputedTiming().endTime,
@@ -1438,7 +1448,8 @@ _BAR_WOBBLE = """() => { const b = document.querySelector('#tab-bar');
 @pytest.mark.parametrize("width", [320, 390])
 def test_choosing_search_wobbles_the_right_end_of_the_open_bar(browser, width):
     """펼친 탭 바에서 검색을 고르면 탭 바의 오른쪽 끝도 검색 원형과 같은 시간선에, 접힌 탭 바를 펼친 뒤와 같은 폭의 움직임(7px 지나침, 4.2px 돌아옴)으로
-    출렁인다. 이동 단계에는 그대로이고 왼쪽 끝은 움직이지 않으며 검색 원형에 닿지 않는다(사용자 결정 2026-12-28)."""
+    출렁인다. 이동 단계에는 그대로이고 왼쪽 끝은 움직이지 않으며 검색 원형에 닿지 않는다(사용자 결정 2026-12-28). 검색 원형은 왼쪽 끝만 같은 쪽으로
+    함께 움직여 둘 사이의 간격이 그대로이고, 먼저 오른쪽으로 간다. 돋보기는 일그러지지 않는다(이슈 #1317)."""
     ctx = browser.new_context(viewport={"width": width, "height": 780}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True)
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
@@ -1449,7 +1460,8 @@ def test_choosing_search_wobbles_the_right_end_of_the_open_bar(browser, width):
         page.wait_for_timeout(500)
         travel, wobble = _liquid_lengths(page)
         box = "() => { const b = document.querySelector('#tab-bar').getBoundingClientRect(); const s = document.querySelector('#tab-search').getBoundingClientRect(); return [b.left, b.right, s.left]; }"
-        left, right, _ = page.evaluate(box)
+        left, right, s0 = page.evaluate(box)
+        search_right = page.evaluate(_ENDS)[3]
         page.click("#tab-search")
         page.wait_for_function("() => document.querySelector('#tab-search').getAnimations().some((a) => !(a instanceof CSSTransition))")
         page.evaluate("() => Promise.all(document.getAnimations().filter((a) => !(a instanceof CSSTransition)).map((a) => a.ready))")
@@ -1468,8 +1480,17 @@ def test_choosing_search_wobbles_the_right_end_of_the_open_bar(browser, width):
             assert abs(l - left) < 0.5 and r < s, (t, l, r, s)
             if t < travel:
                 assert abs(r - right) < 0.5, (t, r, right)
+            else:
+                # 검색 원형: 오른쪽 끝은 그대로, 왼쪽 끝은 탭 바의 오른쪽 끝과 같은 쪽으로 같은 거리(눌림은 첫 마루 뒤에 없다)
+                ends = page.evaluate(_ENDS)
+                assert abs(ends[3] - search_right) < 0.5 or t < travel + wobble * 0.12, (t, ends, search_right)
+                assert abs((ends[2] - ends[1]) - (s0 - right)) < 0.5 or t < travel + wobble * 0.12, (t, ends)
+                g = page.evaluate(_GLYPH_BOX)
+                assert abs(g[0] - g[1]) < 0.01, (t, g)
             rights.append(r)
         assert max(rights) > right + 6 and min(rights) < right - 3, rights
+        moved = [v for v in rights if abs(v - right) > 1]
+        assert moved and moved[0] > right, rights   # 먼저 오른쪽으로
         page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
         page.wait_for_timeout(100)
         assert page.evaluate(box)[:2] == [left, right]
@@ -1558,7 +1579,8 @@ def test_returning_from_search_grows_the_circle_on_that_tab(mobile_context):
         st = page.evaluate(_SEARCH_STATE, t)
         box = page.evaluate(_INDICATOR)
         assert box["ind"][0] >= inner[0] - 0.5 and box["ind"][2] <= inner[2] + 0.5 and box["ind"][1] >= inner[1] - 0.5 and box["ind"][3] <= inner[3] + 0.5, (t, box)
-        sizes.append(st["sx"])
+        # 끝 탭에서는 두 끝이 출렁이는 첫 마루에 탭 바가 들어가 가로로 부풀 자리가 없으므로 세로를 본다(이슈 #1317)
+        sizes.append(st["sy"])
     c = _crests(sizes, 1.002)
     assert len(c) == 3 and sizes[c[0]] > sizes[c[1]] > sizes[c[2]], sizes
     page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
@@ -1574,12 +1596,122 @@ def test_returning_from_search_grows_the_circle_on_that_tab(mobile_context):
     page.wait_for_selector("#tab-bar .tab-item[data-tab='calendar'][aria-current='page']", timeout=10_000)
     # 출렁임(940ms)을 끝까지 돌지 않고 짧게(180ms) 돌아온다
     page.wait_for_timeout(400)
+    # 눌림과 돋보기만 본다. 검색 원형의 왼쪽 끝(폭)은 두 끝의 출렁임을 이어 간다(이슈 #1317)
     assert not page.evaluate("""() => [document.querySelector('#tab-search'), document.querySelector('#tab-search .tab-search-icon')]
-        .some((e) => e.getAnimations().some((a) => !(a instanceof CSSTransition) && a.playState === 'running'))"""), "검색 원형이 아직 출렁인다"
+        .some((e) => e.getAnimations().some((a) => !(a instanceof CSSTransition) && a.playState === 'running' && !a.effect.getKeyframes()[0].width))"""), "검색 원형이 아직 출렁인다"
     page.wait_for_function("() => document.getAnimations().every((a) => a instanceof CSSTransition)", timeout=5_000)
     st = page.evaluate(_INDICATOR)
     assert st["moving"] == 0 and all(abs(a - b) <= 0.6 for a, b in zip(st["ind"], st["tab"])), st
     assert page.evaluate("() => getComputedStyle(document.querySelector('#tab-search')).scale") in ("none", "1"), "검색 원형은 제자리다"
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_returning_from_search_wobbles_the_two_ends_together(browser, width):
+    """검색에서 탭으로 돌아오면 원이 나타나는 움직임과 같은 시간선에 검색 원형의 왼쪽 끝과 탭 바의 오른쪽 끝이 같은 쪽으로 함께 출렁인다. 먼저 왼쪽으로
+    가고(검색 원형이 늘어나고 탭 바가 들어간다) 7px 지나쳤다 4.2px 돌아오며, 두 끝 사이의 간격, 탭 바의 왼쪽 끝, 검색 원형의 오른쪽 끝은 그대로다.
+    탭 바가 들어가 칸이 좁아져도 원은 그 탭의 가운데에 있고 탭 바의 안쪽을 넘지 않는다(이슈 #1317)."""
+    ctx = browser.new_context(viewport={"width": width, "height": 780}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE_URL}/search")
+        wait_app_ready(page)
+        page.wait_for_selector("#tab-search.active", timeout=10_000)
+        page.wait_for_timeout(500)
+        travel, wobble = _liquid_lengths(page)
+        for tab in ("calendar", "home"):   # 오른쪽 끝 탭과 왼쪽 끝 탭
+            l0, r0, sl0, sr0 = page.evaluate(_ENDS)
+            page.click(f"#tab-bar .tab-item[data-tab='{tab}']")
+            page.wait_for_selector(f"#tab-bar .tab-item[data-tab='{tab}'][aria-current='page']", timeout=10_000)
+            page.wait_for_function(_INDICATOR_MOVING)
+            page.evaluate("() => Promise.all(document.getAnimations().filter((a) => !(a instanceof CSSTransition)).map((a) => a.ready))")
+            timing = page.evaluate(_TIMING, ["#tab-bar .tab-indicator", "#tab-bar", "#tab-search"])
+            assert all(t is not None for t in timing), (tab, timing)
+            assert len({round(t[0], 3) for t in timing}) == 1 and all(abs(t[1] - (travel + wobble)) < 1 for t in timing), (tab, timing)
+            rights = []
+            for t in range(0, int(travel + wobble), 20):
+                page.evaluate(_PAUSE_ALL_AT, t)
+                l, r, sl, sr = page.evaluate(_ENDS)
+                assert abs(l - l0) < 0.5 and abs(sr - sr0) < 0.5 and abs((sl - r) - (sl0 - r0)) < 0.5 and r < sl, (tab, t, [l, r, sl, sr], [l0, r0, sl0, sr0])
+                if t < travel:
+                    assert abs(r - r0) < 0.5, (tab, t, r, r0)
+                else:
+                    st = page.evaluate(_INDICATOR)
+                    ind, ref, inner = st["ind"], st["tab"], st["inner"]
+                    assert abs((ind[0] + ind[2]) / 2 - (ref[0] + ref[2]) / 2) < 1, (tab, t, st)   # 쉬는 자리의 반올림(0.1px)과 표본 사이의 직선
+                    assert ind[0] >= inner[0] - 0.5 and ind[2] <= inner[2] + 0.5, (tab, t, st)
+                rights.append(r)
+            assert abs(min(rights) - (r0 - 7)) < 0.6 and abs(max(rights) - (r0 + 4.2)) < 0.6, (tab, rights)
+            moved = [v for v in rights if abs(v - r0) > 1]
+            assert moved and moved[0] < r0, (tab, rights)   # 먼저 왼쪽으로
+            page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
+            page.wait_for_timeout(100)
+            assert all(abs(a - b) < 0.5 for a, b in zip(page.evaluate(_ENDS), [l0, r0, sl0, sr0]))
+            assert page.evaluate("() => document.querySelector('#tab-bar').style.justifyContent") == ""
+            st = page.evaluate(_INDICATOR)
+            assert st["moving"] == 0 and all(abs(a - b) <= 0.6 for a, b in zip(st["ind"], st["tab"])), (tab, st)
+            # 다음 탭을 위해 검색으로 돌아간다
+            page.click("#tab-search")
+            page.wait_for_selector("#tab-search.active", timeout=10_000)
+            page.wait_for_timeout(50)
+            page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
+            page.wait_for_timeout(200)
+    finally:
+        ctx.close()
+
+
+def test_rapid_taps_between_search_and_tabs_continue_from_the_two_ends(mobile_context):
+    """두 끝이 출렁이는 중에 검색이나 다른 탭을 눌러도 두 끝은 그 순간의 자리에서 이어 가고 튀지 않는다. 다 멈추면 두 끝은 제자리이고 원은
+    그 탭의 가운데에 있다(이슈 #1317)."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE_URL}/search")
+    wait_app_ready(page)
+    page.wait_for_selector("#tab-search.active", timeout=10_000)
+    page.wait_for_timeout(500)
+    travel, wobble = _liquid_lengths(page)
+    rest = page.evaluate(_ENDS)
+    seam_running = """(sel) => document.querySelector(sel).getAnimations().some((a) => !(a instanceof CSSTransition) && a.playState === 'running'
+        && a.effect.getKeyframes()[0].width)"""
+
+    def tap_at(t, selector, wait_sel):
+        # 시각 t(첫 마루 근처)에 멈춘 두 끝을 읽고 누른 뒤, 새 움직임의 처음(시각 0)의 두 끝과 비교한다
+        page.evaluate(_PAUSE_ALL_AT, t)
+        before = page.evaluate(_ENDS)
+        assert abs(before[1] - rest[1]) > 2, (t, before, rest)   # 출렁이는 중이다
+        page.click(selector)
+        page.wait_for_selector(wait_sel, timeout=10_000)
+        page.wait_for_function(seam_running, arg="#tab-search")
+        page.evaluate(_PAUSE_ALL_AT, 0)
+        after = page.evaluate(_ENDS)
+        assert all(abs(a - b) < 0.6 for a, b in zip(before, after)), (selector, before, after)
+        page.evaluate("() => { for (const a of document.getAnimations()) if (a.playState === 'paused') a.play(); }")
+
+    page.click("#tab-bar .tab-item[data-tab='home']")
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='home'][aria-current='page']", timeout=10_000)
+    page.wait_for_function(seam_running, arg="#tab-search")
+    tap_at(travel + wobble * 0.12, "#tab-search", "#tab-search.active")                 # 검색에서 탭으로 가는 중에 검색
+    tap_at(travel + wobble * 0.12, "#tab-bar .tab-item[data-tab='calendar']",            # 탭에서 검색으로 가는 중에 탭
+           "#tab-bar .tab-item[data-tab='calendar'][aria-current='page']")
+    page.wait_for_function("() => document.getAnimations().every((a) => a instanceof CSSTransition)", timeout=5_000)
+    assert all(abs(a - b) < 0.5 for a, b in zip(page.evaluate(_ENDS), rest))
+    st = page.evaluate(_INDICATOR)
+    assert all(abs(a - b) <= 0.6 for a, b in zip(st["ind"], st["tab"])), st
+    # 검색에서 돌아온 탭에서 다른 탭을 누르면 두 끝은 짧게 제자리로 돌아오고 원은 그 탭의 가운데에 선다
+    page.click("#tab-search")
+    page.wait_for_selector("#tab-search.active", timeout=10_000)
+    page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
+    page.wait_for_timeout(200)
+    page.click("#tab-bar .tab-item[data-tab='home']")
+    page.wait_for_function(seam_running, arg="#tab-search")
+    page.evaluate("""(t) => { for (const a of document.getAnimations()) if (!(a instanceof CSSTransition) && !(a instanceof CSSAnimation)) a.currentTime = t;
+        document.querySelector("#tab-bar .tab-item[data-tab='bible']").click(); }""", travel + wobble * 0.12)
+    page.wait_for_selector("#tab-bar .tab-item[data-tab='bible'][aria-current='page']", timeout=10_000)
+    page.wait_for_timeout(300)
+    assert not page.evaluate(seam_running, "#tab-search"), "두 끝이 아직 출렁인다"
+    page.wait_for_function("() => document.getAnimations().every((a) => a instanceof CSSTransition)", timeout=5_000)
+    assert all(abs(a - b) < 0.5 for a, b in zip(page.evaluate(_ENDS), rest))
+    st = page.evaluate(_INDICATOR)
+    assert all(abs(a - b) <= 0.6 for a, b in zip(st["ind"], st["tab"])), st
 
 
 def test_search_motion_skips_the_folded_bar_and_reduced_motion(browser):
@@ -1606,6 +1738,9 @@ def test_search_motion_skips_the_folded_bar_and_reduced_motion(browser):
             moves = page.evaluate("() => window.__moves")
             assert "indicator" not in moves, moves
             assert page.evaluate(_BAR_WOBBLE) is None   # 접힌 탭 바는 검색을 눌러 펼쳐질 때 출렁이지 않는다
+            # 검색 원형은 왼쪽 끝만 출렁인다(이슈 #1317). 움직임 줄이기에서는 움직이지 않는다
+            seam = page.evaluate("() => document.querySelector('#tab-search').getAnimations().some((a) => !(a instanceof CSSTransition) && a.effect.getKeyframes()[0].width)")
+            assert seam is not reduce, seam
             assert (moves == []) if reduce else ("?" in moves), moves
             page.wait_for_function("() => document.getAnimations().every((a) => a instanceof CSSTransition)", timeout=5_000)
             assert page.evaluate("() => +getComputedStyle(document.querySelector('#tab-bar .tab-indicator')).opacity") < 0.01
