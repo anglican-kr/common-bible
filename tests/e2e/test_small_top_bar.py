@@ -761,6 +761,10 @@ def test_month_button_has_a_fixed_width_so_the_steps_stay_put(browser, width, fo
     ctx.close()
 
 
+# 아이패드 Safari의 데스크톱 표시 UA(test_bookmark_swipe.py와 같다)
+IPAD_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+            "(KHTML, like Gecko) Version/18.0 Safari/605.1.15")
+
 # 제목 표시줄에서 둥근 바탕을 그리던 단추들(이슈 #1322). 터치 기기에서는 글자 단추, 월간 달력 단추처럼 모서리가 없다
 ROUND_BAR_BUTTONS = """(sels) => sels.map((sel) => {
   const e = document.querySelector(sel);
@@ -788,10 +792,22 @@ def test_bar_buttons_are_square_on_touch_devices(browser):
     page.wait_for_selector("#page-title .title-pick-close", state="visible")
     assert page.evaluate(ROUND_BAR_BUTTONS, ["#page-title .title-pick-close"]) == [["#page-title .title-pick-close", "0px"]]
     ctx.close()
+    # 큰 화면(아이패드)의 제목 줄 왼쪽 끝 헤드폰 단추도 같다
+    ctx = browser.new_context(viewport={"width": 1180, "height": 820}, user_agent=IPAD_UA, is_mobile=True, has_touch=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    _open(page, "/gen/2", ".chapter-text .verse")
+    # 헤드폰 단추는 그 장의 녹음이 있을 때만 생긴다(audio-player.js `_ensureHeadphone`). 시험 서버에는 녹음이 없어 같은 클래스의 단추를 넣어 CSS만 본다
+    page.evaluate("() => { const b = document.createElement('button'); b.className = 'title-start title-audio-btn';"
+                  " document.getElementById('page-title').prepend(b); }")
+    assert page.evaluate("() => matchMedia('(hover: none)').matches")
+    assert page.evaluate(ROUND_BAR_BUTTONS, ["#page-title .title-audio-btn", "#page-title a.title-step"]) == [
+        ["#page-title .title-audio-btn", "0px"], ["#page-title a.title-step", "0px"]]
+    ctx.close()
 
 
 def test_bar_buttons_keep_the_round_hover_where_the_pointer_can_hover(browser):
-    """⑥ 마우스처럼 호버할 수 있는 기기에서는 ‹ ›와 「오늘」의 호버 바탕이 그대로 원이다(이슈 #1322, PM의 기본값)."""
+    """⑥ 마우스처럼 호버할 수 있는 기기에서는 ‹ ›, 「오늘」, 장 화면의 ‹ ›의 호버 바탕이 그대로 원이다(이슈 #1322, PM의 기본값)."""
     ctx = _context(browser)
     page = ctx.new_page()
     _open(page, "/lectionary/2027-01-02", ".lect-day")
@@ -805,4 +821,6 @@ def test_bar_buttons_keep_the_round_hover_where_the_pointer_can_hover(browser):
     )
     hovered = style_in_state(cdp, "document.querySelector('#page-title a.lect-today')", "backgroundColor")
     assert hovered == card
+    _open(page, "/gen/2", ".chapter-text .verse")
+    assert page.evaluate(ROUND_BAR_BUTTONS, ["#page-title a.title-step"]) == [["#page-title a.title-step", "999px"]]
     ctx.close()

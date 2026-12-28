@@ -1645,7 +1645,8 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
   font-family: var(--font-ui);
   margin-bottom: var(--space-4);
 }
-/* ‹ › steppers — ≥44px hit area (HIG), round like the dock controls. */
+/* ‹ › steppers — ≥44px hit area (HIG). The hover and focus fill is round like the dock controls; on devices that cannot hover the
+   corners go square so the tap highlight matches the other title bar buttons (이슈 #1322). */
 .lect-datenav-btn {
   display: inline-flex;
   align-items: center;
@@ -12655,7 +12656,7 @@ a.title-step:focus-visible { background: var(--bg-card); }
    모서리를 따라 그리는 탭 강조(-webkit-tap-highlight-color)가 글자 단추와 월간 달력 단추처럼 정사각형이 된다. 호버할 수 있는 기기의 호버와
    키보드 포커스의 원 바탕은 그대로다. 내려오는 달력의 ‹ ›가 큰 화면의 팝오버에 있을 때는 제목 표시줄 밖이라 손대지 않는다. */
 @media (hover: none) {
-  #page-title :is(.lect-datenav-btn, .lect-today, .cal-picker-step, .title-step, .title-pick-close) { border-radius: 0; }
+  #page-title :is(.lect-datenav-btn, .lect-today, .cal-picker-step, .title-step, .title-pick-close, .title-audio-btn) { border-radius: 0; }
 }
 /* 휴대폰: 장 이름, ‹, ›가 왼쪽부터 한 줄에 선다(ADR-062 §1). 들어가지 않으면 views.js measureTitleCompactness가 ‹ ›의 폭을 빼고 제목을 줄인다 */
 @media not all and (min-width: 700px) and (min-height: 600px) {
