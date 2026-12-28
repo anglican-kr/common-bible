@@ -1617,7 +1617,8 @@ def test_lectionary_button_returns_to_the_list_at_the_date_shown(desktop_context
 
 
 def test_list_month_steps_and_today(mobile_context):
-    """목록의 ‹ ›는 앞뒤 달 1일의 줄로, 「오늘」은 오늘의 전례독서로 간다(사용자 결정 2026-11-27). 포커스는 누른 단추에 남는다."""
+    """목록의 ‹ ›는 앞뒤 달 1일의 줄로, 「오늘」은 오늘 줄로 간다(사용자 결정 2026-12-28). 포커스는 누른 단추에 남는다. 오늘 줄의 목록을
+    조금 내린 뒤에 눌러도 오늘 줄로 돌아온다."""
     page = mobile_context.new_page()
     _open_list(page, "calendar/list/2026-12-15")
     page.locator("#page-title a.lect-datenav-btn[data-focus-key='next']").click()
@@ -1628,9 +1629,22 @@ def test_list_month_steps_and_today(mobile_context):
     assert page.evaluate("() => document.activeElement.dataset.focusKey") == "next"
     page.locator("#page-title a.lect-datenav-btn[data-focus-key='prev']").click()
     page.wait_for_url(f"{BASE}/calendar/list/2026-12-01")
+    page.wait_for_selector(".cal-month:has-text('2026년 12월')")
+    today = page.evaluate("() => new Date().toLocaleDateString('sv')")   # YYYY-MM-DD
     page.locator("#page-title .lect-today").click()
-    page.wait_for_url(f"{BASE}/lectionary")
-    page.wait_for_selector(".lect-day", timeout=20_000)
+    page.wait_for_url(f"{BASE}/calendar/list")
+    page.wait_for_selector(f".cal-list li[data-date='{today}']")
+    assert _row(page, today).get_attribute("aria-current") == "date"
+    page.wait_for_timeout(300)
+    assert abs(_row_top_under_head(page, today)) <= 2
+    assert page.evaluate("() => document.activeElement.dataset.focusKey") == "today"
+    page.mouse.move(195, 500)
+    page.mouse.wheel(0, 900)
+    page.wait_for_function("() => location.pathname !== '/calendar/list'")
+    page.locator("#page-title .lect-today").click()
+    page.wait_for_url(f"{BASE}/calendar/list")
+    page.wait_for_timeout(300)
+    assert abs(_row_top_under_head(page, today)) <= 2
 
 
 def test_list_step_to_the_first_that_is_today_has_no_date(mobile_context):

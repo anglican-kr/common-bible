@@ -455,12 +455,12 @@ def test_calendar_row_opens_the_tab_of_the_hour_and_writes_it_in_the_address(mob
     assert [t[2] for t in _tabs(page)] == [None, None, "page"]
 
 
-def test_calendar_today_opens_eucharist_in_the_daytime_without_the_query(mobile_context):
-    """10시부터 17시 전까지는 감사성찬례 탭이고, 주소에서 `office=auto`를 뺀다(ADR-066 §1, §3)."""
-    page = mobile_context.new_page()
+def test_calendar_today_opens_eucharist_in_the_daytime_without_the_query(desktop_context):
+    """월간 표의 「오늘」은 오늘의 전례독서다. 10시부터 17시 전까지는 감사성찬례 탭이고, 주소에서 `office=auto`를 뺀다(ADR-066 §1, §3)."""
+    page = desktop_context.new_page()
     page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 12))
-    page.goto(f"{BASE}/calendar/list")
-    page.wait_for_selector(".cal-rows", timeout=20_000)
+    page.goto(f"{BASE}/calendar")
+    page.wait_for_selector(".cal-weeks", timeout=20_000)
     assert page.get_attribute("#page-title a.lect-today", "href") == "/lectionary?office=auto"
     press_center(page, "#page-title a.lect-today")
     page.wait_for_url(f"{BASE}/lectionary")
@@ -469,20 +469,20 @@ def test_calendar_today_opens_eucharist_in_the_daytime_without_the_query(mobile_
     assert page.get_attribute("#page-title .lect-date time", "datetime") == "2026-11-17"
 
 
-def test_calendar_today_in_the_evening_opens_the_rite_when_the_setting_says_so(mobile_context):
+def test_calendar_today_in_the_evening_opens_the_rite_when_the_setting_says_so(desktop_context):
     """설정이 「예식문 전체」면 시각으로 고른 저녁기도 탭도 예식문이다(ADR-066 §1, ADR-059 §1)."""
-    page = mobile_context.new_page()
+    page = desktop_context.new_page()
     page.add_init_script("try { localStorage.setItem('bible-office-body', 'rite') } catch (e) {}")
     page.clock.set_fixed_time(datetime.datetime(2026, 11, 17, 18))
-    page.goto(f"{BASE}/calendar/list")
-    page.wait_for_selector(".cal-rows", timeout=20_000)
+    page.goto(f"{BASE}/calendar")
+    page.wait_for_selector(".cal-weeks", timeout=20_000)
     press_center(page, "#page-title a.lect-today")
     page.wait_for_url(f"{BASE}/lectionary?office=evening&rite=1")
     page.wait_for_selector(".rite-section .lect-reading .verse", timeout=20_000)
     assert [t[2] for t in _tabs(page)] == [None, None, None, "page", None]   # 예식문 전체이면 낮기도와 밤기도 탭도 있다(ADR-068 §1, ADR-071 §1)
-    # 뒤로 가면 캘린더 목록이다. 시각으로 고른 주소는 방문 기록에 하나만 남는다
+    # 뒤로 가면 월간 표다. 시각으로 고른 주소는 방문 기록에 하나만 남는다
     page.go_back()
-    page.wait_for_url(f"{BASE}/calendar/list")
+    page.wait_for_url(f"{BASE}/calendar")
 
 
 # ── ⑤ 성무일과 독서 표만 받지 못했을 때 ──

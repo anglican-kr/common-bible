@@ -810,11 +810,11 @@ test("listRowOf: 색은 그날의 색이다 — 함께 적는 색이 둘이면 �
   assert.ok(three.label.includes("자색 · 적색 또는 백색"), three.label);
 });
 
-test("listMonthOf: 앞뒤 달은 1일의 줄, 오른쪽 단추는 그 달", () => {
+test("listMonthOf: 앞뒤 달은 1일의 줄, 「오늘」은 오늘 줄, 오른쪽 단추는 그 달", () => {
   const m = ctx.listMonthOf(2028, 2, "2026-10-15");
   assert.strictEqual(m.title, "2028년 2월");
   same(m.lengths, ["2028년 2월", "28년 2월", "2월"]);
-  same(m.hrefs, { prev: "/calendar/list/2028-01-01", next: "/calendar/list/2028-03-01", today: "/lectionary?office=auto", view: "/calendar/2028-02" });
+  same(m.hrefs, { prev: "/calendar/list/2028-01-01", next: "/calendar/list/2028-03-01", today: "/calendar/list", view: "/calendar/2028-02" });
   assert.strictEqual(ctx.listMonthOf(2026, 10, "2026-10-15").hrefs.view, "/calendar");   // 이번 달
   assert.strictEqual(ctx.listMonthOf(9999, 12, "2026-10-15").hrefs.next, null);   // 계산 범위 끝
   assert.strictEqual(ctx.listMonthOf(1583, 1, "2026-10-15").hrefs.prev, null);

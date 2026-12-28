@@ -763,7 +763,7 @@ function listDatesAfter(date, n) {
 }
 
 /**
- * 목록의 상단 바가 보이는 달(ADR-038 §2). ‹ ›는 앞뒤 달 1일의 줄, 오른쪽 단추는 그 달의 월간이다.
+ * 목록의 상단 바가 보이는 달(ADR-038 §2). ‹ ›는 앞뒤 달 1일의 줄, 「오늘」은 오늘 줄, 오른쪽 단추는 그 달의 월간이다.
  * @param {number} y @param {number} m  1~12
  * @param {string} today  "YYYY-MM-DD"
  * @returns {ListMonth}
@@ -771,8 +771,8 @@ function listDatesAfter(date, n) {
 function listMonthOf(y, m, today) {
   return {
     year: y, month: m, title: `${y}년 ${m}월`, lengths: titleDateLengths(y, m),
-    // 「오늘」은 오늘의 전례독서로 간다(사용자 결정 2026-11-27). 탭은 시각으로 고른다(ADR-066 §2)
-    hrefs: { prev: listStepPath(y, m, -1, today), next: listStepPath(y, m, 1, today), today: LECTIONARY_TODAY_BY_TIME, view: monthPathOf(y, m, today) },
+    // 「오늘」은 목록의 오늘 줄로 간다(ADR-038 §2, 사용자 결정 2026-12-28). 주소에 날짜가 없어, 목록을 켜 둔 채 날이 바뀌어도 누른 때의 오늘이다
+    hrefs: { prev: listStepPath(y, m, -1, today), next: listStepPath(y, m, 1, today), today: "/calendar/list", view: monthPathOf(y, m, today) },
   };
 }
 
