@@ -765,11 +765,13 @@ def test_unfolded_bar_wobbles_rightward_with_the_bible_tab(browser, how):
         assert got["justify"] == ["flex-start"], got
         assert got["circle"] and got["circle"]["duration"] == 720 and float(got["circle"]["start"]) == 0, got
         assert got["icon"] == 720, got
-        # 움직이는 동안 왼쪽 끝은 그대로다
+        # 움직이는 동안 왼쪽 끝은 그대로이고, 탭을 왼쪽에 붙이는 인라인 스타일이 있다가 끝나면 거둔다
         page.wait_for_timeout(90)
         assert page.evaluate("() => document.querySelector('#tab-bar').getBoundingClientRect().left") == left
+        assert page.evaluate("() => document.querySelector('#tab-bar').style.justifyContent") == "flex-start"
         page.wait_for_timeout(800)
         assert page.evaluate(_BAR_WIDTH) == open_w
+        assert page.evaluate("() => document.querySelector('#tab-bar').style.justifyContent") == ""
         assert page.evaluate(_IND_OFF_BIBLE) < 1
     finally:
         ctx.close()

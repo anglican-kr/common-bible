@@ -37,3 +37,10 @@ title: "style: 접힌 탭 바를 펼친 뒤의 출렁임"
 - `docs/decisions/030-morphing-tab-bar.md`: §5 「전환」에 「다 펼친 뒤의 출렁임」을 더하고, 「검토한 대안」에 펼친 뒤 원만 나타나게 하던 동작을 남겼다.
 - `DESIGN.md` §7: 고른 탭을 다시 누를 때의 움직임을 펼칠 때 넣지 않던 문장과 「모핑」을 고쳤다.
 - `docs/topics/routing.md`: 「홈과 탭」의 접힌 탭 바 항목에 출렁임을 더했다.
+
+## 리뷰 반영
+
+1회차(`/code-review high`, 두 건 모두 사소한 지적, 고침):
+
+- 탭을 왼쪽에 붙이는 `justify-content: flex-start`를 Web Animations의 키프레임에만 두면 불연속 속성을 그리지 않는 엔진에서 마루마다 탭이 3.5px쯤 오른쪽으로 밀린다. 출렁이는 동안 인라인 스타일로도 두고, 끝나거나 그만둘 때 거둔다(`stopBarWobble`). e2e에 그 인라인 스타일의 확인을 더했다.
+- `holdIndicatorWhileUnfolding`의 설명과 `@param`이 두 JSDoc으로 갈라져 있던 것을 하나로 합쳤다.

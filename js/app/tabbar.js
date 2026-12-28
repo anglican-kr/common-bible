@@ -187,14 +187,13 @@ let _unfoldRun = 0;   // 펼침마다 하나씩 늘린다. 다시 접히거나 �
  * 그때 원의 자리를 정하면 원이 홈 탭 쪽에 나타났다가 끝에서 성서 탭으로 튀었다. 그래서 `#tab-dock.unfolding`으로 숨겨 두고, 폭의 전환이
  * 모두 끝나면 제자리에 놓은 다음 프레임에 클래스를 빼서 CSS의 불투명도 전환(--duration-fast)으로 나타나게 한다. 전환이 없으면(움직임 줄이기,
  * 탭 바를 접지 않는 가로) 아무것도 하지 않는다. 접을 때도 부른다: 펼치던 중에 다시 접으면 숨김을 거둔다(접힌 동안은 CSS가 숨긴다).
+ * @param {boolean} [wobble] 다 펼친 뒤 출렁인다(`wobbleUnfolded`)
  */
-/** @param {boolean} [wobble] 다 펼친 뒤 출렁인다(`wobbleUnfolded`) */
 function holdIndicatorWhileUnfolding(wobble = false) {
   const run = ++_unfoldRun;
   $dock?.classList.remove("unfolding");
   // 출렁이던 탭 바의 폭을 그만둔다(곧 다시 접히면 폭의 움직임이 접힌 원형의 폭을 덮는다)
-  _barWobble?.cancel();
-  _barWobble = null;
+  stopBarWobble();
   if (collapsed || !$dock || !$tabBar) return;
   const widths = widthTransitions();
   if (!widths.length) return;
@@ -234,12 +233,20 @@ function wobbleUnfolded() {
   const w = $tabBar.getBoundingClientRect().width;
   if (!(w > 0)) return;
   const frames = settleFrames({ c1: w, w1: w, dir: 1, o: UNFOLD_OVERSHOOT * k, k, p: 0, ax: 0, ay: 0 });
+  // 탭을 왼쪽에 붙이는 것은 인라인 스타일로도 둔다(Web Animations의 불연속 속성을 그리지 않는 엔진에서도 왼쪽 끝이 그대로이게)
+  $tabBar.style.justifyContent = "flex-start";
   _barWobble = $tabBar.animate(frames.map(({ c, offset, easing }) => ({
     width: `${c}px`, justifyContent: "flex-start", offset, ...(easing ? { easing } : {}),
   })), { duration: wobble });
   const bar = _barWobble;
-  bar.finished.then(() => { if (_barWobble === bar) _barWobble = null; }, () => {});
+  bar.finished.then(() => { if (_barWobble === bar) stopBarWobble(); }, () => {});
   if (_curTabActive !== "search") repressTab(_curTabActive, { fadeIn: true });
+}
+/** 탭 바의 출렁임을 그만두고 탭을 붙이던 인라인 스타일을 거둔다 */
+function stopBarWobble() {
+  _barWobble?.cancel();
+  _barWobble = null;
+  $tabBar?.style.removeProperty("justify-content");
 }
 /** 탭들에서 돌고 있는 폭(`max-width`)의 전환. getAnimations()가 바뀐 클래스의 스타일을 먼저 계산하므로 방금 시작한 전환도 보인다 */
 function widthTransitions() {
