@@ -219,13 +219,16 @@ function holdIndicatorWhileUnfolding(wobble = false) {
 }
 /** @type {Animation | null} */
 let _barWobble = null;
+/** @type {Animation | null} */
+let _audioWobble = null;
 // 펼친 탭 바의 오른쪽 끝이 첫 마루에서 지나치는 길이(px, 세기 1). 고른 탭의 원이 옮겨 가 닿은 뒤 처음 지나치는 길이와 같다(moveIndicator)
 const UNFOLD_OVERSHOOT = 7;
 /**
  * 접힌 탭 바를 다 펼친 뒤의 출렁임(이슈 #1308, 사용자 결정 2026-12-28). 왼쪽 끝은 그대로 두고 오른쪽 끝이 고른 탭의 원이 옮겨 가 닿은 뒤와 같은
  * 세 주기로(`settleFrames`, 같은 세기와 `--tab-liquid-wobble`) 오른쪽으로 지나쳤다 돌아오기를 되풀이하며 멈추고, 같은 시간선에 고른 탭을 다시
  * 누를 때의 움직임(원과 아이콘의 출렁임, `repressTab`)이 돈다. 원은 이때 나타난다. 탭 바의 폭은 배치 속성(`width`)으로 움직인다(오디오 바와 같은
- * 방식, ADR-030 §5 「전환」). 움직이는 동안 탭은 왼쪽에 붙여(`justify-content: flex-start`) 늘어난 자리가 오른쪽에만 생긴다.
+ * 방식, ADR-030 §5 「전환」). 움직이는 동안 탭은 왼쪽에 붙여(`justify-content: flex-start`) 늘어난 자리가 오른쪽에만 생긴다. 오디오 바가 보이면
+ * 같은 시간선에 양 끝이 바깥으로 출렁인다.
  */
 function wobbleUnfolded() {
   if ((_tabIndicMQL && _tabIndicMQL.matches) || !$tabBar || typeof $tabBar.animate !== "function") return;
@@ -240,12 +243,22 @@ function wobbleUnfolded() {
   })), { duration: wobble });
   const bar = _barWobble;
   bar.finished.then(() => { if (_barWobble === bar) stopBarWobble(); }, () => {});
+  // 오디오 바(보일 때): 미니 자리에서 양옆으로 넓어지며 돌아왔으므로, 넓어진 방향 그대로 왼쪽 끝은 왼쪽으로, 오른쪽 끝은 오른쪽으로 같은 키프레임과
+  // 같은 길이로 지나쳤다 돌아온다(사용자 결정 2026-12-28). 양옆에 자리(`left`, `right`)가 정해진 고정 위치 막대라 음수 여백만큼 그쪽 끝이 늘어난다
+  const audio = document.getElementById("audio-bar");
+  if (audio && !audio.hidden && audio.offsetWidth > 0 && typeof audio.animate === "function") {
+    _audioWobble = audio.animate(frames.map(({ c, offset, easing }) => ({
+      marginLeft: `${w - c}px`, marginRight: `${w - c}px`, offset, ...(easing ? { easing } : {}),
+    })), { duration: wobble });
+  }
   if (_curTabActive !== "search") repressTab(_curTabActive, { fadeIn: true });
 }
-/** 탭 바의 출렁임을 그만두고 탭을 붙이던 인라인 스타일을 거둔다 */
+/** 탭 바와 오디오 바의 출렁임을 그만두고 탭을 붙이던 인라인 스타일을 거둔다 */
 function stopBarWobble() {
   _barWobble?.cancel();
   _barWobble = null;
+  _audioWobble?.cancel();
+  _audioWobble = null;
   $tabBar?.style.removeProperty("justify-content");
 }
 /** 탭들에서 돌고 있는 폭(`max-width`)의 전환. getAnimations()가 바뀐 클래스의 스타일을 먼저 계산하므로 방금 시작한 전환도 보인다 */
