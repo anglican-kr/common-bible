@@ -622,13 +622,14 @@ html.vv-shifted .profile-menu.from-bar { translate: 0 var(--vv-shift); }
   .profile-btn:hover { background: var(--hover-tint); }
 }
 
-/* The phone's menu dims the home behind it; the large layout's does not (ADR-092 §2). Above the tab bar (--nav-z), under
-   the modal dialogs. */
+/* 메뉴는 뒤를 어둡게 하지 않는다. 아이폰의 상태 표시줄은 페이지가 덮을 수 없어 그 자리만 밝게 남았다(ADR-092 §2, 사용자 결정 2026-12-28).
+   The phone keeps this layer transparent: it takes the press outside the menu, so the home behind is not pressed or
+   scrolled, and iOS, which sends no click for a tap on plain text, still closes the menu. Above the tab bar (--nav-z),
+   under the modal dialogs. */
 .profile-menu-scrim {
   position: fixed;
   inset: 0;
   z-index: 40;
-  background: rgba(0, 0, 0, 0.32);
 }
 .profile-menu-scrim[hidden] { display: none; }
 @media (min-width: 700px) and (min-height: 600px) {
