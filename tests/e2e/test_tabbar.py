@@ -1552,7 +1552,7 @@ def test_returning_to_a_tab_while_the_bar_wobbles_puts_the_circle_in_place(mobil
 
 def test_returning_from_search_grows_the_circle_on_that_tab(mobile_context):
     """검색에서 탭으로 돌아오면 원이 그 탭 자리에 작게 나타나 부풀며 같은 세 주기로 출렁이고, 그 탭의 아이콘도 같은 시간선에서 움직인다.
-    끝 탭에서도 탭 바의 안쪽을 넘지 않고, 멈추면 원은 그 탭의 자리에 있다. 검색 원형이 출렁이는 중에 돌아오면 검색 원형은 제자리로 돌아온다(이슈 #1206)."""
+    끝 탭에서도 탭 바의 안쪽을 넘지 않고, 멈추면 원은 그 탭의 자리에 있다. 검색 원형이 출렁이는 중에 돌아오면 검색 원형은 그 순간의 크기에서 돌아올 때의 출렁임을 이어 가고, 돋보기는 짧게 제자리로 돌아온다(이슈 #1206, #1317)."""
     page = mobile_context.new_page()
     page.goto(f"{BASE_URL}/search")
     wait_app_ready(page)
