@@ -36,7 +36,7 @@ import { citationSource, halfVerseMark, selectionCitation, formatVerseRanges, ve
 const {
   _$, el, clearNode, chUnit, chUnitNoun, chapterTitle, chapterSource, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, hangingQuoteClass,
   emptyState, wrapQuoteRuns, holdResponsoryMarks, LARGE_LAYOUT_QUERY, tabUnderlineSpot, slideTabUnderline, APP_NAME,
-  headerIcon, ICON_PATHS, HEADER_ICON_PATHS,
+  headerIcon, ICON_PATHS, HEADER_ICON_PATHS, isLargeLayout,
 } = window.appHelpers;
 const { scrollUnderBar } = window.appBars;
 const { createOverlay } = window.appOverlay;
@@ -642,8 +642,8 @@ function onChapterArrowKey(e) {
 document.addEventListener("keydown", onChapterArrowKey);
 
 // ── BEGIN DIVISION ──
-// Exercised by tests/unit/views.test.js. Pure: loadBookOrder() is
-// the only side-effect (provided as a stub by the loader prelude).
+// Exercised by tests/unit/views.test.js. Pure: loadBookOrder() and
+// isLargeLayout() are the only side-effects (stubs from the loader).
 // Partial: routing.js looks it up with a URL segment, which can miss — the type says so instead of promising a string.
 /** @type {Readonly<Partial<Record<string, string>>>} */
 const DIVISION_LABELS = {
@@ -691,17 +691,19 @@ function listTabLabel(division) {
   return division === LIST_LITURGICAL ? "성시" : (Object.hasOwn(DIVISION_LABELS, division) ? DIVISION_LABELS[division] ?? null : null);
 }
 
-// Where 「성서 목록으로」 (the tab bar's 성서 tab, ADR-090 §3) lands: the book's own tab — 전례시편 · 송가
+// Where 「성서 목록으로」 (the tab bar's 성서 tab, ADR-090 §3) lands: `/bible` on the large layout, on the phone the book's own tab — 전례시편 · 송가
 // (`division: "liturgical"`) land on 「성시」(ADR-099 §5). `/` is the home screen, not the list (ADR-090 §2).
 /** @param {BookEntry} book @returns {string} */
 function bookListPath(book) {
+  // The large layout shows every division on one screen, so the list needs no division in its address.
+  if (isLargeLayout()) return bibleListPath();
   const division = effectiveDivision(book);
   return listTabOrder().includes(division) ? `/${division}` : bibleListPath();
 }
 
-/** The book list's first tab, where the 성서 tab goes with no Bible screen seen yet (ADR-090 §3). @returns {string} */
+/** The book list's own address, where the 성서 tab goes with no Bible screen seen yet (ADR-090 §2, §3). @returns {string} */
 function bibleListPath() {
-  return `/${divisionOrder()[0]}`;
+  return "/bible";
 }
 // ── END DIVISION ──
 
@@ -739,7 +741,9 @@ function buildDivisionTabs(activeDivision) {
     // `data-focus-key`: route() clears this slot and redraws the list, so the router puts focus back on the
     // pressed tab once the list is drawn (routing.js — WCAG 2.4.3; the slot lives outside #app, sticky, so no
     // scroll restore).
-    const a = el("a", { className: active ? "top-tab is-active" : "top-tab", href: `/${div}`, "data-focus-key": `div:${div}` }, labels[div] ?? div);
+    // At `/bible` the selected tab links to `/bible` itself: its division address would add a history entry for the same list.
+    const href = active && location.pathname === bibleListPath() ? bibleListPath() : `/${div}`;
+    const a = el("a", { className: active ? "top-tab is-active" : "top-tab", href, "data-focus-key": `div:${div}` }, labels[div] ?? div);
     if (active) a.setAttribute("aria-current", "page");
     nav.appendChild(a);
   }
@@ -748,7 +752,7 @@ function buildDivisionTabs(activeDivision) {
 // ── END DIVISION_TABS ──
 
 // ── BEGIN BOOK_LIST_LINK ──
-// Book-list buttons (/, /old_testament, /new_testament, /deuterocanon) show
+// Book-list buttons (/bible, /old_testament, /new_testament, /deuterocanon) show
 // `name_ko` by default. NT names are long enough that buttons can wrap to two
 // lines, especially on narrow viewports or with enlarged text. For NT books we
 // also emit a shortened name and let CSS swap to it on touch devices, or JS
@@ -1443,10 +1447,10 @@ function initScrollElevation() {
 // imported above for renderChapter / renderPrologue). This module owns the view
 // renderers + render helpers; route() imports the entry points it dispatches to.
 
-// The unified book-list page. The first page (/) and the per-division routes
+// The unified book-list page. The list's own address (/bible) and the per-division routes
 // (/old_testament · /deuterocanon · /new_testament) all render here, differing
 // only by which tab is active — replacing the former separate landing +
-// division pages. `activeDivision` falls back to the first tab when missing or
+// division pages. `activeDivision` falls back to the first tab when missing (/bible) or
 // invalid (e.g. /deuterocanon while in vulgate mode, which the router also
 // redirects to /old_testament).
 // When the reading-view home button sends us back to the book list, it stashes
@@ -1489,11 +1493,11 @@ let _bookListActive = null;
  * 성서 목록(ADR-024, ADR-099 §5). 휴대폰은 탭으로 고른 구분의 묶음만 그리고, 큰 화면은 탭 없이 모든 구분의 묶음을 그린다. 작은 화면과 큰 화면의
  * 경계를 넘으면 다시 그린다. 책은 줄이다(`buildBookListItem`). 「성시」 묶음은 전례시편 한 줄과 송가 열셋의 이름이다. 큰 화면은 두 목록을
  * 한 격자에 놓는다(style.css).
- * @param {BooksData} books @param {string} activeDivision
+ * @param {BooksData} books @param {string | null} activeDivision  `null`은 대표 주소 `/bible`이고 첫 구분이다
  */
 function renderBookList(books, activeDivision) {
   const order = listTabOrder();
-  const active = order.includes(activeDivision) ? activeDivision : order[0];
+  const active = activeDivision !== null && order.includes(activeDivision) ? activeDivision : order[0];
   _bookListActive = active;
   const large = window.matchMedia(LARGE_LAYOUT_QUERY).matches;
 
@@ -2799,7 +2803,7 @@ function bibleFailureText(kind, book, chapter) {
     return {
       message: "없는 주소입니다",
       subtitle: `‘${BOOK_LIST_LABEL}’을 눌러 책을 골라 주세요.`,
-      // 「/」는 홈이라 성서 목록의 첫 구분으로 간다(ADR-090 §2)
+      // 「/」는 홈이라 성서 목록의 주소 `/bible`로 간다(ADR-090 §2)
       link: { label: BOOK_LIST_LABEL, href: bibleListPath() },
     };
   }
@@ -2987,7 +2991,7 @@ window.buildDivisionTabs = buildDivisionTabs;
 window.divisionLabels = divisionLabels;
 window.divisionOrder = divisionOrder;
 window.effectiveDivision = effectiveDivision;
-window.bookListPath = bookListPath;   // tabbar.js — the 성서 tab lands on the book's division
+window.bookListPath = bookListPath;   // tabbar.js — the 성서 tab from a book: its division's tab, or `/bible` on the large layout
 window.bibleListPath = bibleListPath;   // tabbar.js — the 성서 tab with no Bible screen remembered
 window.initScrollElevation = initScrollElevation;
 window.setPendingBookFocus = setPendingBookFocus;
@@ -3000,7 +3004,7 @@ window.renderSearchFailure = renderSearchFailure;
 export {
   setTitle, setTitleWithChapterPicker,
   buildDivisionTabs, bindCopyAttribution, absentVerseNumbers, divisionLabels, divisionOrder, effectiveDivision,
-  bookListPath, bibleListPath, listTabOrder, listTabLabel,
+  BOOK_LIST_TITLE, bookListPath, bibleListPath, listTabOrder, listTabLabel,
   initScrollElevation,
   _verseSelectionUnit, _verseRangeKeys,
   DIVISION_LABELS,

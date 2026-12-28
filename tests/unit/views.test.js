@@ -134,11 +134,12 @@ function loadDataFetching() {
 
 // ── DIVISION loader ──────────────────────────────────────────────────────────
 
-function loadDivision(initialBookOrder = "canonical") {
+function loadDivision(initialBookOrder = "canonical", large = false) {
   const ctx = { Object, Array, String, Number, Boolean, console, Error };
   vm.createContext(ctx);
   let bookOrder = initialBookOrder;
   ctx._bookOrderImpl = () => bookOrder;
+  ctx.isLargeLayout = () => large;
   const prelude = `function loadBookOrder() { return _bookOrderImpl(); }`;
   vm.runInContext(prelude + extractBlock("DIVISION"), ctx, {
     filename: "views-division.js",
@@ -275,7 +276,7 @@ function loadTitle() {
 
 // ── DIVISION_TABS loader ─────────────────────────────────────────────────────
 
-function loadDivisionTabs(order = ["old_testament", "deuterocanon", "new_testament"]) {
+function loadDivisionTabs(order = ["old_testament", "deuterocanon", "new_testament"], pathname = "/old_testament") {
   const { document } = makeDom();
   const labels = {
     old_testament: "구약",
@@ -290,6 +291,8 @@ function loadDivisionTabs(order = ["old_testament", "deuterocanon", "new_testame
     // The DIVISION block's: the Bible's divisions, then 「성시」(ADR-099 §5)
     LIST_LITURGICAL: "liturgical",
     listTabOrder: () => [...order, "liturgical"],
+    bibleListPath: () => "/bible",
+    location: { pathname },
   };
   vm.createContext(ctx);
   vm.runInContext(EL_SHIM + extractBlock("DIVISION_TABS"), ctx, {
@@ -367,7 +370,7 @@ function loadPieceSpace() {
 // the vm's realm, so tests compare a JSON copy.
 
 function loadFailureText() {
-  const ctx = { String, ...realNaming(), bibleListPath: () => "/old_testament" };
+  const ctx = { String, ...realNaming(), bibleListPath: () => "/bible" };
   vm.createContext(ctx);
   vm.runInContext(extractBlock("FAILURE_TEXT"), ctx, { filename: "views-failure-text.js" });
   return {
@@ -696,6 +699,19 @@ test("bookListPath: 전례시편과 송가는 「성시」 탭이다(ADR-099 §5
   }
 });
 
+test("bookListPath: 큰 화면은 모든 구분을 한 화면에 보이므로 어느 책이든 /bible이다(ADR-090 §2)", () => {
+  const h = loadDivision("canonical", true);
+  for (const division of ["old_testament", "deuterocanon", "new_testament", "liturgical"]) {
+    assert.equal(h.bookListPath({ id: "x", division }), "/bible", division);
+  }
+});
+
+test("bibleListPath: 성서 목록의 대표 주소는 화면과 설정에 상관없이 /bible이다(ADR-090 §2)", () => {
+  for (const order of ["canonical", "vulgate"]) {
+    for (const large of [false, true]) assert.equal(loadDivision(order, large).ctx.bibleListPath(), "/bible");
+  }
+});
+
 test("listTabOrder, listTabLabel: 성서의 구분 뒤 맨 끝에 「성시」다(ADR-099 §5)", () => {
   assert.deepEqual([...loadDivision("canonical").ctx.listTabOrder()], ["old_testament", "deuterocanon", "new_testament", "liturgical"]);
   const h = loadDivision("vulgate");
@@ -772,6 +788,14 @@ test("buildDivisionTabs: canonical → 4 tab anchors in order with labels, 「�
     ["/old_testament", "/deuterocanon", "/new_testament", "/liturgical"]
   );
   for (const a of tabs) assert.equal(a.tagName, "A");
+});
+
+test("buildDivisionTabs: /bible에서는 고른 탭만 /bible이다. 같은 목록이 방문 기록에 쌓이지 않는다(ADR-090 §2)", () => {
+  const h = loadDivisionTabs(undefined, "/bible");
+  assert.deepEqual(
+    h.buildDivisionTabs("old_testament").children.map((a) => a.getAttribute("href")),
+    ["/bible", "/deuterocanon", "/new_testament", "/liturgical"]
+  );
 });
 
 test("buildDivisionTabs: vulgate → 외경 dropped", () => {
@@ -2003,7 +2027,7 @@ test("bibleFailureText: 책을 모르는 없는 주소(/xyz)는 「성서 목록
   assert.deepEqual(bibleFailureText("no-page", null), {
     message: "없는 주소입니다",
     subtitle: "‘성서 목록’을 눌러 책을 골라 주세요.",
-    link: { label: "성서 목록", href: "/old_testament" },   // 「/」는 홈이다(ADR-090 §2)
+    link: { label: "성서 목록", href: "/bible" },   // 「/」는 홈이다(ADR-090 §2)
   });
 });
 

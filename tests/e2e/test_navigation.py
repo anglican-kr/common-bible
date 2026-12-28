@@ -498,7 +498,7 @@ def test_home_btn_focuses_book_just_read(browser):
         page.goto(f"{BASE}/gen/1")
         page.wait_for_selector("article.chapter-text .verse")
 
-        # 「성서」 tab → back up to the book list (구약 division tab)
+        # 「성서」 tab → back up to the book list
         page.locator("#header-bible").click()
         page.wait_for_selector(".book-list", timeout=5_000)
 
@@ -513,7 +513,7 @@ def test_home_btn_focuses_book_just_read(browser):
 
 @pytest.mark.parametrize("path", ["lps/23", "cant"])
 def test_home_btn_on_liturgical_book_lands_on_its_tab(browser, path):
-    """전례시편 장과 송가 장 목록에서 상단 바의 「성서」 탭 → 성서 목록의 「성시」 탭(/liturgical, ADR-099 §5).
+    """전례시편 장과 송가 장 목록에서 상단 바의 「성서」 탭 → 성서 목록(/bible)의 「성시」 묶음(ADR-099 §5).
     「/」는 홈이다(ADR-090 §2).
 
     `/liturgical`이 탭이 되기 전에는 그 주소가 「해당 성서를 찾을 수 없습니다.」였다(PR #353 리뷰, 2026-10-17 —
@@ -525,7 +525,7 @@ def test_home_btn_on_liturgical_book_lands_on_its_tab(browser, path):
         page.wait_for_selector("#page-title .title-picker-btn, #page-title")
         page.locator("#header-bible").click()
         page.wait_for_selector(".book-list", timeout=5_000)
-        assert page.evaluate("() => location.pathname") == "/liturgical"
+        assert page.evaluate("() => location.pathname") == "/bible"
         assert page.locator("#app .empty-state").count() == 0
     finally:
         ctx.close()
@@ -629,7 +629,7 @@ def test_unknown_path_shows_the_book_list_head(browser):
             "title": "없는 주소입니다",
             "subtitle": "‘성서 목록’을 눌러 책을 골라 주세요.",
             "action": "성서 목록",
-            "href": "/old_testament",   # 「/」는 홈이라 성서 목록의 첫 구분이다(ADR-090 §2)
+            "href": "/bible",   # 「/」는 홈이다(ADR-090 §2)
         }
         assert page.evaluate("() => document.getElementById('page-title').textContent") == "성서 & 성시"
         assert page.locator("#page-title .title-home-btn").count() == 0
@@ -639,7 +639,7 @@ def test_unknown_path_shows_the_book_list_head(browser):
         assert page.evaluate(LAST_READ)["chapter"] == 3
         page.locator("#app .state-action a").click()
         page.wait_for_selector(".book-list", timeout=5_000)
-        assert page.evaluate("() => location.pathname") == "/old_testament"
+        assert page.evaluate("() => location.pathname") == "/bible"
     finally:
         ctx.close()
 
@@ -1072,7 +1072,7 @@ def _sent(page, n):
 
 def test_each_screen_sends_one_page_view_with_its_title_and_address(browser):
     """첫 화면, 링크로 옮긴 화면, 뒤로 가기와 앞으로 가기는 방문을 1건씩 보낸다. 제목과 주소는 다 그린 화면의 것이다. 태그가 첫 화면을
-    스스로 보내면 첫 화면이 2건이 된다(known-issues §46). 성서 목록은 구분 주소다(「/」는 홈, ADR-090 §2)."""
+    스스로 보내면 첫 화면이 2건이 된다(known-issues §46). 「구약」 탭의 주소로 연다(「/」는 홈, ADR-090 §2)."""
     ctx = _page_view_context(browser)
     page = ctx.new_page()
     try:
@@ -1106,6 +1106,7 @@ def test_each_screen_sends_one_page_view_with_its_title_and_address(browser):
 @pytest.mark.parametrize(("path", "title", "mobile"), [
     pytest.param("", "Via Media", False, id="home-desktop"),   # 「/」는 홈이다(ADR-090 §2). 옛 「/」(성서 목록)처럼 앱 이름만이다(routing.js `updatePageMeta()`)
     pytest.param("", "Via Media", True, id="home"),
+    pytest.param("bible", "성서 & 성시 — Via Media", False, id="book-list"),
     pytest.param("old_testament", "구약 — Via Media", False, id="division"),
     pytest.param("gen", "창세기 — Via Media", False, id="chapters"),   # 장 목록은 성서 목록에서 가지 않는다(ADR-024 §1)
     pytest.param("sir/prologue", "집회서 머리말 — Via Media", False, id="prologue"),
@@ -1133,14 +1134,14 @@ def test_first_screen_sends_one_page_view(browser, path, title, mobile):
 
 
 @pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "mobile"])
-def test_bookmarks_address_sends_one_page_view_of_the_division(browser, mobile):
-    """`/bookmarks`는 제 화면이 없어 성서 목록의 첫 구분을 그리고 주소를 그 구분으로 바꾼 뒤 북마크 목록을 연다(ADR-096 §6). 방문은 1건이고
+def test_bookmarks_address_sends_one_page_view_of_the_book_list(browser, mobile):
+    """`/bookmarks`는 제 화면이 없어 성서 목록을 그리고 주소를 `/bible`로 바꾼 뒤 북마크 목록을 연다(ADR-096 §6). 방문은 1건이고
     그린 화면의 제목과 바꾼 주소다."""
     ctx = _page_view_context(browser, mobile)
     page = ctx.new_page()
     try:
         page.goto(f"{BASE}/bookmarks")
-        assert _sent(page, 1) == [{"title": "구약 — Via Media", "location": f"{BASE}/old_testament"}]
+        assert _sent(page, 1) == [{"title": "성서 & 성시 — Via Media", "location": f"{BASE}/bible"}]
     finally:
         ctx.close()
 

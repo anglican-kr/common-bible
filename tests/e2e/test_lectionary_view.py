@@ -1852,9 +1852,9 @@ def test_mobile_tab_bar_marks_calendar_tab_on_lectionary(mobile_context):
     assert page.locator("#tab-bar .tab-indicator.is-shown").count() == 1
     # 부활대축일은 전례독서 목록이 없다 — 부활 1주일 격자는 본문이 없고(2026-11-04) 마틴 루터 킹 기념일은 이름 줄이다(2026-11-03).
     assert page.locator(".lect-choices").count() == 0
-    # 성서 탭을 누르면 성서 스택으로 돌아간다(본 성서 화면이 없으니 성서 목록의 첫 구분, ADR-090 §3).
+    # 성서 탭을 누르면 성서 스택으로 돌아간다(본 성서 화면이 없으니 성서 목록, ADR-090 §3).
     page.locator('#tab-bar [data-tab="bible"]').click()
-    page.wait_for_url(f"{BASE}/old_testament")
+    page.wait_for_url(f"{BASE}/bible")
     page.wait_for_selector(".book-list")
 
 

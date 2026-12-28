@@ -288,11 +288,12 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 
 | 경로                                                       | 화면              |
 | ---------------------------------------------------------- | ----------------- |
-| `/`와 `/{division}`(`old_testament`, `deuterocanon`, `new_testament`) | 홈. 성서 목록과 구분 탭([ADR-024](decisions/024-book-list-tabs-and-header-nav.md)) |
+| `/` | 홈([ADR-090](decisions/090-home-tab-and-navigation.md) §2) |
+| `/bible`과 `/{division}`(`old_testament`, `deuterocanon`, `new_testament`, `liturgical`) | 성서 목록과 휴대폰의 구분 탭([ADR-024](decisions/024-book-list-tabs-and-header-nav.md), ADR-090 §2) |
 | `/{book_id}`와 `/{book_id}/prologue` | 장 목록과 머리말(집회서) |
 | `/{book_id}/{chapter}`와 `/{book_id}/{chapter}/{절 스펙}`(`?hl=`은 검색어 강조, `?resume`은 이어읽기) | 본문(절 스펙 예: `16`, `1-5,10-15`) |
 | `/search?q=&page=&in=` | 검색 결과(모바일은 전체 화면. [ADR-030](decisions/030-morphing-tab-bar.md)과 [ADR-033](decisions/033-search-options.md)) |
-| `/bookmarks` | 성서 목록의 첫 구분 위에 북마크 목록을 연다. 주소는 그 구분의 주소로 바뀐다([ADR-096](decisions/096-bookmark-ribbon-and-list.md) §6) |
+| `/bookmarks` | 성서 목록 위에 북마크 목록을 연다. 주소는 `/bible`로 바뀐다([ADR-096](decisions/096-bookmark-ribbon-and-list.md) §6) |
 | `/settings` | 설정(휴대폰 화면, 큰 화면은 성서 목록 위의 팝오버) |
 | `/read`와 `/read/{folderId}` | 북마크 모아 읽기 ([ADR-035](decisions/035-bookmark-reading-view.md)) |
 | `/calendar`와 `/calendar/{YYYY-MM}` | 캘린더 월간 표 ([ADR-038](decisions/038-calendar-lectionary-ui.md) §2) |

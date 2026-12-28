@@ -62,7 +62,8 @@ test("tabOf: 빈 문자열도 home(첫 세그먼트 없음)", () => {
   assert.equal(tabOf(""), "home");
 });
 
-test("tabOf: 구분 목록(/old_testament)은 성서 탭(ADR-090 §2)", () => {
+test("tabOf: 성서 목록(/bible)과 구분 목록(/old_testament)은 성서 탭(ADR-090 §2)", () => {
+  assert.equal(tabOf("/bible"), "bible");
   assert.equal(tabOf("/old_testament"), "bible");
   assert.equal(tabOf("/new_testament"), "bible");
   assert.equal(tabOf("/deuterocanon"), "bible");

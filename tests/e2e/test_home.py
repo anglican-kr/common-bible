@@ -667,7 +667,7 @@ def test_bible_tab_brings_back_the_chapter_and_its_scroll(browser):
         page = ctx.new_page()
         _open_home(page)
         page.locator("#tab-bar [data-tab='bible']").click()
-        page.wait_for_url(f"{BASE_URL}/old_testament")
+        page.wait_for_url(f"{BASE_URL}/bible")
         page.evaluate("navigate('/gen/1')")
         page.wait_for_selector("article.chapter-text .verse")
         page.evaluate("() => window.scrollTo({ top: 1200, behavior: 'instant' })")   # html의 scroll-behavior: smooth를 피한다(test_tabbar.py)
