@@ -2411,14 +2411,14 @@ document.addEventListener("visibilitychange", () => {
  * - 작은 화면(ADR-062 §2, ADR-085 §1): 왼쪽 칸(`.lect-bar-title`)에 글자와 ‹ ›, 오른쪽 칸(`.lect-bar-end`)에 「오늘」 월간 달력 단추. 왼쪽 칸이
  *   남는 폭을 다 쓰고 그 안의 글자와 ‹ ›는 왼쪽에 붙어, 그 사이가 비어 보인다. 글자 묶음의 폭은 고른 표기의 가장 긴 글에 맞춰(views.js
  *   `fitDateCell`, ADR-085 §2) 날을 옮겨도 ‹ ›가 움직이지 않는다. 내려오는 달력이 열리면 calendar.js `mountPickerHead`가 달력의 머리를 왼쪽 칸에 넣는다.
- * - 큰 화면(ADR-097 §2, ADR-093 §7): ‹ 글자 ›는 제목 줄의 가운데, 「오늘」과 보기 단추(목록, 월간)는 제목 줄의 오른쪽 끝(`.lect-bar-end`)이다.
+ * - 큰 화면(ADR-097 §2, ADR-093 §7): ‹ 글자 ›는 제목 줄의 가운데, 「오늘」과 보기 단추(월간, 목록)는 제목 줄의 오른쪽 끝(`.lect-bar-end`)이다.
  *   지금 보는 보기의 단추는 두지 않아, 월간 표는 목록, 목록은 월간, 전례독서는 둘 다다. 성서 목록으로 가는 길은 상단 바의 「성서」 탭이다(ADR-043 §3).
  * 레이아웃이 바뀌면 다시 그린다(캘린더는 화면을, 전례독서는 이 줄을, 아래 `LARGE_LAYOUT_QUERY` 처리).
  * @param {{ title: HTMLElement, todayHref: string, shownDate?: string,
  *   prev: { href: string | null, label: string }, next: { href: string | null, label: string },
  *   view?: { href: string, label: string, icon: string } | { trigger: HTMLElement } | Array<{ href: string, label: string, icon: string }>,
  *   typeButton?: boolean, endFrom?: DateBarEndSpot | null }} o
- *   `view`가 여럿이면 그 차례로 둔다(전례독서의 목록과 월간). 같은 `data-focus-key`(view)라, 다른 보기로 가면 그 화면에 남은 보기 단추가 포커스를 받는다
+ *   `view`가 여럿이면 그 차례로 둔다(전례독서의 월간과 목록). 같은 `data-focus-key`(view)라, 다른 보기로 가면 그 화면에 남은 보기 단추가 포커스를 받는다
  *   `shownDate`는 전례독서가 그린 날이다. 오늘이면 「오늘」을 숨겨 그 왼쪽의 단추가 오른쪽으로 붙는다(ADR-084 §1, `buildTodaySlot`).
  *   `endFrom`은 전례독서의 줄을 다시 그리기 전의 오른쪽 칸이다. 「오늘」이 나타나거나 사라지면 단추가 그 자리에서 옮겨 간다(`moveDateBarEnd`)
  *   `typeButton`이면 오른쪽 칸의 맨 앞에 글자 단추를 둔다(전례독서, ADR-101 §6). 「오늘」과 보기 단추는 캘린더와 같은 자리에 남는다(ADR-085 §1)
@@ -2511,7 +2511,7 @@ function commitTitleDateNav(m, endFrom = null) {
   const trigger = datePickerTrigger(label, `${full}, 날짜 고르기`);
   trigger.dataset.date = m.date;
   trigger.addEventListener("click", (e) => openDatePicker(trigger, e.detail > 0));
-  // 제목 줄의 오른쪽 끝에 「오늘」, 목록, 월간의 세 단추를 두고 그 앞에 글자 단추를 둔다(ADR-093 §7, ADR-101 §6). 목록과 월간은 그날이 있는 곳으로 간다
+  // 제목 줄의 오른쪽 끝에 「오늘」, 월간, 목록의 세 단추를 두고 그 앞에 글자 단추를 둔다(ADR-093 §7, ADR-101 §6). 목록과 월간은 그날이 있는 곳으로 간다
   commitDateBar({
     title: trigger,
     todayHref: m.hrefs.today,
@@ -2520,8 +2520,8 @@ function commitTitleDateNav(m, endFrom = null) {
     prev: { href: m.hrefs.prev, label: "전날" },
     next: { href: m.hrefs.next, label: "다음날" },
     view: [
-      { href: `/calendar/list/${m.date}`, label: "목록으로 보기", icon: HEADER_ICON_PATHS.viewList },
       { href: `/calendar/${m.date.slice(0, 7)}`, label: "월간으로 보기", icon: HEADER_ICON_PATHS.viewMonth },
+      { href: `/calendar/list/${m.date}`, label: "목록으로 보기", icon: HEADER_ICON_PATHS.viewList },
     ],
     typeButton: true,
   });
