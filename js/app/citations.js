@@ -1382,7 +1382,19 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     const bar = document.getElementById("audio-sheet");
     root.style.setProperty("--player-float-h", `${bar && !bar.hidden ? bar.offsetHeight : 0}px`);
     if (sheet.hidden) return;
-    root.style.setProperty("--cite-sheet-room", `${Math.max(0, window.innerHeight - sheet.offsetTop)}px`);
+    root.style.setProperty("--cite-sheet-room", `${Math.max(0, window.innerHeight - _sheetTopOnScreen(sheet))}px`);
+  }
+
+  /**
+   * The sheet's top edge on the visible page once it is open. `offsetTop` rather than the box, which the opening motion moves.
+   * While the layout viewport is taller than the window (iOS home screen app, known-issues §93) CSS moves the sheet up by the
+   * difference (`--vv-bottom-shift` less `--vv-shift`), which `offsetTop` leaves out. `--vv-shift` itself is not added: iOS
+   * measures boxes from the top of the visual viewport, so it only undoes the slide.
+   * @param {HTMLElement} sheet
+   */
+  function _sheetTopOnScreen(sheet) {
+    const bars = window.appBars;
+    return sheet.offsetTop + (bars?.bottomBarShift?.() ?? 0) - (bars?.barShift?.() ?? 0);
   }
 
   /**
@@ -1395,7 +1407,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     // The phone's sheet only (사용자 결정 2026-12-24): the large layout's floating panel opens over the text instead
     if (!chip || !chip.isConnected || !_shownAsSheet(sheet) || window.appHelpers.isLargeLayout()) return;
     _syncSheetRoom(sheet);
-    const sheetTop = sheet.offsetTop;
+    const sheetTop = _sheetTopOnScreen(sheet);
     const over = chip.getBoundingClientRect().bottom - (sheetTop - CHIP_GAP);
     if (over <= 0) return;
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;

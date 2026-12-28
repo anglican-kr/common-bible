@@ -462,7 +462,7 @@ test("style.css: 어긋난 동안(html.vv-shifted) 상단 바는 고정 자리�
     assert.ok(decl(bar).some((d) => /translate: 0 var\(--vv-shift\)/.test(d)), bar);
   }
   // 화면 아래의 막대는 아래 값으로 옮긴다. 상단 바의 값으로 옮기면 기준 영역이 긴 동안 그 차이만큼 화면 밖에 놓인다(known-issues §93).
-  for (const bar of ["#tab-dock", "#audio-bar", "#bm-select-bar"]) {
+  for (const bar of ["#tab-dock", "#audio-bar", "#bm-select-bar", "#notice-stack", "#cite-coachmark"]) {
     assert.ok(decl(bar).some((d) => /translate: 0 var\(--vv-bottom-shift\)/.test(d)), bar);
     assert.ok(!decl(bar).some((d) => /var\(--vv-shift\)/.test(d)), `${bar} must not read --vv-shift`);
   }
@@ -505,9 +505,9 @@ test("style.css: 큰 화면의 플레이어는 어긋난 동안 처음 자리에
   }
 });
 
-// 창, 시트, 그 뒤의 어두운 막도 어긋난 동안 보이는 화면에 붙잡는다(2026-12-28). 다른 앱에서 키보드를 띄운 채 돌아온 아이폰에서 보이는 영역이 337px
-// 내려간 채 남은 진단 정보를 받았다. 고정 위치의 요소를 새로 만들고 보정을 빠뜨리면 이 시험이 실패한다.
-test("style.css: 고정 위치의 요소는 모두 어긋난 동안의 보정이 있거나 까닭을 적은 예외다 — 막은 상단 바의 길이, 시트는 하단 막대의 길이, 가운데 창은 그 평균", () => {
+// 대화상자, 바텀 시트, 어두운 배경도 뷰포트가 밀린 동안 위치를 보정한다(2026-12-28). 다른 앱을 쓰다 돌아온 iPhone에서 visualViewport.offsetTop이
+// 337px로 남은 진단 정보를 받았다. position: fixed 요소를 새로 만들고 보정을 빠뜨리면 이 테스트가 실패한다.
+test("style.css: position: fixed 요소는 모두 보정 규칙이 있거나 이유를 적은 예외다 — 어두운 배경은 --vv-shift, 바텀 시트는 --vv-bottom-shift, 대화상자는 두 값의 평균", () => {
   const css = fs.readFileSync(path.resolve(__dirname, "../../css/style.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const AVERAGE = "translate: 0 calc((var(--vv-shift) + var(--vv-bottom-shift)) / 2)";
   const TOP = "translate: 0 var(--vv-shift)";
@@ -518,7 +518,6 @@ test("style.css: 고정 위치의 요소는 모두 어긋난 동안의 보정이
     ["#note-tooltip", "누른 낱말의 자리를 재서 놓는다"],
     ["#verse-select-bar", "고른 절의 자리를 재서 놓는다"],
     ["#launch-screen", "앱을 여는 동안만 보이고 pre-fetch.js의 launchShift가 맞춘다"],
-    ["#notice-stack", "보이는 하단 막대의 자리를 재서 그 위에 놓는다"],
     [".install-copy-source", "화면 밖에 두는 복사용 글"],
     [".bm-drag-ghost", "끄는 동안만 보인다"],
     [".profile-photo-menu", "단추의 자리를 재서 놓는 메뉴"],
