@@ -37,7 +37,7 @@ import {
   applyTitleCompactness, buildFitText,
 } from "./views.js";
 import {
-  LECTIONARY_TODAY_BY_TIME, shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
+  shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
   CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER, EUCHARIST_FEAST_NAME, settingForm,
 } from "./lectionary.js";
 import { preloadOffice, isOfficeLoaded, findOffice } from "./office-engine.js";
@@ -425,7 +425,7 @@ function mostVisibleMonth(rows) {
 }
 
 /**
- * 월간 화면의 상단 바(ADR-038 §2, ADR-093 §1). ‹ ›는 앞뒤 달의 월간, 「오늘」은 오늘의 전례독서, 오른쪽 단추는 목록이다(이번 달이면 오늘 줄, 다른 달은
+ * 월간 화면의 상단 바(ADR-038 §2, ADR-093 §1). ‹ ›는 앞뒤 달의 월간, 「오늘」은 이번 달의 오늘이 있는 주, 오른쪽 단추는 목록이다(이번 달이면 오늘 줄, 다른 달은
  * 그 달 1일의 줄).
  * @param {number} y @param {number} m  1-12
  * @param {string} today  "YYYY-MM-DD"
@@ -436,8 +436,8 @@ function monthBarOf(y, m, today) {
   return {
     year: y, month: m, title: `${y}년 ${m}월`, lengths: titleDateLengths(y, m),
     hrefs: {
-      // 「오늘」은 오늘의 전례독서로 간다(사용자 결정 2026-11-27). 탭은 시각으로 고른다(ADR-066 §2)
-      prev: monthStepPath(y, m, -1, today), next: monthStepPath(y, m, 1, today), today: LECTIONARY_TODAY_BY_TIME,
+      // 「오늘」은 이번 달로 가고 오늘이 있는 주를 맨 위에 둔다(ADR-093 §1, 사용자 결정 2026-12-28, `todayWeekSeq`)
+      prev: monthStepPath(y, m, -1, today), next: monthStepPath(y, m, 1, today), today: "/calendar",
       view: today.slice(0, 7) === key ? "/calendar/list" : `/calendar/list/${key}-01`,
     },
   };
@@ -998,6 +998,9 @@ function announceMonth(/** @type {CalendarMonth} */ model) {
   announce(`${model.title} ${PAGE_TITLE}`);
 }
 
+/** 월간 표의 「오늘」을 누른 라우트의 순번. 그 라우트의 표는 오늘이 있는 주를 맨 위에 둔다(`renderCalendarView`). @type {number | null} */
+let todayWeekSeq = null;
+
 /**
  * 상단 바의 제목 자리에 달 이동 줄을 그린다 — 전례독서와 같은 줄이다(사용자 결정 2026-11-07). 달 제목은 날짜를 고르는 패널을 여는 단추다
  * (ADR-038 §2 「날짜 고르기」).
@@ -1026,6 +1029,14 @@ function commitMonthBar(model, view) {
       ? { href: model.hrefs.view, label: "목록으로 보기", icon: HEADER_ICON_PATHS.viewList }
       : { href: model.hrefs.view, label: "월간으로 보기", icon: HEADER_ICON_PATHS.viewMonth },
   });
+  // 월간 표의 「오늘」은 이번 달의 주소이지만 1일의 주가 아니라 오늘의 주를 연다. 이 처리기가 라우터(문서의 클릭 처리)보다 먼저 돌므로 이 누름의
+  // 라우트는 다음 순번이다. 새 탭으로 여는 클릭은 이 화면을 바꾸지 않으므로 남기지 않는다
+  if (view === "month") {
+    _$("page-title").querySelector("a.lect-today")?.addEventListener("click", (e) => {
+      const seq = window.routeSeq?.();
+      if (seq !== undefined && !isModifiedClick(/** @type {MouseEvent} */ (e))) todayWeekSeq = seq + 1;
+    });
+  }
   // 새 줄을 그린 뒤에 삼는다. 작은 화면은 달력의 머리를 새 줄에 넣으므로(`mountPickerHead`), 먼저 삼으면 머리가 지울 옛 줄에 들어간다
   adoptPickerTrigger(trigger, view);
   if (pickerState?.trigger === trigger) placePicker();
@@ -3298,14 +3309,15 @@ function listRowOn(today) {
 }
 
 /**
- * 큰 화면의 월간 표를 그 달 1일이 있는 주가 요일 머리 바로 아래에 오게 새로 그리고 이어 붙이기를 시작한다(ADR-093 §1). 목록과 같은 스크롤 장치다
+ * 큰 화면의 월간 표를 그 달 1일이 있는 주(「오늘」로 열었으면 오늘이 있는 주)가 요일 머리 바로 아래에 오게 새로 그리고 이어 붙이기를 시작한다(ADR-093 §1). 목록과 같은 스크롤 장치다
  * (`startListScroll`). 상단 바의 달은 화면에 가장 많이 보이는 달을 따르고, 스크롤이 멈추면 그 달을 주소에 남긴다.
  * @param {CalendarMonth} model  주소의 달
  * @param {string} today  "YYYY-MM-DD"
  * @param {(date: string) => ListRow | null} rowOf  독서 묶음을 받지 못했으면 늘 null이다
  * @param {() => boolean} isStale
+ * @param {boolean} atToday  오늘이 있는 주를 맨 위에 두는가
  */
-function commitWeeks(model, today, rowOf, isStale) {
+function commitWeeks(model, today, rowOf, isStale, atToday) {
   stopList?.();
   commitLiturgicalTitle("calendar");   // 문서 제목(views.js)
   commitMonthBar(model, "month");
@@ -3327,7 +3339,10 @@ function commitWeeks(model, today, rowOf, isStale) {
   const firstSunday = gridDate(first, -dayOfWeek(first));
   const near = typeof kept === "string" && isComputableDate(kept) && dayOfWeek(kept) === 0
     && [-6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6].some((w) => addDays(firstSunday, w * 7) === kept);
-  const anchor = near ? /** @type {string} */ (kept) : firstSunday;
+  const todayWeek = gridDate(today, -dayOfWeek(today));
+  // 스크롤이 멈추기 전에 떠나도 새로 고침과 앞으로 가기가 이 주로 돌아온다
+  if (atToday) history.replaceState({ ...(history.state && typeof history.state === "object" ? history.state : {}), calWeek: todayWeek }, "");
+  const anchor = atToday ? todayWeek : near ? /** @type {string} */ (kept) : firstSunday;
   // 높은 화면에서도 그 주를 요일 머리 바로 아래에 둘 수 있게 화면 높이만큼(주 하나를 짧게 약 90px로 잡는다) 더 그린다
   const after = Math.max(WEEK_DAYS_AFTER, (Math.ceil(window.innerHeight / 90) + 2) * 7 - 1);
   const dates = [...listDatesBefore(anchor, WEEK_DAYS_BEFORE), ...(isComputableDate(anchor) ? [anchor] : []), ...listDatesAfter(anchor, after)];
@@ -3423,7 +3438,7 @@ async function renderCalendarView(parsed) {
   // 자료를 받는 사이 창이 작은 화면이 되었을 수 있다
   if (isSmallLayout()) return renderListView(parsed.month === null ? null : toKey(target.y, target.m, 1), today, isStale);
   const model = monthBarOf(target.y, target.m, today);
-  commitWeeks(model, today, hasReadings ? listRowOn(today) : () => null, isStale);
+  commitWeeks(model, today, hasReadings ? listRowOn(today) : () => null, isStale, entrySeq !== null && entrySeq === todayWeekSeq);
   window.tabHistory?.rememberCalendarView();   // 제대로 그린 보기만 기억한다 — 위의 실패 화면은 남지 않는다(ADR-038 §1)
   return `${model.title} ${PAGE_TITLE}`;
 }

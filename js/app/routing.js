@@ -357,7 +357,7 @@ function parsePath() {
     // 낮기도와 밤기도(ADR-071 §1, ADR-068 §1)는 날마다 같은 예식문이라 `rite`가 없고, 예식문의 다른 값(`canticles`, `invitatory`)과 「또는」의 칸도
     // 읽지 않는다
     const fixed = officeTab === "midday" || officeTab === "compline";
-    // 시각으로 고르는 탭(ADR-066 §2). 캘린더 목록의 줄, 월간 표와 전례독서의 「오늘」이 붙인다. 화면이 탭을 고른 뒤 그 탭의 주소로 고쳐 쓴다
+    // 시각으로 고르는 탭(ADR-066 §2). 캘린더 목록의 줄, 전례독서의 「오늘」이 붙인다. 화면이 탭을 고른 뒤 그 탭의 주소로 고쳐 쓴다
     const byTime = slug === null && office === "auto";
     // 보조 주소의 시작 날짜(ADR-044 §1). 날짜의 모양만 보고, 없는 날짜(2026-02-31)는 화면이 엔진으로 거른다
     const from = query.get("from") ?? "";

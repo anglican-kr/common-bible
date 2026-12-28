@@ -150,9 +150,9 @@ def test_month_nav_links_step_months_and_back_returns(desktop_context):
     page.wait_for_url("**/calendar/2026-12")
     page.wait_for_selector(".cal-month:has-text('2026년 12월')")
     assert page.get_attribute(".lect-datenav-btn[aria-label='이전 달']", "href") == "/calendar"
-    page.locator("#page-title .lect-today").click()   # 「오늘」은 오늘의 전례독서로 간다(사용자 결정 2026-11-27)
-    page.wait_for_url(f"{BASE}/lectionary")
-    page.wait_for_selector(".lect-day", timeout=20_000)
+    page.locator("#page-title .lect-today").click()   # 「오늘」은 이번 달이다(사용자 결정 2026-12-28)
+    page.wait_for_url(f"{BASE}/calendar")
+    page.wait_for_selector(".cal-month:has-text('2026년 11월')")
 
 
 def test_month_table_is_continuous_weeks_from_sunday_under_a_sticky_weekday_head(desktop_context):
@@ -911,11 +911,9 @@ def test_month_nav_keeps_keyboard_focus_on_the_pressed_control(desktop_context):
     page.wait_for_selector(".cal-month:has-text('2027년 1월')")
     assert _focused(page)["key"] == "prev"
     page.locator("#page-title .lect-today").focus()
-    # 「오늘」은 오늘의 전례독서로 간다(사용자 결정 2026-11-27). 그 화면에는 「오늘」이 없어(ADR-084 §1) 포커스는 날짜 고르기 단추에 있다
-    page.keyboard.press("Enter")
-    page.wait_for_selector(".lectionary", timeout=20_000)
-    page.wait_for_function("() => document.activeElement?.dataset?.focusKey === 'date-picker-title'")
-    assert not page.url.endswith("office=auto")   # 시각으로 고른 탭의 주소로 고쳐 썼다(ADR-066 §3)
+    page.keyboard.press("Enter")   # 「오늘」은 이번 달의 오늘이 있는 주다(사용자 결정 2026-12-28)
+    page.wait_for_selector(".cal-month:has-text('2026년 11월')")
+    assert _focused(page)["key"] == "today"
     _open(page, "calendar/9999-11")
     page.locator(".lect-datenav-btn[aria-label='다음 달']").focus()
     page.keyboard.press("Enter")
@@ -1130,6 +1128,36 @@ def test_month_steps_put_the_first_week_of_the_new_month_under_the_weekdays(desk
     page.wait_for_timeout(200)
     assert abs(_week_under_weekdays(page, "2027-01-01")) <= 2
     assert page.evaluate("() => document.activeElement.dataset.focusKey") == "next"
+
+
+@pytest.mark.parametrize("start", ["calendar/2027-03", "calendar"])
+def test_today_in_the_month_table_puts_todays_week_under_the_weekdays(desktop_context, start):
+    """월간 표의 「오늘」은 표에 머물고, 오늘이 있는 주가 요일 머리 바로 아래다(ADR-093 §1, 사용자 결정 2026-12-28). 오늘이 달의 끝이면 1일이 있는
+    주에서는 오늘이 화면 밖이다. 이미 이번 달을 보고 있어도 같다. 제목은 이번 달이고, 새로 고치거나 다른 달에 다녀와 뒤로 가도 그 주다."""
+    page = desktop_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 12, 28, 12))
+    page.set_viewport_size({"width": 1024, "height": 600})
+    _open(page, start)
+    page.wait_for_timeout(300)
+    page.locator("#page-title .lect-today").click()
+    page.wait_for_url(f"{BASE}/calendar")
+    page.wait_for_selector(".cal-month:has-text('2026년 12월')")
+    page.wait_for_timeout(700)
+    assert abs(_week_under_weekdays(page, "2026-12-28")) <= 2
+    assert _shown_month(page) == "2026년 12월"
+    assert page.url == f"{BASE}/calendar"
+    page.reload()
+    page.wait_for_selector(".cal-weeks", timeout=20_000)
+    page.wait_for_timeout(500)
+    assert abs(_week_under_weekdays(page, "2026-12-28")) <= 2
+    page.locator("#page-title a.lect-datenav-btn[data-focus-key='next']").click()
+    page.wait_for_url(f"{BASE}/calendar/2027-01")
+    page.wait_for_selector(".cal-month:has-text('2027년 1월')")
+    page.go_back()
+    page.wait_for_url(f"{BASE}/calendar")
+    page.wait_for_selector(".cal-month:has-text('2026년 12월')")
+    page.wait_for_timeout(500)
+    assert abs(_week_under_weekdays(page, "2026-12-28")) <= 2
 
 
 # ── ⑩ 목록 보기(사용자 결정 2026-11-07, ADR-038 §2 「목록 보기」) ──

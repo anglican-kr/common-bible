@@ -260,7 +260,7 @@ const NO_PICKS = { of: {}, href: () => "" };
 /** @type {Record<1 | 2, string>} */
 const OFFICE_CYCLE_LABEL = { 1: "홀수해", 2: "짝수해" };
 /**
- * 「오늘」이 가는 주소(ADR-084 §2, ADR-066 §2). 월간 표와 전례독서의 「오늘」이 같고(캘린더 목록의 「오늘」은 오늘 줄이다, ADR-038 §2), 탭은 전례독서 화면이 기기의 시각으로 고른다. 오늘은 날짜 없이
+ * 「오늘」이 가는 주소(ADR-084 §2, ADR-066 §2). 전례독서의 「오늘」이고(캘린더의 「오늘」은 목록과 월간 표에 머문다, ADR-038 §2, ADR-093 §1), 탭은 전례독서 화면이 기기의 시각으로 고른다. 오늘은 날짜 없이
  * `/lectionary`라 다음 날 다시 열면 그날이다.
  */
 const LECTIONARY_TODAY_BY_TIME = "/lectionary?office=auto";
@@ -5115,7 +5115,7 @@ function nextReadingHref(found) {
 
 // 캘린더 탭(calendar.js — ADR-038 §2 A2)이 같은 이름 · 날짜 · 색 규칙을 쓴다(복제 금지 — 칸 · 줄의 이름이 전례독서 목록과 같아야 한다).
 export {
-  renderLectionaryView, buildLectionaryModel, eucharistDayOf, LECTIONARY_TODAY_BY_TIME,
+  renderLectionaryView, buildLectionaryModel, eucharistDayOf,
   shortName, statusSuffix, isGrid, todayKey, commitDateBar, headLinesOf, lectionaryModelOf, titleDateLengths, titleDateProbes,
   CYCLE_LABEL, COLOR_LABEL, WEEKDAY_KO, TRACK_NAME, OFFICE_NAME, MEMORIAL_CLASS_ORDER, EUCHARIST_ORDER, EUCHARIST_FEAST_NAME, settingForm,
 };

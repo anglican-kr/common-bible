@@ -201,8 +201,8 @@ test("monthBarOf: 상단 바의 ‹ ›는 앞뒤 달, 「오늘」은 오늘의
   const m = ctx.monthBarOf(2026, 10, "2026-10-15");
   assert.strictEqual(m.title, "2026년 10월");
   same(m.lengths, ["2026년 10월", "26년 10월", "10월"]);   // 폭이 모자랄 때의 표기(ADR-062 §4)
-  same(m.hrefs, { prev: "/calendar/2026-09", next: "/calendar/2026-11", today: "/lectionary?office=auto", view: "/calendar/list" });
-  same(ctx.monthBarOf(2026, 12, "2026-10-15").hrefs, { prev: "/calendar/2026-11", next: "/calendar/2027-01", today: "/lectionary?office=auto", view: "/calendar/list/2026-12-01" });
+  same(m.hrefs, { prev: "/calendar/2026-09", next: "/calendar/2026-11", today: "/calendar", view: "/calendar/list" });
+  same(ctx.monthBarOf(2026, 12, "2026-10-15").hrefs, { prev: "/calendar/2026-11", next: "/calendar/2027-01", today: "/calendar", view: "/calendar/list/2026-12-01" });
   assert.strictEqual(ctx.monthBarOf(2026, 12, "2026-11-17").hrefs.prev, "/calendar");   // 이번 달로 가는 ‹는 날짜 없이
   assert.strictEqual(ctx.monthBarOf(1583, 1, "2026-10-15").hrefs.prev, null);
   assert.strictEqual(ctx.monthBarOf(9999, 12, "2026-10-15").hrefs.next, null);
