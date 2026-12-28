@@ -1,6 +1,7 @@
 ---
 date: 2026-12-28
 branch: fix/bible-list-address
+pr: 1312
 title: "fix: 성서 목록의 주소 /bible"
 ---
 
