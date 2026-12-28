@@ -2,6 +2,7 @@
 date: 2026-12-28
 branch: style/search-tab-wobble
 title: "style: 검색을 오갈 때 두 끝의 출렁임"
+pr: 1318
 ---
 
 ## 요약
