@@ -1216,6 +1216,33 @@ def test_side_panels_follow_the_top_bar_in_every_mode_while_the_visible_page_is_
     page.close()
 
 
+def test_a_notice_is_placed_again_when_only_the_shift_changes(mobile_context):
+    """bars.js가 막대를 옮기면(html의 클래스와 두 길이) 떠 있는 하단 알림의 자리도 다시 잰다(known-issues §88). 입력란의 포커스가 빠지고
+    0.6초 뒤의 보정은 스크롤이나 resize 이벤트 없이 적용되어, 저장하자마자 뜬 알림이 보정 전에 잰 자리에 남았다."""
+    page = mobile_context.new_page()
+    page.goto(f"{BASE_URL}/settings")
+    wait_app_ready(page)
+    page.evaluate("""() => {
+        const note = document.createElement('div');
+        note.className = 'snackbar';
+        note.textContent = '알림 시험';
+        document.getElementById('notice-stack').append(note);
+    }""")
+    bottom = "() => parseFloat(document.getElementById('notice-stack').style.getPropertyValue('--notice-bottom'))"
+    page.wait_for_function(f"() => ({bottom})() > 0")
+    page.wait_for_timeout(600)   # the notice's own motion, whose end measures as well
+    before = page.evaluate(bottom)
+    page.evaluate("""() => {
+        const root = document.documentElement;
+        root.style.setProperty('--vv-shift', '0px');
+        root.style.setProperty('--vv-bottom-shift', '-62px');
+        root.classList.add('vv-shifted');
+    }""")
+    page.wait_for_timeout(300)
+    assert page.evaluate(bottom) == pytest.approx(before + 62, abs=1), "measured from where the tab bar stands now"
+    page.close()
+
+
 # 탭 아이콘마다 Regular와 Fill 두 그림의 불투명도(ADR-108 §2). 바뀌는 동안이 아니라 다 바뀐 뒤를 읽는다
 ICON_FILLS = """(sel) => [...document.querySelectorAll(sel)].map((svg) => ({
   regular: getComputedStyle(svg.querySelector('.icon-regular')).opacity,

@@ -1466,6 +1466,9 @@ if ($notices) {
       barWatch.observe(document.body, {
         attributes: true, childList: true, subtree: true, attributeFilter: ["class", "hidden"],
       });
+      // bars.js moves the bars by a class and two lengths on <html> (`applyViewportShift`), also with no event of the window:
+      // 0.6s after the keyboard's field loses focus, which is after a notice that field's save put up.
+      barWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
       window.addEventListener("resize", onMove);
       document.addEventListener("scroll", onMove, scrollOpts);
       document.addEventListener("transitionend", onMove);

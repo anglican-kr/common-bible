@@ -521,41 +521,40 @@ test("style.css: position: fixed 요소는 모두 보정 규칙이 있거나 이
     [".install-copy-source", "화면 밖에 두는 복사용 글"],
     [".bm-drag-ghost", "끄는 동안만 보인다"],
     [".profile-photo-menu", "단추의 자리를 재서 놓는 메뉴"],
+    [".profile-menu", "단추의 자리를 재서 놓는 메뉴. 상단 바의 단추에서 연 것(.from-bar)만 옮긴다"],
     [".dock-drop-zones", "큰 화면에서 끄는 동안만 보인다"],
     [".dock-drop-zone", "큰 화면에서 끄는 동안만 보인다"],
     [".dock-drag-ghost", "큰 화면에서 끄는 동안만 보인다"],
     [".dock-menu", "손잡이의 자리를 재서 놓는 메뉴"],
   ]);
-  /** The ids and classes of the last compound of each selector in a list: what the rule is about. */
-  const subjects = (list) => {
-    const last = list.replace(/:(?:not|has)\((?:[^()]|\([^()]*\))*\)/g, "").split(/,(?![^(]*\))/)
-      .map((sel) => /** @type {string} */ (sel.trim().split(/\s+(?![^(]*\))/).pop()));
-    return last.flatMap((sel) => sel.match(/[#.][\w-]+/g) ?? []);
-  };
-  /** @type {Map<string, string[]>} an id or class → the declarations of its html.vv-shifted rules */
-  const moved = new Map();
+  /**
+   * The elements a selector list is about: the ids and classes of each selector's last compound. `:is(#a, #b).c` is two
+   * elements, each with the class outside the list as well.
+   * @param {string} list @returns {string[][]}
+   */
+  const subjects = (list) => list.replace(/:(?:not|has)\((?:[^()]|\([^()]*\))*\)/g, "").split(/,(?![^(]*\))/).flatMap((sel) => {
+    const last = /** @type {string} */ (sel.trim().split(/\s+(?![^(]*\))/).pop());
+    const names = (/** @type {string} */ part) => part.match(/[#.][\w-]+/g) ?? [];
+    const outside = names(last.replace(/:is\([^()]*\)/, ""));
+    const any = last.match(/:is\(([^()]*)\)/);
+    return any ? any[1].split(",").map((one) => [...names(one), ...outside]) : [outside];
+  });
+  /** @type {Array<{ names: string[], body: string }>} the html.vv-shifted rules */
+  const moved = [];
   /** @type {Array<{ names: string[], body: string }>} */
   const fixed = [];
   for (const [, selector, raw] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     const body = raw.replace(/\s+/g, " ");
-    if (selector.includes("html.vv-shifted")) {
-      for (const name of subjects(selector)) moved.set(name, [...(moved.get(name) ?? []), body]);
-    } else if (/position: fixed/.test(body)) {
-      for (const sel of selector.trim().split(/,(?![^(]*\))/)) {
-        // `:is(#a, #b).c` is two elements, each with the class outside the list as well.
-        const any = sel.match(/:is\(([^()]*)\)/);
-        const outside = subjects(sel.replace(/:is\([^()]*\)/, ""));
-        if (any) for (const name of subjects(any[1])) fixed.push({ names: [name, ...outside], body });
-        else fixed.push({ names: outside, body });
-      }
-    }
+    const into = selector.includes("html.vv-shifted") ? moved : /position: fixed/.test(body) ? fixed : null;
+    if (into) for (const names of subjects(selector)) into.push({ names, body });
   }
   assert.ok(fixed.length > 40, `the scan found the fixed elements (${fixed.length})`);
   const kinds = { scrim: 0, sheet: 0, dialog: 0 };
   for (const { names, body } of fixed) {
     const label = names.join("");
     if (names.some((n) => NOT_MOVED.has(n))) continue;
-    const rules = names.flatMap((n) => moved.get(n) ?? []);
+    // A rule that asks for a class the element may lack (.profile-menu.from-bar) does not count for it.
+    const rules = moved.filter((m) => m.names.length > 0 && m.names.every((n) => names.includes(n))).map((m) => m.body);
     assert.ok(rules.length > 0, `${label}: no html.vv-shifted rule (known-issues §88), and not in NOT_MOVED`);
     const has = (decl) => rules.some((r) => r.includes(decl));
     if (/inset: 0;/.test(body)) { kinds.scrim++; assert.ok(has(TOP), `${label}: a scrim moves with the top bar`); }
