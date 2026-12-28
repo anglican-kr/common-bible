@@ -232,7 +232,7 @@ const UNFOLD_OVERSHOOT = 7;
  */
 function wobbleBar(duration, k, p) {
   if (!$tabBar || typeof $tabBar.animate !== "function") return null;
-  stopBarWobble();
+  stopBarWobble(true);   // 펼친 뒤의 오디오 바는 아직 출렁이고 있을 수 있다. 다시 펼치거나 접을 때는 `holdIndicatorWhileUnfolding`이 그만둔다
   const w = $tabBar.getBoundingClientRect().width;
   if (!(w > 0)) return null;
   const frames = settleFrames({ c1: w, w1: w, dir: 1, o: UNFOLD_OVERSHOOT * k, k, p, ax: 0, ay: 0 });
@@ -243,7 +243,7 @@ function wobbleBar(duration, k, p) {
     width: `${c}px`, justifyContent: "flex-start", offset, ...(easing ? { easing } : {}),
   })), { duration });
   _barWobble = anim;
-  anim.finished.then(() => { if (_barWobble === anim) stopBarWobble(); }, () => {});
+  anim.finished.then(() => { if (_barWobble === anim) stopBarWobble(true); }, () => {});
   return { anim, frames, w };
 }
 /**
