@@ -8485,8 +8485,12 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 .tab-indicator.is-shown { opacity: 1; }
 /* 스크롤 축소 중에는 60px 캡슐이 인디케이터라 슬라이딩 인디케이터를 숨긴다(이중 원 회피).
-   ID 선택자라 `.is-shown`보다 우선한다. */
+   ID 선택자라 `.is-shown`보다 우선한다. 접기 시작할 때 바로 숨긴다: 남겨 두면 성서 아이콘이 왼쪽으로 옮겨 가는 동안 원만 옛 자리에 남는다.
+   펼칠 때는 탭의 폭이 다 늘어날 때까지(`.unfolding`, tabbar.js `holdIndicatorWhileUnfolding`) 숨겼다가 제자리에서 나타난다(이슈 #1308). */
 #tab-dock.collapsed .tab-indicator { opacity: 0; }
+/* 가로는 접혀도 탭 바를 펴 두고 원을 보이므로(아래 「가로 모드」) 바로 숨기는 것은 세로에만 둔다 */
+@media (orientation: portrait) { #tab-dock.collapsed .tab-indicator { transition: none; } }
+#tab-dock.unfolding .tab-indicator { opacity: 0; }
 
 /* ── 분리된 검색 원형 버튼 (ADR-030 §1) ──────────────────────────────────────────
    입력창으로 바뀌지 않는다(ADR-048 §1). */
@@ -8537,34 +8541,48 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 /* ── 스크롤 축소 (ADR-030 §5) ─────────────────────────────────────────────
    아래로 스크롤하면 tabbar.js가 `#tab-dock.collapsed`를 켜서 성서가 아닌 탭을 접고(ADR-090 §1)
-   `#tab-bar`를 60px 원형으로 줄인다. */
+   `#tab-bar`를 60px 원형으로 줄인다.
+   탭 바의 폭은 정하지 않고 탭의 폭(`max-width`)을 따르게 해서, 탭이 접히고 펴지는 동안 탭 바의 오른쪽 끝이 원형과 펼친 탭 바 사이를
+   끊김 없이 오간다. 오디오 바가 옮겨 가는 전환(`left`, `right`, `bottom`, `padding`)과 같은 `--duration-base`, `--ease-standard`라 한 동작으로
+   보인다(이슈 #1308). `transform`으로 줄이지 않는 까닭은 ADR-030 §5 「전환」에 있다. */
 .tab-item {
-  max-width: 6rem; /* 접힘 애니메이션을 위해 명시적 시작값(콘텐츠 ~3rem) */
+  /* 접고 펴는 전환의 시작값. 슬롯 폭과 같아야 전환을 시작하자마자 폭이 줄어든다(6rem이던 때는 처음 40%쯤 폭이 그대로였다).
+     폭이 줄어드는 동안 아이콘이 이웃 탭과 탭 바 밖으로 넘치지 않게 자른다. */
+  max-width: var(--dock-control);
+  overflow: hidden;
   transition: max-width var(--duration-base) var(--ease-standard),
               opacity var(--duration-fast) var(--ease-standard);
 }
-#tab-bar { transition: gap var(--duration-base) var(--ease-standard); }
+/* 눌림(transform)은 검색 원형과 같다: 누를 때 --duration-fast, 풀릴 때 --duration-base. 오른쪽 간격(margin-right)은 접혀도 그대로다.
+   접힌 원형과 검색 원형 사이의 빈자리는 #tab-search-dock 의 margin-left:auto 가 차지해 간격이 보이지 않는다. 간격을 전환하면 Safari가
+   스타일시트보다 스크립트를 먼저 실행할 때(pitfalls §41) 처음 그리는 순간 간격이 0에서 늘어나며 탭 바가 움직인다. */
+#tab-bar { transition: transform var(--duration-base) var(--ease-standard); }
 
-#tab-dock.collapsed #tab-bar {
-  gap: 0;
-  /* base 의 margin-right 를 푼다 — 남는 폭은 #tab-search-dock 의 margin-left:auto 가 차지한다. */
-  margin-right: 0;
-  flex: 0 0 auto;
-  width: var(--dock-control);
-  border-radius: var(--radius-pill);
-  justify-content: center;
-}
+#tab-dock.collapsed #tab-bar { flex: 0 0 auto; }
 #tab-dock.collapsed .tab-item:not([data-tab="bible"]) {
   max-width: 0;
   min-width: 0;
   opacity: 0;
-  overflow: hidden;
   pointer-events: none;
 }
 /* 원 안에 성서 아이콘을 가운데 두려고 활성 pill 폭을 풀고, 축소 중에도 성서 아이콘을 본문 색으로 강조한다.
-   탭 바가 원형 캡슐이 되므로 안쪽 인디케이터 배경은 없앤다(이중 원 회피). */
-#tab-dock.collapsed .tab-item[data-tab="bible"] { min-width: 0; color: var(--text); }
+   탭 바가 원형 캡슐이 되므로 안쪽 인디케이터 배경은 없앤다(이중 원 회피). 성서 탭은 탭 바의 테두리(1px씩)를 뺀 폭이라
+   접힌 탭 바가 검색 원형과 같은 60px 정원이다. */
+#tab-dock.collapsed .tab-item[data-tab="bible"] {
+  max-width: calc(var(--dock-control) - 2px);
+  min-width: 0;
+  color: var(--text);
+}
 #tab-dock.collapsed .tab-item[data-tab="bible"] .tab-icon-wrap { width: auto; background: none; }
+/* 접힌 성서 원형을 누르면 검색 원형(`#tab-search:active`)처럼 원형 전체가 같은 크기와 시간으로 줄어든다. 안쪽 아이콘의 눌림은
+   끈다(두 번 줄지 않게). 가로는 탭 바를 접지 않으므로 세로에만 둔다(이슈 #1308). */
+@media (orientation: portrait) {
+  #tab-dock.collapsed #tab-bar:active {
+    transform: scale(calc(1 - 0.12 * var(--tab-liquid-strength)));
+    transition: transform var(--duration-fast) var(--ease-out);
+  }
+  #tab-dock.collapsed .tab-item[data-tab="bible"]:active .tab-icon-wrap { transform: none; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .tab-icon-wrap,
@@ -8579,7 +8597,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
   #tab-search,
   #tab-search:active,
   #audio-bar { transition: none; }
-  #tab-search:active { transform: none; }
+  #tab-search:active,
+  #tab-dock.collapsed #tab-bar:active { transform: none; }
 }
 
 @media (min-width: 700px) and (min-height: 600px) {
@@ -8616,6 +8635,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
                 right var(--duration-base) var(--ease-standard),
                 bottom var(--duration-base) var(--ease-standard),
                 padding var(--duration-base) var(--ease-standard);
+  }
+  /* 움직임 줄이기에서는 탭 바처럼 바로 옮겨 간다. 위의 규칙이 아래 「움직임 줄이기」 묶음의 `#audio-bar`보다 특이도가 높아 여기서 다시 끈다(이슈 #1308) */
+  @media (prefers-reduced-motion: reduce) {
+    body #audio-bar:not([hidden]) { transition: none; }
   }
   /* 둥근 모서리에서 튀어나오는 상단 hairline 은 플로팅 바에선 제거. */
   body #audio-bar:not([hidden])::before { display: none; }
@@ -8660,12 +8683,11 @@ body.cites-shown .note-anchor--variant:focus-visible {
      4탭이다(넓게 잡아야 겹치지 않는다). */
   @media (orientation: landscape) {
     /* (1) 가로에서는 `.collapsed`에도 탭 바를 펴 둔다. dock에 gap이 없어 오디오와의 간격은
-       margin-right로 준다. */
-    #tab-dock.collapsed #tab-bar { width: auto; margin-right: var(--space-2); }
+       탭 바의 margin-right(접혀도 그대로다)로 준다. */
     #tab-dock.collapsed .tab-item:not([data-tab="bible"]) {
-      max-width: 6rem; min-width: 0; opacity: 1; overflow: visible; pointer-events: auto;
+      max-width: var(--dock-control); min-width: 0; opacity: 1; pointer-events: auto;
     }
-    #tab-dock.collapsed .tab-item[data-tab="bible"] { color: var(--text-secondary); }
+    #tab-dock.collapsed .tab-item[data-tab="bible"] { max-width: var(--dock-control); color: var(--text-secondary); }
     #tab-dock.collapsed .tab-item[data-tab="bible"].active,
     #tab-dock.collapsed .tab-item[data-tab="bible"][aria-current="page"] { color: var(--text); }
     #tab-dock.collapsed .tab-item[data-tab="bible"] .tab-icon-wrap {
