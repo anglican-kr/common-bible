@@ -721,7 +721,8 @@ def test_prose_still_breaks_by_letter(browser):
 
 
 # ── 절 번호의 세로 자리(ADR-054 §3) ──
-# Each marked line's verse number (or ¶) box and the box of its first line's Hangul glyphs, in CSS px. The verse
+# Each marked line's verse number (or ¶) box and the box of its first line's Hangul glyphs, in CSS px. The number's
+# box spans its own box and the glyph's height, so a raised number's ink is not cut off. The verse
 # number is generated text a Range cannot reach, so its ink is read from a screenshot (`_INK_CENTRES`).
 _MARK_AND_LINE_BOXES = r"""([sel, onlyMark]) => [...document.querySelectorAll(sel)].filter(v => {
   const r = v.getBoundingClientRect();
@@ -738,7 +739,7 @@ _MARK_AND_LINE_BOXES = r"""([sel, onlyMark]) => [...document.querySelectorAll(se
     const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1);
     const ch = r.getClientRects()[0], n = num.getBoundingClientRect(), box = v.getBoundingClientRect();
     return { v: num.getAttribute('data-v') || '¶', em: parseFloat(getComputedStyle(v).fontSize),
-             mark: [n.left, ch.top, Math.min(n.right, ch.left - 1), ch.bottom], line: [ch.left, ch.top, box.right, ch.bottom] };
+             mark: [n.left, Math.min(n.top, ch.top), Math.min(n.right, ch.left - 1), Math.max(n.bottom, ch.bottom)], line: [ch.left, ch.top, box.right, ch.bottom] };
   }
   return null;
 }).filter(Boolean)"""
@@ -816,7 +817,7 @@ def test_poetry_verse_number_centres_on_the_first_line(browser, path, width, fon
     """운문의 절 번호와 ¶ 표시는 위 첨자가 아니라 그 절 첫 줄 한글 글자의 세로 가운데에 선다(ADR-054 §3, #1324).
 
     위 첨자일 때는 첫 줄 글자의 가운데보다 0.27em쯤 위에 서서 각주 번호처럼 보였다(기본 글자 크기에서 4.8px). 화면을 찍어 숫자와
-    한글의 잉크 높이로 견주므로, Chromium이 세로 자리를 화소에 맞춰 반올림하는 만큼(1px 안팎)은 허용한다.
+    한글의 잉크 높이를 비교하므로, Chromium이 세로 자리를 화소에 맞춰 반올림하는 만큼(1px 안팎)은 허용한다.
     """
     ctx = _phone_hi(browser, width=width, font=font, extra=extra)
     try:
