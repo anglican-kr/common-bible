@@ -1,6 +1,7 @@
 ---
 date: 2026-12-28
 branch: style/tab-unfold-wobble
+pr: 1310
 title: "style: 접힌 탭 바를 펼친 뒤의 출렁임"
 ---
 
