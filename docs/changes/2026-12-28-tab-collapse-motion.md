@@ -1,6 +1,7 @@
 ---
 date: 2026-12-28
 branch: style/tab-collapse-motion
+pr: 1309
 title: "style: 접힌 탭 바의 눌림 표시와 펼침 전환"
 ---
 
