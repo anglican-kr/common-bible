@@ -633,7 +633,8 @@ _PRESSED = """(sel) => {
   const i = list(cs.transitionProperty).indexOf('transform');
   return [cs.transform, list(cs.transitionDuration)[i], list(cs.transitionTimingFunction)[i]];
 }"""
-_FINISH_ALL = "() => { for (const a of document.getAnimations()) a.finish(); }"
+# 끝이 있는 움직임만 끝낸다(끝없이 도는 움직임에 finish()를 부르면 예외가 난다)
+_FINISH_ALL = "() => { for (const a of document.getAnimations()) if (a.effect?.getComputedTiming().endTime !== Infinity) a.finish(); }"
 # 크기와 자리의 전환(색과 불투명도는 뺀다)
 _LAYOUT_PROPS = ("max-width", "left", "right", "bottom", "transform")
 
