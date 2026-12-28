@@ -2871,8 +2871,8 @@ def _read_down(page):
 
 
 def test_today_returns_to_the_reading_place_in_the_same_time_slot(mobile_context):
-    """「오늘」은 지금의 시간대가 오늘 그 시간대의 탭을 읽던 때와 같으면 그 화면의 읽던 자리로 연다. 다른 날에서 눌러도, 캘린더 목록에서 눌러도
-    같다(ADR-084 §3). 오늘의 전례독서에는 「오늘」이 없다(ADR-084 §1)."""
+    """「오늘」은 지금의 시간대가 오늘 그 시간대의 탭을 읽던 때와 같으면 그 화면의 읽던 자리로 연다. 다른 날에서 눌러도 같다(ADR-084 §3).
+    오늘의 전례독서에는 「오늘」이 없다(ADR-084 §1)."""
     page = mobile_context.new_page()
     page.clock.set_fixed_time(datetime.datetime(2026, 11, 28, 12))
     _open(page, "lectionary")   # 12시는 감사성찬례의 시간대다
@@ -2887,8 +2887,16 @@ def test_today_returns_to_the_reading_place_in_the_same_time_slot(mobile_context
     page.wait_for_timeout(800)
     assert page.evaluate("location.pathname + location.search") == "/lectionary"
     assert abs(page.evaluate("scrollY") - read) <= 2
-    press_center(page, "#tab-bar a[data-tab='calendar']")   # 캘린더 목록에서
-    page.wait_for_selector(".cal-list li[data-date]")
+
+
+def test_today_in_the_month_table_returns_to_the_reading_place(desktop_context):
+    """큰 화면의 월간 표에서 누른 「오늘」도 같은 시간대면 읽던 자리로 연다(ADR-084 §3). 캘린더 목록의 「오늘」은 오늘 줄이다(ADR-038 §2)."""
+    page = desktop_context.new_page()
+    page.clock.set_fixed_time(datetime.datetime(2026, 11, 28, 12))
+    _open(page, "lectionary")
+    read = _read_down(page)
+    press_center(page, "#header-calendar")
+    page.wait_for_selector(".cal-weeks")
     page.wait_for_timeout(600)
     press_center(page, "#page-title a.lect-today")
     page.wait_for_selector(".lectionary")
@@ -2915,17 +2923,17 @@ def test_today_returns_to_the_picked_choices_of_the_time_slot(mobile_context):
     assert abs(page.evaluate("scrollY") - read) <= 2
 
 
-def test_today_opens_a_new_time_slot_from_the_top(mobile_context):
-    """시간대가 바뀌었거나 읽던 화면이 시간대의 탭이 아니면 「오늘」은 지금 시간대의 탭을 맨 위부터 연다(ADR-084 §3). 자료가 이미 있는 기기에서는
+def test_today_opens_a_new_time_slot_from_the_top(desktop_context):
+    """월간 표에서 누른다. 시간대가 바뀌었거나 읽던 화면이 시간대의 탭이 아니면 「오늘」은 지금 시간대의 탭을 맨 위부터 연다(ADR-084 §3). 자료가 이미 있는 기기에서는
     새 화면이 뼈대보다 먼저 들어와 뼈대가 스크롤을 맨 위로 눌러 주지 않는다. 문서 높이를 고정해 그 경우를 만든다."""
-    page = mobile_context.new_page()
+    page = desktop_context.new_page()
     page.clock.set_fixed_time(datetime.datetime(2026, 11, 28, 12))
     pin = "() => { document.documentElement.style.minHeight = '30000px'; }"
     # 12시에 저녁기도를 미리 읽었다. 시간대의 탭이 아니라 기억하지 않는다
     _open(page, "lectionary?office=evening")
     _read_down(page)
-    press_center(page, "#tab-bar a[data-tab='calendar']")
-    page.wait_for_selector(".cal-list li[data-date]")
+    press_center(page, "#header-calendar")
+    page.wait_for_selector(".cal-weeks")
     page.wait_for_timeout(600)
     page.evaluate(pin)
     press_center(page, "#page-title a.lect-today")
@@ -2934,8 +2942,8 @@ def test_today_opens_a_new_time_slot_from_the_top(mobile_context):
     assert page.evaluate("[location.pathname + location.search, scrollY]") == ["/lectionary", 0]
     # 감사성찬례를 읽다가 해 질 때(17시)가 지나 「오늘」을 누르면 저녁기도의 맨 위다
     _read_down(page)
-    press_center(page, "#tab-bar a[data-tab='calendar']")
-    page.wait_for_selector(".cal-list li[data-date]")
+    press_center(page, "#header-calendar")
+    page.wait_for_selector(".cal-weeks")
     page.wait_for_timeout(600)
     page.clock.set_fixed_time(datetime.datetime(2026, 11, 28, 17, 30))
     page.evaluate(pin)

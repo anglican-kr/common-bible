@@ -260,7 +260,7 @@ const NO_PICKS = { of: {}, href: () => "" };
 /** @type {Record<1 | 2, string>} */
 const OFFICE_CYCLE_LABEL = { 1: "홀수해", 2: "짝수해" };
 /**
- * 「오늘」이 가는 주소(ADR-084 §2, ADR-066 §2). 캘린더와 전례독서의 「오늘」이 같고, 탭은 전례독서 화면이 기기의 시각으로 고른다. 오늘은 날짜 없이
+ * 「오늘」이 가는 주소(ADR-084 §2, ADR-066 §2). 월간 표와 전례독서의 「오늘」이 같고(캘린더 목록의 「오늘」은 오늘 줄이다, ADR-038 §2), 탭은 전례독서 화면이 기기의 시각으로 고른다. 오늘은 날짜 없이
  * `/lectionary`라 다음 날 다시 열면 그날이다.
  */
 const LECTIONARY_TODAY_BY_TIME = "/lectionary?office=auto";
@@ -2411,14 +2411,14 @@ document.addEventListener("visibilitychange", () => {
  * - 작은 화면(ADR-062 §2, ADR-085 §1): 왼쪽 칸(`.lect-bar-title`)에 글자와 ‹ ›, 오른쪽 칸(`.lect-bar-end`)에 「오늘」 월간 달력 단추. 왼쪽 칸이
  *   남는 폭을 다 쓰고 그 안의 글자와 ‹ ›는 왼쪽에 붙어, 그 사이가 비어 보인다. 글자 묶음의 폭은 고른 표기의 가장 긴 글에 맞춰(views.js
  *   `fitDateCell`, ADR-085 §2) 날을 옮겨도 ‹ ›가 움직이지 않는다. 내려오는 달력이 열리면 calendar.js `mountPickerHead`가 달력의 머리를 왼쪽 칸에 넣는다.
- * - 큰 화면(ADR-097 §2, ADR-093 §7): ‹ 글자 ›는 제목 줄의 가운데, 「오늘」과 보기 단추(목록, 월간)는 제목 줄의 오른쪽 끝(`.lect-bar-end`)이다.
+ * - 큰 화면(ADR-097 §2, ADR-093 §7): ‹ 글자 ›는 제목 줄의 가운데, 「오늘」과 보기 단추(월간, 목록)는 제목 줄의 오른쪽 끝(`.lect-bar-end`)이다.
  *   지금 보는 보기의 단추는 두지 않아, 월간 표는 목록, 목록은 월간, 전례독서는 둘 다다. 성서 목록으로 가는 길은 상단 바의 「성서」 탭이다(ADR-043 §3).
  * 레이아웃이 바뀌면 다시 그린다(캘린더는 화면을, 전례독서는 이 줄을, 아래 `LARGE_LAYOUT_QUERY` 처리).
  * @param {{ title: HTMLElement, todayHref: string, shownDate?: string,
  *   prev: { href: string | null, label: string }, next: { href: string | null, label: string },
  *   view?: { href: string, label: string, icon: string } | { trigger: HTMLElement } | Array<{ href: string, label: string, icon: string }>,
  *   typeButton?: boolean, endFrom?: DateBarEndSpot | null }} o
- *   `view`가 여럿이면 그 차례로 둔다(전례독서의 목록과 월간). 같은 `data-focus-key`(view)라, 다른 보기로 가면 그 화면에 남은 보기 단추가 포커스를 받는다
+ *   `view`가 여럿이면 그 차례로 둔다(전례독서의 월간과 목록). 같은 `data-focus-key`(view)라, 다른 보기로 가면 그 화면에 남은 보기 단추가 포커스를 받는다
  *   `shownDate`는 전례독서가 그린 날이다. 오늘이면 「오늘」을 숨겨 그 왼쪽의 단추가 오른쪽으로 붙는다(ADR-084 §1, `buildTodaySlot`).
  *   `endFrom`은 전례독서의 줄을 다시 그리기 전의 오른쪽 칸이다. 「오늘」이 나타나거나 사라지면 단추가 그 자리에서 옮겨 간다(`moveDateBarEnd`)
  *   `typeButton`이면 오른쪽 칸의 맨 앞에 글자 단추를 둔다(전례독서, ADR-101 §6). 「오늘」과 보기 단추는 캘린더와 같은 자리에 남는다(ADR-085 §1)
@@ -2473,7 +2473,7 @@ let titleModel = null;
  * 전례독서의 머리 — 제목 자리에 날짜 이동 줄을 그린다(사용자 결정 2026-11-03: 스크롤해도 날짜와 「오늘」이 보이고 하루씩 옮길
  * 수 있게. 그전엔 본문 맨 위 줄이었고, 머리에는 「전례독서」가 있었다). 「전례독서」는 문서 제목(setTitle)에 남는다. 날짜는 「2027년 1월 2일」이고
  * 폭이 모자라면 「27년 1월 2일」, 「1월 2일」로 줄인다(ADR-062 §4, `titleDateLengths`). 스크린 리더는 늘 요일까지 전체 날짜를 읽는다(작은 화면은
- * 숨긴 글, 큰 화면은 날짜 단추의 이름). 오른쪽 단추는 마지막으로 쓴 보기의 그 날짜로 간다(ADR-038 §2).
+ * 숨긴 글, 큰 화면은 날짜 단추의 이름). 큰 화면의 월간과 목록 단추는 각각 그 날짜가 있는 달과 그 날짜의 줄로 간다(ADR-093 §7).
  * 큰 화면의 날짜는 날짜 고르기 패널을 여는 단추다(ADR-038 §2 「날짜 고르기」, 사용자 결정 2026-11-18). 캘린더의 달 제목과 같은 단추이고 펼침 표시는 없다.
  * 세 탭의 줄이 같다(ADR-060 §1). 성무일과 탭에서는 ‹ ›가 같은 탭으로 가고, 「오늘」은 어느 탭에서나 시각으로 고르는 주소로 간다(모델의 `hrefs`,
  * ADR-084 §2). 그린 날이 오늘이면 「오늘」을 숨긴다(ADR-084 §1).
@@ -2511,7 +2511,7 @@ function commitTitleDateNav(m, endFrom = null) {
   const trigger = datePickerTrigger(label, `${full}, 날짜 고르기`);
   trigger.dataset.date = m.date;
   trigger.addEventListener("click", (e) => openDatePicker(trigger, e.detail > 0));
-  // 제목 줄의 오른쪽 끝에 「오늘」, 목록, 월간의 세 단추를 두고 그 앞에 글자 단추를 둔다(ADR-093 §7, ADR-101 §6). 목록과 월간은 그날이 있는 곳으로 간다
+  // 제목 줄의 오른쪽 끝에 「오늘」, 월간, 목록의 세 단추를 두고 그 앞에 글자 단추를 둔다(ADR-093 §7, ADR-101 §6). 목록과 월간은 그날이 있는 곳으로 간다
   commitDateBar({
     title: trigger,
     todayHref: m.hrefs.today,
@@ -2520,8 +2520,8 @@ function commitTitleDateNav(m, endFrom = null) {
     prev: { href: m.hrefs.prev, label: "전날" },
     next: { href: m.hrefs.next, label: "다음날" },
     view: [
-      { href: `/calendar/list/${m.date}`, label: "목록으로 보기", icon: HEADER_ICON_PATHS.viewList },
       { href: `/calendar/${m.date.slice(0, 7)}`, label: "월간으로 보기", icon: HEADER_ICON_PATHS.viewMonth },
+      { href: `/calendar/list/${m.date}`, label: "목록으로 보기", icon: HEADER_ICON_PATHS.viewList },
     ],
     typeButton: true,
   });

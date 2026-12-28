@@ -381,7 +381,8 @@ def test_closing_the_calendar_from_its_head_gives_focus_to_the_button(browser):
 
 
 def test_today_icon_shows_the_day(browser):
-    """⑤ 「오늘」은 캘린더 아이콘 안에 오늘의 날을 적고, 이름에 그 숫자가 있다(WCAG 2.5.3). 오늘의 전례독서로 간다."""
+    """⑤ 「오늘」은 캘린더 아이콘 안에 오늘의 날을 적고, 이름에 그 숫자가 있다(WCAG 2.5.3). 전례독서에서는 오늘의 전례독서로, 캘린더 목록에서는
+    오늘 줄로 간다."""
     ctx = _context(browser)
     page = ctx.new_page()
     for path, ready in BARS:
@@ -390,8 +391,8 @@ def test_today_icon_shows_the_day(browser):
         today = page.locator("#page-title .lect-today")
         assert today.get_attribute("aria-label") == f"오늘, {m}월 {d}일"
         assert today.locator(".lect-today-num").text_content() == str(d)
-        # 캘린더와 전례독서의 「오늘」은 시각으로 탭을 고른다(ADR-066 §2, ADR-084 §2)
-        assert today.get_attribute("href") == "/lectionary?office=auto"
+        # 전례독서의 「오늘」은 시각으로 탭을 고르고(ADR-084 §2), 캘린더 목록의 「오늘」은 오늘 줄이다(ADR-038 §2)
+        assert today.get_attribute("href") == ("/calendar/list" if path.startswith("/calendar") else "/lectionary?office=auto")
         # 탭 바의 캘린더 아이콘과 같은 그림이다(Phosphor calendar-blank, ADR-108)
         assert page.evaluate("() => document.querySelector('#page-title .lect-today path').getAttribute('d')"
                              " === window.appHelpers.ICON_PATHS.calendarBlank")
@@ -503,7 +504,7 @@ def test_today_buttons_are_in_place_when_the_row_is_first_drawn(browser):
     page.clock.set_fixed_time(datetime.datetime(2027, 1, 2, 12))
     still = f"() => [...document.querySelectorAll('#page-title .lect-bar-end > *')].every((n) => !({MOVES})(n).length)"
     _open(page, "/calendar/list", ".cal-list .cal-row")
-    page.locator("#page-title a.lect-today").click()   # 캘린더의 「오늘」로 오늘의 전례독서에 들어온다
+    page.locator(".cal-list li[data-date='2027-01-02'] a.cal-row").click()   # 캘린더 목록의 오늘 줄로 오늘의 전례독서에 들어온다
     page.wait_for_selector("#page-title > .lect-bar-end > span.lect-today", state="attached")
     assert page.evaluate(still)
     page.locator("#lect-tabs-slot a.lect-tab").nth(1).click()
