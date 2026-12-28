@@ -8,7 +8,7 @@ Covers:
     그 대비책(홈 탭), Esc
   - 스크롤 축소(#tab-dock.collapsed) + 축소 시 남은 성서 탭 = 펼치기(이동 아님, ADR-090 §1)
   - 접힌 성서 원형의 눌림(검색 원형과 같다), 접고 펴는 전환이 오디오 바와 한 동작, 펼친 뒤 원이 제자리에서 나타남, 움직임 줄이기와 가로(이슈 #1308)
-  - 접힌 원형을 누르거나 맨 위로 스크롤해 펼치면 탭 바의 오른쪽 끝과 성서 탭이 출렁인다. 화면을 옮겨 펼칠 때는 출렁이지 않는다(2026-12-28)
+  - 접힌 원형을 누르거나 맨 위로 스크롤해 펼치면 탭 바의 오른쪽 끝, 성서 탭, 오디오 바의 양 끝이 출렁인다. 화면을 옮겨 펼칠 때는 출렁이지 않는다(2026-12-28)
   - 홈 탭은 늘 홈(「/」), 성서 탭은 마지막으로 본 성서 화면(ADR-090 §3)
   - 읽기 라우트에서 성서 탭 active 유지
   - 구분 탭이 없는 책(전례시편)에서 성서 탭 → 성서 목록 첫 구분(PR #353 리뷰)
@@ -729,13 +729,15 @@ _UNFOLD_WOBBLE = """async () => {
   const icon = bar.querySelector("[data-tab='bible'] .tab-icon");
   const own = (el) => el.getAnimations().filter((a) => !(a instanceof CSSTransition));
   for (let i = 0; i < 90 && !own(bar).length; i++) await new Promise((r) => requestAnimationFrame(r));
-  const [b] = own(bar), [c] = own(ind), [g] = own(icon);
+  const [b] = own(bar), [c] = own(ind), [g] = own(icon), [au] = own(document.querySelector('#audio-bar'));
   if (!b) return null;
+  const audio = au ? { duration: au.effect.getTiming().duration, left: au.effect.getKeyframes().map((f) => parseFloat(f.marginLeft)),
+    right: au.effect.getKeyframes().map((f) => parseFloat(f.marginRight)), startTime: au.startTime } : null;
   const widths = b.effect.getKeyframes().map((f) => parseFloat(f.width));
   return {
     duration: b.effect.getTiming().duration, widths, justify: [...new Set(b.effect.getKeyframes().map((f) => f.justifyContent))],
     circle: c ? { duration: c.effect.getTiming().duration, start: c.effect.getKeyframes()[0].opacity, startTime: c.startTime } : null,
-    icon: g ? g.effect.getTiming().duration : null, barStart: b.startTime,
+    icon: g ? g.effect.getTiming().duration : null, barStart: b.startTime, audio,
   };
 }"""
 
@@ -765,6 +767,12 @@ def test_unfolded_bar_wobbles_rightward_with_the_bible_tab(browser, how):
         assert got["justify"] == ["flex-start"], got
         assert got["circle"] and got["circle"]["duration"] == 720 and float(got["circle"]["start"]) == 0, got
         assert got["icon"] == 720, got
+        # 오디오 바는 같은 시간선에 양 끝이 바깥으로 7px 지나쳤다가 그 60%만큼 안으로 돌아온다(음수 여백이 바깥)
+        audio = got["audio"]
+        assert audio and audio["duration"] == 720 and audio["startTime"] == got["barStart"], got
+        assert audio["left"] == audio["right"], got
+        assert round(min(audio["left"]), 1) == -7.0 and round(max(audio["left"]), 1) == 4.2, got
+        assert audio["left"][0] == audio["left"][-1] == 0, got
         # 움직이는 동안 왼쪽 끝은 그대로이고, 탭을 왼쪽에 붙이는 인라인 스타일이 있다가 끝나면 거둔다
         page.wait_for_timeout(90)
         assert page.evaluate("() => document.querySelector('#tab-bar').getBoundingClientRect().left") == left
@@ -772,6 +780,7 @@ def test_unfolded_bar_wobbles_rightward_with_the_bible_tab(browser, how):
         page.wait_for_timeout(800)
         assert page.evaluate(_BAR_WIDTH) == open_w
         assert page.evaluate("() => document.querySelector('#tab-bar').style.justifyContent") == ""
+        assert page.evaluate("() => getComputedStyle(document.querySelector('#audio-bar')).marginLeft") == "0px"
         assert page.evaluate(_IND_OFF_BIBLE) < 1
     finally:
         ctx.close()
