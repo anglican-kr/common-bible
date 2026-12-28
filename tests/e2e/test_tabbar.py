@@ -1481,10 +1481,10 @@ def test_choosing_search_wobbles_the_right_end_of_the_open_bar(browser, width):
             if t < travel:
                 assert abs(r - right) < 0.5, (t, r, right)
             else:
-                # 검색 원형: 오른쪽 끝은 그대로, 왼쪽 끝은 탭 바의 오른쪽 끝과 같은 쪽으로 같은 거리(눌림은 첫 마루 뒤에 없다)
+                # 검색 원형: 오른쪽 끝은 그대로, 왼쪽 끝은 탭 바의 오른쪽 끝과 같은 쪽으로 같은 거리(눌림은 _ENDS가 뺀다)
                 ends = page.evaluate(_ENDS)
-                assert abs(ends[3] - search_right) < 0.5 or t < travel + wobble * 0.12, (t, ends, search_right)
-                assert abs((ends[2] - ends[1]) - (s0 - right)) < 0.5 or t < travel + wobble * 0.12, (t, ends)
+                assert abs(ends[3] - search_right) < 0.5, (t, ends, search_right)
+                assert abs((ends[2] - ends[1]) - (s0 - right)) < 0.5, (t, ends)
                 g = page.evaluate(_GLYPH_BOX)
                 assert abs(g[0] - g[1]) < 0.01, (t, g)
             rights.append(r)
@@ -1712,6 +1712,57 @@ def test_rapid_taps_between_search_and_tabs_continue_from_the_two_ends(mobile_co
     assert all(abs(a - b) < 0.5 for a, b in zip(page.evaluate(_ENDS), rest))
     st = page.evaluate(_INDICATOR)
     assert all(abs(a - b) <= 0.6 for a, b in zip(st["ind"], st["tab"])), st
+
+
+def test_resizing_while_the_two_ends_wobble_puts_the_circle_on_its_tab(browser):
+    """두 끝이 출렁이는 중에 화면 크기가 바뀌어도 원은 다 멈춘 뒤 그 탭의 가운데에 있다. 탭 바가 들어간 폭에서 재지 않는다(이슈 #1317)."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 780}, user_agent=IPHONE_UA, has_touch=True, is_mobile=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE_URL}/search")
+        wait_app_ready(page)
+        page.wait_for_selector("#tab-search.active", timeout=10_000)
+        page.wait_for_timeout(500)
+        travel, wobble = _liquid_lengths(page)
+        page.click("#tab-bar .tab-item[data-tab='calendar']")
+        page.wait_for_function(_INDICATOR_MOVING)
+        page.evaluate(_PAUSE_ALL_AT, travel + wobble * 0.12)   # 탭 바가 가장 들어간 첫 마루
+        before = page.evaluate(_INDICATOR)["tab"]
+        page.set_viewport_size({"width": 260, "height": 780})   # 탭의 칸이 좁아져 캘린더 탭의 자리가 바뀐다
+        page.wait_for_timeout(400)
+        page.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
+        page.wait_for_timeout(100)
+        st = page.evaluate(_INDICATOR)
+        assert all(abs(a - b) <= 0.6 for a, b in zip(st["ind"], st["tab"])), st
+        assert st["tab"][0] < before[0] - 5, (before, st)   # 자리가 바뀐 경우를 시험한다
+    finally:
+        ctx.close()
+
+
+def test_moving_to_a_tab_in_the_unfold_trough_puts_the_circle_on_it(browser):
+    """접힌 탭 바를 펼친 뒤의 출렁임이 골(탭 바가 들어간 때)에 있을 때 다른 탭을 눌러도 원은 다 멈춘 뒤 그 탭의 가운데에 있다. 펼친 뒤의 출렁임은
+    끊지 않는다."""
+    ctx, page = _reading_with_audio(browser, MOBILE_VIEWPORT)
+    try:
+        page.evaluate("window.scrollTo({ top: 600, behavior: 'instant' })")
+        page.wait_for_selector("#tab-dock.collapsed", timeout=5_000)
+        page.wait_for_timeout(400)
+        page.evaluate("document.querySelector(\"#tab-dock.collapsed .tab-item[data-tab='bible']\").click()")
+        page.wait_for_function(f"() => !!({_BAR_WOBBLE})()", timeout=5_000)
+        wobble = _liquid_lengths(page)[1]
+        page.evaluate("""(t) => { const b = document.querySelector('#tab-bar');
+            for (const a of b.getAnimations()) if (!(a instanceof CSSTransition)) { a.pause(); a.currentTime = t; } }""", wobble * 0.25)
+        bar = page.evaluate(_BAR_WIDTH)
+        page.click("#tab-bar .tab-item[data-tab='calendar']")
+        page.wait_for_selector("#tab-bar .tab-item[data-tab='calendar'][aria-current='page']", timeout=10_000)
+        page.wait_for_function(_INDICATOR_MOVING)   # 원의 자리는 탭 바가 골에 멈춘 채 잰다
+        page.evaluate("() => { for (const a of document.querySelector('#tab-bar').getAnimations()) if (a.playState === 'paused') a.play(); }")
+        page.wait_for_timeout(1200)
+        st = page.evaluate(_INDICATOR)
+        assert st["moving"] == 0 and all(abs(a - b) <= 0.6 for a, b in zip(st["ind"], st["tab"])), (bar, st)
+    finally:
+        ctx.close()
 
 
 def test_search_motion_skips_the_folded_bar_and_reduced_motion(browser):

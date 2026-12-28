@@ -224,8 +224,8 @@ let _audioWobble = null;
 // 펼친 탭 바의 오른쪽 끝이 첫 마루에서 지나치는 길이(px, 세기 1). 고른 탭의 원이 옮겨 가 닿은 뒤 처음 지나치는 길이와 같다(moveIndicator)
 const UNFOLD_OVERSHOOT = 7;
 /**
- * 탭 바의 오른쪽 끝을 세 주기로 출렁인다(`settleFrames`). 왼쪽 끝은 그대로다. 접힌 탭 바를 다 펼친 뒤(`wobbleUnfolded`)와 탭에서 검색으로 갈
- * 때(`wobbleSearch`)가 함께 쓴다. 탭 바의 폭은 배치 속성(`width`)으로 움직이고, 움직이는 동안 탭은 왼쪽에 붙여(`justify-content: flex-start`)
+ * 탭 바의 오른쪽 끝을 세 주기로 출렁인다(`settleFrames`). 왼쪽 끝은 그대로다. 접힌 탭 바를 다 펼친 뒤(`wobbleUnfolded`)에 쓴다. 검색을 오갈
+ * 때는 검색 원형의 왼쪽 끝과 함께 `wobbleSeam`이 움직인다. 탭 바의 폭은 배치 속성(`width`)으로 움직이고, 움직이는 동안 탭은 왼쪽에 붙여(`justify-content: flex-start`)
  * 늘어난 자리가 오른쪽에만 생긴다.
  * @param {number} duration @param {number} k 세기 @param {number} p 출렁이기 시작하는 때(전체에 대한 비율). 그 전에는 움직이지 않는다
  * @returns {{ anim: Animation, frames: LiquidFrame[], w: number } | null}
@@ -377,6 +377,7 @@ function settleBar() {
       bar.style.justifyContent = "flex-start";
       const anim = bar.animate([barNow, barRest].map((v) => ({ width: `${v}px`, justifyContent: "flex-start" })), opts);
       _barWobble = anim;
+      _barSeam = true;   // 곧 검색을 누르면 새 움직임이 이 순간의 폭에서 이어받는다(wobbleSearch)
       anim.finished.then(() => { if (_barWobble === anim) stopBarWobble(true); }, () => {});
     }
     if (btn && Math.abs(btnNow - btnRest) >= 0.5) {
@@ -385,6 +386,22 @@ function settleBar() {
       anim.finished.then(() => { if (_searchSeam === anim) _searchSeam = null; }, () => {});
     }
   };
+}
+/**
+ * 탭 바와 검색 원형의 폭을 움직이는 Web Animations를 잠깐 떼어 쉬는 폭에서 `fn`을 실행한다(재기만 하고 움직임은 그대로 이어 간다). 탭 바가 들어간
+ * 때 재면 탭의 칸과 고른 탭의 활성 원이 좁아져 원의 자리와 크기가 어긋난다. 같은 동기 구간에서 다시 붙이므로 화면에는 그려지지 않는다.
+ * @template T @param {() => T} fn @returns {T}
+ */
+function measureAtRest(fn) {
+  const effects = [_barWobble, _searchSeam].map((a) => a?.effect)
+    .filter((e) => typeof KeyframeEffect !== "undefined" && e instanceof KeyframeEffect && e.target);
+  const targets = effects.map((e) => /** @type {KeyframeEffect} */ (e).target);
+  for (const e of effects) /** @type {KeyframeEffect} */ (e).target = null;
+  try {
+    return fn();
+  } finally {
+    effects.forEach((e, i) => { /** @type {KeyframeEffect} */ (e).target = targets[i]; });
+  }
 }
 /** 탭들에서 돌고 있는 폭(`max-width`)의 전환. getAnimations()가 바뀐 클래스의 스타일을 먼저 계산하므로 방금 시작한 전환도 보인다 */
 function widthTransitions() {
@@ -576,16 +593,12 @@ function positionTabIndicator(active) {
     // 접힌 캡슐 안에 원이 하나 더 보인다. 나타나기 시작한 뒤에 접히면 `reposition`(`window.syncTabIndicator`)이 멈춘다
     const folded = foldedNow();
     const appear = !slide && motion && from === "search" && !folded;
-    // 두 끝(탭 바, 검색 원형)이 출렁이는 폭에서 탭의 자리를 재면 탭 바가 들어간 때 탭의 칸이 좁아져 원이 어긋난 채 남는다. 재기 전에 쉬는 폭으로
-    // 되돌린다. 원이 나타나면 두 끝의 새 움직임이 그 순간의 자리에서 이어받고(releaseSeam), 그 밖에는 짧게 제자리로 돌아온다(settleBar)
-    if (from === active && _barSeam) {
-      // 같은 프레임에 한 번 더 정하는 자리(syncTabBarActive 둘)다. 두 끝이 움직이는 중이라 다시 재지 않는다
-      ind.classList.add("is-shown");
-      return;
-    }
+    // 두 끝(탭 바, 검색 원형)이 출렁이는 폭에서 탭의 자리를 재면 탭 바가 들어간 때 탭의 칸이 좁아져 원이 어긋난 채 남는다. 원이 나타나면 두 끝의
+    // 새 움직임이 그 순간의 자리에서 이어받고(releaseSeam), 다른 탭으로 옮겨 가면 짧게 제자리로 돌아온다(settleBar). 그 밖에(같은 프레임에 한 번 더
+    // 정할 때, 리사이즈, 펼친 뒤의 출렁임 중에 옮길 때) 움직임은 그대로 두고 쉬는 폭에서 잰다(measureAtRest)
     const seamX0 = appear ? releaseSeam(true) : null;
     const settleWidth = !appear && (from === "search" || (_barSeam && from !== active)) ? settleBar() : null;
-    const left = activeEl.offsetLeft + (activeEl.offsetWidth - ind.offsetWidth) / 2;
+    const left = measureAtRest(() => activeEl.offsetLeft + (activeEl.offsetWidth - ind.offsetWidth) / 2);
     if (from === "search") settleSearch();
     if (slide) {
       moveIndicator(ind, left, activeEl, folded);
@@ -1344,7 +1357,7 @@ if (typeof window !== "undefined" && window.addEventListener) {
     const ind = $tabBar?.querySelector(".tab-indicator");
     if ($dock?.classList.contains("collapsed") && ind instanceof HTMLElement) stopIndicator(ind);
     _prevTabIndic = _curTabActive; // 같은 탭 → 슬라이드 없이 스냅
-    sizeTabIndicator();
+    measureAtRest(sizeTabIndicator);   // 탭 바가 들어간 때 재면 좁아진 활성 원을 잰다
     positionTabIndicator(_curTabActive);
     _headShownOn = _headCurrent;   // 상단 바도 같은 탭이라 움직임 없이 다시 선다(배치가 바뀌어 탭의 폭이 달라졌을 수 있다)
     positionHeaderIndicator(_headCurrent);
