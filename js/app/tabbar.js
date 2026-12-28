@@ -170,11 +170,38 @@ function applyCollapsed(v) {
   $dock?.classList.toggle("collapsed", collapsed);
   // body 클래스 — 오디오 바(별도 요소)가 축소 시 dock 행으로 들어오는 CSS 트리거.
   document.body.classList.toggle("tabbar-collapsed", collapsed);
+  holdIndicatorWhileUnfolding();
   // 축소 진입·해제로 .tab-item 폭이 바뀌면 슬라이딩 인디케이터 위치가 달라진다.
   // 라우트 변경이 없어 syncTabBarActive 가 호출되지 않고, reduced-motion 에선 max-width
   // transitionend 도 안 떠(트랜지션 없음) 인디케이터가 stale 위치에 남는다 → 명시적
   // 재배치(축소 중엔 CSS 가 인디케이터를 숨기므로 해제 프레임의 재배치가 실효).
   W.syncTabIndicator?.();
+}
+let _unfoldRun = 0;   // 펼침마다 하나씩 늘린다. 다시 접히거나 또 펼친 뒤에 끝난 옛 전환이 표시를 내보이지 않게 한다
+/**
+ * 접힌 탭 바가 펼쳐지는 동안 고른 탭의 원을 숨긴다(이슈 #1308). 탭의 폭(`max-width`)이 늘어나는 동안에는 성서 탭이 아직 옮겨 가는 중이라,
+ * 그때 원의 자리를 정하면 원이 홈 탭 쪽에 나타났다가 끝에서 성서 탭으로 튀었다. 그래서 `#tab-dock.unfolding`으로 숨겨 두고, 폭의 전환이
+ * 모두 끝나면 제자리에 놓은 다음 프레임에 클래스를 빼서 CSS의 불투명도 전환(--duration-fast)으로 나타나게 한다. 전환이 없으면(움직임 줄이기,
+ * 탭 바를 접지 않는 가로) 아무것도 하지 않는다. 접을 때도 부른다: 펼치던 중에 다시 접으면 숨김을 거둔다(접힌 동안은 CSS가 숨긴다).
+ */
+function holdIndicatorWhileUnfolding() {
+  const run = ++_unfoldRun;
+  $dock?.classList.remove("unfolding");
+  if (collapsed || !$dock || !$tabBar) return;
+  // getAnimations()가 바뀐 클래스의 스타일을 먼저 계산하므로 방금 시작한 전환이 보인다
+  const widths = [...$tabBar.querySelectorAll(".tab-item")]
+    .flatMap((el) => (typeof el.getAnimations === "function" ? el.getAnimations() : []))
+    .filter((a) => typeof CSSTransition !== "undefined" && a instanceof CSSTransition && a.transitionProperty === "max-width");
+  if (!widths.length) return;
+  $dock.classList.add("unfolding");
+  const reveal = () => {
+    if (run !== _unfoldRun) return;
+    W.syncTabIndicator?.();   // 다 늘어난 슬롯에 원을 놓는다(positionTabIndicator는 다음 프레임에 놓는다)
+    // 원을 놓는 프레임 콜백보다 뒤에 등록되므로 같은 프레임에, 놓은 뒤에 숨김을 푼다
+    requestAnimationFrame(() => { if (run === _unfoldRun) $dock.classList.remove("unfolding"); });
+  };
+  // 전환이 끊기면(다시 접힘) finished는 거절된다. 그때는 위의 run 검사가 걸러 내거나, 끊긴 채 펼쳐진 상태면 바로 내보인다
+  Promise.all(widths.map((a) => a.finished)).then(reveal, reveal);
 }
 // 스크롤 축소는 (1) 오디오 북 설정이 켜져 있고(미니 오디오 전제) (2) 읽기 화면
 // (본문 chapter·프롤로그)일 때만. 책 목록·장 선택·검색·북마크·설정 화면에선 축소 안 함.

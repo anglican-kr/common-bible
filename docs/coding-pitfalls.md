@@ -394,6 +394,7 @@ CRUD 작업 후 의존하는 UI 컴포넌트의 갱신 함수를 호출하지 �
 **규칙:**
 - 처음 로드 때 레이아웃을 재는 코드는 CSS가 적용됐는지 먼저 본다. 그 요소에 CSS가 주는 값을 읽으면 된다(`tabbar.js tabIndicatorStyled`는 `getComputedStyle(el).position`을 본다). 적용되지 않았으면 재지 않고, 스타일시트를 다 받은 뒤(`load` 이벤트)나 크기가 바뀔 때(`ResizeObserver`) 다시 잰다. 책 이름 줄이기(`views.js applyBookListCompactness`)는 `ResizeObserver`로 다시 재므로 이 문제가 없다.
 - Chromium e2e에서 이 순서를 만들려면, 문서에서 스타일시트 링크를 빼고 `DOMContentLoaded`에 넣는다(`tests/e2e/test_tabbar.py _open_with_late_css`). 늦게 넣은 스타일시트도 `load` 이벤트를 늦춘다.
+- 스타일시트가 늦게 오면 CSS가 없을 때의 값에서 CSS의 값으로 바뀌는 속성 가운데 전환을 둔 것이 처음 그리는 순간에 움직인다. 그 전환이 배치를 바꾸면 `load`에서 잰 크기도 틀린다. 2026-12-28(이슈 #1308)에 탭 바의 오른쪽 간격(`margin-right`, 0에서 8px)을 전환에 넣었더니 240px 화면의 선택 원이 활성 원보다 3px 커졌다(`test_indicator_measures_again_once_the_stylesheet_arrives_at_240px`). 처음 로드 때 보이는 요소에는 CSS가 없을 때와 값이 다른 배치 속성의 전환을 두지 않는다. `max-width`처럼 CSS가 없을 때의 값(`none`)이 보간되지 않는 속성은 괜찮다.
 
 ---
 

@@ -7,6 +7,7 @@ Covers:
   - 검색 원형: 검색 화면이 아니면 검색 화면으로 가고, 검색 화면이면 위쪽 입력창에 포커스(ADR-048). 위쪽 입력창의 검색어 지우기와
     그 대비책(홈 탭), Esc
   - 스크롤 축소(#tab-dock.collapsed) + 축소 시 남은 성서 탭 = 펼치기(이동 아님, ADR-090 §1)
+  - 접힌 성서 원형의 눌림(검색 원형과 같다), 접고 펴는 전환이 오디오 바와 한 동작, 펼친 뒤 원이 제자리에서 나타남, 움직임 줄이기와 가로(이슈 #1308)
   - 홈 탭은 늘 홈(「/」), 성서 탭은 마지막으로 본 성서 화면(ADR-090 §3)
   - 읽기 라우트에서 성서 탭 active 유지
   - 구분 탭이 없는 책(전례시편)에서 성서 탭 → 성서 목록 첫 구분(PR #353 리뷰)
@@ -22,7 +23,7 @@ import json
 
 import pytest
 
-from .conftest import ADD_STYLE_RULE, BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, open_profile_menu, wait_app_ready
+from .conftest import ADD_STYLE_RULE, BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, open_profile_menu, wait_app_ready
 
 
 def test_tab_bar_present_and_search_separated(mobile_context):
@@ -590,6 +591,167 @@ def test_indicator_fits_the_shrunk_slot_at_240px(browser):
         page.wait_for_selector("#tab-dock:not(.collapsed)", timeout=5_000)
         page.wait_for_timeout(600)
         assert page.evaluate(sizes)[0] == wrap
+    finally:
+        ctx.close()
+
+
+# ── 접힌 성서 원형의 눌림과 접고 펴는 전환 (이슈 #1308) ──
+
+# 오디오 바가 보이게 한다: mp3 대신 빈 응답을 주고 그 오류를 듣지 않는다(test_audio.py `_KEEP_AUDIO_BAR`와 같다)
+_KEEP_AUDIO_BAR = """
+(() => {
+  const add = HTMLAudioElement.prototype.addEventListener;
+  HTMLAudioElement.prototype.addEventListener = function (type, listener, opts) {
+    if (type === 'error') return;
+    return add.call(this, type, listener, opts);
+  };
+})();
+"""
+# `act`를 실행하고 전환이 시작된 뒤(두 프레임) 페이지의 모든 전환을 `t`ms에 멈춘다. 전환의 가운데 프레임을 그대로 잰다
+_PAUSE_AT = """async ([act, t]) => {
+  new Function(act)();
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  for (const a of document.getAnimations()) { a.pause(); a.currentTime = t; }
+}"""
+# 탭 바, 탭, 오디오 바에서 돌고 있는 전환의 속성과 길이, 곡선
+_DOCK_TRANSITIONS = """() => document.getAnimations()
+  .filter((a) => a.transitionProperty && a.effect.target.closest('#tab-bar, #audio-bar'))
+  .map((a) => { const t = a.effect.getTiming(), el = a.effect.target;
+    return [el.id || (el.dataset.tab ? `tab-${el.dataset.tab}` : el.getAttribute('class')), a.transitionProperty, t.duration, t.easing]; })"""
+_BAR_WIDTH = "() => document.querySelector('#tab-bar').getBoundingClientRect().width"
+_IND_OPACITY = "() => getComputedStyle(document.querySelector('#tab-bar .tab-indicator')).opacity"
+# 고른 탭의 원과 성서 탭 활성 원의 중심 거리(px)
+_IND_OFF_BIBLE = """() => {
+  const a = document.querySelector('#tab-bar .tab-indicator').getBoundingClientRect();
+  const b = document.querySelector("#tab-bar [data-tab='bible'] .tab-icon-wrap").getBoundingClientRect();
+  return Math.abs(a.left + a.width / 2 - (b.left + b.width / 2));
+}"""
+# 눌린 동안의 transform과 그 전환의 길이와 곡선
+_PRESSED = """(sel) => {
+  const cs = getComputedStyle(document.querySelector(sel));
+  const list = (v) => v.split(/,(?![^(]*\\))/).map((x) => x.trim());   // cubic-bezier( , , , ) 안의 쉼표에서는 나누지 않는다
+  const i = list(cs.transitionProperty).indexOf('transform');
+  return [cs.transform, list(cs.transitionDuration)[i], list(cs.transitionTimingFunction)[i]];
+}"""
+_FINISH_ALL = "() => { for (const a of document.getAnimations()) a.finish(); }"
+# 크기와 자리의 전환(색과 불투명도는 뺀다)
+_LAYOUT_PROPS = ("max-width", "left", "right", "bottom", "transform")
+
+
+def _reading_with_audio(browser, viewport):
+    ctx = browser.new_context(viewport=viewport, user_agent=IPHONE_UA, has_touch=True, is_mobile=True,
+                              service_workers="block")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_KEEP_AUDIO_BAR)
+    page = ctx.new_page()
+    page.route("**/data/audio/**", lambda route: route.fulfill(status=200, body=b"", content_type="audio/mpeg"))
+    page.goto(f"{BASE_URL}/gen/1")
+    page.wait_for_selector("#audio-bar:not([hidden]) .audio-open-btn", timeout=20_000)
+    page.wait_for_selector("#tab-bar .tab-indicator.is-shown", timeout=5_000)
+    return ctx, page
+
+
+def test_collapsed_bible_circle_shrinks_like_the_search_circle_when_pressed(browser):
+    """접힌 성서 원형을 누르면 검색 원형처럼 원형(탭 바) 전체가 같은 크기와 시간으로 줄어든다. 안쪽 아이콘은 따로 줄지 않는다(이슈 #1308)."""
+    ctx, page = _reading_with_audio(browser, MOBILE_VIEWPORT)
+    try:
+        page.evaluate("window.scrollTo({ top: 600, behavior: 'instant' })")
+        page.wait_for_selector("#tab-dock.collapsed", timeout=5_000)
+        page.wait_for_timeout(400)
+        page.locator("#tab-dock.collapsed .tab-item[data-tab='bible']").hover()
+        page.mouse.down()
+        page.wait_for_timeout(300)
+        circle = page.evaluate(_PRESSED, "#tab-bar")
+        icon = page.evaluate("() => getComputedStyle(document.querySelector(\"#tab-bar [data-tab='bible'] .tab-icon-wrap\")).transform")
+        page.mouse.up()
+        # 누르면 이동하지 않고 펼치기만 한다(ADR-030 §5)
+        page.wait_for_selector("#tab-dock:not(.collapsed)", timeout=5_000)
+        assert page.evaluate("() => location.pathname") == "/gen/1"
+        # 검색 원형의 눌림. 원형 밖으로 옮긴 뒤 떼어 검색 화면으로 가지 않는다
+        page.locator("#tab-search").hover()
+        page.mouse.down()
+        page.wait_for_timeout(300)
+        search = page.evaluate(_PRESSED, "#tab-search")
+        page.mouse.move(195, 300)
+        page.mouse.up()
+        assert circle == search, (circle, search)
+        assert circle[0] == "matrix(0.88, 0, 0, 0.88, 0, 0)", circle
+        assert icon == "none", icon
+    finally:
+        ctx.close()
+
+
+def test_fold_and_unfold_move_as_one_motion_with_the_audio_bar(browser):
+    """탭 바는 접고 펴는 동안 원형과 펼친 탭 바 사이의 폭을 끊김 없이 지나고, 그 전환(탭의 폭)은 오디오 바가 옮겨 가는 전환과
+    길이와 곡선이 같다. 펼치는 동안 고른 탭의 원은 숨어 있다가 다 펼친 뒤 성서 탭 자리에서 나타난다(이슈 #1308)."""
+    ctx, page = _reading_with_audio(browser, MOBILE_VIEWPORT)
+    try:
+        open_w = page.evaluate(_BAR_WIDTH)
+        page.evaluate(_PAUSE_AT, ["window.scrollTo({ top: 600, behavior: 'instant' })", 125])
+        assert page.evaluate("() => document.querySelector('#tab-dock').classList.contains('collapsed')")
+        mid = page.evaluate(_BAR_WIDTH)
+        assert 70 < mid < open_w - 10, (mid, open_w)
+        assert page.evaluate(_IND_OPACITY) == "0", "접기 시작하면 원은 바로 숨는다"
+        runs = page.evaluate(_DOCK_TRANSITIONS)
+        props = {(r[0], r[1]) for r in runs}
+        assert {("tab-home", "max-width"), ("tab-calendar", "max-width"),
+                ("audio-bar", "left"), ("audio-bar", "right"), ("audio-bar", "bottom")} <= props, runs
+        timing = {(r[2], r[3]) for r in runs if r[1] in _LAYOUT_PROPS}
+        assert timing == {(250, "cubic-bezier(0.4, 0, 0.2, 1)")}, runs
+        page.evaluate(_FINISH_ALL)
+        page.wait_for_function(f"() => ({_DOCK_TRANSITIONS})().length === 0", timeout=3_000)
+        assert round(page.evaluate(_BAR_WIDTH)) == 60
+
+        # 펼치기: 접힌 원을 누른다
+        page.evaluate(_PAUSE_AT, ["document.querySelector(\"#tab-dock.collapsed .tab-item[data-tab='bible']\").click()", 125])
+        mid = page.evaluate(_BAR_WIDTH)
+        assert 70 < mid < open_w - 10, (mid, open_w)
+        assert page.evaluate("() => document.querySelector('#tab-dock').classList.contains('unfolding')")
+        assert page.evaluate(_IND_OPACITY) == "0", "펼치는 동안 원은 숨어 있다"
+        timing = {(r[2], r[3]) for r in page.evaluate(_DOCK_TRANSITIONS) if r[1] in _LAYOUT_PROPS}
+        assert timing == {(250, "cubic-bezier(0.4, 0, 0.2, 1)")}, timing
+        page.evaluate(_FINISH_ALL)
+        page.wait_for_selector("#tab-dock:not(.unfolding)", state="attached", timeout=3_000)
+        page.wait_for_function(f"() => ({_IND_OPACITY})() === '1'", timeout=3_000)
+        assert page.evaluate(_IND_OFF_BIBLE) < 1
+        assert page.evaluate(_BAR_WIDTH) == open_w
+    finally:
+        ctx.close()
+
+
+def test_fold_and_unfold_snap_with_reduced_motion(browser):
+    """움직임 줄이기 설정이면 접고 펴는 전환이 없고, 펼치면 원이 바로 성서 탭 자리에 선다(이슈 #1308)."""
+    ctx, page = _reading_with_audio(browser, MOBILE_VIEWPORT)
+    try:
+        page.emulate_media(reduced_motion="reduce")
+        page.evaluate("window.scrollTo({ top: 600, behavior: 'instant' })")
+        page.wait_for_selector("#tab-dock.collapsed", timeout=5_000)
+        assert page.evaluate(_DOCK_TRANSITIONS) == []
+        assert round(page.evaluate(_BAR_WIDTH)) == 60
+        page.evaluate("document.querySelector(\"#tab-dock.collapsed .tab-item[data-tab='bible']\").click()")
+        assert page.evaluate(_DOCK_TRANSITIONS) == []
+        assert not page.evaluate("() => document.querySelector('#tab-dock').classList.contains('unfolding')")
+        page.wait_for_function(f"() => ({_IND_OPACITY})() === '1'", timeout=3_000)
+        assert page.evaluate(_IND_OFF_BIBLE) < 1
+    finally:
+        ctx.close()
+
+
+def test_landscape_keeps_the_bar_open_without_width_transitions(browser):
+    """가로 화면은 스크롤 축소에도 탭 바를 펴 둔다: 탭의 폭이 바뀌지 않아 펼칠 때 원을 숨기지 않는다(ADR-030 §5 「가로 모드」, 이슈 #1308)."""
+    ctx, page = _reading_with_audio(browser, {"width": 844, "height": 390})
+    try:
+        open_w = page.evaluate(_BAR_WIDTH)
+        page.evaluate("window.scrollTo({ top: 600, behavior: 'instant' })")
+        page.wait_for_selector("#tab-dock.collapsed", timeout=5_000)
+        assert [r for r in page.evaluate(_DOCK_TRANSITIONS) if r[0] != "audio-bar" and r[1] in _LAYOUT_PROPS] == []
+        page.wait_for_timeout(400)
+        assert page.evaluate(_BAR_WIDTH) == open_w
+        assert page.evaluate(_IND_OPACITY) == "1"
+        page.evaluate("window.scrollTo({ top: 0, behavior: 'instant' })")
+        page.wait_for_selector("#tab-dock:not(.collapsed)", state="attached", timeout=5_000)
+        assert not page.evaluate("() => document.querySelector('#tab-dock').classList.contains('unfolding')")
+        assert page.evaluate(_IND_OPACITY) == "1"
     finally:
         ctx.close()
 
