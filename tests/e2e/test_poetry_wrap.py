@@ -3,6 +3,7 @@
 줄마다 첫 글자의 자리를 글자 하나씩 재어(`Range.getClientRects`) 같은 높이의 글자를 한 줄로 묶는다.
 자리는 운문 행 상자의 왼쪽 끝에서 잰 값이다. 절 번호 자리는 2rem, 반 글자는 본문 글자 크기의 절반(0.5em)이다.
 """
+import base64
 import json
 from pathlib import Path
 
@@ -717,3 +718,163 @@ def test_prose_still_breaks_by_letter(browser):
     finally:
         ctx.close()
     assert style == {"wordBreak": "normal", "textIndent": "0px"}, style
+
+
+# ── 절 번호의 세로 자리(ADR-054 §3) ──
+# Each marked line's verse number (or ¶) box and the box of its first line's Hangul glyphs, in CSS px. The verse
+# number is generated text a Range cannot reach, so its ink is read from a screenshot (`_INK_CENTRES`).
+_MARK_AND_LINE_BOXES = r"""([sel, onlyMark]) => [...document.querySelectorAll(sel)].filter(v => {
+  const r = v.getBoundingClientRect();
+  return r.top > 80 && r.top < innerHeight - 180 && (!onlyMark || v.querySelector(':scope > .versicle-mark'));
+}).map(v => {
+  const num = v.querySelector(onlyMark ? ':scope > .versicle-mark' : '.verse-num, .versicle-mark');
+  if (!num) return null;
+  const w = document.createTreeWalker(v, NodeFilter.SHOW_TEXT);
+  let t;
+  while ((t = w.nextNode())) {
+    if (t.parentElement.closest('.verse-num, .versicle-mark, .hanging-quote, .lect-bracket, .sr-only, .parallel-anchor')) continue;
+    const i = [...t.data].findIndex(c => /[가-힣]/.test(c));
+    if (i < 0) continue;
+    const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1);
+    const ch = r.getClientRects()[0], n = num.getBoundingClientRect(), box = v.getBoundingClientRect();
+    return { v: num.getAttribute('data-v') || '¶', em: parseFloat(getComputedStyle(v).fontSize),
+             mark: [n.left, ch.top, Math.min(n.right, ch.left - 1), ch.bottom], line: [ch.left, ch.top, box.right, ch.bottom] };
+  }
+  return null;
+}).filter(Boolean)"""
+
+# The vertical middle of the ink in each box of a screenshot. The commonest colour of a box is its background; a row
+# counts for a line of text when it holds at least an eighth of the busiest row's ink, so a comma's tail does not
+# lower the Hangul's bottom.
+_INK_CENTRES = r"""async ({ png, scale, items }) => {
+  const img = new Image();
+  img.src = 'data:image/png;base64,' + png;
+  await img.decode();
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, 0, 0);
+  const centre = ([x0, y0, x1, y1], frac) => {
+    const X = Math.round(x0 * scale), Y = Math.round(y0 * scale);
+    const W = Math.max(1, Math.round((x1 - x0) * scale)), H = Math.max(1, Math.round((y1 - y0) * scale));
+    const d = g.getImageData(X, Y, W, H).data;
+    const freq = new Map();
+    for (let i = 0; i < d.length; i += 4) { const k = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2]; freq.set(k, (freq.get(k) || 0) + 1); }
+    const bg = [...freq].sort((a, b) => b[1] - a[1])[0][0];
+    const br = bg >> 16, bgG = (bg >> 8) & 255, bb = bg & 255;
+    const rows = [];
+    for (let y = 0; y < H; y++) {
+      let n = 0;
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4;
+        if (Math.abs(d[i] - br) + Math.abs(d[i + 1] - bgG) + Math.abs(d[i + 2] - bb) > 120) n++;
+      }
+      rows.push(n);
+    }
+    const max = Math.max(...rows);
+    const ink = rows.map((n, y) => (n > 0 && n >= max * frac ? y : -1)).filter(y => y >= 0);
+    return ink.length ? Y / scale + (ink[0] + ink[ink.length - 1] + 1) / 2 / scale : null;
+  };
+  return items.map(it => ({ v: it.v, em: it.em, mark: centre(it.mark, 0), line: centre(it.line, 0.125) }));
+}"""
+
+
+def _mark_offsets(page, sel, only_mark=False, scale=2):
+    """How far each verse number's ink middle sits below its first line's Hangul ink middle, in CSS px."""
+    page.wait_for_selector("#launch-screen", state="detached", timeout=20_000)   # 시작 화면이 덮은 동안은 글자가 찍히지 않는다
+    items = page.evaluate(_MARK_AND_LINE_BOXES, [sel, only_mark])
+    png = base64.b64encode(page.screenshot()).decode()
+    got = page.evaluate(_INK_CENTRES, {"png": png, "scale": scale, "items": items})
+    return [(g["v"], g["em"], round(g["mark"] - g["line"], 2)) for g in got if g["mark"] is not None and g["line"] is not None]
+
+
+def _phone_hi(browser, width=390, font=18, extra=""):
+    ctx = browser.new_context(viewport={"width": width, "height": 844}, is_mobile=True, has_touch=True,
+                              user_agent=IPHONE_UA, device_scale_factor=2)
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}');" + extra)
+    return ctx
+
+
+def _scroll_to(page, sel):
+    page.evaluate("""(sel) => { document.querySelector(sel).scrollIntoView({ block: 'start', behavior: 'instant' });
+                                window.scrollBy({ top: -160, behavior: 'instant' }); }""", sel)
+    page.wait_for_timeout(300)
+
+
+@pytest.mark.parametrize("path, width, font, extra, ready, scroll, sel, only_mark", [
+    ("/ps/23", 390, 18, "", ".verse.verse-poetry", None, ".chapter-text .verse.verse-poetry", False),
+    ("/ps/23", 390, 16, "localStorage.setItem('bible-body-font', 'system');", ".verse.verse-poetry", None,
+     ".chapter-text .verse.verse-poetry", False),
+    ("/ps/119", 320, 24, "", ".verse.verse-poetry", ".verse[data-vref='174a']", ".chapter-text .verse.verse-poetry", False),  # 세 자리
+    ("/lps/10", 320, 24, "", ".chapter-text .versicle-mark", ".chapter-text .verse-poetry:has(> .versicle-mark)",
+     ".chapter-text .verse.verse-poetry", True),                                                       # ¶ 표시
+    ("/lectionary/2026-12-16?office=evening&rite=1", 390, 18, "localStorage.setItem('bible-office-body', 'rite');",
+     ".rite-section .verse.verse-poetry", ".rite-section .verse.verse-poetry .verse-num",
+     ".rite-section .verse.verse-poetry", False),                                                      # 예식문 안의 시편, 앞 칸 1.6rem
+])
+def test_poetry_verse_number_centres_on_the_first_line(browser, path, width, font, extra, ready, scroll, sel, only_mark):
+    """운문의 절 번호와 ¶ 표시는 위 첨자가 아니라 그 절 첫 줄 한글 글자의 세로 가운데에 선다(ADR-054 §3, #1324).
+
+    위 첨자일 때는 첫 줄 글자의 가운데보다 0.27em쯤 위에 서서 각주 번호처럼 보였다(기본 글자 크기에서 4.8px). 화면을 찍어 숫자와
+    한글의 잉크 높이로 견주므로, Chromium이 세로 자리를 화소에 맞춰 반올림하는 만큼(1px 안팎)은 허용한다.
+    """
+    ctx = _phone_hi(browser, width=width, font=font, extra=extra)
+    try:
+        page = _open(ctx, path, ready)
+        if scroll:
+            _scroll_to(page, scroll)
+        got = _mark_offsets(page, sel, only_mark)
+    finally:
+        ctx.close()
+    assert got, (path, "no marked poetry line on screen")
+    for v, em, dy in got:
+        assert abs(dy) <= 1.6, (path, v, dy, em)
+
+
+def test_cite_sheet_poetry_verse_number_centres_on_the_first_line(browser):
+    """인용 시트가 그리는 운문(히브 1:5의 인용 칩이 여는 시편 2:7)의 절 번호도 첫 줄 글자의 가운데에 선다(ADR-054 §3)."""
+    ctx = _phone_hi(browser)
+    try:
+        page = _open(ctx, "/heb/1", ".cite-chip--poetry")
+        page.evaluate("document.querySelector('.cite-chip--poetry').scrollIntoView({ block: 'center', behavior: 'instant' })")
+        page.locator(".cite-chip--poetry").first.dispatch_event("click")
+        page.wait_for_selector("#cite-sheet:not([hidden]) .verse.verse-poetry .verse-num")
+        page.wait_for_timeout(600)   # the sheet slides in
+        got = _mark_offsets(page, "#cite-sheet .verse.verse-poetry")
+    finally:
+        ctx.close()
+    assert got
+    for v, em, dy in got:
+        assert abs(dy) <= 1.6, (v, dy, em)
+
+
+def test_prose_verse_number_stays_superscript(browser):
+    """산문의 절 번호는 위 첨자 그대로다(ADR-054 §3). 첫 줄 글자의 가운데보다 확실히 위에 있다."""
+    ctx = _phone_hi(browser)
+    try:
+        page = _open(ctx, "/gen/1", ".chapter-text .verse")
+        align = page.evaluate("""() => [...document.querySelectorAll('.chapter-text .verse:not(.verse-poetry) .verse-num')]
+          .slice(0, 5).map(n => getComputedStyle(n).verticalAlign)""")
+        got = _mark_offsets(page, ".chapter-text .verse:not(.verse-poetry)")
+    finally:
+        ctx.close()
+    assert align and set(align) == {"super"}, align
+    assert got
+    for v, em, dy in got:
+        assert dy < -3, (v, dy, em)
+
+
+@pytest.mark.parametrize("path, width, font", [("/ps/119", 390, 18), ("/ps/23", 320, 24), ("/lps/10", 390, 16)])
+def test_poetry_verse_number_keeps_the_line_height(browser, path, width, font):
+    """절 번호를 올려도 운문 행의 높이는 줄 높이의 정수 배 그대로다. 절 번호 상자가 첫 줄을 키우면 절 사이 간격과 읽기 기록(ADR-069)이 잰 절의 자리가 바뀐다."""
+    ctx = _phone(browser, width=width, font=font)
+    try:
+        page = _open(ctx, path, ".chapter-text .verse.verse-poetry")
+        rows = page.evaluate("""() => [...document.querySelectorAll('.chapter-text .verse.verse-poetry')]
+          .filter(v => v.querySelector('.verse-num, .versicle-mark') && !v.querySelector('.stanza-break, .paragraph-break, .psalm-section'))
+          .map(v => [v.getAttribute('data-vref'), v.getBoundingClientRect().height, parseFloat(getComputedStyle(v).lineHeight)])""")
+    finally:
+        ctx.close()
+    assert rows
+    for vref, height, line in rows:
+        assert height / line == pytest.approx(round(height / line), abs=0.02), (path, vref, height, line)
