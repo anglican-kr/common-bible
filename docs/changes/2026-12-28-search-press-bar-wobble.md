@@ -1,7 +1,7 @@
 ---
 date: 2026-12-28
 branch: style/search-press-bar-wobble
-pr:
+pr: 1316
 title: "style: 검색을 누를 때 탭 바 오른쪽의 출렁임"
 ---
 
