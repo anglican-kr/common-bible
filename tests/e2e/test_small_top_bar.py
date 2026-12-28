@@ -10,6 +10,8 @@
   ⑤ 「오늘」은 오늘의 날을 적은 캘린더 아이콘이고 월간 달력 단추와 크기가 같다(§5). ‹ ›의 그림도 같은 크기다. 큰 화면의 ‹ ›는 캘린더와
      전례독서에서 같은 자리다. 오늘의 전례독서에서는 「오늘」을 숨기고 그 왼쪽의 글자 단추가 오른쪽으로 붙으며, 「오늘」이 나타나고 사라질
      때 단추가 옮겨 간다(ADR-084 §1)
+  ⑥ 호버할 수 없는 기기에서는 제목 표시줄 단추의 모서리가 없어 누를 때의 탭 강조가 모두 정사각형이다. 호버할 수 있는 기기의 원 바탕은
+     그대로다(이슈 #1322)
 
 실데이터(data/ 서브모듈)가 필요하다 — 로컬 전용(CLAUDE.md 「테스트」).
 """
@@ -18,7 +20,7 @@ import re
 
 import pytest
 
-from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, press_center
+from .conftest import CLEAR_APP_STORAGE, IPHONE_UA, press_center, pseudo_session, style_in_state
 
 
 # 고정한 날짜를 「오늘이 아닌 날」로 여는 시험이 있어 브라우저의 오늘을 고정한다(conftest.py `frozen_today`, 이슈 #1063)
@@ -756,4 +758,51 @@ def test_month_button_has_a_fixed_width_so_the_steps_stay_put(browser, width, fo
         assert not s["clipped"], s
         # 한 줄: ‹ ›와 두 단추의 세로 가운데가 같은 높이다
         assert max(s["tops"]) - min(s["tops"]) <= 2, s
+    ctx.close()
+
+
+# 제목 표시줄에서 둥근 바탕을 그리던 단추들(이슈 #1322). 터치 기기에서는 글자 단추, 월간 달력 단추처럼 모서리가 없다
+ROUND_BAR_BUTTONS = """(sels) => sels.map((sel) => {
+  const e = document.querySelector(sel);
+  return e ? [sel, getComputedStyle(e).borderTopLeftRadius] : [sel, null];
+})"""
+
+
+def test_bar_buttons_are_square_on_touch_devices(browser):
+    """⑥ 호버할 수 없는 기기(아이폰)에서는 제목 표시줄의 ‹ ›, 「오늘」, 내려온 달력의 ‹ ›, 장 화면의 ‹ ›와 「닫기」의 모서리가 글자 단추와 월간
+    달력 단추처럼 없다. 누를 때 Safari의 탭 강조가 요소의 모서리를 따라 그려져 단추마다 정사각형과 원으로 달랐다(이슈 #1322). Chromium은
+    그 강조를 그리지 않아 계산된 모서리로 본다."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, user_agent=IPHONE_UA, is_mobile=True, has_touch=True)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    _open(page, "/lectionary/2027-01-02", ".lect-day")
+    assert page.evaluate("() => matchMedia('(hover: none)').matches")
+    sels = ["#page-title .title-type-btn", "#page-title .title-view-btn", "#page-title a.lect-datenav-btn", "#page-title a.lect-today"]
+    assert page.evaluate(ROUND_BAR_BUTTONS, sels) == [[s, "0px"] for s in sels]
+    press_center(page, "#page-title .cal-picker-trigger")
+    page.wait_for_selector("#page-title > .lect-bar-title > .cal-picker-step")
+    assert page.evaluate(ROUND_BAR_BUTTONS, ["#page-title .cal-picker-step"]) == [["#page-title .cal-picker-step", "0px"]]
+    _open(page, "/gen/2", ".chapter-text .verse")
+    assert page.evaluate(ROUND_BAR_BUTTONS, ["#page-title a.title-step"]) == [["#page-title a.title-step", "0px"]]
+    press_center(page, "#page-title .title-picker-btn")
+    page.wait_for_selector("#page-title .title-pick-close", state="visible")
+    assert page.evaluate(ROUND_BAR_BUTTONS, ["#page-title .title-pick-close"]) == [["#page-title .title-pick-close", "0px"]]
+    ctx.close()
+
+
+def test_bar_buttons_keep_the_round_hover_where_the_pointer_can_hover(browser):
+    """⑥ 마우스처럼 호버할 수 있는 기기에서는 ‹ ›와 「오늘」의 호버 바탕이 그대로 원이다(이슈 #1322, PM의 기본값)."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    _open(page, "/lectionary/2027-01-02", ".lect-day")
+    assert page.evaluate("() => matchMedia('(hover: hover)').matches")
+    for sel in ("#page-title a.lect-datenav-btn", "#page-title a.lect-today"):
+        assert page.evaluate(ROUND_BAR_BUTTONS, [sel]) == [[sel, "999px"]]
+    cdp = pseudo_session(page)
+    card = page.evaluate(
+        "() => { const p = document.createElement('i'); p.style.background = 'var(--bg-card)'; document.body.append(p);"
+        " const c = getComputedStyle(p).backgroundColor; p.remove(); return c; }"
+    )
+    hovered = style_in_state(cdp, "document.querySelector('#page-title a.lect-today')", "backgroundColor")
+    assert hovered == card
     ctx.close()
