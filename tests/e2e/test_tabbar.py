@@ -8,6 +8,7 @@ Covers:
     그 대비책(홈 탭), Esc
   - 스크롤 축소(#tab-dock.collapsed) + 축소 시 남은 성서 탭 = 펼치기(이동 아님, ADR-090 §1)
   - 접힌 성서 원형의 눌림(검색 원형과 같다), 접고 펴는 전환이 오디오 바와 한 동작, 펼친 뒤 원이 제자리에서 나타남, 움직임 줄이기와 가로(이슈 #1308)
+  - 접힌 원형을 누르거나 맨 위로 스크롤해 펼치면 탭 바의 오른쪽 끝과 성서 탭이 출렁인다. 화면을 옮겨 펼칠 때는 출렁이지 않는다(2026-12-28)
   - 홈 탭은 늘 홈(「/」), 성서 탭은 마지막으로 본 성서 화면(ADR-090 §3)
   - 읽기 라우트에서 성서 탭 active 유지
   - 구분 탭이 없는 책(전례시편)에서 성서 탭 → 성서 목록 첫 구분(PR #353 리뷰)
@@ -715,7 +716,63 @@ def test_fold_and_unfold_move_as_one_motion_with_the_audio_bar(browser):
         page.wait_for_selector("#tab-dock:not(.unfolding)", state="attached", timeout=3_000)
         page.wait_for_function(f"() => ({_IND_OPACITY})() === '1'", timeout=3_000)
         assert page.evaluate(_IND_OFF_BIBLE) < 1
+        page.evaluate(_FINISH_ALL)   # 다 펼친 뒤의 출렁임
         assert page.evaluate(_BAR_WIDTH) == open_w
+    finally:
+        ctx.close()
+
+
+# 다 펼친 뒤 탭 바, 고른 탭의 원, 성서 아이콘에 도는 Web Animations(CSS 전환은 뺀다)와 그 키프레임 요약
+_UNFOLD_WOBBLE = """async () => {
+  const bar = document.querySelector('#tab-bar');
+  const ind = bar.querySelector('.tab-indicator');
+  const icon = bar.querySelector("[data-tab='bible'] .tab-icon");
+  const own = (el) => el.getAnimations().filter((a) => !(a instanceof CSSTransition));
+  for (let i = 0; i < 90 && !own(bar).length; i++) await new Promise((r) => requestAnimationFrame(r));
+  const [b] = own(bar), [c] = own(ind), [g] = own(icon);
+  if (!b) return null;
+  const widths = b.effect.getKeyframes().map((f) => parseFloat(f.width));
+  return {
+    duration: b.effect.getTiming().duration, widths, justify: [...new Set(b.effect.getKeyframes().map((f) => f.justifyContent))],
+    circle: c ? { duration: c.effect.getTiming().duration, start: c.effect.getKeyframes()[0].opacity, startTime: c.startTime } : null,
+    icon: g ? g.effect.getTiming().duration : null, barStart: b.startTime,
+  };
+}"""
+
+
+@pytest.mark.parametrize("how", ["tap", "top"])
+def test_unfolded_bar_wobbles_rightward_with_the_bible_tab(browser, how):
+    """접힌 원형을 누르거나 맨 위로 스크롤해 펼치면, 다 펼친 뒤 탭 바의 오른쪽 끝이 고른 탭의 원이 옮겨 가 닿은 뒤와 같은 세 주기로 지나쳤다
+    돌아오며 멈추고(왼쪽 끝은 그대로), 같은 시간선에 원(나타나며)과 성서 아이콘이 고른 탭을 다시 누를 때처럼 출렁인다(사용자 결정 2026-12-28)."""
+    ctx, page = _reading_with_audio(browser, MOBILE_VIEWPORT)
+    try:
+        open_w = page.evaluate(_BAR_WIDTH)
+        left = page.evaluate("() => document.querySelector('#tab-bar').getBoundingClientRect().left")
+        page.evaluate("window.scrollTo({ top: 600, behavior: 'instant' })")
+        page.wait_for_selector("#tab-dock.collapsed", timeout=5_000)
+        page.wait_for_timeout(400)
+        if how == "tap":
+            page.evaluate("document.querySelector(\"#tab-dock.collapsed .tab-item[data-tab='bible']\").click()")
+        else:
+            page.evaluate("window.scrollTo({ top: 0, behavior: 'instant' })")
+        got = page.evaluate(_UNFOLD_WOBBLE)
+        assert got is not None, "다 펼친 뒤 탭 바가 출렁이지 않는다"
+        assert got["duration"] == 720, got
+        widths = got["widths"]
+        assert widths[0] == widths[-1] == open_w, got
+        assert round(max(widths) - open_w, 1) == 7.0, got          # 첫 마루에서 7px 지나친다(세기 1)
+        assert round(open_w - min(widths), 1) == 4.2, got          # 첫 골에서 그 60%만큼 돌아온다
+        assert got["justify"] == ["flex-start"], got
+        assert got["circle"] and got["circle"]["duration"] == 720 and float(got["circle"]["start"]) == 0, got
+        assert got["icon"] == 720, got
+        # 움직이는 동안 왼쪽 끝은 그대로이고, 탭을 왼쪽에 붙이는 인라인 스타일이 있다가 끝나면 거둔다
+        page.wait_for_timeout(90)
+        assert page.evaluate("() => document.querySelector('#tab-bar').getBoundingClientRect().left") == left
+        assert page.evaluate("() => document.querySelector('#tab-bar').style.justifyContent") == "flex-start"
+        page.wait_for_timeout(800)
+        assert page.evaluate(_BAR_WIDTH) == open_w
+        assert page.evaluate("() => document.querySelector('#tab-bar').style.justifyContent") == ""
+        assert page.evaluate(_IND_OFF_BIBLE) < 1
     finally:
         ctx.close()
 
@@ -739,6 +796,8 @@ def test_circle_stays_hidden_when_a_route_change_unfolds_the_bar(browser):
           return Math.abs(a.left + a.width / 2 - (b.left + b.width / 2));
         }""")
         assert off < 1, off
+        # 화면을 옮겨 펼칠 때는 출렁이지 않는다
+        assert page.evaluate("() => document.querySelector('#tab-bar').getAnimations().filter((a) => !(a instanceof CSSTransition)).length") == 0
     finally:
         ctx.close()
 
@@ -755,8 +814,10 @@ def test_fold_and_unfold_snap_with_reduced_motion(browser):
         page.evaluate("document.querySelector(\"#tab-dock.collapsed .tab-item[data-tab='bible']\").click()")
         assert page.evaluate(_DOCK_TRANSITIONS) == []
         assert not page.evaluate("() => document.querySelector('#tab-dock').classList.contains('unfolding')")
-        page.wait_for_function(f"() => ({_IND_OPACITY})() === '1'", timeout=3_000)
-        assert page.evaluate(_IND_OFF_BIBLE) < 1
+        # 원은 다음 프레임에 성서 탭 자리에 놓인다(불투명도는 곧바로 1이라 자리를 기다린다)
+        page.wait_for_function(f"() => ({_IND_OPACITY})() === '1' && ({_IND_OFF_BIBLE})() < 1", timeout=3_000)
+        # 다 펼친 뒤의 출렁임도 없다
+        assert page.evaluate("() => document.querySelector('#tab-bar').getAnimations().length") == 0
     finally:
         ctx.close()
 
