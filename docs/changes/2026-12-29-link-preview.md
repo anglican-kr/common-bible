@@ -1,6 +1,7 @@
 ---
 date: 2026-12-29
 branch: claude/ecstatic-wozniak-qi4xx5
+pr: 1332
 title: "feat: 링크 미리보기에 전례일과 독서 목록, 책과 장절 표시"
 ---
 
