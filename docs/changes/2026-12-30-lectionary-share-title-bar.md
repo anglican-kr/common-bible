@@ -1,5 +1,6 @@
 ---
 date: 2026-12-30
+pr: 1342
 branch: feat/lectionary-share-title-bar
 title: "feat: 전례독서의 공유 단추를 제목 표시줄로 옮기기 (#1341)"
 ---
