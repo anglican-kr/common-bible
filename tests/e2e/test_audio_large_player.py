@@ -1027,7 +1027,7 @@ def test_책_선택이_열린_동안_왼쪽_플레이어는_오른쪽에_서고_
     _open_book_choice(page)
     expect(page.locator(SHEET)).to_have_attribute("data-side", "right")
     assert page.evaluate("() => document.documentElement.dataset.dockLeft || ''") == "", "the list button follows the player right"
-    assert _box(page, _LIST_BTN)["left"] > 1300
+    assert _box(page, _LIST_BTN)["left"] > 1250   # 공유 단추의 바로 안쪽(ADR-116 §5)
     page.click(_LIST_BTN)
     page.wait_for_selector(f"{_DRAWER}:not([hidden])")
     page.wait_for_timeout(600)

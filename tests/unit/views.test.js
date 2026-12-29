@@ -1200,10 +1200,10 @@ function loadPopover({ large = true, mobileNames = {}, books = null, bookOrder =
       listBtnCalls.push([bookId, chapter]);
       return new dom.RichElement("button");
     },
-    // The 글자 button (type-panel.js, ADR-101 §6) stands before the list button.
     // 공유 단추(share.js, ADR-116 §5)는 자리만 본다. 제목과 주소는 share.test.js가 본다
     buildShareButton: (className) => { const b = new dom.RichElement("button"); b.className = className; return b; },
     chapterShareOf: () => ({ title: "", url: "" }),
+    // The 글자 button (type-panel.js, ADR-101 §6) stands before the list button.
     buildTypeButton: () => {
       const b = new dom.RichElement("button");
       b.className = "title-type-btn";
@@ -1218,6 +1218,7 @@ function loadPopover({ large = true, mobileNames = {}, books = null, bookOrder =
     // applyTitleCompactness measures rendered geometry; in this DOM stub
     // there's no real layout, so it's a no-op for popover tests.
     applyTitleCompactness: () => {},
+    measureTitleCompactness: () => {},
     // The chapter popover drives the shared overlay controller (ADR-032); run
     // rAF synchronously so the controller's outside-click listener + initial
     // focus land within the synchronous _dispatch flow these tests use.

@@ -398,6 +398,8 @@ function ensureChapterPicker() {
       panel.setAttribute("aria-label", "책 선택");
     }
     syncPickerChips(picker);
+    // 휴대폰의 두 단추는 고른 책에 따라 글이 바뀌어 폭도 바뀐다
+    if (overlay.isOpen && !large.matches) measureTitleCompactness();
     // 큰 화면의 팝오버는 격자의 높이가 바뀐다(장의 격자와 책의 격자). 아래 끝이 창 밖으로 나가지 않게 높이의 상한을 다시 잰다
     if (overlay.isOpen) place();
   };
@@ -423,8 +425,9 @@ function ensureChapterPicker() {
       picker.tab = null;
       picker.shown = t?.book ?? null;
       if (t) {
-        show("chapter");
+        // Before `show`, which fits the two buttons standing where the title was (phone)
         t.btn.setAttribute("aria-expanded", "true");
+        show("chapter");
       }
       place();
       // 휴대폰은 열면 본문을 밀어 낸다. 밀면서 주석 툴팁을 닫는다(drop-panel.js `push`). 큰 화면의 팝오버는 밀지 않는다
@@ -434,7 +437,7 @@ function ensureChapterPicker() {
     onClose: () => {
       const btn = picker.target?.btn;
       btn?.setAttribute("aria-expanded", "false");
-      // 열린 동안에는 ‹ ›가 숨어 제목의 폭을 재지 않았다(measureTitleCompactness). 다시 보이므로 잰다
+      // 열린 동안에는 제목 대신 두 단추의 폭을 쟀다(fitPickerChips). 제목과 ‹ ›가 다시 보이므로 잰다
       applyTitleCompactness();
       const active = document.activeElement;
       const chips = $title.querySelector(":scope > .title-pick-chips");
@@ -1067,7 +1070,8 @@ const TITLE_CLIP = "title-clip";
 // The phone lectionary's date row hides 「오늘」 when even its shortest date at the smallest font does not fit (css: #page-title.title-no-today,
 // `fitDateCell`).
 const TITLE_NO_TODAY = "title-no-today";
-// The phone chapter screen hides the share button rather than cut a title at the smallest font: the ellipsis would take the chapter number
+// The chapter screen hides the share button rather than cut a title at the smallest font (phone) or run it under the buttons (large layout):
+// the ellipsis would take the chapter number
 // (css: #page-title.title-no-share, ADR-116 §5).
 const TITLE_NO_SHARE = "title-no-share";
 
@@ -1091,6 +1095,7 @@ function measureTitleCompactness() {
   bar?.classList.remove("tight");
   $title.classList.remove("compact");
   $title.style.removeProperty("--title-side");
+  const shareHidden = $title.classList.contains(TITLE_NO_SHARE);
   clearPhoneTitleFit();
 
   // The calendar's and the lectionary's bar (ADR-062 §2): its month or date takes the longest length that fits the cell left of the
@@ -1100,7 +1105,42 @@ function measureTitleCompactness() {
     fitDateCell(dateCell);
     return;
   }
+  // While the chapter picker is open the title and its ‹ › are hidden and the two buttons stand there: the title is measured again on close.
+  if ($title.querySelector('.title-picker-btn:not(.cal-title-btn)[aria-expanded="true"]')) {
+    if (shareHidden) $title.classList.add(TITLE_NO_SHARE);
+    fitPickerChips();
+    return;
+  }
   measureChapterTitle();
+}
+
+/**
+ * Fit the open chapter picker's book and chapter buttons as the title is fitted: the short name, smaller fonts, then the hidden share button
+ * (ADR-116 §5). A share button hidden for the title stays hidden while the picker is open, so the buttons beside it do not move. What still
+ * does not fit is cut by CSS.
+ */
+function fitPickerChips() {
+  const chips = Array.from($title.querySelectorAll(":scope > .title-pick-chips > .title-pick-chip"));
+  const fits = () => !chips.some((c) => c.scrollWidth > c.clientWidth);
+  if (fits()) return;
+  $title.classList.add("compact");
+  if (fits()) return;
+  for (const step of TITLE_SHRINK_STEPS) {
+    $title.classList.remove(...TITLE_SHRINK_STEPS);
+    $title.classList.add(step);
+    if (fits()) return;
+  }
+  if (hideShareButton()) fitPickerChips();
+}
+
+/** Hide the chapter title's share button and undo the short name and the smaller fonts. @returns {boolean} false when there is none to hide */
+function hideShareButton() {
+  const share = /** @type {HTMLElement | null} */ ($title.querySelector(":scope > .title-share-btn"));
+  if (!share || $title.classList.contains(TITLE_NO_SHARE)) return false;
+  if (share === document.activeElement) /** @type {HTMLElement | null} */ ($title.querySelector(".title-bookmark-btn"))?.focus({ preventScroll: true });
+  $title.classList.remove(...TITLE_SHRINK_STEPS, "compact");
+  $title.classList.add(TITLE_NO_SHARE);
+  return true;
 }
 
 /** The phone's chapter title: its short name, smaller fonts, and last the hidden share button or the ellipsis. */
@@ -1159,8 +1199,6 @@ function measureChapterTitle() {
   // with ‹ › and 「오늘」, which this does not measure — only the chapter picker is fitted here.
   const picker = /** @type {HTMLElement | null} */ ($title.querySelector(".title-picker-btn"));
   if (!picker || picker.classList.contains("cal-title-btn")) return;
-  // While the picker is open the title and its ‹ › are hidden (the two buttons stand there): measured again on close.
-  if (picker.getAttribute("aria-expanded") === "true") return;
   // The ‹ › right after the chapter name (ADR-099 §1) share its room, at their drawn width and the overlap they are pulled in by.
   const stepsWidth = Array.from($title.querySelectorAll(":scope > .title-step")).reduce((w, n) => {
     const r = n.getBoundingClientRect();
@@ -1175,11 +1213,7 @@ function measureChapterTitle() {
     if (fits()) return;
   }
   // 두 단계를 줄여도 들어가지 않으면 공유 단추를 숨기고 처음 크기부터 다시 잰다(ADR-116 §5). 전례독서의 「오늘」과 같다(fitDateCell)
-  const share = /** @type {HTMLElement | null} */ ($title.querySelector(":scope > .title-share-btn"));
-  if (share && !$title.classList.contains(TITLE_NO_SHARE)) {
-    if (share === document.activeElement) /** @type {HTMLElement | null} */ ($title.querySelector(".title-bookmark-btn"))?.focus({ preventScroll: true });
-    $title.classList.remove(...TITLE_SHRINK_STEPS, "compact");
-    $title.classList.add(TITLE_NO_SHARE);
+  if (hideShareButton()) {
     measureChapterTitle();
     return;
   }
@@ -1427,6 +1461,8 @@ function fitTopBar(bar, barStyle) {
     }
   } else if (!fits()) {
     $title.classList.add("compact");
+    // Not even the short name fits (a 700px window at the largest font size): the share button gives up its place, as on a phone (ADR-116 §5)
+    if (!fits() && hideShareButton()) fitTopBar(bar, barStyle);
   }
 }
 

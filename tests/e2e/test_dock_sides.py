@@ -226,7 +226,7 @@ def test_1180px_아래에서는_오른쪽이고_넓어지면_다시_왼쪽이다
     page.wait_for_timeout(300)
     assert page.evaluate("() => document.querySelector('#bookmark-drawer').dataset.sideMode") == "popover"
     btn = _box(page, LIST_BTN)
-    assert btn["left"] > 900
+    assert btn["left"] > 850   # 공유 단추의 바로 안쪽(ADR-116 §5)
     assert abs(_box(page, DRAWER)["right"] - btn["right"]) < 1.5
     assert page.locator(HANDLE).is_hidden()
     page.set_viewport_size({"width": 1920, "height": 1000})
@@ -306,7 +306,7 @@ def test_붙인_플레이어가_있으면_좁은_창에서는_왼쪽_북마크�
     page.click(".dock-menu-item[data-side='right']")
     expect(page.locator("#audio-sheet")).to_have_attribute("data-place", "dock")
     page.wait_for_timeout(400)
-    assert _box(page, LIST_BTN)["left"] > 1300, "the list button is on the right while the player holds that column"
+    assert _box(page, LIST_BTN)["left"] > 1250, "the list button is on the right while the player holds that column"
     _open_list(page)
     player = _box(page, "#audio-sheet")
     drawer = _box(page, DRAWER)

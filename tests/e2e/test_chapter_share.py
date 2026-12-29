@@ -20,8 +20,7 @@ ROW = """() => { const t = document.getElementById('page-title');
 
 def _context(browser, width, font=18, height=800):
     ctx = browser.new_context(viewport={"width": width, "height": height}, **({"user_agent": IPHONE_UA} if width < 700 else {}))
-    ctx.add_init_script(CLEAR_APP_STORAGE)
-    ctx.add_init_script(f"localStorage.setItem('bible-font-size', '{font}');" + SHARES)
+    ctx.add_init_script(CLEAR_APP_STORAGE + f"localStorage.setItem('bible-font-size', '{font}');" + SHARES)
     return ctx
 
 
@@ -91,6 +90,29 @@ def test_a_title_that_would_be_cut_hides_the_share_button(browser, width, font):
         short = page.evaluate(ROW)
         assert short["share"] and not short["cut"] and short["next"][1] <= short["type"][0] + 0.5, short
         assert _share(page)["url"] == f"{SITE}/ps/1"
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("width,font,path,shown", [(360, 18, "1thess/5", False), (390, 24, "ps/119", False), (360, 18, "cant/1", True)])
+def test_the_open_picker_does_not_cut_its_buttons_for_the_share_button(browser, width, font, path, shown):
+    """장 고르기를 열면 제목 자리에 서는 책과 장의 두 단추도 잘리지 않는다. 제목 때문에 숨긴 공유 단추는 열어도 돌아오지 않아 옆 단추가 움직이지 않는다."""
+    ctx = _context(browser, width, font)
+    try:
+        page = ctx.new_page()
+        _open(page, path)
+        before = page.evaluate(ROW)
+        assert bool(before["share"]) == shown, before
+        page.locator(".title-picker-btn").click()
+        page.wait_for_selector("#page-title .title-pick-close", state="visible")
+        page.wait_for_timeout(400)   # 크기가 바뀐 뒤 다시 잰다(ResizeObserver)
+        opened = page.evaluate(ROW)
+        cut = page.evaluate("() => [...document.querySelectorAll('#page-title .title-pick-chip')].filter((c) => c.scrollWidth > c.clientWidth).map((c) => c.textContent)")
+        assert cut == [] and opened["share"] == before["share"] and opened["type"] == before["type"], (cut, before, opened)
+        page.locator("#page-title .title-pick-close").click()
+        page.wait_for_selector(".title-picker-btn", state="visible")
+        page.wait_for_timeout(400)
+        assert page.evaluate(ROW) == before
     finally:
         ctx.close()
 
