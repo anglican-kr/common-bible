@@ -62,6 +62,7 @@ const SHELL_FILES = [
   // settings-ui.js, views.js, lectionary.js가 import로 끌어온다(태그 없음, ADR-101).
   "/js/app/fonts.js",
   "/js/app/type-panel.js",
+  "/js/app/share.js",
   "/js/app/install.js",
   "/js/app/search.js",
   "/js/app/reading-context.js",

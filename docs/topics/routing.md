@@ -1,6 +1,6 @@
 # 라우팅, 뷰, 탭 바, 오버레이
 
-소유 코드: `js/app/routing.js`, `js/app/views.js`, `js/app/home.js`, `js/app/tabbar.js`, `js/app/tab-history.js`, `js/app/overlay.js`, `js/app/drop-panel.js`, `js/app/reading-context.js`, `js/app/churches.js`
+소유 코드: `js/app/routing.js`, `js/app/views.js`, `js/app/home.js`, `js/app/tabbar.js`, `js/app/tab-history.js`, `js/app/overlay.js`, `js/app/drop-panel.js`, `js/app/reading-context.js`, `js/app/churches.js`, `js/app/share.js`
 
 주소 해석과 화면 전환(History API), 홈과 장 화면과 성서 목록을 그리는 뷰, 하단 탭 바와 탭별 위치 복원, 모달과 시트가 함께 쓰는 오버레이를 다룬다.
 
@@ -98,6 +98,10 @@
   - 작은 화면에서 장 제목을 누르면 상단 바 아래로 화면 폭의 장 고르기 패널(`.chapter-popover`)이 내려오고 본문이 패널의 아래 끝까지 밀려난다(ADR-062 §6, 2026-11-29. 2026-12-23부터 모든 화면이고 책도 고른다, ADR-099 §3, 위 「장 화면의 이전 장과 다음 장」). 내려오는 달력과 같이 뒤를 막지 않아 밀려난 본문은 스크롤하고 누를 수 있고, 제목을 다시 누르거나 Esc를 누르면 접혀 올라간다. 장을 고르면 새 장은 제자리에 그리고 패널은 그 위에서 접힌다. 패널의 높이는 창 높이의 60%를 넘지 않고 그 안에서 스크롤한다. 패널의 아래 끝에는 양 끝까지 이어지는 구분선이 있고 패널 아래에 스크롤한 상단 바와 같은 그림자(`--shadow-3`)가 있다(사용자 결정 2026-12-05). 그림자는 패널이 아니라 밀려난 본문과 같이 움직이는 바탕(`.drop-backing`)에 둔다(CSS `html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing`). 바탕의 아래 끝이 늘 본문의 위 끝이라 펼치고 접는 동안에도 그림자가 본문 바로 위에서 같이 움직이고, 바탕의 위쪽은 상단 바와 패널 뒤라 아래로만 보인다. 패널에 그림자를 두고 패널의 자르기를 그만큼 늘렸을 때는 패널의 끝이 본문보다 앞서 갔다(코드 리뷰 2026-12-05). 가로로 든 휴대폰처럼 화면이 본문 칸보다 넓어도 패널은 화면 폭이고, 장의 칸만 안쪽 여백으로 본문 칸 자리에 둔다. 선이 화면 중간에서 끊기지 않게 하려는 것이다. 달력은 그림자가 없고 선의 양 끝이 투명한 그대로다. 패널이 열린 동안 창 크기나 상단 바의 높이가 바뀌면(다른 기기에서 받은 글자 크기, 상태 표시줄의 높이) 패널의 자리와 밀어 낸 길이를 다시 잰다(상단 바 `#sticky-group`은 열린 동안만 ResizeObserver로 지킨다, 2026-12-03, known-issues §98). 2026-12-23까지 큰 화면은 제목 아래 가운데의 팝오버였다.
   - 패널은 제목 칸 밖, 상단 바(`#sticky-group`) 바로 뒤에 하나만 두고 열 때마다 그 책의 장으로 채운다(`views.js`의 `ensureChapterPicker`). 화면을 밀어 내는 일은 달력과 함께 `drop-panel.js`가 맡는다(문서 뿌리의 `drop-push` 클래스, 밀어 낸 길이 `--drop-h`, 밀려난 화면을 덮는 바탕 `.drop-backing`).
   - 캘린더와 전례독서의 줄은 `topics/liturgical.md` 「캘린더 탭과 상단 바」에 있다.
+- **장 화면의 공유 단추** (ADR-116 §5, `share.js`). 장과 머리말의 제목 줄 맨 오른쪽이고, 그 안쪽에 북마크 목록, 글자 단추가 선다.
+  - 이 단추가 차지하는 폭은 CSS 변수 `--title-share`다. 제목 줄 오른쪽 끝의 다른 단추는 자리를 이 변수만큼 안쪽으로 잡는다. 오른쪽 끝에 단추를 더하거나 옮기는 규칙에는 이 변수를 함께 적는다.
+  - 휴대폰에서 가장 작은 글씨로도 제목이 들어가지 않으면 `title-no-share`가 단추를 숨기고 처음 크기부터 다시 잰다(`views.js`의 `measureChapterTitle`).
+  - 테스트: 유닛(`share.test.js`), e2e(`test_chapter_share.py`).
 - **휴대폰의 긴 장 제목** (2026-11-19, 사용자 결정, `architecture.md` §4.5).
   - 휴대폰 상단 바의 장 제목이 짧은 명칭으로도 들어가지 않거나 짧은 명칭이 없으면(「마카베오하 15장」, 「이사야 첫째 송가」), 꺾쇠까지 북마크 단추 앞에 들어갈 때까지 제목 글씨만 한 단계씩 줄인다(`#page-title.title-shrink-1`은 `--font-md`, `-2`는 `--font-base`). 제목이 왼쪽에서 시작하고 들어갈 자리를 왼쪽 단추와 오른쪽 단추 사이로 재면서(ADR-062 §1) 너비 320px에서는 가장 큰 글자(24)에서도 줄지 않는다. 「마카베오하 15장」은 글자 크기 24에서 너비 280px이면 한 단계, 250px이면 두 단계이고, 글자 크기 22에서는 250px이면 한 단계다(2026-11-28에 잰 값). 두 단계로도 모자라면(글자 크기 24에서 240px 이하) 제목 글자(`.title-picker-label`)의 끝을 말줄임표로 자르고 꺾쇠는 남긴다(`#page-title.title-clip`, 단추의 폭은 북마크 단추 앞까지).
   - 재는 곳은 `views.js`의 `measureTitleCompactness`다. 짧은 명칭이 없는 장 제목도 잰다(`setTitleWithChapterPicker`가 늘 `applyTitleCompactness`를 부른다). 캘린더와 전례독서의 날짜는 장 제목처럼 재지 않는다. 작은 화면은 표기를 먼저 줄이고 가장 짧은 표기도 들어가지 않을 때만 글씨를 줄이며(`fitDateCell`, ADR-062 §4), 큰 화면의 날짜 단추(`cal-title-btn`)는 상단 바 전체를 맞추는 규칙(ADR-043 §8)을 따른다. 휴대폰에서는 웹 글꼴이 늦게 와도 제목 줄의 크기가 그대로라 크기 감시가 알아채지 못해, 글꼴을 다 받으면(`document.fonts`의 `loadingdone`) 다시 잰다. 큰 화면으로 바뀌면 줄인 글씨를 되돌리고 ADR-043 §8을 따른다.
