@@ -1895,7 +1895,7 @@ def test_gospel_copy_bridges_verse_numbers_absent_in_translation(desktop_context
 # ── ⑧ 머리의 날짜 이동 줄 · 본문 색(사용자 결정 2026-11-03) ──
 
 def _title_date(page):
-    """머리에 보이는 날짜 글자(표기 셋 가운데 보이는 것, ADR-062 §4)와 「오늘」, 앞뒤 단추, 달력 단추의 자리. `start`는 상단 바의 글이 시작하는 자리다.
+    """머리에 보이는 날짜 글자(표기 넷 가운데 보이는 것, ADR-062 §4)와 「오늘」, 앞뒤 단추, 달력 단추의 자리. `start`는 상단 바의 글이 시작하는 자리다.
     `cell`은 날짜 칸의 오른쪽 끝이다. 칸은 ‹의 누르는 영역과 8px 겹치므로(ADR-085 §2) 글자는 ‹ 단추가 아니라 칸 안에서 끝나는지 본다. 글자가 ‹
     그림 앞에서 끝나는 것은 `test_small_top_bar.py`가 본다."""
     return page.evaluate("""() => {

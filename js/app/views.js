@@ -1070,14 +1070,17 @@ const TITLE_CLIP = "title-clip";
 // The phone lectionary's date row hides 「오늘」 when even its shortest date at the smallest font does not fit (css: #page-title.title-no-today,
 // `fitDateCell`).
 const TITLE_NO_TODAY = "title-no-today";
+// While the drop-down calendar's head stands in that row, the 글자 button goes next and the share button last (css: #page-title.title-no-type).
+// The month button is left of the share button: hiding that first moved it from under the finger that opened the calendar.
+const TITLE_NO_TYPE = "title-no-type";
 // The chapter screen hides the share button rather than cut a title at the smallest font (phone) or run it under the buttons (large layout):
-// the ellipsis would take the chapter number
-// (css: #page-title.title-no-share, ADR-116 §5).
+// the ellipsis would take the chapter number. The phone lectionary hides it after 「오늘」 when its date row, or the open calendar's head in it,
+// still does not fit (`fitDateCell`) (css: #page-title.title-no-share, ADR-116 §1, §5).
 const TITLE_NO_SHARE = "title-no-share";
 
 /** Undo the phone chapter title's fit (smaller fonts, the ellipsis and the width it was cut to, the hidden share button) and the date row's hidden 「오늘」. */
 function clearPhoneTitleFit() {
-  $title.classList.remove(...TITLE_SHRINK_STEPS, TITLE_CLIP, TITLE_NO_TODAY, TITLE_NO_SHARE);
+  $title.classList.remove(...TITLE_SHRINK_STEPS, TITLE_CLIP, TITLE_NO_TODAY, TITLE_NO_TYPE, TITLE_NO_SHARE);
   const picker = /** @type {HTMLElement | null} */ ($title.querySelector(".title-picker-btn"));
   if (picker) picker.style.maxWidth = "";
 }
@@ -1316,7 +1319,7 @@ function fitDateCell(cell) {
     return fits;
   };
   if (fitAll()) return;
-  // Even the shortest length does not fit (「28일」 at the largest font size on a 360px screen): the title's font steps down as a long
+  // Even the shortest length does not fit (「28일」 at the largest font size on a screen narrower than 340px): the title's font steps down as a long
   // chapter title's does (title-shrink-1, -2, 사용자 결정 2026-11-19), and the length is chosen again at the smaller size.
   for (const step of TITLE_SHRINK_STEPS) {
     $title.classList.remove(...TITLE_SHRINK_STEPS);
@@ -1332,6 +1335,16 @@ function fitDateCell(cell) {
     const focused = today.contains(document.activeElement);
     $title.classList.remove(...TITLE_SHRINK_STEPS);
     $title.classList.add(TITLE_NO_TODAY);
+    if (focused) /** @type {HTMLElement | null} */ ($title.querySelector(".cal-picker-trigger"))?.focus({ preventScroll: true });
+    fitDateCell(cell);
+    return;
+  }
+  // The open calendar's head is wider than the date: the 글자 button gives up its place next, so the month button stays where it was pressed.
+  const type = $title.querySelector(":scope > .lect-bar-end > .title-type-btn");
+  if (type instanceof HTMLElement && cell.querySelector(":scope > .cal-picker-title") && !$title.classList.contains(TITLE_NO_TYPE)) {
+    const focused = type === document.activeElement;
+    $title.classList.remove(...TITLE_SHRINK_STEPS);
+    $title.classList.add(TITLE_NO_TYPE);
     if (focused) /** @type {HTMLElement | null} */ ($title.querySelector(".cal-picker-trigger"))?.focus({ preventScroll: true });
     fitDateCell(cell);
     return;
