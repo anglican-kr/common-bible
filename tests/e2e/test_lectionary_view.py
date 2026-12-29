@@ -1928,7 +1928,7 @@ def test_title_row_is_the_date_nav_with_the_date_at_the_left(mobile_context):
     assert title.locator(".lect-date time").get_attribute("datetime") == "2026-12-30"
     # 작은 화면의 날짜는 누르는 단추가 아니고 스크린 리더는 숨긴 전체 날짜를 읽는다. 오른쪽 단추가 월간 달력을 내린다(ADR-058 §3)
     assert title.locator(".lect-date button").count() == 0
-    assert title.locator(".lect-date time .fit-len").evaluate_all("els => els.map((e) => e.getAttribute('aria-hidden'))") == ["true"] * 3
+    assert title.locator(".lect-date time .fit-len").evaluate_all("els => els.map((e) => e.getAttribute('aria-hidden'))") == ["true"] * 4
     assert title.locator(".lect-date time .sr-only").text_content() == "2026년 12월 30일 (수)"
     drop = title.locator("button.title-view-btn")
     assert drop.get_attribute("aria-label") == "2026년 12월 30일 (수), 날짜 고르기"
@@ -2016,15 +2016,15 @@ def test_single_candidate_day_has_no_choice_rows(mobile_context):
 
 
 def test_title_date_stays_on_one_line_with_the_largest_font_on_320px(mobile_context):
-    """글자 크기 24px(설정의 가장 큰 값)로 320px에서도 날짜와 단추가 한 줄에 보인다. 날짜는 연도 없는 「12월 30일」이고(ADR-062 §4)
-    앞뒤 단추와 겹치거나 가로로 넘치지 않는다. 글자 단추가 있어 날짜가 들어가지 않으므로 「오늘」을 숨긴다(ADR-101 §6, 사용자 결정 2026-12-23)."""
+    """글자 크기 24px(설정의 가장 큰 값)로 320px에서도 날짜와 단추가 한 줄에 보인다. 날짜는 날만 남은 「30일」이고(ADR-062 §4)
+    앞뒤 단추와 겹치거나 가로로 넘치지 않는다. 글자 단추와 공유 단추가 있어 그래도 들어가지 않으므로 「오늘」을 숨긴다(ADR-101 §6, ADR-116 §1)."""
     page = mobile_context.new_page()
     page.set_viewport_size({"width": 320, "height": 700})
     _open(page, "lectionary/2026-12-30")
     page.evaluate("() => { document.documentElement.style.fontSize = '24px'; }")
     page.wait_for_timeout(300)   # 제목 줄의 크기 감시가 다시 잰다
     state = _title_date(page)
-    assert state["text"] == "12월 30일" and state["lines"] == 1, state
+    assert state["text"] == "30일" and state["lines"] == 1, state
     assert state["right"] <= state["cell"] + 0.5, state   # 날짜가 칸 안에 있어 ‹ 그림과 겹치지 않는다
     assert not state["todayShown"], state
     assert state["next"] <= state["typeLeft"] + 0.5 and state["typeRight"] <= state["view"] + 0.5, state   # 단추끼리 겹치지 않는다
