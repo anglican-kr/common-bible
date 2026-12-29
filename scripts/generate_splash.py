@@ -5,6 +5,7 @@ Usage: python scripts/generate_splash.py
 Output:
   assets/splash/dark-{device}.png   — iOS apple-touch-startup-image (22 screen sizes)
   assets/icons/icon-512-maskable.png — Android maskable icon / iOS Media Session artwork
+  assets/icons/share-card.png        — link preview picture (og:image, ADR-115 §4)
 
 The splash images draw the launch screen's own cross (the inline SVG in index.html's #launch-screen) at the launch
 screen's size (the width in vmin and the aspect-ratio of css/style.css `#launch-screen svg`), centered. iOS shows the image
@@ -170,6 +171,21 @@ def make_maskable_icon(svg_src: str, out_path: Path, size: int = 512) -> None:
     bg.save(out_path, "PNG", optimize=True)
 
 
+def make_share_card(svg_src: str, out_path: Path, size: tuple[int, int] = (1200, 630), cross_h: int = 440) -> str:
+    """The link preview picture (og:image). Apps crop a square picture to about 1.91:1 and cut the cross, so this one
+    is drawn at that ratio. The cross also fits a square cut from the middle, which some apps show instead."""
+    cross_w = round(cross_h * SVG_NATURAL_W / SVG_NATURAL_H)
+    png_data = cairosvg.svg2png(
+        bytestring=svg_src.replace('fill="#000000"', f'fill="{LIGHT_CROSS_HEX}"').encode(),
+        output_width=cross_w,
+        output_height=cross_h,
+    )
+    card = Image.new("RGB", size, DARK_BG)
+    cross = Image.open(io.BytesIO(png_data)).convert("RGBA")
+    card.paste(cross, ((size[0] - cross_w) // 2, (size[1] - cross_h) // 2), cross)
+    return save_png(card, out_path)
+
+
 def main():
     out_dir = Path(__file__).parent.parent / "assets" / "splash"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -196,6 +212,9 @@ def main():
     maskable_path = Path(__file__).parent.parent / "assets" / "icons" / "icon-512-maskable.png"
     make_maskable_icon(svg_src, maskable_path)
     print(f"\n[  ] {maskable_path.name}  (512×512, maskable)")
+
+    card_path = maskable_path.with_name("share-card.png")
+    print(f"[  ] {card_path.name}  (1200×630, {make_share_card(svg_src, card_path)})")
 
     print("\n── HTML tags to add to <head> ──────────────────────────────────")
     print(generate_html_tags())

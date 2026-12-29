@@ -96,7 +96,8 @@
   - `deploy_plan.sh`: dev에 들어온 push가 새 빌드 커밋을 담는지 보고 `deploy=true`나 `deploy=false`를 찍는다(`<before> <빌드 커밋>`). 판정할 수 없으면 `true`다.
   - 네 스크립트의 시험은 `tests/unit/publish_release.test.js`, `tests/unit/prune_prereleases.test.js`, `tests/unit/deploy_plan.test.js`, `scripts/test_release_notes.py`다. 파이썬 시험은 `python3 -m unittest discover -s scripts -p 'test_*.py'`로 실행한다.
   - `serve.py`: History API 경로를 아는 로컬 서버다. e2e는 이 서버를 8080에 띄워 돌린다.
-  - `generate_splash.py`: iOS 스플래시 이미지를 만든다(ADR-007).
+  - `generate_splash.py`: iOS 스플래시 이미지(ADR-007)와 링크 미리보기 그림(ADR-115 §4)을 만든다.
+  - `share_days.mjs`: 링크 미리보기에 쓸 날마다의 전례일 이름과 독서 목록을 만든다(`<데이터 저장소> <출력 JSON> [첫 해] [끝 해]`). 데이터 저장소의 `build.yml`이 실행한다(ADR-115 §2).
   - `lock_merged_ledgers.sh`: 머지된 원장을 로컬에서 읽기 전용으로 잠근다. `npm test` 앞과 PR 생성 뒤에 자동으로 돌고, 클론마다 다시 설정해야 한다.
   - `pr_body.sh`: 원장에서 frontmatter를 뺀 PR 본문을 만든다(pitfalls §30).
   - `docs_facts_snapshot.py`: 문서의 사실 토큰을 리비전 사이에서 견준다. 기본은 교회력 설계 문서 다섯과 보관 문서, 픽스처이고(`--diff origin/dev HEAD`), 다른 문서는 `--docs`와 `--kinds general`, 글자 그대로 옮긴 줄은 `--from`과 `--into`로 검증한다. 문서를 옮기거나 고쳐 쓴 PR의 「사실 변경 0」 증명에 쓴다.
