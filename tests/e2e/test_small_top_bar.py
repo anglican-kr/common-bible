@@ -104,7 +104,7 @@ def _open(page, path, ready):
 
 @pytest.mark.parametrize("path, ready, button", [
     ("/old_testament", ".book-list", ".title-bookmark-btn"),
-    ("/gen/1", ".chapter-text .verse", ".title-bookmark-btn"),
+    ("/gen/1", ".chapter-text .verse", ".title-share-btn"),
     ("/search?q=%EC%82%AC%EB%9E%91", "#search-inpage-bar", None),
 ])
 def test_title_starts_at_the_left_and_buttons_stand_at_the_right(browser, path, ready, button):

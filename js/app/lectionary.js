@@ -70,7 +70,7 @@ import {
 } from "./eucharist-rite.js";
 import { eveningStartOf, officeTabAt } from "./sunset.js";
 import { buildTypeButton } from "./type-panel.js";
-import { buildShareButton } from "./lectionary-share.js";
+import { buildLectionaryShareButton } from "./lectionary-share.js";
 import { settleBodyFont } from "./fonts.js";
 import { noteLectionaryDrawn } from "./reading-progress.js";
 import { officeDayOf } from "./office-log.js";
@@ -2722,7 +2722,7 @@ function buildOfficeHeader(o, marks = false, infoOpen = false) {
   const meta = el("p", { className: "lect-meta" });
   meta.appendChild(buildColors(o));
   if (o.cycle) meta.appendChild(el("span", { className: "lect-meta-item" }, o.cycle));
-  head.appendChild(el("div", { className: "lect-meta-row" }, meta, buildShareButton(() => officeShareOf(o))));
+  head.appendChild(el("div", { className: "lect-meta-row" }, meta, buildLectionaryShareButton(() => officeShareOf(o))));
   if (o.eveName) head.appendChild(el("p", { className: "lect-day-note" }, o.eveName));
   head.appendChild(info.panel);
   return head;
@@ -2838,7 +2838,7 @@ function buildHeader(m, eu = null) {
   for (const item of lines.meta) {
     meta.appendChild(el("span", { className: item.kind === "cycle" ? "lect-meta-item" : `lect-meta-item lect-${item.kind}` }, item.text));
   }
-  head.appendChild(el("div", { className: "lect-meta-row" }, meta, buildShareButton(() => eucharistShareOf(m))));
+  head.appendChild(el("div", { className: "lect-meta-row" }, meta, buildLectionaryShareButton(() => eucharistShareOf(m))));
   const feast = feastEucharistsOf(m);
   if (feast) head.appendChild(buildFeastEucharists(feast));
 

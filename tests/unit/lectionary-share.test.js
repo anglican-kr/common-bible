@@ -19,7 +19,8 @@ function block(file, name) {
   assert.ok(a >= 0 && b > a, `${file}: ${name}`);
   return s.slice(a, b);
 }
-const ctx = vm.createContext({ URLSearchParams, Set, PICK_KEYS });
+const SHARE_BASE = read("js/app/share.js").match(/const SHARE_BASE = "([^"]+)"/)?.[1];
+const ctx = vm.createContext({ URLSearchParams, Set, PICK_KEYS, SHARE_BASE });
 vm.runInContext(block("js/app/lectionary-share.js", "LECTIONARY_SHARE"), ctx);
 const url = (search, drop = null) => ctx.shareUrl({ date: "2026-12-30", title: "", drop }, search);
 const BASE = "https://viamedia.anglican.kr/lectionary/2026-12-30";
@@ -51,8 +52,4 @@ test("parsePath가 전례독서 주소에서 읽는 이름을 모두 공유한�
   assert.ok(names.size >= 20, [...names].join());
   const keys = vm.runInContext("SHARE_KEYS", ctx);
   assert.deepEqual([...names].filter((n) => !keys.has(n)), []);
-});
-
-test("공유하는 주소의 출처가 북마크 공유와 같다", () => {
-  assert.equal(vm.runInContext("SHARE_BASE", ctx), read("js/app/bookmark-core.js").match(/const SITE_BASE = "([^"]+)"/)?.[1]);
 });

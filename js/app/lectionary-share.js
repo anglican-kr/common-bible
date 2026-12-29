@@ -1,19 +1,14 @@
 // @ts-check
 "use strict";
 
-// ── 전례독서의 공유 단추(ADR-116) ──
-// 머리의 전례색 줄 오른쪽 끝에 놓인다. 휴대폰과 PC 모두 기기의 공유 창(Web Share API)을 열고, 공유 창이 없거나 거절하는 브라우저에서는 링크를 복사한다.
-// 무엇을 공유하는지는 lectionary.js가 정해 함수로 넘기고, 누를 때 부른다. 화면을 그린 뒤 주소를 고쳐 쓰기 때문이다.
+// ── 전례독서에서 공유하는 주소(ADR-116 §2, §3) ──
+// 무엇을 공유하는지는 lectionary.js가 정해 함수로 넘기고, 누를 때 부른다. 화면을 그린 뒤 주소를 고쳐 쓰기 때문이다. 단추와 공유 창은 share.js가 맡는다.
 
 import { PICK_KEYS } from "./masked-address.js";
-
-const { el, icon, ICON_PATHS } = window.appHelpers;
+import { SHARE_BASE, buildShareButton } from "./share.js";
 
 // ── BEGIN LECTIONARY_SHARE ──
-// 순수 함수. tests/unit/lectionary-share.test.js가 잘라 읽는다. 밖에서 받는 것은 `PICK_KEYS`뿐이다.
-
-/** 북마크 공유의 `SITE_BASE`(bookmark-core.js), 대표 주소와 같다(ADR-114 §6). dev에서 공유해도 운영의 주소다. */
-const SHARE_BASE = "https://viamedia.anglican.kr";
+// 순수 함수. tests/unit/lectionary-share.test.js가 잘라 읽는다. 밖에서 받는 것은 `PICK_KEYS`와 `SHARE_BASE`다.
 
 /**
  * 전례독서 주소의 쿼리에서 공유하는 것(routing.js `parsePath`가 읽는 이름). 다른 이름은 뺀다. 다른 앱에서 받은 링크로 열면 그 앱이 붙인 추적용
@@ -39,42 +34,15 @@ function shareUrl(share, search) {
 }
 // ── END LECTIONARY_SHARE ──
 
-/** 화면 아래의 알림. 스크린 리더에도 읽힌다. @param {string} msg */
-function tell(msg) {
-  if (window._showSyncSnackbar) window._showSyncSnackbar(msg);
-  else window.announce(msg);
-}
-
-/** @param {string} url */
-async function copyLink(url) {
-  try {
-    await navigator.clipboard.writeText(url);
-    tell("링크를 복사했습니다.");
-  } catch {
-    tell("링크를 공유하지 못했습니다.");
-  }
-}
-
 /**
- * 공유 단추.
+ * 머리의 전례색 줄 오른쪽 끝에 놓는 공유 단추(ADR-116 §1).
  * @param {() => LectionaryShare} shareOf  누를 때 부른다
- * @returns {HTMLButtonElement}
  */
-function buildShareButton(shareOf) {
-  const button = /** @type {HTMLButtonElement} */ (el("button", { className: "lect-share-btn", type: "button", "aria-label": "공유" }, icon(ICON_PATHS.share)));
-  button.addEventListener("click", async () => {
+function buildLectionaryShareButton(shareOf) {
+  return buildShareButton("lect-share-btn", () => {
     const share = shareOf();
-    const url = shareUrl(share, location.search);
-    if (typeof navigator.share !== "function") { await copyLink(url); return; }
-    try {
-      await navigator.share({ title: share.title, url });
-    } catch (err) {
-      // 공유 창을 닫은 것(AbortError)은 알릴 일이 아니다. 이미 열린 공유 창이 있을 때(InvalidStateError)도 할 일이 없다
-      const name = err instanceof DOMException ? err.name : "";
-      if (name !== "AbortError" && name !== "InvalidStateError") await copyLink(url);
-    }
+    return { title: share.title, url: shareUrl(share, location.search) };
   });
-  return button;
 }
 
-export { buildShareButton };
+export { buildLectionaryShareButton };

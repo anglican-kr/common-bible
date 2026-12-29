@@ -174,18 +174,18 @@ def test_bookmarks_address_opens_the_list_over_the_book_list(browser):
 _RIBBON_BOXES = """() => {
   const btn = document.getElementById('chapter-ribbon').getBoundingClientRect();
   const svg = document.querySelector('#chapter-ribbon svg').getBoundingClientRect();
-  // The list glyph (Phosphor "bookmarks") ends at x=208 of its 256 viewBox, so its svg box runs past the drawn
+  // The share glyph (Phosphor "share", ADR-116 §5) ends inside its 256 viewBox, so its svg box runs past the drawn
   // shape; the path's box is the shape. The ribbon's fill reaches its svg's edges, so its svg box is the shape.
-  const list = [...document.querySelectorAll('.title-bookmark-btn svg path')].find((p) => p.getBoundingClientRect().width > 0)
+  const last = [...document.querySelectorAll('#page-title > :is(.title-bookmark-btn, .title-share-btn) svg path')].filter((p) => p.getBoundingClientRect().width > 0).at(-1)
     .getBoundingClientRect();
-  return { w: btn.width, h: btn.height, ribbonRight: svg.right, listRight: list.right, ribbonW: svg.width, ribbonH: svg.height };
+  return { w: btn.width, h: btn.height, ribbonRight: svg.right, lastRight: last.right, ribbonW: svg.width, ribbonH: svg.height };
 }"""
 
 
 @pytest.mark.parametrize("width", [320, 375])
 def test_ribbon_tap_target_and_right_edge(browser, width):
-    """리본의 누르는 자리는 44×44 이상이고 리본은 14×20px이다(사용자 결정 2026-12-23). 휴대폰에서 리본 그림의 오른쪽 끝은 목록
-    단추 그림(단추의 svg 상자가 아니라 그린 모양)의 오른쪽 끝과 같다(§1)."""
+    """리본의 누르는 자리는 44×44 이상이고 리본은 14×20px이다(사용자 결정 2026-12-23). 휴대폰에서 리본 그림의 오른쪽 끝은 맨 오른쪽
+    단추(공유, ADR-116 §5) 그림(단추의 svg 상자가 아니라 그린 모양)의 오른쪽 끝과 같다(§1)."""
     ctx, page = _phone(browser, width=width, height=700)
     try:
         _open_chapter(page, "gen/1")
@@ -193,7 +193,7 @@ def test_ribbon_tap_target_and_right_edge(browser, width):
         assert m["w"] >= 44 and m["h"] >= 44, m
         assert abs(m["ribbonW"] - 14) < 0.5 and abs(m["ribbonH"] - 20) < 0.5, m
         if width == 375:
-            assert abs(m["ribbonRight"] - m["listRight"]) <= 1, m
+            assert abs(m["ribbonRight"] - m["lastRight"]) <= 1, m
     finally:
         ctx.close()
 

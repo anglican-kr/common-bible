@@ -247,8 +247,8 @@ function _bookmarkHref(bm) {
 // single named constant (not the live `location.origin`) for two reasons: a link
 // copied from localhost / dev must still open the real app, and the domain may
 // change later (e.g. a unified bok.anglican.kr — "book of prayer"). Change it
-// HERE to repoint every shared bookmark link; the lectionary share button keeps
-// its own copy (SHARE_BASE in lectionary-share.js, held equal by its unit test).
+// HERE to repoint every shared bookmark link; the share buttons keep
+// their own copy (SHARE_BASE in share.js, held equal by its unit test).
 // NOTE: the canonical URL also appears in
 // index.html (<link rel="canonical">, og:*), routing.js (updatePageMeta),
 // robots.txt and in the data repo's scripts/build_sitemap.py (BASE_URL), which
