@@ -97,6 +97,7 @@ const SHELL_FILES = [
   "/js/app/liturgical-engine.js",
   "/js/app/office-engine.js",
   "/js/app/eucharist-rite.js",
+  "/js/app/lectionary-share.js",
   "/js/app/lectionary.js",
   "/js/app/sunset.js",
   "/js/app/calendar.js",

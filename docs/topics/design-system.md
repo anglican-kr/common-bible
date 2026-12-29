@@ -198,7 +198,7 @@
     | 정렬 손잡이 | 직접 그림 | `list` |
     | 더 보기 메뉴: 정렬의 체크, 선택, 절 선택, 내보내기, 가져오기 | 직접 그림 | `check`, `check-circle`, `list-checks`, `upload-simple`, `download-simple`(확인 대기) |
     | 선택 원의 체크 | 직접 그림 | `check`의 Bold(확인 대기) |
-    | 선택 바: 공유, 이동, 삭제, 취소 | 직접 그림 | `export`, `folder`(확인 대기: 이동을 뜻하는 아이콘이 없다), `trash`, `x` |
+    | 선택 바: 공유, 이동, 삭제, 취소. 전례독서의 공유(ADR-116) | 직접 그림 | `share`(2026-12-29까지 `export`), `folder`(확인 대기: 이동을 뜻하는 아이콘이 없다), `trash`, `x` |
     | 옮기기 창의 최상위 | 직접 그림 | `house` |
     | 절 선택 바: 손잡이, 북마크에 저장, 복사, 숨긴 노트, 취소 | 직접 그림 | `dots-six-vertical`의 Bold, `bookmark-simple`, `copy`, `note-pencil`, `x` |
     | 가까운 성당 찾기(ADR-111): 홈의 단추와 성당 화면의 주소, 「지금 위치에서 가까운 순」, 전화, 홈페이지, 「지도 보기」, 목록 줄의 꺾쇠 | 없음(새 자리) | `map-pin`(설계 §9.1, 와이어프레임), `phone`, `globe`, `map-trifold`(확인 대기), `caret-right` |

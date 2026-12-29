@@ -38,4 +38,4 @@ function pageViewAddress(href) {
   return url.href;
 }
 
-export { pageViewAddress };
+export { pageViewAddress, PICK_KEYS };

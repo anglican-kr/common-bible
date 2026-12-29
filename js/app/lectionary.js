@@ -70,6 +70,7 @@ import {
 } from "./eucharist-rite.js";
 import { eveningStartOf, officeTabAt } from "./sunset.js";
 import { buildTypeButton } from "./type-panel.js";
+import { buildShareButton } from "./lectionary-share.js";
 import { settleBodyFont } from "./fonts.js";
 import { noteLectionaryDrawn } from "./reading-progress.js";
 import { officeDayOf } from "./office-log.js";
@@ -2668,6 +2669,28 @@ function buildColors(m) {
 }
 
 /**
+ * 감사성찬례 탭에서 공유할 것(ADR-116 §2, §3). 소속교회의 축성일이나 세례명 줄을 고른 화면이면 그 둘 없이 여는 그날의 것이다. 받은 사람이 소속교회나
+ * 세례명을 짐작하지 않게 한다.
+ * @param {LectionaryModel} m @returns {import("./lectionary-share.js").LectionaryShare}
+ */
+function eucharistShareOf(m) {
+  const open = m.privateSelection ? lectionaryModelOf(m.resolved, { obs: null, track: null, set: null, collect: null }, false) : m;
+  return {
+    date: m.date, title: open ? shortName(dayTitleOf(open)) : PAGE_TITLE,
+    // 누구에게나 먼저 열리는 전례일이면 주소에 적지 않는다. 축성일이 먼저 열리는 기기에서는 그 전례일에도 `obs`가 붙는다
+    drop: m.privateSelection ? "picks" : m.selected.observance.id === m.publicInitial.observance.id ? "obs" : null,
+  };
+}
+
+/**
+ * 성무일과 탭에서 공유할 것(ADR-116 §2). 이름은 소속교회와 세례명을 넣지 않은 그날의 이름이다(`buildOfficeTabModel`).
+ * @param {OfficeTabModel} o @returns {import("./lectionary-share.js").LectionaryShare}
+ */
+function officeShareOf(o) {
+  return { date: o.date, title: `${shortName(o.dayName)} ${OFFICE_NAME[o.tab]}`, drop: null };
+}
+
+/**
  * 아침기도와 저녁기도 탭의 머리(ADR-057 §3): 그날의 이름, 전례색, 성무일과의 해. 감사성찬례의 해와 본기도, 다른 전례일의 줄은 싣지 않는다.
  * 저녁이 전일이나 전야의 줄이면 그 이름을 한 줄 적는다. 그날의 이름 줄 오른쪽 끝에는 감사성찬례 탭과 같은 「예식문」 라벨, ⓘ, 그날의 스위치를
  * 둔다(ADR-086 §2, ADR-059 §1, 사용자 결정 2026-12-27). 낮기도와 밤기도는 늘 예식문이라 스위치 없이 ⓘ만 둔다.
@@ -2698,7 +2721,7 @@ function buildOfficeHeader(o, marks = false, infoOpen = false) {
   const meta = el("p", { className: "lect-meta" });
   meta.appendChild(buildColors(o));
   if (o.cycle) meta.appendChild(el("span", { className: "lect-meta-item" }, o.cycle));
-  head.appendChild(meta);
+  head.appendChild(el("div", { className: "lect-meta-row" }, meta, buildShareButton(() => officeShareOf(o))));
   if (o.eveName) head.appendChild(el("p", { className: "lect-day-note" }, o.eveName));
   head.appendChild(info.panel);
   return head;
@@ -2785,6 +2808,7 @@ function buildTabInfo(info, rite = false, open = false, always = false) {
 /**
  * 감사성찬례 탭의 머리. 예식문이 있는 날(`eu`)은 제목 줄의 오른쪽 끝에 「예식문」 라벨, ⓘ, 그날의 스위치를 둔다(ADR-086 §2, 사용자 결정
  * 2026-12-16). ⓘ 안내는 전례색 줄 아래, 전례독서 목록 위에 열린다.
+ * 전례색 줄의 오른쪽 끝은 공유 단추다(ADR-116 §1).
  * @param {LectionaryModel} m @param {EucharistSwitch | null} [eu]
  */
 function buildHeader(m, eu = null) {
@@ -2813,7 +2837,7 @@ function buildHeader(m, eu = null) {
   for (const item of lines.meta) {
     meta.appendChild(el("span", { className: item.kind === "cycle" ? "lect-meta-item" : `lect-meta-item lect-${item.kind}` }, item.text));
   }
-  head.appendChild(meta);
+  head.appendChild(el("div", { className: "lect-meta-row" }, meta, buildShareButton(() => eucharistShareOf(m))));
   const feast = feastEucharistsOf(m);
   if (feast) head.appendChild(buildFeastEucharists(feast));
 
