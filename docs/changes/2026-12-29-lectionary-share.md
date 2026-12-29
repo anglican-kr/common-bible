@@ -1,4 +1,5 @@
 ---
+pr: 1337
 date: 2026-12-29
 branch: feat/lectionary-share
 title: "feat: 전례독서 화면에 공유 단추 (#1336)"
