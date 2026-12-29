@@ -1133,11 +1133,11 @@ function fitPickerChips() {
   if (hideShareButton()) fitPickerChips();
 }
 
-/** Hide the chapter title's share button and undo the short name and the smaller fonts. @returns {boolean} false when there is none to hide */
+/** Hide the title row's share button and undo the short name and the smaller fonts. @returns {boolean} false when there is none to hide */
 function hideShareButton() {
-  const share = /** @type {HTMLElement | null} */ ($title.querySelector(":scope > .title-share-btn"));
+  const share = /** @type {HTMLElement | null} */ ($title.querySelector(".title-share-btn"));
   if (!share || $title.classList.contains(TITLE_NO_SHARE)) return false;
-  if (share === document.activeElement) /** @type {HTMLElement | null} */ ($title.querySelector(".title-bookmark-btn"))?.focus({ preventScroll: true });
+  if (share === document.activeElement) /** @type {HTMLElement | null} */ ($title.querySelector(".title-bookmark-btn, .cal-picker-trigger"))?.focus({ preventScroll: true });
   $title.classList.remove(...TITLE_SHRINK_STEPS, "compact");
   $title.classList.add(TITLE_NO_SHARE);
   return true;
@@ -1226,8 +1226,8 @@ function measureChapterTitle() {
 // ── 상단 바의 날짜와 달(ADR-062 §4) ──
 
 /**
- * A month or a date of the calendar's and the lectionary's bar in its three lengths (lectionary.js `titleDateLengths`: 「2027년 1월 2일」,
- * 「27년 1월 2일」, 「1월 2일」). All three are drawn, hidden from screen readers (`sr` is what they read, when the holder is not inside a
+ * A month or a date of the calendar's and the lectionary's bar in its lengths (lectionary.js `titleDateLengths`: 「2027년 1월 2일」,
+ * 「27년 1월 2일」, 「1월 2일」, 「2일」; a month has the first three). All are drawn, hidden from screen readers (`sr` is what they read, when the holder is not inside a
  * named button); the bar shows the one in `data-len` (CSS `.fit-text`). Which one is chosen from `probes`, the longest text of each length
  * (two-digit month and day), so stepping a day keeps the length (ADR-062 §4). `widthProbes` — the date's probes on a month screen — set the
  * width of the large layout's date cell, which keeps ‹ › in one place between the calendar and the lectionary (fitTopBar).
@@ -1316,14 +1316,14 @@ function fitDateCell(cell) {
     return fits;
   };
   if (fitAll()) return;
-  // Even the shortest length does not fit (「12월 28일」 at the largest font size on a 320px screen): the title's font steps down as a long
+  // Even the shortest length does not fit (「28일」 at the largest font size on a 360px screen): the title's font steps down as a long
   // chapter title's does (title-shrink-1, -2, 사용자 결정 2026-11-19), and the length is chosen again at the smaller size.
   for (const step of TITLE_SHRINK_STEPS) {
     $title.classList.remove(...TITLE_SHRINK_STEPS);
     $title.classList.add(step);
     if (fitAll()) return;
   }
-  // The phone lectionary's row also has the 글자 button (ADR-101 §6). When even the smallest font does not fit (「1월 2일」 at 24px on a 320px
+  // The phone lectionary's row also has the 글자 button (ADR-101 §6). When even the smallest font does not fit (「28일」 at 24px on a 320px
   // screen) the date is not cut: 「오늘」 is hidden and the lengths are chosen again from the full size (사용자 결정 2026-12-23). The month
   // button stays — on a phone it is the only date picker of the screen — and today is a day in its calendar. Viewing today, 「오늘」 is
   // hidden anyway (ADR-084 §1); the row is fitted the same, so it looks the same on every day.
@@ -1334,7 +1334,10 @@ function fitDateCell(cell) {
     $title.classList.add(TITLE_NO_TODAY);
     if (focused) /** @type {HTMLElement | null} */ ($title.querySelector(".cal-picker-trigger"))?.focus({ preventScroll: true });
     fitDateCell(cell);
+    return;
   }
+  // Then the share button goes too (ADR-116 §1), as on the chapter screen.
+  if (hideShareButton()) fitDateCell(cell);
 }
 
 /**
@@ -1455,7 +1458,8 @@ function fitTopBar(bar, barStyle) {
   const fits = () => contentWidth() <= inner + 0.5;
   const dateText = $title.querySelector(".lect-date .fit-text");
   if (dateText instanceof HTMLElement) {
-    for (const len of [0, 1, 2]) {
+    const lengths = dateText.querySelectorAll(":scope > .fit-len").length;
+    for (let len = 0; len < lengths; len++) {
       setDateRowLength(dateText, len);
       if (fits()) break;
     }

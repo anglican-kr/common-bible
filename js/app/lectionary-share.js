@@ -35,14 +35,16 @@ function shareUrl(share, search) {
 // ── END LECTIONARY_SHARE ──
 
 /**
- * 머리의 전례색 줄 오른쪽 끝에 놓는 공유 단추(ADR-116 §1).
+ * 제목 표시줄의 오른쪽 끝에 놓는 공유 단추(ADR-116 §1). 장 화면의 것과 같은 단추다.
  * @param {() => LectionaryShare} shareOf  누를 때 부른다
  */
 function buildLectionaryShareButton(shareOf) {
-  return buildShareButton("lect-share-btn", () => {
+  const button = buildShareButton("title-share-btn", () => {
     const share = shareOf();
     return { title: share.title, url: shareUrl(share, location.search) };
   });
+  button.dataset.focusKey = "share";   // 창의 크기가 바뀌어 줄을 다시 그려도 포커스가 새 단추로 간다
+  return button;
 }
 
 export { buildLectionaryShareButton };
