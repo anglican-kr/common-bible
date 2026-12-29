@@ -1,4 +1,5 @@
 ---
+pr: 1339
 date: 2026-12-30
 branch: feat/chapter-share
 title: "feat: 장 화면의 제목 줄에 공유 단추 (#1338)"
