@@ -17,7 +17,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Both files run as one plain script in the vm: the import line and the export lines are dropped, and the address
 // module goes first, as the browser evaluates it before gtag-init.js.
 const ADDRESS_SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/app/masked-address.js"), "utf8")
-  .replace(/\nexport \{ pageViewAddress \};\s*$/, "\n");
+  .replace(/\nexport \{ pageViewAddress, PICK_KEYS \};\s*$/, "\n");
 const SOURCE = ADDRESS_SOURCE + fs.readFileSync(path.resolve(__dirname, "../../js/gtag-init.js"), "utf8")
   .replace(/^import \{ pageViewAddress \} from "\.\/app\/masked-address\.js";$/m, "")
   .replace(/\nexport \{\};\s*$/, "\n");

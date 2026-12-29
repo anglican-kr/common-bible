@@ -1818,6 +1818,38 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   font-size: var(--font-sm);
   color: var(--text-secondary);
 }
+/* 전례색 줄과 그 오른쪽 끝의 공유 단추(ADR-116 §1). 단추의 누르는 자리는 44px이고 음수 여백으로 줄의 높이를 늘리지 않는다. 바로 위 「예식문」 스위치의
+   누르는 자리와 겹치지 않게 줄 위의 간격이 8px이 아니라 14px이다. 글자가 작으면 두 줄이 낮아져 누르는 자리가 더 가까워지므로, 두 누르는 자리의 절반씩에서
+   두 줄 높이의 절반씩을 뺀 만큼은 늘 둔다(가장 작은 글자에서 15px). 오른쪽 여백은 글자 크기와 상관없이 아이콘(1.3rem)의 끝을 스위치의 끝에 맞춘다(ⓘ 단추와 같다) */
+.lect-meta-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: max(var(--space-3) + 2px,
+    var(--touch-target) - (var(--font-xl) * var(--leading-snug) + var(--font-sm) * var(--leading-relaxed)) / 2);
+}
+.lect-meta-row > .lect-meta { margin: 0; min-width: 0; }
+.lect-share-btn {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  margin: calc((var(--font-sm) * var(--leading-relaxed) - var(--touch-target)) / 2) calc((1.3rem - var(--touch-target)) / 2)
+    calc((var(--font-sm) * var(--leading-relaxed) - var(--touch-target)) / 2) 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.lect-share-btn svg { width: 1.3rem; height: 1.3rem; }
+.lect-share-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 50%; }
+@media (hover: hover) {
+  .lect-share-btn:hover { color: var(--text); }
+}
 .lect-colors {
   display: inline-flex;
   flex-wrap: wrap;
@@ -2062,7 +2094,7 @@ a.lect-today:focus-visible { background: var(--bg-card); }
   justify-content: center;
   width: var(--touch-target);
   height: var(--touch-target);
-  margin: calc((var(--font-xl) * var(--leading-snug) - var(--touch-target)) / 2) calc(-1 * var(--space-3))
+  margin: calc((var(--font-xl) * var(--leading-snug) - var(--touch-target)) / 2) calc((1.3rem - var(--touch-target)) / 2)
     calc((var(--font-xl) * var(--leading-snug) - var(--touch-target)) / 2) 0;
   padding: 0;
   border: 0;
