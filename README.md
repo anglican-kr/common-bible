@@ -189,6 +189,7 @@ assets/
   icons/
     icon-192.png · icon-512.png · icon-512-maskable.png
     skh-cross.svg       ← 성공회 십자가 SVG (스플래시 생성용 소스)
+    share-card.png · share-card-{절기}.png ← 링크 미리보기 그림 (og:image, ADR-115)
   install-guide/        ← iOS 설치 안내 스크린샷 (webp, 3단계)
   splash/               ← iOS apple-touch-startup-image (22 화면 크기)
 data/                   ← 서브모듈: common-bible-data
@@ -207,6 +208,7 @@ scripts/
   serve.py              ← SPA-aware 로컬 개발 서버
   csp_hashes.py         ← index.html CSP 인라인 해시 검사 · 갱신
   generate_splash.py    ← iOS 스플래시 PNG 생성 (cairosvg + Pillow)
+  share_days.mjs        ← 링크 미리보기의 전례일 이름과 독서 목록 (데이터 저장소 build.yml이 실행, ADR-115)
   lock_merged_ledgers.sh ← 머지된 변경 원장을 로컬에서 읽기 전용으로
   pr_body.sh            ← 변경 원장에서 PR 본문 생성 (frontmatter 제외)
   docs_facts_snapshot.py ← 문서의 사실 토큰과 옮긴 줄을 리비전 간 비교
