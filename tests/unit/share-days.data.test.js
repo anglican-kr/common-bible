@@ -15,7 +15,7 @@ test("전례독서 화면이 처음 여는 전례일의 이름과 독서다", { 
   const day = shareDayReader(DATA);
   // 하루 옮겨 지키는 축일이다
   assert.deepEqual(day("2026-12-29"), {
-    name: "죄 없는 아기들의 순교", readings: ["예레 31:15-17", "시편 124", "1고린 1:26-29", "마태 2:13-18"],
+    name: "죄 없는 아기들의 순교", season: "christmas", readings: ["예레 31:15-17", "시편 124", "1고린 1:26-29", "마태 2:13-18"],
   });
   // 감사성찬례가 여럿인 축일은 축일의 이름이다(ADR-083 §3)
   assert.equal(day("2026-12-25")?.name, "성탄대축일");
@@ -30,4 +30,5 @@ test("JSON은 해의 모든 날을 차례로 담고 날마다 독서가 있다",
   assert.equal(keys.length, 365 + 366);
   assert.deepEqual(keys, [...keys].sort());
   assert.deepEqual(keys.filter((k) => !days[k].name || !days[k].readings.length), []);
+  assert.deepEqual([...new Set(keys.map((k) => days[k].season))].sort(), ["advent", "christmas", "easter", "lent", "ordinary"]);
 });

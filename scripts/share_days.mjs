@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// 링크 미리보기에 쓸 날마다의 전례일 이름과 독서 목록을 만든다(ADR-115 §2).
+// 링크 미리보기에 쓸 날마다의 전례일 이름, 독서 목록, 절기를 만든다(ADR-115 §2).
 //   node scripts/share_days.mjs <데이터 저장소> <출력 JSON> [첫 해] [끝 해]
 // 데이터 저장소의 build.yml이 실행해 share-days.json으로 커밋한다. 이름과 독서는 앱의 엔진과 전례독서 화면 모델이 정한다. 규칙을 따로
 // 옮겨 적으면 화면과 미리보기가 달라질 수 있다. 소속교회, 세례명, 기억한 트랙은 넣지 않는다(누구에게나 같은 미리보기).
 //
-// 출력: { "2026-12-29": { "name": "죄 없는 아기들의 순교", "readings": ["예레 31:15-17", …] }, … }
+// 절기는 그림의 바탕을 정한다(ADR-115 §4). 홈 히어로가 쓰는 seasonOf()의 값이다.
+// 출력: { "2026-12-29": { "name": "죄 없는 아기들의 순교", "season": "christmas", "readings": ["예레 31:15-17", …] }, … }
 // Same data and years, same bytes: keys go in date order, one day per line, so a rerun commits nothing.
 
 import fs from "node:fs";
@@ -27,7 +28,7 @@ function block(file, name) {
   return source.slice(begin, end);
 }
 
-/** @param {string} dataRoot @returns {(date: string) => { name: string, readings: string[] } | null} */
+/** @param {string} dataRoot @returns {(date: string) => { name: string, season: string, readings: string[] } | null} */
 export function shareDayReader(dataRoot) {
   /** @type {any} */
   const ctx = {
@@ -57,7 +58,7 @@ export function shareDayReader(dataRoot) {
     const m = ctx.buildLectionaryModel(resolved, { obs: null, track: null, set: null, collect: null },
       (/** @type {any} */ c) => ctx.findReadingsIn(lec, cal, resolved, c), ctx.findCollectsIn(lec, cal, resolved), null, [], false);
     if (!m) return null;
-    return { name: ctx.shortName(ctx.dayTitleOf(m)), readings: m.slots.map((/** @type {any} */ s) => s.label).filter(Boolean) };
+    return { name: ctx.shortName(ctx.dayTitleOf(m)), season: ctx.seasonOf(date), readings: m.slots.map((/** @type {any} */ s) => s.label).filter(Boolean) };
   };
 }
 
