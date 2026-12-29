@@ -22,7 +22,8 @@ const SHARE_BASE = "https://viamedia.anglican.kr";
 const SHARE_KEYS = new Set([...PICK_KEYS, "office", "rite", "canticles", "invitatory", "psalm", "first", "second", "gospel", "lesson", "prayer"]);
 
 /**
- * 공유할 것. `drop`은 주소에서 뺄 것이다. 소속교회나 세례명 줄을 고른 화면은 고른 값 전부(`picks`), 누구에게나 먼저 열리는 전례일이면 전례일(`obs`).
+ * 공유할 것. `drop`은 주소에서 뺄 것이다. 소속교회나 세례명 줄을 고른 화면은 고른 값 전부(`picks`), 누구에게나 먼저 열리는 전례일이거나 성무일과
+ * 탭이면 전례일(`obs`).
  * @typedef {{ date: string, title: string, drop: "picks" | "obs" | null }} LectionaryShare
  */
 
@@ -38,7 +39,7 @@ function shareUrl(share, search) {
 }
 // ── END LECTIONARY_SHARE ──
 
-/** 화면 아래의 알림. 화면 읽기 프로그램에도 읽힌다. @param {string} msg */
+/** 화면 아래의 알림. 스크린 리더에도 읽힌다. @param {string} msg */
 function tell(msg) {
   if (window._showSyncSnackbar) window._showSyncSnackbar(msg);
   else window.announce(msg);

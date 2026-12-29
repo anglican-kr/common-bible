@@ -8,7 +8,8 @@
 
 // 전례독서 주소에서 고른 전례일, 트랙, 독서 세트, 본기도를 정하는 값(routing.js `parsePath`). 방문 기록에는 싣지 않는다(ADR-041 §8).
 // 감사성찬례 예식문에서 고른 형식, 양식, 특정문의 번호(ADR-086 §1)도 뺀다. 그날의 방문이 고른 칩마다 다른 주소로 나뉘지 않는다. 예식문인지(`rite`)는
-// 성무일과 탭처럼 남긴다
+// 성무일과 탭처럼 남긴다. 전례독서의 공유 링크(lectionary-share.js, ADR-116 §3)도 소속교회의 축성일과 세례명 줄에서 이 값들을 뺀다. 방문 기록만 보고
+// 값을 더하거나 빼지 않는다
 const PICK_KEYS = ["obs", "track", "set", "collect",
   "form", "creed", "intercession", "ep", "acclamation", "decalogue", "veneration", "litany", "vigil",
   "alleluia", "preface"];

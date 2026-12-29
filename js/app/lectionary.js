@@ -2683,11 +2683,12 @@ function eucharistShareOf(m) {
 }
 
 /**
- * 성무일과 탭에서 공유할 것(ADR-116 §2). 이름은 소속교회와 세례명을 넣지 않은 그날의 이름이다(`buildOfficeTabModel`).
+ * 성무일과 탭에서 공유할 것(ADR-116 §2). 이름은 소속교회와 세례명을 넣지 않은 그날의 이름이다(`buildOfficeTabModel`). 이 탭은 전례일(`obs`)을
+ * 읽지 않지만 주소에 있으면 남기므로(`otherQuery`), 공유할 때 뺀다. 축성일이나 세례명 줄의 값일 수 있다(§3).
  * @param {OfficeTabModel} o @returns {import("./lectionary-share.js").LectionaryShare}
  */
 function officeShareOf(o) {
-  return { date: o.date, title: `${shortName(o.dayName)} ${OFFICE_NAME[o.tab]}`, drop: null };
+  return { date: o.date, title: `${shortName(o.dayName)} ${OFFICE_NAME[o.tab]}`, drop: "obs" };
 }
 
 /**

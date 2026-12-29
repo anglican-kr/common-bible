@@ -40,7 +40,7 @@ def test_share_opens_the_share_sheet_with_the_day_on_every_device(request, kind)
     _open(page, "lectionary/2026-12-30?rite=1&fbclid=x")
     assert _share(page) == {"title": "성탄 1주 수요일", "url": f"{SITE}/2026-12-30?rite=1"}
     for tab, name in [("morning", "아침기도"), ("midday", "낮기도"), ("evening", "저녁기도"), ("compline", "밤기도")]:
-        _open(page, f"lectionary/2026-12-30?office={tab}")
+        _open(page, f"lectionary/2026-12-30?office={tab}&obs=my-dedication")   # 이 탭이 읽지 않는 전례일은 공유하지 않는다
         assert _share(page) == {"title": f"성탄 1주 수요일 {name}", "url": f"{SITE}/2026-12-30?office={tab}"}
     _open(page, "lectionary")
     today = page.evaluate("() => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-'); }")
@@ -58,6 +58,38 @@ def test_the_link_follows_the_switch_and_the_chosen_reading(mobile_context):
     assert _share(page)["url"] == f"{SITE}/2027-02-10?rite=1"
     _open(page, "lectionary/2027-02-10?set=2")
     assert _share(page)["url"] == f"{SITE}/2027-02-10?set=2"
+
+
+@pytest.mark.parametrize("path,on,off", [
+    ("2026-12-30?rite=1", "2026-12-30?rite=1", "2026-12-30"),
+    # 주일은 앱 안에서 늘 예식문으로 열지만(ADR-093 §6), 받은 링크는 보낸 사람의 형식이다(ADR-086 §1)
+    ("2027-01-03?rite=1", "2027-01-03?rite=1", "2027-01-03"),
+    ("2026-12-30?office=morning&rite=1", "2026-12-30?office=morning&rite=1", "2026-12-30?office=morning"),
+])
+def test_the_receiver_sees_the_form_the_switch_was_in(browser, path, on, off):
+    """「예식문」 스위치를 켜고 끌 때마다 링크가 따라 바뀌고, 다른 기기에서 그 링크를 열면 스위치가 같은 상태다."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, user_agent=IPHONE_UA)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(SHARES % OK)
+    try:
+        page = ctx.new_page()
+        _open(page, f"lectionary/{path}")
+        assert _share(page)["url"] == f"{SITE}/{on}"
+        page.locator(".lect-rite-switch").click()
+        page.wait_for_function("() => !location.search.includes('rite=1')")
+        page.wait_for_selector(".lect-rite-switch input:not(:checked)")
+        assert _share(page)["url"] == f"{SITE}/{off}"
+    finally:
+        ctx.close()
+    for shared, checked in [(on, True), (off, False)]:
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, user_agent=IPHONE_UA)
+        ctx.add_init_script(CLEAR_APP_STORAGE)
+        try:
+            page = ctx.new_page()
+            _open(page, f"lectionary/{shared}")
+            assert page.locator(".lect-rite-switch input").is_checked() is checked, shared
+        finally:
+            ctx.close()
 
 
 def test_my_parish_is_not_shared(mobile_context):
@@ -98,12 +130,13 @@ def test_without_a_share_sheet_the_link_is_copied(browser):
             ctx.close()
 
 
+@pytest.mark.parametrize("font", [None, "16", "24"])
 @pytest.mark.parametrize("width,height", [(320, 640), (390, 844), (1280, 800)])
-def test_the_button_sits_at_the_end_of_the_colour_line(browser, width, height):
+def test_the_button_sits_at_the_end_of_the_colour_line(browser, width, height, font):
     """전례색 줄의 오른쪽 끝이고 누르는 자리는 44px이다. 스위치, ⓘ와 겹치지 않고 화면이 옆으로 넘치지 않는다. 이름이 짧은 날과 긴 날,
-    전례색 줄이 가장 긴 날(대재일), 감사성찬례가 여럿인 날, 밤기도를 본다."""
+    전례색 줄이 가장 긴 날(대재일), 감사성찬례가 여럿인 날, 밤기도를 본다. 가장 작은 글자(16)에서는 줄이 낮아져 스위치와 가장 가깝다."""
     ctx = browser.new_context(viewport={"width": width, "height": height}, **({"user_agent": IPHONE_UA} if width < 700 else {}))
-    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(CLEAR_APP_STORAGE + (f"localStorage.setItem('bible-font-size', '{font}');" if font else ""))
     try:
         page = ctx.new_page()
         for path in ["2026-12-30", "2026-12-29", "2027-02-10", "2026-12-25", "2026-12-30?office=compline"]:
