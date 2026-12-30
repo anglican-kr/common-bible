@@ -13,6 +13,7 @@ title: "chore: 앱 이름과 소개 문구를 비아 메디아에 맞게 변경"
 
 - **소개 문구는 사용자가 정했다**(2026-12-30). `index.html`의 `og:description`을 직접 고치고, 관련된 곳을 여기에 맞추라고 했다. 이어서 단순한 공동번역성서 앱이 아니니 나머지 문구도 바꾸라고 했다.
 - **화면을 옮길 때의 기본 설명도 바꿨다**(`js/app/routing.js`의 `updatePageMeta()`). 그대로 두면 앱이 열린 뒤 설명 태그가 옛 문구로 돌아간다.
+- **구조화 데이터의 유형을 `WebApplication`에서 `WebSite`로 바꿨다**(사용자 결정 2026-12-30). Google은 검색 결과에 나오는 사이트의 이름을 첫 화면의 `WebSite`에서 읽는다([Site names](https://developers.google.com/search/docs/appearance/site-names)). `WebApplication`의 검색 결과 표시에는 평점이나 리뷰가 있어야 하는데 앱에는 둘 다 없다([Software app](https://developers.google.com/search/docs/appearance/structured-data/software-app)). 앱에만 쓰는 속성(분류, 운영 체제, 가격)은 뺐다.
 - **앱의 이름과 번역의 이름을 나눴다.** 복사한 본문의 출처, 잠금 화면의 장 이름 아래 줄, 저작권 줄, 장과 절의 링크 미리보기 설명은 번역의 이름이라 「공동번역성서」 그대로다(ADR-090 §9, ADR-100 §8, ADR-115 §3).
 - **전례시편과 송가의 설명은 「대한성공회 기도서」다**(구현하며 정함). 두 책은 기도서의 번역인데 화면의 설명 태그가 「공동번역성서」라고 했다. 서버가 넣는 링크 미리보기의 설명(ADR-115 §3)과 같아졌다.
 - **진단 정보의 첫 줄과 파일 이름도 바꿨다**(ADR-077 §4). help@anglican.kr에서 이 둘로 메일을 나누는 규칙을 두었으면 새 이름을 더해야 한다. 3.0.4까지와 2.4.x는 옛 이름으로 보낸다.
