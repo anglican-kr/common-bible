@@ -46,25 +46,35 @@ function fileFor(p) {
   return path.extname(p) ? null : path.join(root, "index.html");
 }
 
-/** Compressed once and kept, so compressing is not part of the measured time after the first request. */
+/** Compressed once and kept until the file changes, so compressing is not part of the measured time after the first request. */
 const kept = new Map();
 /** @param {string} p */
 function answer(p) {
-  if (!kept.has(p)) {
-    const file = fileFor(p);
-    const ext = file ? path.extname(file) : "";
-    const raw = file ? fs.readFileSync(file) : null;
-    kept.set(p, raw && {
+  const file = fileFor(p);
+  if (!file) return null;
+  const { mtimeMs, size } = fs.statSync(file);
+  const stamp = `${mtimeMs}-${size}`;
+  if (kept.get(file)?.stamp !== stamp) {
+    const ext = path.extname(file);
+    const raw = fs.readFileSync(file);
+    kept.set(file, {
+      stamp,
       body: TEXT.has(ext) ? zlib.gzipSync(raw, { level: 6 }) : raw,
       headers: { "content-type": TYPES[ext] ?? "application/octet-stream", ...(TEXT.has(ext) ? { "content-encoding": "gzip" } : {}) },
     });
   }
-  return kept.get(p);
+  return kept.get(file);
+}
+
+/** The path of a request, or null when its percent-encoding is broken. @param {string} address */
+function pathOf(address) {
+  try { return decodeURIComponent(address.split("?")[0]); } catch { return null; }
 }
 
 http2.createSecureServer(certificate()).on("stream", (stream, headers) => {
   stream.on("error", () => {});   // the page went away
-  const found = answer(decodeURIComponent((headers[":path"] ?? "/").split("?")[0]));
+  const asked = pathOf(headers[":path"] ?? "/");
+  const found = asked === null ? null : answer(asked);
   if (!found) {
     stream.respond({ ":status": 404 });
     stream.end();

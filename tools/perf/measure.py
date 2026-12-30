@@ -4,17 +4,19 @@
     python tools/perf/measure.py <사이트> <경로> [--cold | --warm] [--runs 5] [--cpu 4] [--width 390]
 
 - --warm(기본): 서비스 워커가 셸을 답하는 재방문. --cold: 서비스 워커가 없는 첫 방문.
-- 네트워크는 Lighthouse의 「Slow 4G」와 같다(지연 150ms, 1.6Mbps). CPU는 --cpu배 느리게 한다.
+- 네트워크는 느린 4G를 흉내 낸다(지연 150ms, 1.6Mbps). CPU는 --cpu배 느리게 한다.
+  페이지의 요청에만 적용되고, 서비스 워커가 네트워크로 보내는 요청은 느려지지 않는다.
 - 구글 애널리틱스 주소의 이름을 풀지 못하게 해, 운영 사이트를 재어도 방문이 기록되지 않는다.
 """
 
 import argparse
 import json
+import os
 import statistics
 
 from playwright.sync_api import Error, sync_playwright
 
-# tests/e2e/conftest.py의 ANALYTICS_HOSTS와 같다
+# tests/e2e/conftest.py의 ANALYTICS_HOSTS와 같다. 한쪽을 고치면 다른 쪽도 고친다
 ANALYTICS_HOSTS = ("*.googletagmanager.com", "*.google-analytics.com", "*.google.com", "*.g.doubleclick.net", "www.google.co.kr")
 RULES = ", ".join([*(f"MAP {host} ~NOTFOUND" for host in ANALYTICS_HOSTS), "MAP perf.test 127.0.0.1"])
 SLOW_4G = {"offline": False, "latency": 150, "downloadThroughput": 1.6e6 / 8, "uploadThroughput": 750e3 / 8}
@@ -42,6 +44,13 @@ READ = """() => {
 }"""
 
 
+def browser_env():
+    """프록시를 거치는 요청은 프록시가 이름을 풀어 RULES가 적용되지 않는다. 구글 애널리틱스 주소와 perf.test는 프록시를 거치지 않게 한다."""
+    kept = [v for v in (os.environ.get("no_proxy"), os.environ.get("NO_PROXY")) if v]
+    no_proxy = ",".join(dict.fromkeys([*kept, *ANALYTICS_HOSTS, "perf.test"]))
+    return {**os.environ, "no_proxy": no_proxy, "NO_PROXY": no_proxy}
+
+
 def open_once(context, url, cpu):
     page = context.new_page()
     page.add_init_script(WATCH)
@@ -53,6 +62,8 @@ def open_once(context, url, cpu):
     page.goto(url, wait_until="load", timeout=60_000)
     page.wait_for_function("() => window.__perf.fade && window.__perf.content", timeout=30_000)
     page.wait_for_timeout(1_200)   # 첫 화면 뒤의 작업(스타일 계산, 서비스 워커 등록)까지 센다
+    if page.locator("#app .state-action").count():   # 전체 화면 실패(views.js `commitFailure`)의 글도 「본문」으로 재어진다
+        raise SystemExit("화면 대신 실패 화면이 열렸다. 주소와 데이터 폴더를 확인한다")
     result = page.evaluate(READ)
     metrics = {m["name"]: m["value"] * 1000 for m in cdp.send("Performance.getMetrics")["metrics"]}
     result |= {"스타일": metrics["RecalcStyleDuration"], "레이아웃": metrics["LayoutDuration"],
@@ -92,7 +103,8 @@ def main():
     options = {"viewport": {"width": args.width, "height": 844}, "is_mobile": phone, "has_touch": phone, "locale": "ko-KR",
                "device_scale_factor": 2, "ignore_https_errors": True}
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=[f"--host-resolver-rules={RULES}", "--ignore-certificate-errors"])
+        browser = p.chromium.launch(args=[f"--host-resolver-rules={RULES}", "--ignore-certificate-errors"],
+                                    env=browser_env())
         results = []
         if args.cold:
             for _ in range(args.runs):

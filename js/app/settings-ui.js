@@ -1637,6 +1637,11 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     },
   });
 
+  /** Whether a service worker controls this page. Reading `navigator.serviceWorker` can throw (storage blocked, see app.js). */
+  function swControlled() {
+    try { return !!navigator.serviceWorker?.controller; } catch { return false; }
+  }
+
   /** Build the report now, then open the dialog: over the settings popover (desktop), else once no window is open. */
   async function openDiagnosticsDialog() {
     try {
@@ -1655,7 +1660,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       standalone: matchMedia("(display-mode: standalone)").matches || /** @type {any} */ (navigator).standalone === true,
       play: window.audioLog?.report() ?? "",
       sync: window.syncDebugLog?.dump() ?? "",
-      screen: [diagModule.startupTimes(performance, !!navigator.serviceWorker?.controller), viewportDiag?.report?.() ?? ""].join("\n"),
+      screen: [diagModule.startupTimes(performance, swControlled()), viewportDiag?.report?.() ?? ""].join("\n"),
       drive: driveCheck.report,
     });
     diagFile = diagModule.reportFileName(now);

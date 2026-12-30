@@ -2413,6 +2413,19 @@ def test_debug_send_copies_where_files_cannot_be_shared(browser):
         ctx.close()
 
 
+def test_debug_send_opens_where_the_service_worker_cannot_be_read(browser):
+    """저장소를 막은 페이지에서는 `navigator.serviceWorker`를 읽기만 해도 예외가 난다. 그래도 「보내기」의 창이 열리고, 진단 정보의 시작 시간
+    줄에 서비스 워커가 없다고 적는다(ADR-077 §4)."""
+    ctx, page = _debug_page(browser, init_scripts=["""Object.defineProperty(Navigator.prototype, "serviceWorker",
+      { get() { throw new DOMException("blocked", "SecurityError"); } });"""])
+    try:
+        start = next(line for line in _open_send_dialog(page).splitlines() if line.startswith("시작: "))
+        assert start.endswith(", 서비스 워커 없음"), start
+        assert re.match(r"시작: 첫 페인트 \d+ms, 첫 화면 \d+ms, 시작 화면 끝 \d+ms, JS 파일 [1-9]\d*개, ", start), start
+    finally:
+        ctx.close()
+
+
 def test_debug_send_leaves_the_text_to_select_when_copying_is_refused(browser):
     ctx, page = _debug_page(browser, init_scripts=["""Object.defineProperty(navigator.clipboard, "writeText",
       { value: () => Promise.reject(new DOMException("refused", "NotAllowedError")) });"""])

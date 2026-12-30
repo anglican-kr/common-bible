@@ -104,7 +104,7 @@
 - `tools/`: 개발자용 보조 도구다. 앱은 쓰지 않는다.
   - `booklet/`: 「전례독서」 책자 PDF와 엔진을 대조한다. pypdf로 본문을 추출하는 코드, 2027년 책자 형식의 파서, 엔진 결과를 파일로 내는 코드, 대조 보고서가 있다(README).
   - `csp/`: 릴리스 전에 주요 화면을 실제 브라우저로 돌며 콘솔의 CSP 위반을 모은다(README).
-  - `perf/`: 앱을 여는 데 걸리는 시간을 운영과 같은 조건(HTTP/2, 압축, 느린 네트워크와 CPU)에서 잰다(README).
+  - `perf/`: 앱을 여는 데 걸리는 시간을 잰다. 운영처럼 HTTP/2와 압축으로 연 앱을 느린 네트워크와 CPU에서 연다(README).
   - `prose/`: 문장 교정 도구다. `prose.py lint`는 문서와 코드 주석에서 기계로 찾을 수 있는 글쓰기 규칙 위반을 세고, `prose.py same-code`는 주석과 문서 말고 바뀐 코드가 없는지 본다(README). 교정할 파일의 순서와 상태는 `progress.md`에 있다.
 - CI(`.github/workflows/`)
   - `test.yml`: 필수 검사 「Unit tests」. Node 24로 `npm ci` 뒤에 `node --test tests/unit/*.test.js`와 `npm run typecheck`를 돌린다(ADR-012, 013). 유닛 테스트 가운데 `strip_deploy.test.js`가 설치한 도구를 쓴다(2026-12-02). 로컬에서도 `npm test` 전에 `npm ci`가 있어야 한다. `node_modules`를 원래 폴더로 이어 둔 작업 폴더는 #771이 머지된 뒤 원래 폴더에서 `npm ci`를 한 번 실행한다. 도구가 없으면 그 시험이 실행할 명령(`cd <앱 checkout> && npm ci`)을 적고 실패한다. 같은 잡이 `scripts/test_*.py`(릴리스 스크립트의 파이썬 유닛 테스트)도 실행한다. `pull_request` 이벤트로 실행되고, dev에 머지된 커밋에서 한 번 더 실행된다.
