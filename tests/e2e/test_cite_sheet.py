@@ -24,6 +24,13 @@ def _open_chapter(browser, path="matt/16"):
     return ctx, page
 
 
+# 시트의 장마다 절 번호와, 그 가운데 강조한 번호
+_SHEET_VERSES = """() => [...document.querySelectorAll('#cite-sheet-body article')].map((a) => {
+  const nums = [...a.querySelectorAll('.verse-num')];
+  return { all: nums.map((n) => n.dataset.v), cited: nums.filter((n) => n.closest('.verse-highlight')).map((n) => n.dataset.v) };
+})"""
+
+
 def _sheet_open(page) -> bool:
     return page.evaluate(
         "() => { const s = document.getElementById('cite-sheet');"
@@ -674,5 +681,122 @@ def test_the_late_click_after_a_short_drag_does_not_send_the_panel_across(browse
         page.evaluate("() => new Promise((r) => setTimeout(() => { document.getElementById('cite-sheet-move').click(); r(); }, 60))")
         page.wait_for_timeout(200)
         assert page.evaluate(_FLOAT_STATE)["at"] is None
+    finally:
+        ctx.close()
+
+
+def test_a_verse_printed_in_another_chapter_is_not_taken_for_the_cited_one(browser):
+    """이사 41:6-7은 인쇄본이 40장의 19절 뒤에 싣는다(ADR-003). 1베드 1:25의 「이사 40:6-8」에는 나오지 않고, 넓혀 보기에서 강조하지도 않는다."""
+    ctx, page = _open_chapter(browser, "1pet/1")
+    try:
+        page.locator(".cite-chip", has_text="이사 40:6-8").first.click()
+        page.wait_for_selector("#cite-sheet-body article")
+        assert page.evaluate(_SHEET_VERSES) == [{"all": ["6", "7", "8"], "cited": []}]
+        page.click(".cite-sheet-ref-expand")
+        page.wait_for_selector("#cite-sheet-body .verse-highlight")
+        whole = page.evaluate(_SHEET_VERSES)
+        assert [len(whole), "41:6" in whole[0]["all"], whole[0]["cited"]] == [1, True, ["6", "7", "8"]]
+    finally:
+        ctx.close()
+
+
+def test_a_reference_over_three_chapters_shows_the_middle_one(browser):
+    """이사 36장의 ※ 「2열왕 18:13-20:19」는 가운데 19장까지 보인다."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_COACHMARK_SEEN)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/isa/36")
+        page.wait_for_selector(".parallel-anchor", state="attached", timeout=10_000)
+        page.locator(".parallel-anchor").first.dispatch_event("click")
+        page.locator(".parallel-tooltip-ref", has_text="2열왕 18:13-20:19").click()
+        page.wait_for_function("() => document.querySelectorAll('#cite-sheet-body article').length >= 2")
+        verses = [a["all"] for a in page.evaluate(_SHEET_VERSES)]
+        assert [(v[0], v[-1]) for v in verses] == [("13", "37"), ("1", "37"), ("1", "19")]
+    finally:
+        ctx.close()
+
+
+def _open_cite(page, chip):
+    page.locator(".cite-chip", has_text=chip).first.click()
+    page.wait_for_selector("#cite-sheet-body article")
+
+
+# 시트는 장 화면과 같은 함수로 본문을 그린다(views.js `appendVerses`, ADR-022 §6 「기본 본문」)
+def test_the_sheet_writes_the_verse_number_as_the_chapter_does(browser):
+    """시편 22:15는 두 반절로 나뉘어 실린다. 시트에서도 15ㄱ과 15ㄴ이고, 옮겨 실린 호세 13:14는 제 장까지 적는다."""
+    ctx, page = _open_chapter(browser, "john/19")
+    try:
+        _open_cite(page, "시편 22:15")
+        assert page.evaluate(_SHEET_VERSES)[0]["all"] == ["15ㄱ", "15ㄴ"]
+        page.goto(f"{BASE}/1cor/15")
+        page.wait_for_selector(".cite-chip")
+        _open_cite(page, "호세 13:14")
+        assert page.evaluate(_SHEET_VERSES)[0]["all"] == ["13:14"]
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("path, chip, text", [("matt/19", "마태 5:31-32", "“또한 ‘누구든지 아내를 버리려면 그에게 이혼장을 써주어라.’ 하신"),
+                                              ("2pet/1", "마태 17:5", "구름 속에서 “이는 내 사랑하는 아들, 내 마음에 드는 아들이니 너희는 그의 말을 들어라.” 하는")])
+def test_a_quote_inside_a_verse_keeps_its_spaces_in_the_sheet(browser, path, chip, text):
+    """따옴표와 그 안의 글은 따로 그려지는 조각이다. 시트가 조각마다 공백을 붙여 「‘ 누구든지」가 되었다(2026-12-30까지)."""
+    ctx, page = _open_chapter(browser, path)
+    try:
+        _open_cite(page, chip)
+        drawn = page.evaluate("() => document.querySelector('#cite-sheet-body article').textContent.replace(/[\\u2060¶]/g, '')")
+        assert text in drawn, drawn
+    finally:
+        ctx.close()
+
+
+def test_the_sheets_verses_are_not_taken_for_the_pages_own(browser):
+    """라우터는 문서의 `.verse[data-vref]`에서 읽던 절을 찾고, 절 선택과 복사도 `data-*`로 절을 고른다. 시트의 절에는 그 표시와 id가 없다."""
+    ctx, page = _open_chapter(browser, "1pet/1")
+    try:
+        _open_cite(page, "이사 40:6-8")
+        for _ in range(2):   # 인용한 절, 넓혀 보기
+            assert page.evaluate("() => document.querySelectorAll('#cite-sheet-body .verse').length") > 0
+            assert page.evaluate("() => document.querySelectorAll('#cite-sheet-body :is(.verse[id], [data-vref], [data-vkey], [data-chapter-ref])').length") == 0
+            if page.locator(".cite-sheet-ref-expand").count():
+                page.click(".cite-sheet-ref-expand")
+                page.wait_for_selector("#cite-sheet-body .verse-highlight")
+    finally:
+        ctx.close()
+
+
+# 시트의 줄과 그 사이의 간격. 줄은 절 번호(이어지는 줄은 빈 문자열), 간격은 클래스 이름이다
+_SHEET_FLOW = """() => [...document.querySelectorAll('#cite-sheet-body article')].map((a) =>
+  [...a.children].map((n) => n.classList.contains('verse') ? (n.querySelector('.verse-num')?.dataset.v ?? '') : n.className))"""
+
+
+@pytest.mark.parametrize("path, chip, flow", [
+    # 줄글은 단락 사이의 간격. 29절과 30절은 이어진 절이라 나누지 않는다
+    ("1cor/10", "민수 14:16, 23, 29-30", [["16", "paragraph-break", "23", "paragraph-break", "29", "30"]]),
+    # 이어진 절만 있으면 간격이 없다
+    ("matt/19", "마태 5:31-32", [["31", "", "", "32"]]),
+])
+def test_a_verse_after_a_skipped_one_starts_a_paragraph_in_the_sheet(browser, path, chip, flow):
+    """인용이 건너뛴 절 뒤의 절은 전례독서처럼 새 단락으로 시작한다(ADR-022 §6, ADR-038 §3, 사용자 결정 2026-12-30)."""
+    ctx, page = _open_chapter(browser, path)
+    try:
+        _open_cite(page, chip)
+        assert page.evaluate(_SHEET_FLOW)[:len(flow)] == flow
+    finally:
+        ctx.close()
+
+
+def test_a_skipped_place_in_a_poem_is_a_stanza_gap_in_the_sheet(browser):
+    """운문이면 연 사이의 간격이다. 1베드 2:24의 「이사 53:4, 12」는 두 절 사이에 행 구분 대신 연 구분을 둔다."""
+    ctx, page = _open_chapter(browser, "1pet/2")
+    try:
+        _open_cite(page, "이사 53:4, 12")
+        flow = page.evaluate(_SHEET_FLOW)[0]
+        assert flow[flow.index("12") - 1] == "stanza-break" and flow.count("stanza-break") == 1, flow
+        page.click(".cite-sheet-ref-expand")   # 장 전체에는 건너뛴 자리가 없다
+        page.wait_for_selector("#cite-sheet-body .verse-highlight")
+        whole = page.evaluate(_SHEET_FLOW)[0]
+        assert whole[whole.index("12") - 1] == "hemistich-break", whole[whole.index("12") - 3:][:4]
     finally:
         ctx.close()

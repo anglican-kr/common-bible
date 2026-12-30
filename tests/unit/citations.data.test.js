@@ -32,7 +32,7 @@ function loadCitations() {
   };
   vm.createContext(ctx);
   ctx.window = ctx;
-  ctx.appHelpers = { el: () => ({}), clearNode: () => {}, hangingQuoteClass: () => "", trapFocus: () => () => {} };
+  ctx.appHelpers = { el: () => ({}), clearNode: () => {}, trapFocus: () => () => {} };
   ctx.appBars = { barBottom: () => 0, onBarResize: () => () => {} };
   ctx.appOverlay = { createOverlay: () => ({ open() {}, close() {}, get isOpen() { return false; } }) };
   ctx.document = {

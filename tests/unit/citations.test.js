@@ -15,6 +15,7 @@
 //   - _noteTooltipTabTarget (known-issues §74 — Tab order around the tooltip)
 //   - _outsideClickReturnsFocus (known-issues §73 — focus after a click outside the tooltip)
 //   - _findRelocated (ADR-003 — a verse printed in another chapter)
+//   - _citedChapters · _selectVerses (the chapters and verses the sheet shows for a cite)
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -28,19 +29,6 @@ const APP_PATH = path.resolve(__dirname, "../../js/app/citations.js");
 // Strip trailing `export {};` ESM marker so vm.runInContext can evaluate.
 const APP_SOURCE = fs.readFileSync(APP_PATH, "utf8")
   .replace(/\nexport\s*\{\s*\}\s*;?\s*$/, "");
-
-// `hangingQuoteClass` comes from the real helpers.js rather than a stub — a
-// hand-copied version would drift from production silently. helpers.js only
-// defines functions at load, so an empty context is enough to evaluate it.
-const HELPERS_PATH = path.resolve(__dirname, "../../js/app/helpers.js");
-const HELPERS_SOURCE = fs.readFileSync(HELPERS_PATH, "utf8")
-  .replace(/\nexport\s*\{\s*\}\s*;?\s*$/, "");
-const { hangingQuoteClass } = (() => {
-  const helperCtx = vm.createContext({});
-  helperCtx.window = helperCtx;
-  vm.runInContext(HELPERS_SOURCE, helperCtx, { filename: "helpers.js" });
-  return helperCtx.appHelpers;
-})();
 
 // ── Minimal DOM element stub ─────────────────────────────────────────────────
 // `el(tag, attrs, ...children)` returns a plain object. Mirrors the
@@ -78,7 +66,6 @@ function loadCitations(globals = {}) {
   ctx.appHelpers = {
     el: makeStubEl(),
     clearNode: (n) => { n.children = []; },
-    hangingQuoteClass,
     trapFocus: () => () => {},
   };
   // The sheet follows the top bar (bars.js); these tests never open it.
@@ -509,4 +496,54 @@ test("_findRelocated: 3장 떨어진 장에 옮겨 실린 절은 찾는다 — �
   assert.equal(r?.fromChapter, 27);
   assert.deepEqual(r.verses.map((v) => v.number), [18, 19, 20]);   // 27장 제 절(chapter_ref 없음)은 섞이지 않는다
   assert.equal(fetched.at(-1), 27);                                  // 찾은 장에서 멈춘다
+});
+
+// ── _citedChapters · _selectVerses (the chapters and verses the sheet shows for a cite) ──
+// 인쇄본은 이사 41:6-7을 40장의 19절 뒤에 싣는다(ADR-003). 번호만 보고 고르면 1베드 1:24의 「이사 40:6-8」에 41:6-7이 붙었다(2026-12-30까지).
+
+const part = (startCh, startV, endCh = null, endV = null) => ({ startCh, startV, endCh, endV });
+const ISA_40 = [...Array.from({ length: 19 }, (_, i) => ({ number: i + 1 })), { number: 6, chapter_ref: 41 },
+  { number: 7, chapter_ref: 41 }, ...Array.from({ length: 12 }, (_, i) => ({ number: i + 20 }))];
+const picked = (c, verses, parts, ch) => [...c._selectVerses(verses, parts, ch)].map((v) => `${v.chapter_ref ?? ch}:${v.number}`);
+
+test("_selectVerses: 그 장에 옮겨 실린 다른 장의 절은 번호가 같아도 고르지 않는다", () => {
+  const c = loadCitations();
+  assert.deepEqual(picked(c, ISA_40, [part(40, 6, null, 8)], 40), ["40:6", "40:7", "40:8"]);
+  assert.deepEqual(picked(c, ISA_40, [part(40, 6)], 40), ["40:6"]);
+});
+
+test("_selectVerses: 두 장에 걸친 인용이 옮겨 실린 절까지 이르면 인쇄본의 자리에 넣는다", () => {
+  const c = loadCitations();
+  assert.deepEqual(picked(c, ISA_40, [part(40, 19, 41, 10)], 40).slice(0, 4), ["40:19", "41:6", "41:7", "40:20"]);
+  assert.deepEqual(picked(c, ISA_40, [part(40, 30, 41, 6)], 40), ["41:6", "40:30", "40:31"]);
+});
+
+// 41:6은 41장의 차례에 `_findRelocated`가 40장에서 찾아 보인다. 40장에서도 고르면 두 번 나온다
+test("_selectVerses: 이 장에 이르지 않는 자리의 옮겨 실린 절은 고르지 않는다", () => {
+  const c = loadCitations();
+  assert.deepEqual(picked(c, ISA_40, [part(40, 31), part(41, 6)], 40), ["40:31"]);
+});
+
+test("_selectVerses: 여러 장에 걸친 인용은 첫 장의 끝, 가운데 장의 전체, 끝 장의 처음이다", () => {
+  const c = loadCitations();
+  const verses = [1, 2, 3, 4].map((number) => ({ number }));
+  const parts = [part(18, 3, 20, 2)];
+  assert.deepEqual(picked(c, verses, parts, 18), ["18:3", "18:4"]);
+  assert.deepEqual(picked(c, verses, parts, 19), ["19:1", "19:2", "19:3", "19:4"]);
+  assert.deepEqual(picked(c, verses, parts, 20), ["20:1", "20:2"]);
+});
+
+test("_selectVerses: 쉼표로 나눈 자리마다 제 장의 절만 고른다", () => {
+  const c = loadCitations();
+  const verses = [1, 2, 3, 4].map((number) => ({ number }));
+  const parts = [part(17, 1), part(17, 3, null, 4), part(19, 2)];
+  assert.deepEqual(picked(c, verses, parts, 17), ["17:1", "17:3", "17:4"]);
+  assert.deepEqual(picked(c, verses, parts, 19), ["19:2"]);
+});
+
+// 이사 36장의 ※ 「2열왕 18:13-20:19」는 첫 장과 끝 장만 받아 19장이 빠졌다(2026-12-30까지)
+test("_citedChapters: 첫 장과 끝 장 사이의 장도 든다", () => {
+  const c = loadCitations();
+  assert.deepEqual([...c._citedChapters([part(18, 13, 20, 19)])], [18, 19, 20]);
+  assert.deepEqual([...c._citedChapters([part(19, 15), part(17, 6), part(19, 21)])], [17, 19]);
 });

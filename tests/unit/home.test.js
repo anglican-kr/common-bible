@@ -15,6 +15,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOME = fs.readFileSync(path.resolve(__dirname, "../../js/app/home.js"), "utf8");
 const PROGRESS = fs.readFileSync(path.resolve(__dirname, "../../js/app/reading-progress.js"), "utf8");
 const BOOKMARK_CORE = fs.readFileSync(path.resolve(__dirname, "../../js/app/bookmark-core.js"), "utf8");
+const VIEWS = fs.readFileSync(path.resolve(__dirname, "../../js/app/views.js"), "utf8");
 const OFFICE_LOG = fs.readFileSync(path.resolve(__dirname, "../../js/app/office-log.js"), "utf8");
 
 function extractBlock(name, source) {
@@ -37,7 +38,7 @@ const ctx = { Object, Array, Number, String, Math, Infinity, JSON, Map, Date, co
 vm.createContext(ctx);
 // prayerHref reads officeDayOf (office-log.js) and toKey (season.js); toKey is the same "YYYY-MM-DD" key builder.
 const TO_KEY = 'function toKey(y, m, d) { return String(y).padStart(4, "0") + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0"); }';
-vm.runInContext(`${extractBlock("READING_CALC", PROGRESS)}\n${walkSource()}\n${extractBlock("OFFICE_LOG", OFFICE_LOG)}\n${TO_KEY}\n${extractBlock("HOME_MODEL", HOME)}
+vm.runInContext(`${extractBlock("READING_CALC", PROGRESS)}\n${walkSource()}\n${extractBlock("OFFICE_LOG", OFFICE_LOG)}\n${extractBlock("PIECE_SPACE", VIEWS)}\n${TO_KEY}\n${extractBlock("HOME_MODEL", HOME)}
   this.fns = { homeDateLabel, greetingOf, josaOf, saintNameOf, prayerLabel, prayerPath, prayerHref, lastReadTimes, placeCards, recentBookmarks,
     bookmarkSnippet, placesKey, bookmarksKey, _walkBookmarks };`, ctx, { filename: "home.js" });
 const F = ctx.fns;
@@ -229,6 +230,28 @@ test("bookmarkSnippet: 첫 절의 글이고 단락 기호는 뺀다. 장 전체�
   assert.equal(F.bookmarkSnippet(data, "all"), "한처음에 하느님께서 하늘과 땅을 지어내셨다.");
   assert.equal(F.bookmarkSnippet(data, "9"), "");
   assert.equal(F.bookmarkSnippet({}, "1"), "");
+  const inside = { verses: [{ number: 16, segments: [{ type: "prose", text: "¶ 네 집안이나 돌보아라.”¶ 그리하여 이스라엘 백성은" }] }] };
+  assert.equal(F.bookmarkSnippet(inside, "16"), "네 집안이나 돌보아라.” 그리하여 이스라엘 백성은");
+});
+
+// 마태 5:31. 인용으로 나뉜 조각은 장 화면처럼 잇는다(views.js `verseText`). 조각마다 공백을 넣어 「‘ 누구든지」가 되었다(2026-12-30까지)
+test("bookmarkSnippet: 인용으로 나뉜 절은 따옴표와 안의 글을 붙인다", () => {
+  const data = { verses: [{ number: 31, segments: [
+    { type: "prose", text: "¶“또한 ‘" }, { type: "prose", text: "누구든지 이혼장을 써주어라.", cite: "신명 24:1" },
+    { type: "prose", text: "’ 하신 말씀이 있다." }] }] };
+  assert.equal(F.bookmarkSnippet(data, "31"), "“또한 ‘누구든지 이혼장을 써주어라.’ 하신 말씀이 있다.");
+});
+
+// 잠언 5장은 6:22를, 다니 3장은 그리스어 추가 본문을 같은 번호의 제 절보다 앞에 싣는다
+test("bookmarkSnippet: 번호가 같으면 그 장의 절이 옮겨 실린 절과 그리스어 추가 본문보다 먼저다", () => {
+  const seg = (/** @type {string} */ text) => [{ type: "prose", text }];
+  const data = { verses: [
+    { number: 22, chapter_ref: 6, segments: seg("옮겨 실린 절") }, { number: 22, segments: seg("제 절") },
+    { number: 24, lxx_only: true, segments: seg("추가 본문") }, { number: 24, alt_ref: 91, segments: seg("히브리 본문") },
+    { number: 50, lxx_only: true, segments: seg("추가 본문만") }] };
+  assert.equal(F.bookmarkSnippet(data, "22"), "제 절");
+  assert.equal(F.bookmarkSnippet(data, "24"), "히브리 본문");
+  assert.equal(F.bookmarkSnippet(data, "50"), "추가 본문만");   // 추가 본문만 골라 저장한 북마크
 });
 
 test("placesKey: 책, 장, 가는 곳, 읽은 비율 가운데 하나라도 다르면 열쇠가 다르다(#1223)", () => {

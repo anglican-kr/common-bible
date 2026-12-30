@@ -1892,6 +1892,23 @@ function citePieceSpace(seg, next, chipShows) {
   if (next && next.type === "prose" && !next.paragraph_break) return "glue";
   return chipShows ? "after-chip" : "normal";
 }
+
+/**
+ * A verse's text on one line, its pieces joined with the spaces appendVerses draws between them and without the ¶ — the
+ * home's bookmark line (home.js).
+ * @param {ReadonlyArray<{ type?: string, text?: string, cite?: string | null, paragraph_break?: boolean }>} segs
+ * @returns {string}
+ */
+function verseText(segs) {
+  let out = "";
+  segs.forEach((seg, i) => {
+    const lines = (seg.text ?? "").split("\n").filter((line) => line !== "").map((line) => line.replace(/^¶\s*/, ""));
+    lines.forEach((line, li) => {
+      out += line + pieceTrailingSpace(line, li === lines.length - 1 && citePieceSpace(seg, segs[i + 1], false) === "glue");
+    });
+  });
+  return out.replace(/¶/g, "").replace(/\s+/g, " ").trim();   // a ¶ inside a piece too (2역대 10:16)
+}
 // ── END PIECE_SPACE ──
 
 /**
@@ -1917,14 +1934,20 @@ const RESPONSORY_MARK = "\u2060◯";
 // surface (chapter view, lectionary) draws through appendVersesWithAids, which
 // adds the parallel ※ markers and note anchors in one fixed order.
 /**
+ * `quoted`: the verses are shown over another screen (the cite sheet), so they carry no DOM id and none of the `data-*` keys
+ * by which the page finds its own verses (the reading position, verse selection, copy).
+ * `cited`: the verses to highlight, as the objects themselves — two verses of a chapter may share a number (`chapter_ref`).
  * @param {HTMLElement} article
  * @param {ReadonlyArray<BibleVerse>} verses
- * @param {VerseDrawOptions & { parallels?: ChapterParallel[]|null, chapter?: number, hideCites?: boolean }} [opts]
+ * @param {VerseDrawOptions & { parallels?: ChapterParallel[]|null, chapter?: number, hideCites?: boolean, quoted?: boolean, cited?: ReadonlySet<BibleVerse>|null }} [opts]
+ * @returns {HTMLElement[][]} each verse's lines, in the order of `verses`
  */
 function appendVerses(article, verses, opts = {}) {
   // `chapter` has no null default: findParallelsStartingAt skips its chapter guard only for `undefined` — a null
   // would fail every range's chapter check and drop all ※ markers (no caller passes parallels without a chapter today).
-  const { hlQuery = null, hlVerse = null, hlVerseEnd = null, hlSegments = null, parallels = null, chapter, hideCites = false, instanceKeys: keysOverride = null, idPrefix = "" } = opts;
+  const { hlQuery = null, hlVerse = null, hlVerseEnd = null, hlSegments = null, parallels = null, chapter, hideCites = false, instanceKeys: keysOverride = null, idPrefix = "", quoted = false, cited = null } = opts;
+  /** @type {HTMLElement[][]} */
+  const linesOf = [];
   let isFirst = true;
   let prevVerseEndType = null;
   // Several verses in one chapter can share a number (전례시편의 ¶ 구절, 에스델
@@ -1954,6 +1977,9 @@ function appendVerses(article, verses, opts = {}) {
   for (let vIdx = 0; vIdx < verses.length; vIdx++) {
     const v = verses[vIdx];
     const segs = v.segments || [{ type: "prose", text: v.text || "" }];
+    /** @type {HTMLElement[]} */
+    const verseLines = [];
+    linesOf.push(verseLines);
 
     // Inter-verse break
     // hemistich-break (no gap): only when both prev and current are poetry (stanza continuation)
@@ -2100,7 +2126,7 @@ function appendVerses(article, verses, opts = {}) {
 
         // Per-span highlight: alpha-part segments match only the specific span;
         // integer-range segments match all spans of that verse.
-        const isHighlightedSpan = hlSegments
+        const isHighlightedSpan = cited ? cited.has(v) : hlSegments
           ? hlSegments.some(s => s.part ? vref === `${s.start}${s.part}` : (vn >= s.start && vn <= s.end))
           : (hlVerse && vn >= hlVerse && vn <= (hlVerseEnd || hlVerse));
 
@@ -2113,7 +2139,7 @@ function appendVerses(article, verses, opts = {}) {
 
         const span = el("span", { className: classes });
         if (isFirstLine) {
-          span.id = verseId;
+          if (!quoted) span.id = verseId;
           if (v.versicle) {
             // ADR-039 \ubb34\ubc88\ud638 \ud6c4\uc18d \uad6c\uc808: printed as \u00b6, not as a verse number (it
             // inherits the previous verse's number and has none of its own).
@@ -2126,11 +2152,13 @@ function appendVerses(article, verses, opts = {}) {
           for (const anchor of lineAnchors) span.appendChild(anchor);
         }
 
-        span.setAttribute("data-vref", vref);
-        // The verse-select key — unique per span where `data-vref` is not (verse-spec.js selectionCitation).
-        span.setAttribute("data-vkey", `${instanceKeys[vIdx]}/${vref}`);
-        // A verse moved in from another chapter is cited by that chapter when it is all that was copied (이사 40 의 41:6-7).
-        if (v.chapter_ref != null) span.setAttribute("data-chapter-ref", String(v.chapter_ref));
+        if (!quoted) {
+          span.setAttribute("data-vref", vref);
+          // The verse-select key — unique per span where `data-vref` is not (verse-spec.js selectionCitation).
+          span.setAttribute("data-vkey", `${instanceKeys[vIdx]}/${vref}`);
+          // A verse moved in from another chapter is cited by that chapter when it is all that was copied (이사 40의 41:6-7).
+          if (v.chapter_ref != null) span.setAttribute("data-chapter-ref", String(v.chapter_ref));
+        }
         // The last line of a prose cite segment: no space of its own when the next piece glues to it, or when the
         // space goes after the chip (citePieceSpace).
         const isLastSegLine = li === lines.length - 1;
@@ -2145,6 +2173,7 @@ function appendVerses(article, verses, opts = {}) {
           appendSegText(span, line, segTextOpts);
         }
         article.appendChild(span);
+        verseLines.push(span);
         lastSpan = span;
         isFirstLine = false;
       }
@@ -2188,6 +2217,7 @@ function appendVerses(article, verses, opts = {}) {
     prevVerseEndType = segs[segs.length - 1]?.type;
     isFirst = false;
   }
+  return linesOf;
 }
 
 /**
@@ -3053,6 +3083,7 @@ window.effectiveDivision = effectiveDivision;
 window.bookListPath = bookListPath;   // tabbar.js — the 성서 tab from a book: its division's tab, or `/bible` on the large layout
 window.bibleListPath = bibleListPath;   // tabbar.js — the 성서 tab with no Bible screen remembered
 window.initScrollElevation = initScrollElevation;
+window.appendVerses = appendVerses;   // citations.js — the cite sheet's verses
 window.setPendingBookFocus = setPendingBookFocus;
 // The search view's failure screen (ADR-048 §6) draws with commitFailure here; search.js calls it as a bare global.
 window.renderSearchFailure = renderSearchFailure;
@@ -3071,7 +3102,7 @@ export {
   renderLoading, renderBibleFailure,
   appendVerses, appendVersesWithAids, RESPONSORY_MARK,
   // 독서 여정의 격자가 칸의 절 번호와 칸을 누른 한 줄을 장 화면과 같게 쓴다(stats.js, ADR-102 §8)
-  formatVerseNumber, spokenVerseNumber,
+  formatVerseNumber, spokenVerseNumber, verseText,
   LITURGICAL_VIEWS, THIS_MONTH_LABEL, commitLiturgicalTitle, applyTitleCompactness, buildFitText, renderLiturgicalFailure, renderLiturgicalLoadFailure,
   // 전례독서의 성무일과 탭이 그 탭만 받지 못했을 때 같은 부제와 같은 단추를 쓴다(ADR-060 §1)
   RELOAD_SUBTITLE, buildReloadButton,

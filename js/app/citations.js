@@ -14,8 +14,9 @@
 // also added to this module. C2 only renders chips with data-* attrs that
 // C3's delegated click listener will read.
 //
-// Cross-module dependencies:
-//   - window.appHelpers: el (DOM builder)
+// Cross-module dependencies (as globals — the unit tests load this file as a plain script, so it imports nothing):
+//   - window.appHelpers, window.appBars, window.appOverlay: read when this file loads
+//   - window.appendVerses (views.js, which loads later): read when the cite sheet draws its verses
 
 /** @typedef {import("../types.js").AppCitations} AppCitations */
 
@@ -25,6 +26,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   /** @typedef {import("../types.js").BibleVerseSegment} BibleVerseSegment */
   /** @typedef {import("../types.js").BibleVerse} BibleVerse */
   /** @typedef {import("../types.js").BibleVerseNote} BibleVerseNote */
+  /** @typedef {import("../types.js").CitePart} CitePart */
   /** @typedef {import("../types.js").BibleChapter} BibleChapter */
   /** @typedef {import("../types.js").BooksData} BooksData */
   /** @typedef {import("../types.js").CiteParallelRef} CiteParallelRef */
@@ -69,7 +71,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
       .join(";");
   }
 
-  const { el, clearNode, hangingQuoteClass, wrapQuoteRuns, verseRuns, fillMissingQuotes, headerIcon, HEADER_ICON_PATHS, isSmallLayout, roomBesidePanels } = window.appHelpers;
+  const { el, clearNode, wrapQuoteRuns, verseRuns, breakBefore, fillMissingQuotes, headerIcon, HEADER_ICON_PATHS, isSmallLayout, roomBesidePanels } = window.appHelpers;
   const { barBottom, onBarResize } = window.appBars;
   const { createOverlay, attachSheetDrag, attachSheetResize } = window.appOverlay;
 
@@ -839,39 +841,39 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   }
 
   /**
-   * Decide which verses of a fetched chapter belong to the slice for any of
-   * the cite parts (a part may span the current chapter as start/middle/end).
+   * The chapters a cite takes verses from, in order: those between the first and the last too (2열왕 18:13-20:19).
+   * @param {ReadonlyArray<CitePart>} parts
+   */
+  function _citedChapters(parts) {
+    /** @type {Set<number>} */
+    const chapters = new Set();
+    for (const p of parts) {
+      for (let ch = p.startCh; ch <= (p.endCh ?? p.startCh); ch++) chapters.add(ch);
+    }
+    return [...chapters].sort((a, b) => a - b);
+  }
+
+  /**
+   * The verses of a fetched chapter file that any of the cite parts covers, in the file's (the printed) order. A verse printed
+   * here from another chapter (`chapter_ref`, ADR-003) counts by its own chapter: 이사 40 holds 41:6-7, which 「40:6-8」 does not
+   * cover and 「40:19-41:10」 does. Only a part that reaches this chapter counts: in 「40:31, 41:6」 the 41:6 is left to
+   * `_findRelocated`, or it would be drawn twice.
    *
    * @param {ReadonlyArray<BibleVerse>} allVerses
-   * @param {Array<{ startCh: number, startV: number, endCh: number | null, endV: number | null }>} parts
+   * @param {ReadonlyArray<CitePart>} parts
    * @param {number} currentCh
    */
   function _selectVerses(allVerses, parts, currentCh) {
-    const wanted = new Set();
-    for (const p of parts) {
-      const endCh = p.endCh ?? p.startCh;
-      if (p.endV === null) {
-        if (currentCh === p.startCh) wanted.add(p.startV);
-        continue;
-      }
-      if (p.endCh === null) {
-        if (currentCh === p.startCh) {
-          for (let v = p.startV; v <= p.endV; v++) wanted.add(v);
-        }
-        continue;
-      }
-      // Cross-chapter range
-      if (currentCh === p.startCh) {
-        for (const v of allVerses) {
-          if (v.number >= p.startV) wanted.add(v.number);
-        }
-      } else if (currentCh > p.startCh && currentCh < endCh) {
-        for (const v of allVerses) wanted.add(v.number);
-      } else if (currentCh === endCh) {
-        for (let v = 1; v <= p.endV; v++) wanted.add(v);
-      }
-    }
-    return allVerses.filter((v) => wanted.has(v.number));
+    return allVerses.filter((v) => {
+      const ch = v.chapter_ref ?? currentCh;
+      return parts.some((p) => {
+        const endCh = p.endCh ?? p.startCh;
+        const endV = p.endV ?? p.startV;
+        if (currentCh < p.startCh || currentCh > endCh) return false;
+        return (ch > p.startCh || (ch === p.startCh && v.number >= p.startV))
+          && (ch < endCh || (ch === endCh && v.number <= endV));
+      });
+    });
   }
 
   // How far the printed text moves a verse from its own chapter (ADR-003). The farthest in the data today is
@@ -897,7 +899,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
    *
    * @param {string} bookId
    * @param {number} ch academic chapter as named by cite src
-   * @param {Array<{ startCh: number, startV: number, endCh: number | null, endV: number | null }>} parts
+   * @param {ReadonlyArray<CitePart>} parts
    * @returns {Promise<{ verses: Array<BibleVerse>, fromChapter: number, chapterData: BibleChapter } | null>}
    */
   async function _findRelocated(bookId, ch, parts) {
@@ -943,130 +945,21 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   }
 
   /**
-   * Render a set of verses in the sheet using the SAME structure as the
-   * main reading view (`.verse` / `.verse-poetry` / break spans / sup
-   * `.verse-num`). The sheet's article carries `.chapter-text` so it
-   * inherits the body serif font + line-height + poetry indents from the
-   * shared verse stylesheet — visual parity with the main view.
-   *
-   * Per ADR-022 §6 the sheet body deliberately skips cite chips and note
-   * anchors (those are part of the main view only). This is a simpler
-   * mirror of views.js's render loop minus those features.
+   * Draw verses in the sheet as the reading view does (views.js `appendVerses`, ADR-022 §6 「기본 본문」), less the cite chips,
+   * ※ marks and notes. The article carries `.chapter-text`, so the verse stylesheet applies to it too.
    *
    * @param {HTMLElement} container
    * @param {ReadonlyArray<BibleVerse>} verses
-   * @param {Set<number> | null} [highlightedNumbers] verse numbers to mark as
-   *   the originally-cited slice (full-chapter expanded view).
+   * @param {ReadonlySet<BibleVerse> | null} [cited] the verses to mark as the originally-cited slice (full-chapter expanded view)
    * @returns {HTMLElement[][]} each verse's lines, in the order of `verses` — the cited slice fills in the quotes it lost
    *   (`fillMissingQuotes`, ADR-022 §6 「기본 본문」)
    */
-  function _renderVerses(container, verses, highlightedNumbers) {
+  function _renderVerses(container, verses, cited = null) {
     const article = el("article", { className: "chapter-text cite-sheet-article", lang: "ko" });
-    let isFirst = true;
-    let prevVerseEndType = null;
-    /** @type {HTMLElement[][]} */
-    const linesOf = [];
-
-    for (const v of verses) {
-      /** @type {HTMLElement[]} */
-      const verseLines = [];
-      linesOf.push(verseLines);
-      const segs = v.segments || [{ type: "prose", text: v.text || "" }];
-      const startsWithPoetry = segs[0]?.type === "poetry";
-      const isCited = !!(highlightedNumbers && highlightedNumbers.has(v.number));
-
-      // Inter-verse break (mirror views.js logic).
-      if (!isFirst) {
-        if (v.stanza_break) {
-          article.appendChild(el("span", { className: "stanza-break", role: "presentation" }));
-        } else if (startsWithPoetry && prevVerseEndType === "poetry") {
-          article.appendChild(el("span", { className: "hemistich-break", role: "presentation" }));
-        } else if (startsWithPoetry || segs[0]?.paragraph_break) {
-          article.appendChild(el("span", { className: "paragraph-break", role: "presentation" }));
-        }
-      }
-
-      let isFirstLine = true;
-      let prevSegType = null;
-
-      for (let segIdx = 0; segIdx < segs.length; segIdx++) {
-        const seg = segs[segIdx];
-        const isPoetry = seg.type === "poetry";
-        const isSegChange = prevSegType !== null && prevSegType !== seg.type;
-        const lines = seg.text.split("\n");
-
-        for (let li = 0; li < lines.length; li++) {
-          const line = lines[li];
-          if (line === "") {
-            article.appendChild(el("span", { className: "stanza-break", role: "presentation" }));
-            continue;
-          }
-
-          if (!isFirstLine) {
-            let breakClass = null;
-            if ((seg.paragraph_break || isSegChange) && li === 0) {
-              breakClass = "paragraph-break";
-            } else if (isPoetry) {
-              breakClass = "hemistich-break";
-            }
-            if (breakClass) {
-              article.appendChild(el("span", { className: breakClass, role: "presentation" }));
-            }
-          }
-
-          let classes = "verse";
-          if (isPoetry) classes += " verse-poetry";
-          if (isCited)  classes += " verse-highlight";
-
-          const span = el("span", { className: classes });
-          if (isFirstLine) {
-            span.appendChild(el("sup", {
-              className: "verse-num",
-              "aria-hidden": "true",
-              "data-v": String(v.number),
-            }));
-            span.appendChild(document.createTextNode("⁠"));
-          }
-
-          // Hanging punctuation for poetry quote lines (parity with main render).
-          const hqCls = isPoetry ? hangingQuoteClass(line[0]) : "";
-          if (hqCls) {
-            span.appendChild(el("span", { className: hqCls }, line[0]));
-            _appendLineText(span, line.slice(1));
-          } else {
-            _appendLineText(span, line);
-          }
-          article.appendChild(span);
-          verseLines.push(span);
-          isFirstLine = false;
-        }
-        prevSegType = seg.type;
-      }
-
-      prevVerseEndType = segs[segs.length - 1]?.type;
-      isFirst = false;
-    }
-
+    const linesOf = window.appendVerses(article, verses, { hideCites: true, quoted: true, cited });
     wrapQuoteRuns(article);   // a quote stays on the line of the letters beside it (ADR-053 §2)
     container.appendChild(article);
     return linesOf;
-  }
-
-  /**
-   * Append line text to `span`, splitting out a leading pilcrow (¶) as the
-   * same `<span class="pilcrow">` the main render uses. Trailing space keeps
-   * inter-verse spacing.
-   * @param {HTMLElement} span
-   * @param {string} raw
-   */
-  function _appendLineText(span, raw) {
-    if (raw.startsWith("¶")) {
-      span.appendChild(el("span", { className: "pilcrow", "aria-hidden": "true" }, "¶"));
-      const rest = raw.replace(/^¶\s*/, "");
-      span.appendChild(document.createTextNode(rest + " "));
-    } else {
-      span.appendChild(document.createTextNode(raw + " "));
-    }
   }
 
   /**
@@ -1108,14 +1001,9 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     }
     container.appendChild(headerEl);
 
-    const chapters = new Set();
-    for (const p of parsed.parts) {
-      chapters.add(p.startCh);
-      if (p.endCh) chapters.add(p.endCh);
-    }
-    const sortedChapters = [...chapters].sort((a, b) => a - b);
-    // The cited slice's verses in order, with the chapter file each comes from and its lines — the runs that follow each other
-    // in the text get back the quotes the slice cut off (ADR-022 §6 「기본 본문」). The whole chapter (expanded) gets none.
+    const sortedChapters = _citedChapters(parsed.parts);
+    // The cited slice's verses in order, with the chapter file each comes from and its lines — a run of verses that follow each
+    // other in the text starts a paragraph and gets back the quotes the slice cut off (ADR-022 §6 「기본 본문」). The whole chapter (expanded) gets none.
     /** @type {Array<{ chapter: number, verses: ReadonlyArray<BibleVerse>, verse: BibleVerse, lines: HTMLElement[] }>} */
     const picks = [];
 
@@ -1139,25 +1027,26 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
           ? await _findRelocated(bookId, ch, parsed.parts)
           : null;
         if (expanded) {
-          if (relocated) {
-            const cited = new Set(relocated.verses.map((v) => v.number));
-            _renderVerses(container, relocated.chapterData.verses, cited);
-          } else {
-            const cited = new Set(slice.map((v) => v.number));
-            _renderVerses(container, data.verses, cited);
-          }
+          _renderVerses(container, (relocated?.chapterData ?? data).verses, new Set(relocated?.verses ?? slice));
         } else {
           const shown = slice.length > 0 || !relocated ? slice : relocated.verses;
           const home = slice.length > 0 || !relocated ? { chapter: ch, verses: data.verses }
             : { chapter: relocated.fromChapter, verses: relocated.chapterData.verses };
-          _renderVerses(container, shown, null).forEach((lines, i) => picks.push({ ...home, verse: shown[i], lines }));
+          _renderVerses(container, shown).forEach((lines, i) => picks.push({ ...home, verse: shown[i], lines }));
         }
       } catch (_) {
         container.appendChild(el("p", { className: "cite-sheet-error" },
           `${parsed.abbr} ${ch}장을 불러오지 못했습니다.`));
       }
     }
-    if (!expanded) fillMissingQuotes(verseRuns(picks).map((run) => run.flatMap((i) => picks[i].lines)));
+    if (expanded) return;
+    const runs = verseRuns(picks);
+    for (const [first] of runs.slice(1)) {
+      const [line] = picks[first].lines;
+      // Articles have a divider between them. Two can come from one chapter file (「40:31, 41:6」), so the file does not tell.
+      if (line.parentElement === picks[first - 1].lines[0].parentElement) breakBefore(line);
+    }
+    fillMissingQuotes(runs.map((run) => run.flatMap((i) => picks[i].lines)));
   }
 
   /**
@@ -1741,6 +1630,8 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
 
   return {
     _computeCiteShowPositions,
+    _citedChapters,   // test seam — tests/unit/citations.test.js
+    _selectVerses,   // test seam — tests/unit/citations.test.js
     _findRelocated,   // test seam — tests/unit/citations{,.data}.test.js
     _noteTooltipTabTarget,   // test seam — tests/unit/citations.test.js
     _outsideClickReturnsFocus,   // test seam — tests/unit/citations.test.js

@@ -24,6 +24,7 @@ import { hideAudioBar } from "./audio-player.js";
 import { makeProfileButton, enterScreen } from "./profile-menu.js";
 import { weekDays, weekLabel, weekMarksKey, officeDayOf } from "./office-log.js";
 import { currentGreetingName, onProfileChange } from "./profile.js";
+import { verseText } from "./views.js";
 
 const { _$, el, clearNode, chUnit, isModifiedClick, APP_NAME, icon, ICON_PATHS } = window.appHelpers;
 const { loadBaptismalSaint, loadReadingPosition, loadOfficeBody, loadOfficeCanticles, loadSunsetPlace, loadBookmarks, loadEucharistBodyOn } = window.appStorage;
@@ -207,16 +208,19 @@ function recentBookmarks(tree, walk, n) {
 
 /**
  * 북마크 줄에 보이는 본문 한 줄: 그 북마크의 첫 절의 글. 단락 기호(¶)는 뺀다. 그 절이 없으면 빈 문자열이다.
+ * 번호가 같으면 그 장의 절이 다른 장에서 옮겨 실린 절(`chapter_ref`)과 그리스어 추가 본문(`lxx_only`)보다 먼저다. 잠언 5:22의 줄에
+ * 앞에 실린 6:22가 나왔다(2026-12-30까지). 그 번호의 제 절이 없을 때만 그런 절의 글이다. 저장값이 번호뿐이라
+ * 이사 40장에서 41:6만 골라 저장해도 40:6의 글이 나온다(known-issues §16.2).
  * @param {{ verses?: unknown }} data  장 자료 @param {string | undefined} verseSpec
  * @returns {string}
  */
 function bookmarkSnippet(data, verseSpec) {
   const first = verseSpec === "all" || !verseSpec ? 1 : parseInt(verseSpec, 10);
   if (!Number.isSafeInteger(first) || !Array.isArray(data?.verses)) return "";
-  const verse = data.verses.find((v) => v && v.number === first);
+  const named = data.verses.filter((v) => v && v.number === first);
+  const verse = named.find((v) => v.chapter_ref == null && !v.lxx_only) ?? named[0];
   if (!verse || !Array.isArray(verse.segments)) return "";
-  return verse.segments.map((/** @type {any} */ s) => (s && typeof s.text === "string" ? s.text : "")).join(" ")
-    .replace(/¶/g, "").replace(/\s+/g, " ").trim();
+  return verseText(verse.segments);
 }
 /**
  * 읽던 위치의 카드가 보이는 값을 모은 열쇠. 홈을 보는 동안 다시 계산해 같으면 그 묶음을 건드리지 않는다(#1223).
