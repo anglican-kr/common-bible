@@ -1,6 +1,7 @@
 ---
 date: 2026-12-30
 branch: docs/performance-plan
+pr: 1351
 title: "feat: 성능 개선 계획과 여는 시간 측정"
 ---
 
