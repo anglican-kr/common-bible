@@ -1,5 +1,6 @@
 ---
 date: 2026-12-30
+pr: 1348
 branch: chore/app-description
 title: "chore: 앱 소개 문구를 비아 메디아에 맞게 변경"
 ---
