@@ -1,5 +1,6 @@
 ---
 date: 2026-12-30
+pr: 1345
 branch: feat/share-next-to-type
 title: "feat: 공유 단추를 글자 단추 바로 오른쪽으로 옮기기 (#1344)"
 ---
