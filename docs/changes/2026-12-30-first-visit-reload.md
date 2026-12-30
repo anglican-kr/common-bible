@@ -27,7 +27,7 @@ title: "fix: 첫 방문에 화면을 다시 불러오지 않게"
   - 홈, 전례독서, 캘린더, 성서 장, 검색을 처음 연 뒤 캐시에 있는 데이터, 매니페스트, 셸 파일의 목록이 전과 같다. 다섯 화면 모두 오프라인으로 다시 열린다.
   - 아이폰 Safari로 보이게 해 두 번 열면, 설치 안내가 전에는 첫 방문에, 이제는 두 번째 방문에 열린다.
 - 유닛 3856개와 `npm run typecheck` 통과. 빌드를 비교하는 함수, 서비스 워커가 캐시에 두는 파일, 첫 스크립트의 시험을 더했다.
-- e2e: 진짜 서비스 워커로 보는 `test_first_visit.py`의 8개를 더했다. 코드를 네 가지로 망가뜨려 알맞은 시험이 실패하는지 확인했다. 관련 파일(`test_auto_update.py`, `test_install_guide.py`, `test_fonts.py`, `test_settings.py`)의 해당 시험도 통과했다.
+- e2e: 진짜 서비스 워커로 보는 `test_first_visit.py`의 10개를 더했다. 코드를 네 가지로 망가뜨려 알맞은 시험이 실패하는지 확인했다. 관련 파일(`test_auto_update.py`, `test_install_guide.py`, `test_fonts.py`, `test_settings.py`)의 해당 시험도 통과했다.
 - `page.wait_for_function`에 비동기 함수를 주면 기다리지 않고 지나가는 것을 찾았다. 그렇게 지나가던 시험 둘(`test_fonts.py`, `test_settings.py`)을 고치고 도우미 `wait_until_async`를 두었다.
 - 아이폰에서는 dev.anglican.kr에 배포한 뒤 확인한다.
 
@@ -49,3 +49,7 @@ title: "fix: 첫 방문에 화면을 다시 불러오지 않게"
   - 진단 정보가 첫 방문을 「서비스 워커 있음」으로 적던 것과, 문서와 시험 설명의 옛 동작을 고쳤다.
   - 고치지 않은 것: 검색 색인을 받는 도중에 서비스 워커가 맡으면 같은 색인을 한 번 더 요청할 수 있다. 전에는 이때 화면을 다시 불러와 색인을 처음부터 다시 받았으므로 전보다 늘지 않는다.
   - 리뷰 중에 `test_restore_survives_a_redraw_of_the_reopened_screen`이 한 번 시간 초과로 실패했다. 고치기 전과 뒤를 겹쳐 12번씩 돌려 모두 통과했고, 원인은 찾지 못했다.
+- 2회차(important 없음, 이전부터 있던 문제 1건과 nit 5건 모두 고침).
+  - 이전부터 있던 문제: 서비스 워커가 맡은 것을 알리는 이벤트는 조금 늦게 온다. 그 사이에 앱 코드가 실행되면 첫 서비스 워커를 업데이트로 보아 다시 불러왔다. 첫 스크립트가 본 것으로 판단하게 했다.
+  - 같은 파일을 두 번 요청하던 것과, 골랐다가 바꾼 글꼴의 파일까지 캐시에 두던 것을 고쳤다. 문서와 시험 표의 옛 설명과 개수도 맞췄다.
+  - `test_restore_keeps_the_reopened_screens_memory_when_another_tab_is_opened_first`는 가끔 실패한다. dev의 코드와 이 PR의 코드를 겹쳐 16번씩 돌려 둘 다 2번 실패했다. 이 PR이 만든 문제가 아니어서 고치지 않았다.

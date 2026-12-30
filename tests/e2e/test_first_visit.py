@@ -108,6 +108,31 @@ def test_the_font_files_read_on_the_first_visit_are_kept(browser):
         ctx.close()
 
 
+@needs_font_file
+def test_a_font_given_up_before_the_worker_came_is_not_kept(browser):
+    """서비스 워커가 맡기 전에 골랐다가 다른 글꼴로 바꾼 글꼴의 파일(많게는 몇 MB)은 캐시에 두지 않는다. 고른 글꼴의 파일만 둔다."""
+    ctx = _first_visit(browser)
+    ctx.add_init_script(HOLD_REGISTER)
+    _serve_fonts(ctx)
+    page = ctx.new_page()
+    kept = "async (name) => (await (await caches.open('fonts')).keys()).filter((r) => r.url.includes(name)).length"
+    loaded = "(family) => { const f = [...document.fonts].filter((f) => f.family.replaceAll('\"', '') === family); return f.length > 0 && f.every((x) => x.status === 'loaded'); }"
+    try:
+        page.goto(f"{BASE}/settings")
+        page.wait_for_function("() => typeof window.__register === 'function'")
+        for font, family in (("pretendard", "Pretendard"), ("suit", "SUIT")):
+            page.get_by_label("화면 글꼴", exact=True).select_option(font)
+            page.wait_for_function(loaded, arg=family)
+        page.evaluate("() => window.__register()")
+        page.wait_for_function(CONTROLLED, timeout=30_000)
+        wait_until_async(page, kept, "SUIT")
+        page.wait_for_timeout(1_000)   # 함께 알린 파일을 모두 받을 시간
+        assert page.evaluate(kept, "pretendard") == 0
+        assert page.evaluate(LOADS) == 1
+    finally:
+        ctx.close()
+
+
 def test_a_newer_worker_still_reloads_the_first_visit(browser):
     """화면을 받는 사이에 새 빌드가 배포됐으면 다시 불러온다. 그대로 두면 옛 화면이 나중에 불러오는 모듈을 새 빌드에서 받는다."""
     ctx = _first_visit(browser)
@@ -164,6 +189,32 @@ def test_a_page_taken_before_the_app_runs_is_not_reloaded(browser):
         wait_until_async(second, IN_DATA_CACHE, "/data/bible/john-4.json")
         second.wait_for_timeout(2_000)
         assert second.evaluate(LOADS) == 1
+    finally:
+        ctx.close()
+
+
+# 첫 스크립트(pre-fetch.js)가 읽은 뒤부터 `controller`가 있는 화면. 워커는 저장소의 빌드라고 답한다
+TAKEN_BEFORE_THE_EVENT = """
+const worker = { postMessage(msg, ports) {
+  if (msg.type === 'GET_VERSION') fetch('/version.json').then((r) => r.json()).then((v) => ports[0].postMessage({ version: v.version, app: '', build: 0 }));
+} };
+Object.defineProperty(navigator.serviceWorker, 'controller', { configurable: true, get() { return window.pageBuildPromise ? worker : null; } });
+navigator.serviceWorker.register = async () => ({ waiting: null, installing: null, active: {}, addEventListener() {}, update: async () => {} });
+"""
+
+
+def test_a_takeover_whose_event_comes_after_the_app_runs_is_not_an_update(browser):
+    """`controllerchange`는 `controller`가 바뀐 뒤 따로 온다. 그 사이에 app.js가 실행돼도 첫 서비스 워커가 맡은 것으로 보고, 같은 빌드면 다시
+    불러오지 않는다. 그 사이는 짧아 진짜 서비스 워커로는 만들 수 없으므로 흉내 낸다."""
+    ctx = _first_visit(browser)
+    ctx.add_init_script(TAKEN_BEFORE_THE_EVENT)
+    page = ctx.new_page()
+    try:
+        _open_chapter(page)
+        page.wait_for_function("() => typeof window.checkForUpdates === 'function'")
+        page.evaluate("() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
+        page.wait_for_timeout(2_000)
+        assert page.evaluate(LOADS) == 1
     finally:
         ctx.close()
 

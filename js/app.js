@@ -559,8 +559,18 @@ function readBefore(entries, takenAt) {
  * @param {ServiceWorker} worker @param {number} takenAt
  */
 function keepWhatWasRead(worker, takenAt) {
+  // A font tried and given up before the worker came is not kept, as fonts.js `dropUnchosenFontFiles` would not keep it
+  const givenUp = (/** @type {string} */ url) => {
+    const from = (/** @type {string | undefined} */ prefix) => !!prefix && url.startsWith(prefix);
+    return window.fontCatalog.cachedPrefixes.some(from)
+      && !from(window.appStorage.loadFontChoice("ui").cached) && !from(window.appStorage.loadFontChoice("body").cached);
+  };
   /** @param {string[]} urls */
-  const tell = (urls) => { if (urls.length) worker.postMessage({ type: "KEEP_LOADED", urls }); };
+  const tell = (urls) => {
+    // Absolute, as the timings are: the page and the search worker read some of the same files, each asked for once
+    const full = [...new Set(urls.map((url) => new URL(url, location.href).href))].filter((url) => !givenUp(url));
+    if (full.length) worker.postMessage({ type: "KEEP_LOADED", urls: full });
+  };
   try {
     tell([...readBefore(performance.getEntriesByType("resource"), takenAt), ...(window.searchDataUrls?.() ?? [])]);
     new PerformanceObserver((list) => tell(readBefore(list.getEntries(), takenAt))).observe({ type: "resource" });
@@ -593,10 +603,12 @@ function reloadOnControllerChange() {
   if (!container) return;
   // Whether a service worker already controls this page. On a first visit none does: the new worker takes the page when
   // it activates (sw.js `clients.claim()`). Where that reloads the page (another build), the user has just opened it, so
-  // the reload is recorded as a first takeover, not an update (tab-history.js `reopenedForUpdate`). After a switch before
-  // this module ran it reads the new worker; that page has not drawn its first screen, and `saveForUpdate` records it as
-  // the user's own opening unless an update reopened it.
-  let controlled = !!container.controller;
+  // the reload is recorded as a first takeover, not an update (tab-history.js `reopenedForUpdate`). pre-fetch.js read
+  // the page's build only when no worker controlled the page, and that decides here: `controller` can already be the first
+  // worker while its `controllerchange` is still queued (the event is a task of its own). After a switch before this module
+  // ran `controller` is the new worker; that page has not drawn its first screen, and `saveForUpdate` records it as the
+  // user's own opening unless an update reopened it.
+  let controlled = !window.pageBuildPromise && !!container.controller;
   let refreshing = false;
   /** @param {boolean} [first]  the first worker took the page, not an update */
   const reload = (first = false) => {

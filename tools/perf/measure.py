@@ -91,7 +91,7 @@ def open_once(context, url, cpu):
 
 
 def install_service_worker(context, url):
-    """서비스 워커가 페이지를 맡을 때까지 연다. 첫 설치 뒤 앱이 다시 불러오는 동안에는 물음이 실패할 수 있다."""
+    """서비스 워커가 페이지를 맡을 때까지 연다. 워커의 빌드가 화면과 다르면 앱이 화면을 다시 불러오고(ADR-067 §4), 그동안에는 물음이 실패할 수 있다."""
     page = context.new_page()
     page.goto(url, wait_until="load", timeout=60_000)
     for _ in range(80):
