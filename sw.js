@@ -568,7 +568,7 @@ function handleFontFile(event) {
 // Revalidate via { cache: "reload" } so a long-lived HTTP cache entry does not
 // overwrite the SW cache with stale bytes during background refresh.
 // Cache invalidation (data/audio) is driven by js/manifest-sync.js comparing
-// content-hash manifests on each app boot — see ADR-021.
+// content-hash manifests on each app boot and while the app stays open — see ADR-021.
 const DRIVE_HOSTNAMES = ["www.googleapis.com", "content.googleapis.com", "oauth2.googleapis.com", "accounts.google.com"];
 
 // 가까운 성당 찾기의 지도(ADR-111 §4): 지도 문서(js/map/)와 네이버의 호스트는 네트워크로만 보낸다. 네이버의 약관이 결과 데이터의 저장을

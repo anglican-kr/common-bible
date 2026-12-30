@@ -644,3 +644,23 @@ test("old app → new app with one chapter changed in between: only that chapter
   assert.deepEqual(dataKeys(d.fakeCaches), ["bible/gen-2.json"]);
   assert.equal(d.fakeCaches._store.get("audio").size, 1);
 });
+
+// ── 바뀐 데이터가 있었는지(ADR-045 §4: 바뀐 때만 오프라인 저장을 다시 받는다) ──
+
+test("syncManifests: tells whether the data files changed since the last pass (changed, added, removed)", async () => {
+  let bible = manifest({ "bible/gen-1.json": "sha256:a" });
+  let audio = manifest({ "audio/gen-1.mp3": "sha256:x" });
+  const { ms } = load({
+    fetchStub: async (url) => ({ ok: true, json: async () => (url.includes("audio") ? audio : bible) }),
+  });
+  assert.equal(await ms.syncManifests(), false, "no snapshot to compare with");
+  assert.equal(await ms.syncManifests(), false, "unchanged");
+  bible = manifest({ "bible/gen-1.json": "sha256:b" });
+  assert.equal(await ms.syncManifests(), true, "changed");
+  bible = manifest({ "bible/gen-1.json": "sha256:b", "bible/gen-2.json": "sha256:c" });
+  assert.equal(await ms.syncManifests(), true, "added");
+  bible = manifest({ "bible/gen-2.json": "sha256:c" });
+  assert.equal(await ms.syncManifests(), true, "removed");
+  audio = manifest({ "audio/gen-1.mp3": "sha256:y" });
+  assert.equal(await ms.syncManifests(), false, "the offline save holds no audio");
+});

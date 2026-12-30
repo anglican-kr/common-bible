@@ -191,3 +191,92 @@ test("UPDATE_CHECK: 오프라인이면 찾지 않고 10분 뒤에 다시 본다 
   checker.look();
   assert.equal(state.updates, 1);
 });
+
+// ── 데이터 변경을 확인하는 때(ADR-021 §2) ──
+// `createDataChecker`, sliced from the `// ── BEGIN DATA_CHECK ──` block.
+
+const dataCtx = vm.createContext({});
+vm.runInContext(`${extractBlock("DATA_CHECK")}\nglobalThis.__exports = { createDataChecker, DATA_CHECK_MIN_GAP_MS };`, dataCtx);
+const { createDataChecker, DATA_CHECK_MIN_GAP_MS } = dataCtx.__exports;
+
+function makeDataChecker() {
+  const state = { now: 1_000_000, playing: false, readable: true, changed: false, syncs: 0, resumes: 0,
+    /** @type {null | (() => Promise<boolean>)} */ syncImpl: null };
+  const checker = createDataChecker({
+    sync: () => { state.syncs++; return state.syncImpl ? state.syncImpl() : Promise.resolve(state.changed); },
+    resume: () => { state.resumes++; },
+    readable: async () => state.readable,
+    playing: () => state.playing,
+    now: () => state.now,
+  });
+  return { checker, state };
+}
+
+test("DATA_CHECK: 앱을 열 때는 늘 비교하고, 바뀐 것이 없거나 비교가 실패해도 오프라인 저장을 이어서 받는다", async () => {
+  const { checker, state } = makeDataChecker();
+  state.playing = true;
+  state.readable = false;
+  await checker.start();
+  assert.deepEqual([state.syncs, state.resumes], [1, 1]);
+  state.syncImpl = () => Promise.reject(new Error("no idb"));
+  await checker.start();
+  assert.deepEqual([state.syncs, state.resumes], [2, 2]);
+});
+
+test("DATA_CHECK: 열어 둔 동안에는 최소 간격이 지나야 비교하고, 바뀐 때만 오프라인 저장을 다시 받는다", async () => {
+  const { checker, state } = makeDataChecker();
+  await checker.start();
+  state.now += DATA_CHECK_MIN_GAP_MS - 1;
+  await checker.look();
+  assert.equal(state.syncs, 1, "too soon");
+  state.now += 1;
+  await checker.look();
+  assert.deepEqual([state.syncs, state.resumes], [2, 1], "compared, nothing changed");
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  state.changed = true;
+  await checker.look();
+  assert.deepEqual([state.syncs, state.resumes], [3, 2]);
+});
+
+test("DATA_CHECK: 최소 간격은 새 버전을 찾는 간격보다 짧다 — 10분마다의 확인을 건너뛰지 않는다", () => {
+  assert.ok(DATA_CHECK_MIN_GAP_MS < UPDATE_CHECK_INTERVAL_MS);
+});
+
+test("DATA_CHECK: 소리가 나는 동안에는 미루고, 멈춘 뒤 첫 확인에서 바로 비교한다", async () => {
+  const { checker, state } = makeDataChecker();
+  await checker.start();
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  state.playing = true;
+  await checker.look();
+  assert.equal(state.syncs, 1);
+  state.playing = false;
+  await checker.look();
+  assert.equal(state.syncs, 2);
+});
+
+test("DATA_CHECK: 이 앱이 읽지 못하는 형식의 데이터면 저장된 파일을 지우지 않는다", async () => {
+  const { checker, state } = makeDataChecker();
+  await checker.start();
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  state.readable = false;
+  await checker.look();
+  assert.equal(state.syncs, 1);
+});
+
+test("DATA_CHECK: 잇달아 불러도 한 번만 비교한다", async () => {
+  const { checker, state } = makeDataChecker();
+  await checker.start();
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  await Promise.all([checker.look(), checker.look()]);
+  assert.equal(state.syncs, 2);
+});
+
+test("DATA_CHECK: 끝나지 않는 비교가 있어도 최소 간격 뒤에는 다시 비교한다", async () => {
+  const { checker, state } = makeDataChecker();
+  state.syncImpl = () => new Promise(() => {});
+  void checker.start();
+  state.syncImpl = null;
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  await checker.look();
+  assert.equal(state.syncs, 2);
+});

@@ -7,7 +7,7 @@
 // Flow: the switch calls enable() → run() lists the files not yet in DATA_CACHE, checks the free space,
 // then fetches them CONCURRENCY at a time and awaits each cache.put, so a quota failure surfaces here
 // (the service worker's own put is fire-and-forget). While the switch is on, resume() runs the same pass
-// at boot after manifest-sync has evicted changed files (ADR-045 §4), and the `online` event resumes a
+// after manifest-sync has evicted changed files, at boot and while the app stays open (ADR-045 §4), and the `online` event resumes a
 // pass the network cut short. disable() aborts the pass and deletes DATA_CACHE (ADR-045 §6).
 //
 // The switch state lives in localStorage on this device only and is not synced (ADR-045 §7).
@@ -86,7 +86,7 @@ window.offlineSave = (() => {
   let sizesPromise = null;
 
   /**
-   * The size list, fetched once per session. A failed fetch is not remembered, so the next call retries.
+   * The size list, fetched once and again at each resume(). A failed fetch is not remembered, so the next call retries.
    * @returns {Promise<SizeList | null>}
    */
   function loadSizes() {
@@ -100,7 +100,8 @@ window.offlineSave = (() => {
           return null;
         }
       })();
-      sizesPromise.then((list) => { if (!list) sizesPromise = null; });
+      const asked = sizesPromise;
+      asked.then((list) => { if (!list && sizesPromise === asked) sizesPromise = null; });
     }
     return sizesPromise;
   }
@@ -281,9 +282,14 @@ window.offlineSave = (() => {
     update({ status: "off", saved: 0 });
   }
 
-  /** At boot, after manifest-sync: fetch what is missing or changed while the switch is on (ADR-045 §4). */
+  /**
+   * After manifest-sync, at boot and when the data changed while the app stayed open: fetch what is missing or changed
+   * while the switch is on (ADR-045 §4). The size list is fetched again, since it names the files to save.
+   */
   function resume() {
-    if (isEnabled()) run();
+    if (!isEnabled()) return;
+    sizesPromise = null;
+    run();
   }
 
   /** 「캐시 초기화」 is about to delete every cache: the switch goes off with it (ADR-045 §6). */

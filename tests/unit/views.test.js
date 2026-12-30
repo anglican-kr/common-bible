@@ -555,6 +555,33 @@ test("loadVersion: data this app reads, or no data-version.json, does not ask fo
   assert.equal(await formatCheckCalls({ version: "2.2.11", data_formats: [1] }, { format: 0 }), 0);
 });
 
+test("readsServerData: compares the format the server has now with this app's list, without asking for the new app", async () => {
+  const h = loadDataFetching();
+  let calls = 0;
+  h.windowStub.requireAppUpdate = () => { calls += 1; };
+  /** @type {object | null} */
+  let dataInfo = { format: 1 };
+  h.setFetch(async (url) => (url === "/data/data-version.json"
+    ? { ok: !!dataInfo, json: async () => dataInfo }
+    : { ok: true, json: async () => ({ version: "3.0.0", data_formats: [1] }) }));
+  await h.loadVersion();
+  assert.equal(await h.ctx.readsServerData(), true);
+  dataInfo = { format: 2 };  // the data was deployed while the app stayed open
+  assert.equal(await h.ctx.readsServerData(), false);
+  assert.equal(calls, 0);
+  dataInfo = null;
+  assert.equal(await h.ctx.readsServerData(), true, "no format number: nothing to compare");
+});
+
+test("readsServerData: false while this app's own formats are unknown (version.json failed)", async () => {
+  const h = loadDataFetching();
+  h.setFetch(async (url) => {
+    if (url === "/version.json") throw new Error("offline");
+    return { ok: true, json: async () => ({ format: 1 }) };
+  });
+  assert.equal(await h.ctx.readsServerData(), false);
+});
+
 test("loadVersion: calls made while the first fetch is in flight share it (one request, one result)", async () => {
   // The settings view drawn before boot's loadVersion() finished asks again (ADR-063 §1). A second request whose
   // failure lands last would overwrite the first one's version and build ids.

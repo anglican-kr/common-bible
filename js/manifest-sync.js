@@ -3,7 +3,7 @@
 // Content-hash manifest sync. Replaces the prior DATA_CACHE / AUDIO_CACHE
 // rev-bump strategy with per-entry lazy invalidation (ADR-021).
 //
-// On boot, fetch /data/bible-manifest-v2.json + /data/audio-manifest-v2.json
+// On boot, and while the app stays open (js/app.js `createDataChecker`), fetch /data/bible-manifest-v2.json + /data/audio-manifest-v2.json
 // (sw.js routes both network-first; 16-hex hashes, ADR-021 §2 「해시의 길이」 —
 // the 64-hex pair at the old names is for older apps), diff against the previous snapshot
 // stored in IndexedDB, and delete Cache API entries whose hash changed
@@ -227,19 +227,25 @@ window.manifestSync = (() => {
     return _getSnapshot(legacy);
   }
 
-  /** Run one sync pass. Safe to call repeatedly; cheap when no diff. */
+  /**
+   * Run one sync pass. Safe to call repeatedly; cheap when no diff.
+   * @returns {Promise<boolean>} whether a file of the bible manifest changed, was added or was removed since the last
+   *   pass, so 「오프라인 저장」 has something to fetch (ADR-045 §4); false without an earlier snapshot
+   */
   async function syncManifests() {
     const [bibleCurrent, audioCurrent] = await Promise.all([
       _fetchManifest(BIBLE_MANIFEST_URL),
       _fetchManifest(AUDIO_MANIFEST_URL),
     ]);
 
+    let changed = false;
     // A snapshot that cannot be read is skipped, not treated as absent: the
     // stored one stays for the next pass to compare against.
     if (bibleCurrent) {
       const prev = await _previous("bible").catch(() => undefined);
       if (prev !== undefined) {
         const stale = _staleKeys(bibleCurrent, prev);
+        changed = stale.size > 0 || (!!prev && Object.keys(bibleCurrent.entries).some((key) => !(key in prev.entries)));
         await _invalidateCache(DATA_CACHE, stale);
         await _putSnapshot(SNAPSHOT_KEYS.bible.key, bibleCurrent).catch(() => {});
       }
@@ -247,12 +253,13 @@ window.manifestSync = (() => {
 
     if (audioCurrent) {
       const prev = await _previous("audio").catch(() => undefined);
-      if (prev === undefined) return;
+      if (prev === undefined) return changed;
       const stale = _staleKeys(audioCurrent, prev);
       await _invalidateCache(AUDIO_CACHE, stale);
       await _pruneAudioSidecar(stale);
       await _putSnapshot(SNAPSHOT_KEYS.audio.key, audioCurrent).catch(() => {});
     }
+    return changed;
   }
 
   return {

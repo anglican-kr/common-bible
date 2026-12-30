@@ -298,3 +298,17 @@ test("캐시 초기화는 스위치를 끈다", () => {
   assert.equal(storage.has("bible-offline-save"), false);
   assert.equal(os.isEnabled(), false);
 });
+
+test("다시 받을 때는 크기 목록도 새로 받는다 — 앱을 열어 둔 사이에 더해진 파일도 저장한다", async () => {
+  const opts = { enabled: true, sizes: { format: 1, sizes: { "bible/gen-1.json": 100 } } };
+  const { os, caches, settle, until } = load(opts);
+  os.resume();
+  await settle();
+  assert.ok(caches.has("data", "bible/gen-1.json"));
+  opts.sizes = { format: 1, sizes: { "bible/gen-1.json": 100, "bible/gen-2.json": 200 } };
+  os.resume();
+  await new Promise((r) => setTimeout(r, 20));
+  await until("done");
+  assert.ok(caches.has("data", "bible/gen-2.json"));
+  assert.equal(os.getState().total, 300);
+});

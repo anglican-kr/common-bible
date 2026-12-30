@@ -56,7 +56,7 @@
 - DATA_CACHE에 이미 있는 파일은 다시 받지 않는다. 한 번에 6개씩 받고, 요청에 머리글 `X-Offline-Save`를 붙인다. 서비스 워커는 이 머리글이 있으면 캐시를 보지도 저장하지도 않고 네트워크로만 보내고, 페이지가 `cache.put`을 기다려 저장한다. 그래야 공간 부족(`QuotaExceededError`)을 페이지가 안다.
 - 받기 전에 `navigator.storage.estimate()`의 남은 공간이 받을 크기의 1.05배보다 작으면 받지 않는다. 공간 부족이면 스위치를 끄고 그때까지 받은 파일은 남긴다. 켤 때 `navigator.storage.persist()`를 요청한다.
 - 상태는 꺼짐, 확인 중, 저장 중, 모두 저장됨, 인터넷 연결이 없음, 서버에서 받지 못함, 공간이 모자람이다(`OfflineSaveStatus`). 인터넷이 없으면 `online` 이벤트에 이어 받고, 서버 오류는 다음에 앱을 열 때 이어 받는다.
-- 앱을 열면 `manifest-sync.js`가 바뀐 파일을 지운 뒤 `offlineSave.resume()`이 지운 파일과 새 파일을 받는다(`app.js`).
+- 앱을 열면 `manifest-sync.js`가 바뀐 파일을 지운 뒤 `offlineSave.resume()`이 지운 파일과 새 파일을 받는다(`app.js`). 열어 둔 동안의 비교에서는 바뀐 파일이 있을 때만 받는다. `resume()`은 크기 목록도 새로 받는다.
 - 끄면 북마크 삭제와 같은 확인 창(`openConfirmModal`, `bookmark.js`의 파사드)을 띄우고, 「삭제」는 DATA_CACHE를 통째로 지운다. 「캐시 초기화」는 지우기 전에 `offlineSave.forget()`으로 스위치를 끈다.
 - 스위치는 `localStorage`의 `bible-offline-save`(`1`이면 켬)에 저장하고 동기화하지 않는다.
 - **크기**(2026-11-19, 데이터 `56017c8`에서 잼). 1MB는 1,000,000바이트다. Apple은 iOS 10까지 저장 공간을 1,024 단위로 적었다고 밝힌다([Apple 지원 문서](https://support.apple.com/en-us/102119)).
@@ -121,6 +121,7 @@
 - **`books.json`과 `search-meta.json`은 운영에서 캐시의 사본을 먼저 내고 뒤에서 새로 받는다**(`sw.js`의 `handleShellDataRefresh`). 설치 때 셸 캐시에 미리 받는 것은 그대로이고, 뒤에서 받은 파일이 정상(2xx)일 때만 셸 캐시의 사본을 바꾼다. 데이터만 낸 배포 뒤 다음 실행부터 새 파일을 쓴다. dev 호스트는 다른 셸 파일처럼 네트워크 우선이다. 화면 없는 Chromium의 e2e는 서비스 워커를 막고 돌아 이 길을 지나지 않으므로 `sw.test.js`가 블록을 실행해 본다.
 - **버전 줄의 데이터 커밋과 데이터 버전은 `/data/data-version.json`에서 읽는다**(`data-fetch.js`의 `fetchDataInfo`). 데이터 버전(`version`)은 그 데이터 커밋의 한국 시간 날짜(`YYYY.MM.DD`)이고, 데이터 빌드 번호(`build`)는 그 커밋이 한국 시간으로 그날 데이터 저장소 main의 몇 번째 커밋인지다. 둘 다 서버 저장소의 데이터 빌드가 적는다(`{"format": 1, "commit": "bd18d5e", "version": "2026.12.05", "build": 1}`, ADR-063 §2, ADR-070 §3). 그 파일이 없거나(전환 전 서버) JSON이 아니면(로컬 서버는 없는 파일에 `index.html`을 낸다) `version.json`의 `data_commit`을 쓴다. 서비스 워커는 이 파일을 dev와 운영 모두 매니페스트처럼 네트워크에서 먼저 받고, 오프라인에서만 사본을 낸다(`sw.js`의 `DATA_VERSION_PATH`, ADR-063 §3). 사본은 크기 목록처럼 `DATA_CACHE`에 둔다. 셸 캐시는 앱이 바뀔 때 지워져, 업데이트 직후 오프라인으로 열면 사본이 없기 때문이다. 전에는 운영에서 셸 캐시에 처음 받은 값이 다음 앱 릴리스까지 남았다.
 - **앱은 시작할 때 서버 데이터의 형식을 확인한다**(ADR-063 §5). `loadVersion()`이 `data-version.json`의 `format`을 이 앱의 `version.json` `data_formats`와 견주고(`readsDataFormat`, 목록이 없으면 1만 읽는다), 읽지 못하면 `window.requireAppUpdate()`(`js/app.js`)를 부른다. 이 함수는 안내("새 버전으로 업데이트하는 중입니다. 잠시 기다려 주세요.", `#app-update-required`, 스낵바 모양)를 띄우고 live region에도 읽힌다. 기다리는 서비스 워커가 있으면 업데이트 알림 없이 바로 `SKIP_WAITING`을 보내 다시 열고, 없으면 `reg.update()`로 찾는다. 찾지 못하거나 받기에 실패하면(오프라인, 서버 오류, 설치 실패) 다시 연결되거나 앱 화면이 다시 보일 때 한 번 더 찾는다(`retryRequiredUpdateLater`). 서비스 워커 등록이 끝나기 전에 불리면 등록이 끝날 때 이어서 한다.
+- **앱을 열어 둔 동안에도 데이터 변경을 확인한다**(2026-12-28, ADR-021 §2 「열어 둔 동안의 확인」). `app.js`의 `createDataChecker`(`DATA_CHECK` 블록)가 새 앱 버전을 찾을 때(`createUpdateChecker`) `syncManifests()`도 부른다. 마지막 비교에서 5분이 지나지 않았거나 오디오가 재생 중이거나 서버 데이터의 형식을 읽지 못하면(`readsServerData`) 비교하지 않는다. 보고 있는 화면은 다시 그리지 않고, 메모리에 둔 책 목록, 검색 색인, 독서표는 앱을 다시 시작할 때 바뀐다. 설정의 「지금 확인」은 앱만 확인한다.
 - **데이터만 낸 업데이트는 알리지 않는다**(ADR-063 §4). 앱을 열 때 `js/manifest-sync.js`가 매니페스트를 견주어 바뀐 파일을 지우고, 오프라인 저장이 켜져 있으면 그 뒤 `offlineSave.resume()`이 다시 받는다(ADR-045 §4). 운영에서 셸 캐시에 묶인 데이터 파일은 `books.json`과 `search-meta.json`(뒤에서 새로 받는다)뿐이고, `book_mappings.json`은 앱이 읽지 않는다(2026-11-29 확인).
 - **데이터는 앱 빌드에 없다.** 서버 저장소의 `deploy-data.sh`가 데이터 저장소의 커밋을 `/var/www/data-<커밋 7자>`에 풀고 링크 `data-dev`, `data-prod`를 옮긴다. nginx가 `/data/` 아래의 JSON과 `/sitemap.xml`을 사이트의 데이터 링크에서, `/data/audio/`를 `/var/www/audio`에서 내준다. 앱이 부르는 주소는 그대로다.
 - **데이터는 CI가 dev에 올리고, 사람이 승인하면 CI가 운영에 배포한다.** 데이터 저장소 `build.yml`이 빌드한 커밋을 앱 dev와 main으로 확인하고(`compat.yml`: 형식 번호, `tests/unit/*.data.test.js`, `sw.test.js`), 앱 dev로 통과하면 `deploy-data.sh dev-ci`로 올린다(데이터 CI 키는 2026-11-29 설치, 서버 저장소 README 「데이터 CI 키 설치」). 운영에는 이 저장소의 `deploy-data-prod.yml`이 승인을 받은 뒤 배포한다(ADR-072 §6). 순서는 CLAUDE.md 「데이터 수정과 릴리스」.
@@ -172,12 +173,12 @@
 앱은 오프라인에서도 열리도록 화면 코드와 본문을 기기에 저장해 둔다(캐시). 새 버전을 내면 사용자 기기에 저장된 옛 파일을 버리고 새 파일을 받게 해야 한다. 이것을 캐시 무효화라고 한다. ADR-021 이후 캐시 무효화는 두 길로 나뉜다.
 
 - **셸**은 앱의 화면을 그리는 파일(JS, CSS, HTML, 아이콘)과 책 목록 같은 작은 데이터 파일이다. 버전을 올리면(셸 bump) 셸 캐시의 이름이 바뀌고, 셸 파일을 모두 새로 받는다.
-- **본문, 검색 색인, 오디오**는 파일이 많고 크다. 그래서 파일마다 내용으로 만든 지문(해시)을 적은 목록(콘텐츠 해시 매니페스트)을 두고, 앱이 시작할 때 새 목록을 지난번 목록과 견줘, 지문이 바뀐 파일만 버린다. 버린 파일은 처음 쓸 때 다시 받는다.
+- **본문, 검색 색인, 오디오**는 파일이 많고 크다. 그래서 파일마다 내용으로 만든 지문(해시)을 적은 목록(콘텐츠 해시 매니페스트)을 두고, 앱이 시작할 때와 열어 둔 동안 새 목록을 지난번 목록과 견줘, 지문이 바뀐 파일만 버린다. 버린 파일은 처음 쓸 때 다시 받는다.
 
 | 변경 대상 | 무효화 방식 | 호출/자동화 |
 |-----------|------------|-------------|
 | 셸 (JS/CSS/HTML/icons + `books.json`·`search-meta.json`) | `SHELL_CACHE` 이름 bump (= `"shell-" + APP_VERSION`). 바뀐 파일만 받고 나머지는 옛 셸 캐시에서 옮긴다(ADR-021 §5). `books.json`과 `search-meta.json`은 운영에서 뒤에서 새로 받아 사본을 바꾼다(ADR-061 §6). 매니페스트 2종은 셸이 아니라 네트워크 우선이고 사본은 `MANIFEST_CACHE`에 둔다 | `release.py patch`가 `version.json`과 `sw-version.js`를 한 줄씩 갱신. 배포 빌드에서는 앱 커밋이 바뀌어도 이름이 바뀐다(ADR-052 §1) |
-| 본문 (`/data/bible/*`) 또는 검색 인덱스 (`search-{ot,nt,dc,lit}.json`) | 항목마다 처음 쓸 때 무효화 (콘텐츠 해시 매니페스트 비교) | `common-bible-data` CI가 `bible-manifest.json`을 자동으로 갱신하고, 앱이 시작할 때 `js/manifest-sync.js`가 처리 |
+| 본문 (`/data/bible/*`) 또는 검색 인덱스 (`search-{ot,nt,dc,lit}.json`) | 항목마다 처음 쓸 때 무효화 (콘텐츠 해시 매니페스트 비교) | `common-bible-data` CI가 `bible-manifest.json`을 자동으로 갱신하고, 앱이 시작할 때와 열어 둔 동안 `js/manifest-sync.js`가 처리 |
 | 오디오 mp3 | 항목마다 처음 쓸 때 무효화 | 위와 같다 (`audio-manifest-v2.json`) |
 
 DATA_CACHE와 AUDIO_CACHE의 이름은 더 이상 올리지 않는다(`"data"`, `"audio"`로 고정). `--bump-data`와 `--bump-audio` 플래그는 없앴다.

@@ -487,6 +487,48 @@ function createUpdateChecker({ update, visible, online, setTimer, clearTimer }) 
 }
 // ── END UPDATE_CHECK ──
 
+// ── 데이터 변경을 확인하는 때(ADR-021 §2) ──
+// ── BEGIN DATA_CHECK ── (tests/unit/app.test.js 가 슬라이스해 검증)
+// Shorter than UPDATE_CHECK_INTERVAL_MS, so the timed looks all pass; it only thins out quick returns to the app.
+const DATA_CHECK_MIN_GAP_MS = 5 * 60 * 1000;
+
+/**
+ * When to compare the content-hash manifests (js/manifest-sync.js). `start` is the app's launch: always, then
+ * 「오프라인 저장」 goes on. `look` comes with each look for a new app version (createUpdateChecker) while the app stays
+ * open, at least DATA_CHECK_MIN_GAP_MS after the last comparison, and 「오프라인 저장」 fetches only when files changed.
+ * A look is put off while audio plays (its mp3 may be the changed file, and the player still reads it from the cache),
+ * and does nothing when this app cannot read the server's data (the cached files are the ones it can read).
+ * @param {{ sync: () => Promise<boolean>, resume: () => void, readable: () => Promise<boolean>, playing: () => boolean,
+ *   now: () => number }} deps
+ * @returns {{ start: () => Promise<void>, look: () => Promise<void> }}
+ */
+function createDataChecker({ sync, resume, readable, playing, now }) {
+  let last = -Infinity;
+  return {
+    async start() {
+      last = now();
+      try { await sync(); } catch { /* best-effort */ }
+      resume();
+    },
+    async look() {
+      if (playing() || now() - last < DATA_CHECK_MIN_GAP_MS) return;
+      last = now();
+      try {
+        if (await readable() && await sync()) resume();
+      } catch { /* best-effort: the next look compares again */ }
+    },
+  };
+}
+// ── END DATA_CHECK ──
+
+const dataChecker = createDataChecker({
+  sync: () => window.manifestSync?.syncManifests() ?? Promise.resolve(false),
+  resume: () => window.offlineSave?.resume(),
+  readable: () => window.readsServerData?.() ?? Promise.resolve(false),
+  playing: () => { const audio = window.getCurrentAudio?.(); return !!audio && !audio.paused; },
+  now: () => Date.now(),
+});
+
 // ── Service Worker Registration & Update ──
 // Registration runs from the deferred startup hook (DOMContentLoaded → requestIdleCallback)
 // so SW lookup, update checks, and shell pre-caching never block first paint. Only the
@@ -705,7 +747,10 @@ function registerServiceWorker() {
     reg.addEventListener("updatefound", () => trackInstalling(reg));
     // 새 버전을 찾는 때(ADR-075 §5): 앱 화면이 다시 보이면 바로, 보는 동안에는 10분마다.
     const checker = createUpdateChecker({
-      update: () => { reg.update().catch(() => {}); },
+      update: () => {
+        reg.update().catch(() => {});
+        void dataChecker.look();
+      },
       visible: () => document.visibilityState === "visible",
       online: () => navigator.onLine !== false,
       setTimer: (fn, ms) => setTimeout(fn, ms),
@@ -810,9 +855,8 @@ window.addEventListener("DOMContentLoaded", () => {
       // when SW is still installing — diff is a no-op without entries.
       // 오프라인 저장이 켜져 있으면 그 뒤에 지운 파일과 새 파일을 받는다(ADR-045 §4). 매니페스트를 견주기 전에
       // 받으면 막 받은 새 파일을 바뀐 파일로 보고 지운다.
-      (window.manifestSync?.syncManifests() ?? Promise.resolve())
-        .catch(() => { /* best-effort */ })
-        .finally(() => window.offlineSave?.resume());
+      // 열어 둔 동안의 확인은 createUpdateChecker가 부른다(`dataChecker.look`).
+      void dataChecker.start();
       maybeShowInstallNudge();
       if (window.driveSync) window.driveSync.initDriveSync();
       // Last: an in-app browser hands the page to the device browser (ADR-008 §7).

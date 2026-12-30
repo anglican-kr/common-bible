@@ -49,6 +49,8 @@ async function loadBooks() {
 
 /** @type {Promise<string> | null} */
 let versionPromise = null;
+/** @type {unknown} version.json's data_formats, as the last loaded version.json gave it (`readsServerData`) */
+let appDataFormats;
 
 /** @returns {Promise<string>} */
 async function loadVersion() {
@@ -65,6 +67,7 @@ async function fetchVersion() {
     const [res, dataInfo] = await Promise.all([fetch("/version.json"), fetchDataInfo()]);
     const data = await res.json();
     appVersion = data.version;
+    appDataFormats = data.data_formats;
     // Build ids (ADR-052) and the build number (ADR-070 §1): only the copy zipped by the server repo's build has them.
     // 데이터는 앱과 따로 배포한다(ADR-061 §6). 데이터 커밋, 데이터 버전(ADR-063 §2), 데이터 빌드 번호(ADR-070 §3)는 데이터
     // 빌드의 data-version.json이 알려 주고, 그 파일이 없는 사이트(전환 전)에서는 앱 빌드의 version.json에 적힌 커밋을 쓴다.
@@ -135,6 +138,18 @@ function readsDataFormat(dataFormats, format) {
 }
 
 /**
+ * Whether this app reads the data the server has now: the format check of ADR-063 §5 for an app left open, before
+ * app.js compares the manifests again (ADR-021 §2). It only answers; loadVersion() is what asks for the new app. False
+ * when this app's own version.json cannot be read.
+ * @returns {Promise<boolean>}
+ */
+async function readsServerData() {
+  if (!(await loadVersion())) return false;
+  const info = await fetchDataInfo();
+  return info?.format == null || readsDataFormat(appDataFormats, info.format);
+}
+
+/**
  * @param {string} bookId
  * @param {number} chapter
  * @returns {Promise<BibleChapter>}
@@ -171,11 +186,12 @@ function getBooksCache() { return booksCache; }
 
 // ── Window facade ──
 // External callers stay on window (out of ADR-034 PR2 scope, migrate when those
-// modules are touched): search.js (loadBooks), app.js (loadVersion), bookmark.js
+// modules are touched): search.js (loadBooks), app.js (loadVersion, readsServerData), bookmark.js
 // (getBooksCache); settings-ui.js reads the window.appVersion that loadVersion
 // mirrors. window.booksPromise is owned by js/pre-fetch.js and only read here.
 window.loadBooks = loadBooks;
 window.loadVersion = loadVersion;
+window.readsServerData = readsServerData;
 window.loadChapter = loadChapter;
 window.loadPrologue = loadPrologue;
 window.getBooksCache = getBooksCache;
