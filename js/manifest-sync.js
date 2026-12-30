@@ -70,14 +70,20 @@ window.manifestSync = (() => {
     await idb.withStore(DB, STORE, "readwrite", (store) => idb.request(store.put(manifest, key)));
   }
 
+  // sw.js puts this header on the stored copy it answers with when the server cannot be reached.
+  const STORED_COPY_HEADER = "X-Stored-Copy";
+
   /**
+   * The manifest the server has now, or null. The service worker's stored copy counts as null: it can be newer than the
+   * snapshot (mp3s put off, a pass cut short), and evicting without the server leaves nothing to replace the files with.
+   * `navigator.onLine` does not tell this case: it stays true on a network that does not get through.
    * @param {string} url
    * @returns {Promise<Manifest | null>}
    */
   async function _fetchManifest(url) {
     try {
       const res = await fetch(url, { cache: "no-cache" });
-      if (!res.ok) return null;
+      if (!res.ok || res.headers?.get(STORED_COPY_HEADER)) return null;
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.entries) return null;
       return /** @type {Manifest} */ (data);

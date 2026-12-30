@@ -737,3 +737,23 @@ test("syncManifests: a cache that cannot be opened keeps the snapshot, so the ne
   assert.equal(await ms.syncManifests(), true);
   assert.equal(fakeCaches._store.get("data").size, 0);
 });
+
+test("syncManifests: the service worker's stored copies are not compared, so nothing is evicted while the server cannot be reached", async () => {
+  let entries = "a";
+  let copy = false;
+  const { ms, fakeCaches, fakeIDB } = load({
+    fetchStub: async (url) => ({ ok: true, headers: new Headers(copy ? { "X-Stored-Copy": "1" } : {}),
+      json: async () => manifest({ [url.includes("audio") ? "audio/gen-1.mp3" : "bible/gen-1.json"]: `sha256:${entries}` }) }),
+  });
+  await ms.syncManifests();
+  await (await fakeCaches.open("data")).put({ url: "https://example.test/data/bible/gen-1.json" });
+  await (await fakeCaches.open("audio")).put({ url: "https://example.test/data/audio/gen-1.mp3" });
+  entries = "b";   // the worker stored the new manifests, and the page stopped before it compared them
+  copy = true;
+  assert.equal(await ms.syncManifests(), false);
+  assert.deepEqual([fakeCaches._store.get("data").size, fakeCaches._store.get("audio").size], [1, 1]);
+  assert.equal((await readSnapshot(fakeIDB, "audio-v2")).entries["audio/gen-1.mp3"], "sha256:a", "left for the next pass");
+  copy = false;
+  assert.equal(await ms.syncManifests(), true);
+  assert.deepEqual([fakeCaches._store.get("data").size, fakeCaches._store.get("audio").size], [0, 0]);
+});

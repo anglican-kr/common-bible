@@ -289,6 +289,7 @@ window.offlineSave = (() => {
   /** Turn the switch off: stop the pass and delete the saved files (ADR-045 §6). */
   async function disable() {
     generation++;
+    passCtl.abort();
     setEnabled(false);
     try { await caches.delete(DATA_CACHE); } catch { /* nothing to delete */ }
     update({ status: "off", saved: 0 });
@@ -307,6 +308,7 @@ window.offlineSave = (() => {
   /** 「캐시 초기화」 is about to delete every cache: the switch goes off with it (ADR-045 §6). */
   function forget() {
     generation++;
+    passCtl.abort();
     setEnabled(false);
   }
 

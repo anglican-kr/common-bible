@@ -502,8 +502,9 @@ const DATA_CHECK_MIN_GAP_MS = 5 * 60 * 1000;
  * started while the manifests are on their way, or paused in the middle of a chapter, puts off only the audio cache
  * (`audioHeld` handed to `sync`). The launch also leaves the audio cache alone when play was pressed meanwhile or there is
  * no connection: an mp3 an earlier look put off would be deleted with nothing to replace it.
- * A launch without a connection compares only the service worker's copies, so it does not count as the last comparison:
- * the look that comes with the connection compares at once. Nor does a time later than now (the clock was set back).
+ * A launch without a connection compares nothing (manifest-sync.js passes over the service worker's stored copies), so it
+ * does not count as the last comparison: the look that comes with the connection compares at once. Nor does a time later
+ * than now (the clock was set back).
  * When the launch's comparison never ends (iOS stopped the page), the first look that ends resumes 「오프라인 저장」 for it.
  * @param {{ sync: (audioBusy?: () => boolean) => Promise<boolean>, resume: () => void,
  *   failed: () => boolean, readable: () => Promise<boolean>, playing: () => boolean, audioHeld: () => boolean,

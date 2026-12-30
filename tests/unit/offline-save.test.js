@@ -368,3 +368,18 @@ test("끊긴 요청이 모두 끝나기 전에 다시 연결되어도 남은 것
   assert.equal((await settle()).status, "done");
   assert.ok(caches.has("data", "bible/gen-1.json") && caches.has("data", "bible/gen-2.json"));
 });
+
+test("끄거나 캐시를 초기화하면 이미 보낸 요청도 멈춘다", async () => {
+  const wait = () => new Promise((r) => setTimeout(r, 20));
+  for (const stop of /** @type {const} */ (["disable", "forget"])) {
+    const { os, calls } = load({ enabled: true, sizes: { format: 1, sizes: { "bible/gen-1.json": 100 } }, answer: () => new Promise(() => {}) });
+    let ended = false;
+    void os._run().then(() => { ended = true; });   // the request never gets an answer: only the abort ends the pass
+    await wait();
+    assert.deepEqual([calls.data.length, ended], [1, false]);
+    await os[stop]();
+    await wait();
+    assert.ok(ended, stop);
+    assert.equal(os.isEnabled(), false);
+  }
+});

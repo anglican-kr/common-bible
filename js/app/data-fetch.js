@@ -140,11 +140,10 @@ function readsDataFormat(dataFormats, format) {
 /**
  * Store a good answer as sw.js does (DATA_CACHE, ADR-063 §3), so a later launch without a connection names the data
  * version this device compared last.
- * @param {Response} res
+ * @param {Response} copy
  */
-async function keepDataInfo(res) {
+async function keepDataInfo(copy) {
   try {
-    const copy = res.clone();
     await (await caches.open("data")).put(`${DATA_DIR}/data-version.json`, copy);
   } catch { /* no Cache Storage or no space: the old copy stays */ }
 }
@@ -156,7 +155,9 @@ async function keepDataInfo(res) {
  * app's own version.json cannot be read or the server's format cannot be asked (no connection, a server error); a site
  * without data-version.json, or a file without a format number, has nothing to compare. The request carries the header that
  * sw.js sends straight to the network (`OFFLINE_SAVE_HEADER`): without a connection it would answer with its stored copy,
- * which says nothing about the server now. So this page replaces that copy itself (`keepDataInfo`).
+ * which says nothing about the server now. So this page replaces that copy itself (`keepDataInfo`), but not with a format
+ * this app cannot read: the next launch without a connection would ask for a new app it cannot fetch, over cached files it
+ * can read.
  * @returns {Promise<boolean>}
  */
 async function readsServerData() {
@@ -165,9 +166,11 @@ async function readsServerData() {
     if (!appVersion) formats = (await (await fetch("/version.json")).json()).data_formats;
     const res = await fetch(`${DATA_DIR}/data-version.json`, { cache: "no-cache", headers: { "X-Offline-Save": "1" } });
     if (!res.ok) return res.status === 404;
-    void keepDataInfo(res);
+    const copy = res.clone?.();   // before the body is read
     const format = (await res.json().catch(() => null))?.format;
-    return !(Number.isInteger(format) && format > 0) || readsDataFormat(formats, format);
+    const readable = !(Number.isInteger(format) && format > 0) || readsDataFormat(formats, format);
+    if (readable && copy) void keepDataInfo(copy);
+    return readable;
   } catch {
     return false;
   }

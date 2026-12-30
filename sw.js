@@ -218,11 +218,24 @@ function isArtPath(pathname) {
 // 앱을 열어 둔 동안 서버 데이터의 형식을 묻는 요청(js/app/data-fetch.js `readsServerData`)에도 붙는다. 저장한 사본은 지금의 서버를 말해 주지 않는다.
 const OFFLINE_SAVE_HEADER = "X-Offline-Save";
 
+// 네트워크에서 받지 못해 저장한 사본으로 답한 매니페스트에 붙는 머리글. js/manifest-sync.js는 이 답을 비교하지 않는다.
+const STORED_COPY_HEADER = "X-Stored-Copy";
+
+/** The stored manifest, labelled as a copy: it says nothing about the server now. */
+function asStoredCopy(/** @type {Response} */ res) {
+  const headers = new Headers(res.headers);
+  // The body is already decoded, as in withRevision.
+  headers.delete("content-encoding");
+  headers.delete("content-length");
+  headers.set(STORED_COPY_HEADER, "1");
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
 // Network-first for content-hash manifests. The manifest must reflect what
 // the server currently advertises so js/manifest-sync.js can detect drift
 // and invalidate stale Cache API entries. Each good response is stored in
 // MANIFEST_CACHE and that copy is the offline fallback (caches.match, so any
-// cache holding the path answers). The size list takes the same path with
+// cache holding the path answers), labelled with STORED_COPY_HEADER. The size list takes the same path with
 // DATA_CACHE as its store, and so does data-version.json (ADR-063 §3).
 function handleManifest(event, pathname, cacheName = MANIFEST_CACHE) {
   event.respondWith((async () => {
@@ -235,7 +248,7 @@ function handleManifest(event, pathname, cacheName = MANIFEST_CACHE) {
       return res;
     } catch {
       const cached = await caches.match(pathname);
-      if (cached) return cached;
+      if (cached) return cacheName === MANIFEST_CACHE ? asStoredCopy(cached) : cached;
       return new Response("", { status: 504, statusText: "Manifest unreachable" });
     }
   })());

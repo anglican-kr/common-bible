@@ -636,6 +636,17 @@ test("readsServerData: a good answer replaces the copy sw.js keeps for a launch 
   assert.deepEqual(JSON.parse(JSON.stringify(kept)), [["data", "/data/data-version.json", { format: 1, version: "2026.12.30" }]]);
 });
 
+test("readsServerData: a format this app cannot read is not kept, so a launch without a connection does not ask for a new app", async () => {
+  const h = loadDataFetching();
+  let puts = 0;
+  /** @type {any} */ (h.ctx).caches = { open: async () => ({ put: async () => { puts += 1; } }) };
+  h.setFetch(async (url) => Response.json(url === "/version.json" ? { version: "3.0.0", data_formats: [1] } : { format: 2 }));
+  await h.loadVersion();
+  assert.equal(await h.ctx.readsServerData(), false);
+  await new Promise((r) => setTimeout(r));
+  assert.equal(puts, 0);
+});
+
 test("loadVersion: calls made while the first fetch is in flight share it (one request, one result)", async () => {
   // The settings view drawn before boot's loadVersion() finished asks again (ADR-063 §1). A second request whose
   // failure lands last would overwrite the first one's version and build ids.
