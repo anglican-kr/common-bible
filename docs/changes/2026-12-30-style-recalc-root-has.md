@@ -1,6 +1,7 @@
 ---
 date: 2026-12-30
 branch: fix/style-recalc-root-has
+pr: 1352
 title: "fix: 화면을 열 때 문서 전체의 스타일을 되풀이해 계산하지 않게"
 ---
 
