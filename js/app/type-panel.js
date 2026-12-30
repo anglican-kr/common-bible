@@ -42,9 +42,8 @@ function typeSheetOverlay() {
     outsideIgnore: ".title-type-btn",
     ariaExpanded: ".title-type-btn",
     initialFocus: () => document.getElementById("type-sheet-close"),
-    // The title row was drawn again while the panel stayed open (the lectionary's row on a layout change): the new button.
-    // On a phone the drop-down calendar hides the 글자 button (css, ADR-116 §1), and the keyboard can open it beside the sheet: the month button
-    returnFocusFallback: () => typePopoverAnchor() ?? /** @type {HTMLElement | null} */ (document.querySelector("#page-title .cal-picker-trigger")),
+    // The title row was drawn again while the panel stayed open (the lectionary's row on a layout change): the new button
+    returnFocusFallback: () => typePopoverAnchor(),
     onOpen: () => {
       if (typeCloseTimer) { clearTimeout(typeCloseTimer); typeCloseTimer = null; }
       sheet.classList.remove("type-sheet-closing");

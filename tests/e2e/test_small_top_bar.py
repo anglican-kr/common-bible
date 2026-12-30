@@ -856,27 +856,26 @@ def test_the_lectionary_bar_fits_its_buttons_at_every_width(browser, font):
     ctx.close()
 
 
-def test_the_open_calendar_hides_the_type_button_and_the_sheet_still_returns_focus(browser):
-    """⑦ 달력을 내린 동안 글자 단추는 숨어 달력과 글자 시트가 겹쳐 열리지 않고, 390px에서도 「오늘」이 남는다(ADR-116 §1). 키보드로 시트를 연 채 달력을
-    내렸으면, 시트를 닫을 때 포커스가 사라지지 않고 옆의 월간 달력 단추로 간다."""
+@pytest.mark.parametrize("key", [False, True], ids=["tap", "keyboard"])
+def test_the_calendar_and_the_type_sheet_are_not_open_together(browser, key):
+    """⑦ 달력을 내린 동안 글자 단추는 숨고 390px에서도 「오늘」이 남는다. 글자 시트를 연 채 달력을 내리면 시트가 닫힌다. 함께 열리면 달력이 시트의
+    「닫기」를 덮는다(ADR-116 §1)."""
     ctx = _context(browser, width=390)
     page = ctx.new_page()
     _open(page, "/lectionary/2027-12-28", ".lect-day")
-    press_center(page, "#page-title .cal-picker-trigger")
-    page.wait_for_selector("#page-title > .lect-bar-title > .cal-picker-step")
+    press_center(page, "#page-title .title-type-btn")
+    page.wait_for_selector("#type-sheet:not([hidden])")
+    if key:
+        page.locator("#page-title .cal-picker-trigger").focus()
+        page.keyboard.press("Enter")
+    else:
+        press_center(page, "#page-title .cal-picker-trigger")
+    page.wait_for_selector(".cal-picker:not([hidden]) .cal-picker-day")
+    page.wait_for_selector("#type-sheet", state="hidden")
+    page.wait_for_function("() => document.querySelector('.cal-picker').contains(document.activeElement)")
     assert page.locator("#page-title .title-type-btn").is_hidden()
     assert page.locator("#page-title a.lect-today").is_visible()
     press_center(page, "#page-title .cal-picker-trigger")
     page.wait_for_selector(".cal-picker", state="hidden")
-    page.locator("#page-title .title-type-btn").focus()
-    page.keyboard.press("Enter")
-    page.wait_for_selector("#type-sheet:not([hidden])")
-    page.locator("#page-title .cal-picker-trigger").focus()
-    page.keyboard.press("Enter")
-    page.wait_for_selector("#page-title .title-type-btn", state="hidden")
-    if page.locator("#type-sheet").is_visible():
-        page.locator("#type-sheet-close").focus()
-        page.keyboard.press("Enter")
-        page.wait_for_selector("#type-sheet", state="hidden")
-        assert page.evaluate("() => document.activeElement.matches('#page-title .cal-picker-trigger')")
+    assert page.locator("#page-title .title-type-btn").is_visible()
     ctx.close()
