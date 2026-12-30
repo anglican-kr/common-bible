@@ -375,7 +375,7 @@ def test_date_row_stays_between_the_title_row_ends(browser, width, font, path, r
         ctx.close()
 
 
-# 날짜 이동 줄에 보이는 달이나 날짜 — 표기 셋(「2027년 12월」, 「27년 12월」, 「12월」, ADR-062 §4) 가운데 보이는 것
+# 날짜 이동 줄에 보이는 달이나 날짜 — 표기(「2027년 12월」, 「27년 12월」, 「12월」, 날짜는 「28일」까지, ADR-062 §4) 가운데 보이는 것
 SHOWN_DATE = """() => {
   const len = [...document.querySelectorAll('#page-title .fit-len')].find((e) => e.getClientRects().length);
   return len ? len.textContent : null;

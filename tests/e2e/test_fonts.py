@@ -462,7 +462,7 @@ def test_창이_휴대폰_배치가_되면_글자_팝오버는_시트가_되고_
 @pytest.mark.parametrize("width", [320, 390])
 @pytest.mark.parametrize("day", ["2026-12-24", TODAY.isoformat()])
 def test_전례독서의_글자_단추는_오른쪽_칸의_맨_앞이고_날짜와_겹치지_않는다(browser, width, day):
-    """전례독서의 글자 단추는 오른쪽 칸의 맨 앞(「오늘」 왼쪽)이다. 「오늘」과 월간 달력 단추는 캘린더와 같은 자리에 남는다(ADR-085 §1, ADR-101 §6).
+    """전례독서의 글자 단추는 오른쪽 칸의 맨 앞(「오늘」 왼쪽)이다. 맨 끝은 공유 단추다(ADR-101 §6, ADR-116 §1).
     오늘의 전례독서에서는 「오늘」을 숨겨 글자 단추가 월간 달력 단추 바로 왼쪽에 선다(ADR-084 §1). 누르는 자리는 44px이고 줄 높이를 늘리지 않는다."""
     ctx = browser.new_context(viewport={"width": width, "height": 640}, user_agent=IPHONE_UA)
     ctx.add_init_script(CLEAR_APP_STORAGE)
