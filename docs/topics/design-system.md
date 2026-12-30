@@ -335,7 +335,7 @@ HTML 요소에 `hidden` 속성을 붙이면(`<button hidden>`) 화면에서 숨�
 - 2026-12-30: 캘린더 목록의 스크롤 여백을 `html:has(:is(.cal-list, .cal-weeks))`로 골랐다. 전례독서의 날짜 줄은 표기마다 글자를 넣어 폭을 재는데(`views.js`의 `fitProbeWidth`), 잴 때마다 캘린더와 상관없는 전례독서 화면 전체의 스타일을 다시 계산했다. 뿌리의 `:has()`를 없애니 다시 열 때의 스타일 계산이 전례독서는 581ms에서 200ms로, 캘린더 목록은 1,056ms에서 299ms로 줄었다(폭 390px의 Chromium, CPU를 4배 늦춤, 5회의 중앙값).
 
 **규칙:**
-- `<html>`과 `<body>`에 `:has()`를 바로 붙이지 않는다. `style.test.js`가 막는다. 상태를 나타내는 클래스가 앞에 있는 선택자(`html.drop-push:has(…)`)는 그 상태인 동안에만 다시 계산하므로 써도 된다. `<html>`의 속성(`lang`, `data-theme`, `data-season`, `data-display-mode`)과 클래스 `os-*`, `launch-done`은 어느 화면에서나 있어, 앞에 두어도 바로 붙인 것과 같다.
+- `<html>`과 `<body>`에 `:has()`를 바로 붙이지 않는다. `style.test.js`가 막는다. 상태를 나타내는 클래스가 앞에 있는 선택자(`html.drop-push:has(…)`)는 그 상태인 동안에만 다시 계산하므로 써도 된다. `<html>`의 속성(`lang`, `data-theme`, `data-season`, `data-display-mode`)과 클래스 `os-*`, `launch-done`, `key-shortcuts-off`, `<body>`의 `cites-shown`은 어느 화면에서나 있어, 앞에 두어도 바로 붙인 것과 같다.
 - `<html>`에 둬야 하는 값(`scroll-padding`)은 화면을 그리는 코드가 `<html>`에 클래스를 붙여 고른다. 떼는 일은 화면을 비우는 코드와 같은 단계에서 한다. `.cal-scroll-view`는 `calendar.js`가 붙이고 `clearNode`가 `#app`을 비우며 뗀다.
 - 한 부모 아래의 요소끼리면 받는 요소에 형제 선택자를 쓴다(`#app:has(~ #audio-sheet:not([hidden]))`). 바꿀 때는 명시도를 같게 둔다. 앞의 `html`은 그대로 두고, 더해지는 id는 `:where()`로 감싼다.
 
