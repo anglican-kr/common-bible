@@ -554,7 +554,8 @@ export interface ContentManifest {
 
 export interface ManifestSync {
   // Whether a file 「오프라인 저장」 keeps changed since the last pass (ADR-045 §4).
-  syncManifests: () => Promise<boolean>;
+  // `audioBusy`: true leaves the audio cache for a later pass (ADR-021 §2).
+  syncManifests: (audioBusy?: () => boolean) => Promise<boolean>;
   _staleKeys: (current: ContentManifest, previous: ContentManifest | null) => Set<string>;
   _urlToManifestKey: (requestUrl: string) => string | null;
 }

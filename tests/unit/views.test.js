@@ -562,7 +562,7 @@ test("readsServerData: compares the format the server has now with this app's li
   /** @type {object | null} */
   let dataInfo = { format: 1 };
   h.setFetch(async (url) => (url === "/data/data-version.json"
-    ? { ok: !!dataInfo, json: async () => dataInfo }
+    ? { ok: !!dataInfo, status: dataInfo ? 200 : 404, json: async () => dataInfo }
     : { ok: true, json: async () => ({ version: "3.0.0", data_formats: [1] }) }));
   await h.loadVersion();
   assert.equal(await h.ctx.readsServerData(), true);
@@ -580,6 +580,36 @@ test("readsServerData: false while this app's own formats are unknown (version.j
     return { ok: true, json: async () => ({ format: 1 }) };
   });
   assert.equal(await h.ctx.readsServerData(), false);
+});
+
+test("readsServerData: after version.json failed at the start, a later check does not ask for the new app either", async () => {
+  const h = loadDataFetching();
+  let calls = 0;
+  let started = false;
+  h.windowStub.requireAppUpdate = () => { calls += 1; };
+  h.setFetch(async (url) => {
+    if (url === "/data/data-version.json") return { ok: true, json: async () => ({ format: 2 }) };
+    if (!started) throw new Error("offline");
+    return { ok: true, json: async () => ({ version: "3.0.0", data_formats: [1] }) };
+  });
+  await h.loadVersion();
+  started = true;
+  assert.equal(await h.ctx.readsServerData(), false);
+  assert.equal(calls, 0, "no reload in the middle of reading");
+});
+
+test("readsServerData: false when the server's format could not be asked (a server error, no connection)", async () => {
+  const h = loadDataFetching();
+  /** @type {() => object} */
+  let answer = () => ({ ok: false, status: 502 });
+  h.setFetch(async (url) => (url === "/data/data-version.json" ? answer()
+    : { ok: true, json: async () => ({ version: "3.0.0", data_formats: [1] }) }));
+  await h.loadVersion();
+  assert.equal(await h.ctx.readsServerData(), false);
+  answer = () => { throw new TypeError("offline"); };
+  assert.equal(await h.ctx.readsServerData(), false);
+  answer = () => ({ ok: false, status: 404 });
+  assert.equal(await h.ctx.readsServerData(), true, "no such file: nothing to compare");
 });
 
 test("loadVersion: calls made while the first fetch is in flight share it (one request, one result)", async () => {

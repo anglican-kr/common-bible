@@ -200,13 +200,17 @@ vm.runInContext(`${extractBlock("DATA_CHECK")}\nglobalThis.__exports = { createD
 const { createDataChecker, DATA_CHECK_MIN_GAP_MS } = dataCtx.__exports;
 
 function makeDataChecker() {
-  const state = { now: 1_000_000, playing: false, readable: true, changed: false, syncs: 0, resumes: 0,
+  const state = { now: 1_000_000, playing: false, paused: false, failed: false, online: true, readable: true, changed: false, syncs: 0, resumes: 0,
+    /** @type {undefined | (() => boolean)} */ audioBusy: undefined,
     /** @type {null | (() => Promise<boolean>)} */ syncImpl: null };
   const checker = createDataChecker({
-    sync: () => { state.syncs++; return state.syncImpl ? state.syncImpl() : Promise.resolve(state.changed); },
+    sync: (audioBusy) => { state.syncs++; state.audioBusy = audioBusy; return state.syncImpl ? state.syncImpl() : Promise.resolve(state.changed); },
     resume: () => { state.resumes++; },
     readable: async () => state.readable,
+    failed: () => state.failed,
     playing: () => state.playing,
+    audioHeld: () => state.playing || state.paused,
+    online: () => state.online,
     now: () => state.now,
   });
   return { checker, state };
@@ -252,6 +256,38 @@ test("DATA_CHECK: 소리가 나는 동안에는 미루고, 멈춘 뒤 첫 확인
   state.playing = false;
   await checker.look();
   assert.equal(state.syncs, 2);
+  state.playing = true;   // pressed while the manifests are on their way
+  assert.equal(state.audioBusy?.(), true, "the comparison can ask again before it evicts mp3s");
+});
+
+test("DATA_CHECK: 장 중간에 멈춘 오디오가 있으면 비교하되 오디오만 미루게 한다", async () => {
+  const { checker, state } = makeDataChecker();
+  await checker.start();
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  state.paused = true;
+  await checker.look();
+  assert.equal(state.syncs, 2, "the text is compared");
+  assert.equal(state.audioBusy?.(), true);
+  state.paused = false;
+  assert.equal(state.audioBusy?.(), false);
+});
+
+test("DATA_CHECK: 오프라인 저장이 실패해 멈췄으면 바뀐 것이 없어도 다음 확인에서 다시 받는다", async () => {
+  const { checker, state } = makeDataChecker();
+  await checker.start();
+  state.failed = true;
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  await checker.look();
+  assert.deepEqual([state.syncs, state.resumes], [2, 2]);
+  state.readable = false;   // the server still answers with errors
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  await checker.look();
+  assert.deepEqual([state.syncs, state.resumes], [2, 2]);
+  state.readable = true;
+  state.failed = false;
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  await checker.look();
+  assert.deepEqual([state.syncs, state.resumes], [3, 2], "saved: nothing to fetch");
 });
 
 test("DATA_CHECK: 이 앱이 읽지 못하는 형식의 데이터면 저장된 파일을 지우지 않는다", async () => {
@@ -277,6 +313,29 @@ test("DATA_CHECK: 끝나지 않는 비교가 있어도 최소 간격 뒤에는 �
   void checker.start();
   state.syncImpl = null;
   state.now += DATA_CHECK_MIN_GAP_MS;
+  await checker.look();
+  assert.deepEqual([state.syncs, state.resumes], [2, 1], "the launch never resumed the offline save, so this one does");
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  await checker.look();
+  assert.deepEqual([state.syncs, state.resumes], [3, 1], "once");
+});
+
+test("DATA_CHECK: 인터넷 없이 앱을 열었으면 연결된 뒤 첫 확인에서 바로 비교한다", async () => {
+  const { checker, state } = makeDataChecker();
+  state.online = false;
+  await checker.start();
+  state.online = true;
+  state.now += 1000;
+  await checker.look();
+  assert.equal(state.syncs, 2);
+  await checker.look();
+  assert.equal(state.syncs, 2, "this one counts");
+});
+
+test("DATA_CHECK: 기기의 시계를 뒤로 돌려도 확인이 멈추지 않는다", async () => {
+  const { checker, state } = makeDataChecker();
+  await checker.start();
+  state.now -= 24 * 60 * 60 * 1000;
   await checker.look();
   assert.equal(state.syncs, 2);
 });

@@ -66,7 +66,7 @@ function makeCaches() {
 
 /**
  * @param {{ enabled?: boolean, onLine?: boolean, estimate?: { quota: number, usage: number } | null,
- *           failKeys?: string[], sizes?: unknown }} [opts]
+ *           failKeys?: string[], sizes?: unknown, answer?: (n: number) => Promise<Response> }} [opts]  answer: the nth data request's
  */
 function load(opts = {}) {
   const storage = new Map();
@@ -91,6 +91,10 @@ function load(opts = {}) {
     const key = href.slice(`${ORIGIN}/data/`.length);
     calls.data.push(key);
     calls.headers.push(init.headers ?? {});
+    if (opts.answer) {
+      const stopped = new Promise((_, reject) => { init.signal?.addEventListener("abort", () => reject(new Error("aborted"))); });
+      return Promise.race([opts.answer(calls.data.length), stopped]);
+    }
     inFlight++;
     calls.maxInFlight = Math.max(calls.maxInFlight, inFlight);
     await new Promise((r) => setTimeout(r, 1));
@@ -101,7 +105,7 @@ function load(opts = {}) {
   }
   const listeners = new Map();
   const ctx = {
-    console, URL, Response, Promise, Set, Map, setTimeout,
+    console, URL, Response, Promise, Set, Map, setTimeout, AbortController,
     location: { href: `${ORIGIN}/settings` },
     localStorage: {
       getItem: (k) => (storage.has(k) ? storage.get(k) : null),
@@ -309,6 +313,35 @@ test("다시 받을 때는 크기 목록도 새로 받는다 — 앱을 열어 �
   os.resume();
   await new Promise((r) => setTimeout(r, 20));
   await until("done");
+  assert.ok(caches.has("data", "bible/gen-2.json"));
+  assert.equal(os.getState().total, 300);
+});
+
+test("다시 받기를 시작하면 앞서 보낸 요청의 응답은 저장하지 않는다 — 그사이 지운 파일이 옛 내용으로 돌아오지 않는다", async () => {
+  /** @type {((res: Response) => void)[]} */
+  const release = [];
+  const { os, caches, until } = load({ enabled: true, sizes: { format: 1, sizes: { "bible/gen-1.json": 100 } },
+    answer: () => new Promise((resolve) => { release.push(resolve); }) });
+  const wait = () => new Promise((r) => setTimeout(r, 20));
+  os.resume();
+  await wait();
+  os.resume();   // manifest-sync evicted the changed file while the first request was on its way
+  await wait();
+  release[1](new Response("new"));
+  await until("done");
+  release[0](new Response("old"));
+  await wait();
+  const saved = /** @type {Response} */ (caches.stores.get("data")?.get(`${ORIGIN}/data/bible/gen-1.json`));
+  assert.equal(await saved.text(), "new");
+});
+
+test("켤 때도 크기 목록을 새로 받는다 — 설정에서 크기를 본 뒤 데이터가 바뀌었어도 지금 있는 파일을 저장한다", async () => {
+  const opts = { sizes: { format: 1, sizes: { "bible/gen-1.json": 100, "bible/gone.json": 50 } }, failKeys: ["bible/gone.json"] };
+  const { os, caches, settle } = load(opts);
+  assert.equal((await os.summary())?.total, 150);
+  opts.sizes = { format: 1, sizes: { "bible/gen-1.json": 100, "bible/gen-2.json": 200 } };
+  os.enable();
+  assert.equal((await settle()).status, "done");
   assert.ok(caches.has("data", "bible/gen-2.json"));
   assert.equal(os.getState().total, 300);
 });

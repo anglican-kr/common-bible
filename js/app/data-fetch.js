@@ -139,14 +139,23 @@ function readsDataFormat(dataFormats, format) {
 
 /**
  * Whether this app reads the data the server has now: the format check of ADR-063 §5 for an app left open, before
- * app.js compares the manifests again (ADR-021 §2). It only answers; loadVersion() is what asks for the new app. False
- * when this app's own version.json cannot be read.
+ * app.js compares the manifests again (ADR-021 §2). It only answers; loadVersion() is what asks for the new app, so it is
+ * not called here even when it failed at the start: it would reload the page in the middle of reading. False when this
+ * app's own version.json cannot be read or the server's format cannot be asked (no connection, a server error); a site
+ * without data-version.json, or a file without a format number, has nothing to compare.
  * @returns {Promise<boolean>}
  */
 async function readsServerData() {
-  if (!(await loadVersion())) return false;
-  const info = await fetchDataInfo();
-  return info?.format == null || readsDataFormat(appDataFormats, info.format);
+  try {
+    let formats = appDataFormats;
+    if (!appVersion) formats = (await (await fetch("/version.json")).json()).data_formats;
+    const res = await fetch(`${DATA_DIR}/data-version.json`);
+    if (!res.ok) return res.status < 500;
+    const format = (await res.json().catch(() => null))?.format;
+    return !(Number.isInteger(format) && format > 0) || readsDataFormat(formats, format);
+  } catch {
+    return false;
+  }
 }
 
 /**

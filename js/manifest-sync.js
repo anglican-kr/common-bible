@@ -212,6 +212,20 @@ window.manifestSync = (() => {
     audio: { key: "audio-v2", legacy: "audio" },
   };
 
+  // The manifests already acted on whose snapshot could not be stored (no space left). Without them every later pass of
+  // this page would evict, and 「오프라인 저장」 fetch, the same files again.
+  /** @type {{ bible: Manifest | null, audio: Manifest | null }} */
+  const _unsaved = { bible: null, audio: null };
+
+  /** @param {"bible" | "audio"} kind @param {Manifest} manifest */
+  async function _remember(kind, manifest) {
+    _unsaved[kind] = manifest;
+    try {
+      await _putSnapshot(SNAPSHOT_KEYS[kind].key, manifest);
+      _unsaved[kind] = null;
+    } catch { /* kept in memory until a later pass stores it */ }
+  }
+
   /**
    * The previous manifest for `kind`: this app's snapshot, else the older app's.
    * Rejects when the snapshot DB cannot be read (an open that gave up waiting,
@@ -221,6 +235,8 @@ window.manifestSync = (() => {
    * @returns {Promise<Manifest | null>}
    */
   async function _previous(kind) {
+    const unsaved = _unsaved[kind];
+    if (unsaved) return unsaved;
     const { key, legacy } = SNAPSHOT_KEYS[kind];
     const own = await _getSnapshot(key);
     if (own) return own;
@@ -229,10 +245,12 @@ window.manifestSync = (() => {
 
   /**
    * Run one sync pass. Safe to call repeatedly; cheap when no diff.
+   * @param {() => boolean} [audioBusy]  asked once the manifests are in: true leaves the audio cache and its snapshot as
+   *   they are, so a later pass evicts the changed mp3s (the user pressed play while the manifests were on their way)
    * @returns {Promise<boolean>} whether a file of the bible manifest changed, was added or was removed since the last
    *   pass, so 「오프라인 저장」 has something to fetch (ADR-045 §4); false without an earlier snapshot
    */
-  async function syncManifests() {
+  async function syncManifests(audioBusy) {
     const [bibleCurrent, audioCurrent] = await Promise.all([
       _fetchManifest(BIBLE_MANIFEST_URL),
       _fetchManifest(AUDIO_MANIFEST_URL),
@@ -247,17 +265,21 @@ window.manifestSync = (() => {
         const stale = _staleKeys(bibleCurrent, prev);
         changed = stale.size > 0 || (!!prev && Object.keys(bibleCurrent.entries).some((key) => !(key in prev.entries)));
         await _invalidateCache(DATA_CACHE, stale);
-        await _putSnapshot(SNAPSHOT_KEYS.bible.key, bibleCurrent).catch(() => {});
+        await _remember("bible", bibleCurrent);
       }
     }
 
     if (audioCurrent) {
       const prev = await _previous("audio").catch(() => undefined);
-      if (prev === undefined) return changed;
-      const stale = _staleKeys(audioCurrent, prev);
-      await _invalidateCache(AUDIO_CACHE, stale);
-      await _pruneAudioSidecar(stale);
-      await _putSnapshot(SNAPSHOT_KEYS.audio.key, audioCurrent).catch(() => {});
+      if (prev === undefined || audioBusy?.()) return changed;
+      // The bible snapshot is stored by now, so a failure here must not lose `changed`: no later pass would report it.
+      // The audio snapshot stays as it was, and the next pass evicts again.
+      try {
+        const stale = _staleKeys(audioCurrent, prev);
+        await _invalidateCache(AUDIO_CACHE, stale);
+        await _pruneAudioSidecar(stale);
+        await _remember("audio", audioCurrent);
+      } catch { /* best-effort */ }
     }
     return changed;
   }

@@ -488,33 +488,45 @@ function createUpdateChecker({ update, visible, online, setTimer, clearTimer }) 
 // ── END UPDATE_CHECK ──
 
 // ── 데이터 변경을 확인하는 때(ADR-021 §2) ──
-// ── BEGIN DATA_CHECK ── (tests/unit/app.test.js 가 슬라이스해 검증)
+// ── BEGIN DATA_CHECK ── (tests/unit/app.test.js가 슬라이스해 검증)
 // Shorter than UPDATE_CHECK_INTERVAL_MS, so the timed looks all pass; it only thins out quick returns to the app.
 const DATA_CHECK_MIN_GAP_MS = 5 * 60 * 1000;
 
 /**
  * When to compare the content-hash manifests (js/manifest-sync.js). `start` is the app's launch: always, then
  * 「오프라인 저장」 goes on. `look` comes with each look for a new app version (createUpdateChecker) while the app stays
- * open, at least DATA_CHECK_MIN_GAP_MS after the last comparison, and 「오프라인 저장」 fetches only when files changed.
+ * open, at least DATA_CHECK_MIN_GAP_MS after the last comparison, and 「오프라인 저장」 fetches only when files changed or
+ * its last pass stopped on an error (the files evicted before it would stay unsaved until the next launch).
  * A look is put off while audio plays (its mp3 may be the changed file, and the player still reads it from the cache),
- * and does nothing when this app cannot read the server's data (the cached files are the ones it can read).
- * @param {{ sync: () => Promise<boolean>, resume: () => void, readable: () => Promise<boolean>, playing: () => boolean,
- *   now: () => number }} deps
+ * and does nothing when this app cannot read the server's data (the cached files are the ones it can read). Audio
+ * started while the manifests are on their way, or paused in the middle of a chapter, puts off only the audio cache
+ * (`audioHeld` handed to `sync`).
+ * A launch without a connection compares only the service worker's copies, so it does not count as the last comparison:
+ * the look that comes with the connection compares at once. Nor does a time later than now (the clock was set back).
+ * When the launch's comparison never ends (iOS stopped the page), the first look that ends resumes 「오프라인 저장」 for it.
+ * @param {{ sync: (audioBusy?: () => boolean) => Promise<boolean>, resume: () => void,
+ *   failed: () => boolean, readable: () => Promise<boolean>, playing: () => boolean, audioHeld: () => boolean,
+ *   online: () => boolean, now: () => number }} deps
  * @returns {{ start: () => Promise<void>, look: () => Promise<void> }}
  */
-function createDataChecker({ sync, resume, readable, playing, now }) {
+function createDataChecker({ sync, resume, failed, readable, playing, audioHeld, online, now }) {
   let last = -Infinity;
+  let resumed = false;
+  const goOn = () => { resumed = true; resume(); };
   return {
     async start() {
-      last = now();
+      if (online()) last = now();
       try { await sync(); } catch { /* best-effort */ }
-      resume();
+      goOn();
     },
     async look() {
-      if (playing() || now() - last < DATA_CHECK_MIN_GAP_MS) return;
+      const since = now() - last;
+      if (playing() || (since >= 0 && since < DATA_CHECK_MIN_GAP_MS)) return;
       last = now();
       try {
-        if (await readable() && await sync()) resume();
+        if (!(await readable())) return;
+        const changed = await sync(audioHeld);
+        if (changed || !resumed || failed()) goOn();
       } catch { /* best-effort: the next look compares again */ }
     },
   };
@@ -522,10 +534,13 @@ function createDataChecker({ sync, resume, readable, playing, now }) {
 // ── END DATA_CHECK ──
 
 const dataChecker = createDataChecker({
-  sync: () => window.manifestSync?.syncManifests() ?? Promise.resolve(false),
+  sync: (audioBusy) => window.manifestSync?.syncManifests(audioBusy) ?? Promise.resolve(false),
   resume: () => window.offlineSave?.resume(),
+  failed: () => window.offlineSave?.getState().status === "failed",
   readable: () => window.readsServerData?.() ?? Promise.resolve(false),
   playing: () => { const audio = window.getCurrentAudio?.(); return !!audio && !audio.paused; },
+  audioHeld: () => { const audio = window.getCurrentAudio?.(); return !!audio && !audio.ended && (!audio.paused || audio.currentTime > 0); },
+  online: () => navigator.onLine !== false,
   now: () => Date.now(),
 });
 

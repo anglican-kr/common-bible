@@ -86,7 +86,8 @@ window.offlineSave = (() => {
   let sizesPromise = null;
 
   /**
-   * The size list, fetched once and again at each resume(). A failed fetch is not remembered, so the next call retries.
+   * The size list, fetched once and again at each enable() and resume(). A failed fetch is not remembered, so the next
+   * call retries.
    * @returns {Promise<SizeList | null>}
    */
   function loadSizes() {
@@ -144,15 +145,15 @@ window.offlineSave = (() => {
   }
 
   /**
-   * @param {Cache} cache @param {string} key
+   * @param {Cache} cache @param {string} key @param {AbortSignal} signal
    * @returns {Promise<"ok" | "offline" | "failed" | "no-space">}
    */
-  async function fetchAndStore(cache, key) {
+  async function fetchAndStore(cache, key, signal) {
     const url = `/data/${key}`;
     /** @type {Response} */
     let res;
     try {
-      res = await fetch(url, { cache: "no-cache", headers: { [BYPASS_HEADER]: "1" } });
+      res = await fetch(url, { cache: "no-cache", headers: { [BYPASS_HEADER]: "1" }, signal });
     } catch {
       return navigator.onLine === false ? "offline" : "failed";
     }
@@ -197,10 +198,16 @@ window.offlineSave = (() => {
 
   // Bumped by every new pass and by disable(); a pass whose number is stale stops at its next step.
   let generation = 0;
+  // Stops the requests of the pass a new one replaces: an answer from before a data deploy, stored after manifest-sync
+  // evicted that file, would stay until the file changes again.
+  let passCtl = new AbortController();
 
   async function run() {
     if (!isEnabled()) return;
     const gen = ++generation;
+    passCtl.abort();
+    passCtl = new AbortController();
+    const { signal } = passCtl;
     const list = await loadSizes();
     if (gen !== generation) return;
     if (!list) {
@@ -239,7 +246,7 @@ window.offlineSave = (() => {
     const worker = async () => {
       while (queue.length && !outcome && gen === generation) {
         const key = /** @type {string} */ (queue.shift());
-        const result = await fetchAndStore(cache, key);
+        const result = await fetchAndStore(cache, key, signal);
         if (gen !== generation) return;
         if (result === "ok") {
           saved += /** @type {number} */ (list.files.get(key));
@@ -271,6 +278,8 @@ window.offlineSave = (() => {
     // 오래 보관해 달라는 요청(ADR-045 §5). Firefox는 허락을 묻는 창을 띄우고, Safari와 Chrome은 스스로 정한다.
     try { navigator.storage?.persist?.().catch(() => {}); } catch { /* not supported */ }
     update({ status: "checking" });
+    // The settings may have read the list days ago, before a data deploy (resume() does nothing while the switch is off).
+    sizesPromise = null;
     run();
   }
 

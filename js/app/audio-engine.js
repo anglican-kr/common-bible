@@ -828,8 +828,8 @@ function detach(why = "장 화면을 떠남") {
 
 /**
  * The audio manifest's keys ("audio/gen-1.mp3"), read once and kept. Cache Storage's copy first (sw.js keeps it and
- * manifest-sync refreshes it at boot), the network only when no cache holds it: the same order as audio-player.js
- * `audioListed`. null when the list cannot be read; a later call tries again.
+ * manifest-sync refreshes it at boot and while the app stays open), the network only when no cache holds it: the same
+ * order as audio-player.js `audioListed`. null when the list cannot be read; a later call tries again.
  * @returns {Promise<ReadonlySet<string> | null>}
  */
 function audioKeys() {
