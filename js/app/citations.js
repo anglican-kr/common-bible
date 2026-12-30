@@ -14,8 +14,9 @@
 // also added to this module. C2 only renders chips with data-* attrs that
 // C3's delegated click listener will read.
 //
-// Cross-module dependencies:
-//   - window.appHelpers: el (DOM builder)
+// Cross-module dependencies (as globals — the unit tests load this file as a plain script, so it imports nothing):
+//   - window.appHelpers, window.appBars, window.appOverlay: read when this file loads
+//   - window.appendVerses (views.js, which loads later): read when the cite sheet draws its verses
 
 /** @typedef {import("../types.js").AppCitations} AppCitations */
 
