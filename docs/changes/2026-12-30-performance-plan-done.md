@@ -1,6 +1,7 @@
 ---
 date: 2026-12-30
 branch: docs/performance-plan-done
+pr: 1356
 title: "docs: 성능 개선 계획 마무리"
 ---
 
