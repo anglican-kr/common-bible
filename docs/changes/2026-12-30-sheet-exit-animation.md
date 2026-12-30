@@ -1,6 +1,7 @@
 ---
 date: 2026-12-30
 branch: refactor/sheet-exit-animation
+pr: 1360
 title: "refactor: 시트를 닫는 애니메이션의 코드를 하나로"
 ---
 
