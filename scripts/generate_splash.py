@@ -5,6 +5,8 @@ Usage: python scripts/generate_splash.py
 Output:
   assets/splash/dark-{device}.png   — iOS apple-touch-startup-image (22 screen sizes)
   assets/icons/icon-512-maskable.png — Android maskable icon / iOS Media Session artwork
+  assets/icons/share-card.png        — link preview picture (og:image, ADR-115 §4)
+  assets/icons/share-card-{season}.png — the same for a lectionary day: the home hero's gradient of its season
 
 The splash images draw the launch screen's own cross (the inline SVG in index.html's #launch-screen) at the launch
 screen's size (the width in vmin and the aspect-ratio of css/style.css `#launch-screen svg`), centered. iOS shows the image
@@ -14,6 +16,7 @@ colour and its anti-aliased edge), which keeps every pixel and halves the files.
 """
 
 import io
+import math
 import re
 from pathlib import Path
 
@@ -170,6 +173,52 @@ def make_maskable_icon(svg_src: str, out_path: Path, size: int = 512) -> None:
     bg.save(out_path, "PNG", optimize=True)
 
 
+def hero_gradients() -> dict[str, list[tuple[int, int, int]]]:
+    """The light home hero's three colours per season, from css/style.css `[data-hero="…"]` (ADR-088 §2)."""
+    css = (ROOT / "css" / "style.css").read_text(encoding="utf-8")
+    found = {}
+    for season, rule in re.findall(r'^\[data-hero="(\w+)"\]\s*\{([^}]*)\}', css, re.M):
+        stops = re.findall(r"--hero-[123]:\s*#([0-9a-f]{6})", rule)
+        if len(stops) != 3:
+            raise SystemExit(f"css/style.css: [data-hero=\"{season}\"] needs --hero-1 to --hero-3")
+        found[season] = [tuple(bytes.fromhex(s)) for s in stops]
+    if len(found) != 5:
+        raise SystemExit("css/style.css: expected five [data-hero] rules")
+    return found
+
+
+def hero_background(size: tuple[int, int], stops: list[tuple[int, int, int]]) -> Image.Image:
+    """`linear-gradient(160deg, 1 0%, 2 52%, 3 100%)`, the hero's background in css/style.css `.home-hero`."""
+    w, h = size
+    dx, dy = math.sin(math.radians(160)), -math.cos(math.radians(160))
+    length = abs(w * dx) + abs(h * dy)      # the CSS gradient line reaches the corners
+    pixels = bytearray()
+    for y in range(h):
+        for x in range(w):
+            t = ((x + 0.5 - w / 2) * dx + (y + 0.5 - h / 2) * dy) / length + 0.5
+            a, b, f = (stops[0], stops[1], t / 0.52) if t < 0.52 else (stops[1], stops[2], (t - 0.52) / 0.48)
+            pixels += bytes(round(p + (q - p) * f) for p, q in zip(a, b))
+    return Image.frombytes("RGB", size, bytes(pixels))
+
+
+def make_share_card(svg_src: str, out_path: Path, stops: list[tuple[int, int, int]] | None = None,
+                    size: tuple[int, int] = (1200, 630), cross_h: int = 440) -> str:
+    """The link preview picture (og:image). Apps crop a square picture to about 1.91:1 and cut the cross, so this one
+    is drawn at that ratio. The cross also fits a square cut from the middle, which some apps show instead.
+    With `stops` the background is the home hero's gradient and the cross takes the dark colour of the plain card."""
+    cross_hex = "#%02x%02x%02x" % DARK_BG if stops else LIGHT_CROSS_HEX
+    cross_w = round(cross_h * SVG_NATURAL_W / SVG_NATURAL_H)
+    png_data = cairosvg.svg2png(
+        bytestring=svg_src.replace('fill="#000000"', f'fill="{cross_hex}"').encode(),
+        output_width=cross_w,
+        output_height=cross_h,
+    )
+    card = hero_background(size, stops) if stops else Image.new("RGB", size, DARK_BG)
+    cross = Image.open(io.BytesIO(png_data)).convert("RGBA")
+    card.paste(cross, ((size[0] - cross_w) // 2, (size[1] - cross_h) // 2), cross)
+    return save_png(card, out_path)
+
+
 def main():
     out_dir = Path(__file__).parent.parent / "assets" / "splash"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -196,6 +245,12 @@ def main():
     maskable_path = Path(__file__).parent.parent / "assets" / "icons" / "icon-512-maskable.png"
     make_maskable_icon(svg_src, maskable_path)
     print(f"\n[  ] {maskable_path.name}  (512×512, maskable)")
+
+    card_path = maskable_path.with_name("share-card.png")
+    print(f"[  ] {card_path.name}  (1200×630, {make_share_card(svg_src, card_path)})")
+    for season, stops in hero_gradients().items():
+        path = card_path.with_name(f"share-card-{season}.png")
+        print(f"[  ] {path.name}  (1200×630, {make_share_card(svg_src, path, stops)})")
 
     print("\n── HTML tags to add to <head> ──────────────────────────────────")
     print(generate_html_tags())

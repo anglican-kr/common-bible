@@ -231,6 +231,22 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
       if (on) anchorEl.setAttribute(k, v);
       else anchorEl.removeAttribute(k);
     }
+    _exposePilcrow(anchorEl, on);
+  }
+
+  /**
+   * A note can sit on the paragraph mark itself (`<note>¶</note>[^id]`). The mark is drawn `aria-hidden` (views.js
+   * `appendSegText`), and a control inside a hidden element takes focus but does not exist for assistive technology,
+   * so the mark is exposed while its anchor is a control and hidden again when the anchor is plain text.
+   *
+   * @param {Element} anchorEl
+   * @param {boolean} on
+   */
+  function _exposePilcrow(anchorEl, on) {
+    const mark = anchorEl.closest(".pilcrow");
+    if (!mark) return;
+    if (on) mark.removeAttribute("aria-hidden");
+    else mark.setAttribute("aria-hidden", "true");
   }
 
   /**
@@ -405,6 +421,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
             parent.insertBefore(btn, tn);
             if (after) parent.insertBefore(document.createTextNode(after), tn);
             parent.removeChild(tn);
+            _exposePilcrow(btn, _citesShown());
             return;
           }
           idx = text.indexOf(anchorWord, idx + anchorWord.length);

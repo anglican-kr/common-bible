@@ -105,13 +105,13 @@ test("dateLabel · monthDayLabel: 요일 포함 · 깨진 날짜는 그대로", 
   assert.strictEqual(ctx.monthDayLabel("2026-08-09"), "8월 9일");
 });
 
-test("titleDateLengths · titleDateProbes: 상단 바의 날짜와 달의 표기 셋 — 연도, 두 자리 연도, 연도 없음(ADR-062 §4)", () => {
+test("titleDateLengths · titleDateProbes: 상단 바의 날짜와 달의 표기 — 연도, 두 자리 연도, 연도 없음, 날짜는 날만(ADR-062 §4)", () => {
   // 달과 날 앞에는 0을 붙이지 않고, 두 자리 연도는 붙인다
-  assert.deepStrictEqual([...ctx.titleDateLengths(2027, 1, 2)], ["2027년 1월 2일", "27년 1월 2일", "1월 2일"]);
+  assert.deepStrictEqual([...ctx.titleDateLengths(2027, 1, 2)], ["2027년 1월 2일", "27년 1월 2일", "1월 2일", "2일"]);
   assert.deepStrictEqual([...ctx.titleDateLengths(2027, 12)], ["2027년 12월", "27년 12월", "12월"]);
-  assert.deepStrictEqual([...ctx.titleDateLengths(2007, 3, 9)], ["2007년 3월 9일", "07년 3월 9일", "3월 9일"]);
+  assert.deepStrictEqual([...ctx.titleDateLengths(2007, 3, 9)], ["2007년 3월 9일", "07년 3월 9일", "3월 9일", "9일"]);
   // 표기마다 가장 긴 글 — 두 자리 달과 날. 날을 옮겨도 같은 폭이면 표기가 바뀌지 않는다
-  assert.deepStrictEqual([...ctx.titleDateProbes(2027, true)], ["2027년 12월 28일", "27년 12월 28일", "12월 28일"]);
+  assert.deepStrictEqual([...ctx.titleDateProbes(2027, true)], ["2027년 12월 28일", "27년 12월 28일", "12월 28일", "28일"]);
   assert.deepStrictEqual([...ctx.titleDateProbes(1583, false)], ["1583년 12월", "83년 12월", "12월"]);
 });
 

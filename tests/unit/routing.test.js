@@ -608,7 +608,7 @@ test("inPageTargetId: 조각이 없거나(빈 「#」 포함) 다른 경로 · �
 
 // The address module and gtag-init.js as one plain script, the way gtag-init.test.js runs them.
 const GTAG_INIT_SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/app/masked-address.js"), "utf8")
-  .replace(/\nexport \{ pageViewAddress \};\s*$/, "\n")
+  .replace(/\nexport \{ pageViewAddress, PICK_KEYS \};\s*$/, "\n")
   + fs.readFileSync(path.resolve(__dirname, "../../js/gtag-init.js"), "utf8")
     .replace(/^import \{ pageViewAddress \} from "\.\/app\/masked-address\.js";$/m, "")
     .replace(/\nexport \{\};\s*$/, "\n");

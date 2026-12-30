@@ -28,6 +28,7 @@ import { getBooksCache } from "./data-fetch.js";
 // The book list links each book to its reading place (ADR-069 §4).
 import { bookListHref, bookProgress } from "./reading-progress.js";
 import { buildTypeButton } from "./type-panel.js";
+import { buildShareButton, chapterShareOf } from "./share.js";
 import { settleBodyFont } from "./fonts.js";
 // The copy citation — its verse part and translation label — shared with the lectionary view and the verse-select bar,
 // and the verse instance keys a tapped verse is looked up by (verse-spec.js).
@@ -397,6 +398,8 @@ function ensureChapterPicker() {
       panel.setAttribute("aria-label", "책 선택");
     }
     syncPickerChips(picker);
+    // 휴대폰의 두 단추는 고른 책에 따라 글이 바뀌어 폭도 바뀐다
+    if (overlay.isOpen && !large.matches) measureTitleCompactness();
     // 큰 화면의 팝오버는 격자의 높이가 바뀐다(장의 격자와 책의 격자). 아래 끝이 창 밖으로 나가지 않게 높이의 상한을 다시 잰다
     if (overlay.isOpen) place();
   };
@@ -422,8 +425,9 @@ function ensureChapterPicker() {
       picker.tab = null;
       picker.shown = t?.book ?? null;
       if (t) {
-        show("chapter");
+        // Before `show`, which fits the two buttons standing where the title was (phone)
         t.btn.setAttribute("aria-expanded", "true");
+        show("chapter");
       }
       place();
       // 휴대폰은 열면 본문을 밀어 낸다. 밀면서 주석 툴팁을 닫는다(drop-panel.js `push`). 큰 화면의 팝오버는 밀지 않는다
@@ -433,7 +437,7 @@ function ensureChapterPicker() {
     onClose: () => {
       const btn = picker.target?.btn;
       btn?.setAttribute("aria-expanded", "false");
-      // 열린 동안에는 ‹ ›가 숨어 제목의 폭을 재지 않았다(measureTitleCompactness). 다시 보이므로 잰다
+      // 열린 동안에는 제목 대신 두 단추의 폭을 쟀다(fitPickerChips). 제목과 ‹ ›가 다시 보이므로 잰다
       applyTitleCompactness();
       const active = document.activeElement;
       const chips = $title.querySelector(":scope > .title-pick-chips");
@@ -592,8 +596,9 @@ function setTitleWithChapterPicker(book, currentCh) {
   $title.append(btn, buildPickerChips(picker), buildChapterStep("prev", book, currentCh), buildChapterStep("next", book, currentCh));
   placeChapterSteps();
   if (picker.overlay.isOpen) syncPickerChips(picker);
-  // 제목 줄의 오른쪽 끝은 글자 단추, 북마크 목록 단추의 차례다(ADR-101 §6, redesign-screens.md 「장 화면」)
+  // 제목 줄의 오른쪽 끝은 글자 단추, 공유 단추, 북마크 목록 단추의 차례다(ADR-101 §6, ADR-116 §5)
   $title.appendChild(buildTypeButton());
+  $title.appendChild(buildShareButton("title-share-btn", () => chapterShareOf(book, isPrologue ? "prologue" : currentCh, window.parsePath())));
   $title.appendChild(buildBookmarkHeaderBtn(isPrologue ? null : book.id, isPrologue ? null : currentCh));
   window.setRibbonChapter?.(isPrologue ? null : { bookId: book.id, chapter: currentCh });
   if (mobileText) $title.setAttribute("aria-label", fullText);
@@ -1065,10 +1070,14 @@ const TITLE_CLIP = "title-clip";
 // The phone lectionary's date row hides 「오늘」 when even its shortest date at the smallest font does not fit (css: #page-title.title-no-today,
 // `fitDateCell`).
 const TITLE_NO_TODAY = "title-no-today";
+// The chapter screen hides the share button rather than cut a title at the smallest font (phone) or run it under the buttons (large layout):
+// the ellipsis would take the chapter number. The phone lectionary hides it after 「오늘」 when its date row, or the open calendar's head in it,
+// still does not fit (`fitDateCell`) (css: #page-title.title-no-share, ADR-116 §1, §5).
+const TITLE_NO_SHARE = "title-no-share";
 
-/** Undo the phone chapter title's fit (smaller fonts, the ellipsis and the width it was cut to) and the date row's hidden 「오늘」. */
+/** Undo the phone chapter title's fit (smaller fonts, the ellipsis and the width it was cut to, the hidden share button) and the date row's hidden 「오늘」. */
 function clearPhoneTitleFit() {
-  $title.classList.remove(...TITLE_SHRINK_STEPS, TITLE_CLIP, TITLE_NO_TODAY);
+  $title.classList.remove(...TITLE_SHRINK_STEPS, TITLE_CLIP, TITLE_NO_TODAY, TITLE_NO_SHARE);
   const picker = /** @type {HTMLElement | null} */ ($title.querySelector(".title-picker-btn"));
   if (picker) picker.style.maxWidth = "";
 }
@@ -1086,6 +1095,7 @@ function measureTitleCompactness() {
   bar?.classList.remove("tight");
   $title.classList.remove("compact");
   $title.style.removeProperty("--title-side");
+  const shareHidden = $title.classList.contains(TITLE_NO_SHARE);
   clearPhoneTitleFit();
 
   // The calendar's and the lectionary's bar (ADR-062 §2): its month or date takes the longest length that fits the cell left of the
@@ -1095,7 +1105,46 @@ function measureTitleCompactness() {
     fitDateCell(dateCell);
     return;
   }
+  // While the chapter picker is open the title and its ‹ › are hidden and the two buttons stand there: the title is measured again on close.
+  if ($title.querySelector('.title-picker-btn:not(.cal-title-btn)[aria-expanded="true"]')) {
+    if (shareHidden) $title.classList.add(TITLE_NO_SHARE);
+    fitPickerChips();
+    return;
+  }
+  measureChapterTitle();
+}
 
+/**
+ * Fit the open chapter picker's book and chapter buttons as the title is fitted: the short name, smaller fonts, then the hidden share button
+ * (ADR-116 §5). A share button hidden for the title stays hidden while the picker is open, so the buttons beside it do not move. What still
+ * does not fit is cut by CSS.
+ */
+function fitPickerChips() {
+  const chips = Array.from($title.querySelectorAll(":scope > .title-pick-chips > .title-pick-chip"));
+  const fits = () => !chips.some((c) => c.scrollWidth > c.clientWidth);
+  if (fits()) return;
+  $title.classList.add("compact");
+  if (fits()) return;
+  for (const step of TITLE_SHRINK_STEPS) {
+    $title.classList.remove(...TITLE_SHRINK_STEPS);
+    $title.classList.add(step);
+    if (fits()) return;
+  }
+  if (hideShareButton()) fitPickerChips();
+}
+
+/** Hide the title row's share button and undo the short name and the smaller fonts. @returns {boolean} false when there is none to hide */
+function hideShareButton() {
+  const share = /** @type {HTMLElement | null} */ ($title.querySelector(".title-share-btn"));
+  if (!share || $title.classList.contains(TITLE_NO_SHARE)) return false;
+  if (share === document.activeElement) /** @type {HTMLElement | null} */ ($title.querySelector(".title-bookmark-btn, .cal-picker-trigger"))?.focus({ preventScroll: true });
+  $title.classList.remove(...TITLE_SHRINK_STEPS, "compact");
+  $title.classList.add(TITLE_NO_SHARE);
+  return true;
+}
+
+/** The phone's chapter title: its short name, smaller fonts, and last the hidden share button or the ellipsis. */
+function measureChapterTitle() {
   // The title text starts at the left (ADR-062 §1) while the back and bookmark
   // buttons are absolute-positioned at the edges, so the room for the text is
   // what they leave between them: clientWidth − left reservation − right
@@ -1111,7 +1160,7 @@ function measureTitleCompactness() {
   const titleRect = $title.getBoundingClientRect();
   let leftReserve = 0;
   let rightReserve = 0;
-  for (const b of $title.querySelectorAll(".title-back-btn, .title-type-btn, .title-bookmark-btn")) {
+  for (const b of $title.querySelectorAll(".title-back-btn, .title-type-btn, .title-bookmark-btn, .title-share-btn")) {
     const r = b.getBoundingClientRect();
     if (r.width === 0) continue; // hidden at this breakpoint (e.g. the mobile bookmark on a bookmarked chapter)
     if (r.left - titleRect.left <= titleRect.right - r.right) {
@@ -1150,8 +1199,6 @@ function measureTitleCompactness() {
   // with ‹ › and 「오늘」, which this does not measure — only the chapter picker is fitted here.
   const picker = /** @type {HTMLElement | null} */ ($title.querySelector(".title-picker-btn"));
   if (!picker || picker.classList.contains("cal-title-btn")) return;
-  // While the picker is open the title and its ‹ › are hidden (the two buttons stand there): measured again on close.
-  if (picker.getAttribute("aria-expanded") === "true") return;
   // The ‹ › right after the chapter name (ADR-099 §1) share its room, at their drawn width and the overlap they are pulled in by.
   const stepsWidth = Array.from($title.querySelectorAll(":scope > .title-step")).reduce((w, n) => {
     const r = n.getBoundingClientRect();
@@ -1165,7 +1212,12 @@ function measureTitleCompactness() {
     $title.classList.add(step);
     if (fits()) return;
   }
-  // 두 단계를 줄여도 들어가지 않으면 제목 끝을 말줄임표로 자르고 꺾쇠는 남긴다(사용자 결정 2026-11-19). 320px보다 좁은
+  // 두 단계를 줄여도 들어가지 않으면 공유 단추를 숨기고 처음 크기부터 다시 잰다(ADR-116 §5). 전례독서의 「오늘」과 같다(fitDateCell)
+  if (hideShareButton()) {
+    measureChapterTitle();
+    return;
+  }
+  // 그래도 들어가지 않으면 제목 끝을 말줄임표로 자르고 꺾쇠는 남긴다(사용자 결정 2026-11-19). 320px보다 좁은
   // 화면이나 앞으로 더 긴 이름에서다. 전체 제목은 단추를 누르기 전에도 문서 제목과 화면 전환 안내로 전한다.
   $title.classList.add(TITLE_CLIP);
   picker.style.maxWidth = `${Math.max(0, pickerRoom)}px`;
@@ -1174,8 +1226,8 @@ function measureTitleCompactness() {
 // ── 상단 바의 날짜와 달(ADR-062 §4) ──
 
 /**
- * A month or a date of the calendar's and the lectionary's bar in its three lengths (lectionary.js `titleDateLengths`: 「2027년 1월 2일」,
- * 「27년 1월 2일」, 「1월 2일」). All three are drawn, hidden from screen readers (`sr` is what they read, when the holder is not inside a
+ * A month or a date of the calendar's and the lectionary's bar in its lengths (lectionary.js `titleDateLengths`: 「2027년 1월 2일」,
+ * 「27년 1월 2일」, 「1월 2일」, 「2일」; a month has the first three). All are drawn, hidden from screen readers (`sr` is what they read, when the holder is not inside a
  * named button); the bar shows the one in `data-len` (CSS `.fit-text`). Which one is chosen from `probes`, the longest text of each length
  * (two-digit month and day), so stepping a day keeps the length (ADR-062 §4). `widthProbes` — the date's probes on a month screen — set the
  * width of the large layout's date cell, which keeps ‹ › in one place between the calendar and the lectionary (fitTopBar).
@@ -1264,14 +1316,14 @@ function fitDateCell(cell) {
     return fits;
   };
   if (fitAll()) return;
-  // Even the shortest length does not fit (「12월 28일」 at the largest font size on a 320px screen): the title's font steps down as a long
+  // Even the shortest length does not fit (「28일」 on a 320px screen, or at the largest font size under 342px): the title's font steps down as a long
   // chapter title's does (title-shrink-1, -2, 사용자 결정 2026-11-19), and the length is chosen again at the smaller size.
   for (const step of TITLE_SHRINK_STEPS) {
     $title.classList.remove(...TITLE_SHRINK_STEPS);
     $title.classList.add(step);
     if (fitAll()) return;
   }
-  // The phone lectionary's row also has the 글자 button (ADR-101 §6). When even the smallest font does not fit (「1월 2일」 at 24px on a 320px
+  // The phone lectionary's row also has the 글자 button (ADR-101 §6). When even the smallest font does not fit (「28일」 at 24px on a 320px
   // screen) the date is not cut: 「오늘」 is hidden and the lengths are chosen again from the full size (사용자 결정 2026-12-23). The month
   // button stays — on a phone it is the only date picker of the screen — and today is a day in its calendar. Viewing today, 「오늘」 is
   // hidden anyway (ADR-084 §1); the row is fitted the same, so it looks the same on every day.
@@ -1282,7 +1334,10 @@ function fitDateCell(cell) {
     $title.classList.add(TITLE_NO_TODAY);
     if (focused) /** @type {HTMLElement | null} */ ($title.querySelector(".cal-picker-trigger"))?.focus({ preventScroll: true });
     fitDateCell(cell);
+    return;
   }
+  // Then the share button goes too (ADR-116 §1), as on the chapter screen.
+  if (hideShareButton()) fitDateCell(cell);
 }
 
 /**
@@ -1302,7 +1357,8 @@ function hiddenTodayWidth() {
 
 /**
  * Set the large layout's date row to one length, its date cell as wide as that length's longest date — on the calendar as well, so ‹ › stand
- * where they stand on the lectionary.
+ * where they stand on the lectionary. In a narrow window (under 800px at the default font size) the lectionary, with more buttons, takes a
+ * shorter length than the calendar, and ‹ › differ there.
  * @param {HTMLElement} holder @param {number} len
  */
 function setDateRowLength(holder, len) {
@@ -1328,7 +1384,7 @@ function pickerNaturalWidth(picker) {
 
 /** The title row's ends (ADR-097 §2): what stands at its left and right edges, out of the middle's flow. */
 const TITLE_START_BASE = [".title-back-btn", ".title-start"];
-const TITLE_END_BASE = [".title-type-btn", ".title-bookmark-btn", ".title-actions", ".lect-bar-end", ".bm-select-allbtn", ".title-end"];
+const TITLE_END_BASE = [".title-type-btn", ".title-bookmark-btn", ".title-share-btn", ".title-actions", ".lect-bar-end", ".bm-select-allbtn", ".title-end"];
 /**
  * The title row's two ends. A panel placed on the left takes its opening button to the left end (ADR-104 §5,
  * `appOverlay.dockButtons`). @param {"start" | "end"} end @returns {string}
@@ -1403,12 +1459,15 @@ function fitTopBar(bar, barStyle) {
   const fits = () => contentWidth() <= inner + 0.5;
   const dateText = $title.querySelector(".lect-date .fit-text");
   if (dateText instanceof HTMLElement) {
-    for (const len of [0, 1, 2]) {
+    const lengths = dateText.querySelectorAll(":scope > .fit-len").length;
+    for (let len = 0; len < lengths; len++) {
       setDateRowLength(dateText, len);
       if (fits()) break;
     }
   } else if (!fits()) {
     $title.classList.add("compact");
+    // Not even the short name fits (a 700px window at the largest font size): the share button gives up its place, as on a phone (ADR-116 §5)
+    if (!fits() && hideShareButton()) fitTopBar(bar, barStyle);
   }
 }
 

@@ -158,11 +158,12 @@ def test_today_follows_the_next_step_on_mobile(mobile_context):
     assert order == ["prev", "next", "today", "date-picker-title"]
 
 
-@pytest.mark.parametrize("width, compact", [(700, True), (900, False)])
+@pytest.mark.parametrize("width, compact", [(700, True), (900, True), (1060, False)])
 def test_narrow_large_window_keeps_icons_and_the_full_title(browser, width, compact):
-    """⑥ 폭 700px과 900px, 글자 24px — 탭은 아이콘만 남되 이름은 그대로이고, 가로로 넘치지 않는다. 긴 장 제목은 ‹ ›와 함께 제목 줄에
-    들어간다. 가운데의 장 제목은 양옆에 앞뒤 단추(ADR-099 §1)와 오른쪽 끝의 두 단추(글자, 북마크 목록, ADR-101 §6)의 폭을 비워 두므로,
-    긴 장 제목이 800px까지는 짧은 형식이고 900px에서는 짧은 형식 없이 들어간다(2026-12-24에 잼)."""
+    """⑥ 폭 700px, 900px, 1060px, 글자 24px — 탭은 아이콘만 남되 이름은 그대로이고, 가로로 넘치지 않는다. 긴 장 제목은 ‹ ›와 함께 제목 줄에
+    들어간다. 가운데의 장 제목은 양옆에 앞뒤 단추(ADR-099 §1)와 오른쪽 끝의 세 단추(글자, 공유, 북마크 목록, ADR-101 §6, ADR-116 §5)의
+    폭을 비워 두므로, 긴 장 제목이 1000px까지는 짧은 형식이고 1020px부터 짧은 형식 없이 들어간다(2026-12-29에 잼). 700px에서는 짧은 형식도 세 단추
+    옆에 들어가지 않아 공유 단추를 숨긴다."""
     ctx = _sized(browser, width, 24)
     try:
         page = ctx.new_page()
@@ -172,6 +173,7 @@ def test_narrow_large_window_keeps_icons_and_the_full_title(browser, width, comp
         nav, search, end = _box(page, "#header-nav"), _box(page, "#search-bar"), _box(page, "#header-end")
         assert nav["right"] <= search["left"] and search["right"] <= end["left"]
         assert page.evaluate("() => document.getElementById('page-title').classList.contains('compact')") == compact
+        assert page.locator("#page-title .title-share-btn").is_visible() == (width > 700)
         picker, type_btn = _box(page, "#page-title .title-picker-btn"), _box(page, "#page-title .title-type-btn")
         nxt = _box(page, '#page-title .title-step[data-dir="next"]')
         assert picker["right"] <= nxt["right"] <= type_btn["left"] and abs((picker["left"] + picker["right"]) / 2 - width / 2) <= 1
@@ -373,7 +375,7 @@ def test_date_row_stays_between_the_title_row_ends(browser, width, font, path, r
         ctx.close()
 
 
-# 날짜 이동 줄에 보이는 달이나 날짜 — 표기 셋(「2027년 12월」, 「27년 12월」, 「12월」, ADR-062 §4) 가운데 보이는 것
+# 날짜 이동 줄에 보이는 달이나 날짜 — 표기(「2027년 12월」, 「27년 12월」, 「12월」, 날짜는 「28일」까지, ADR-062 §4) 가운데 보이는 것
 SHOWN_DATE = """() => {
   const len = [...document.querySelectorAll('#page-title .fit-len')].find((e) => e.getClientRects().length);
   return len ? len.textContent : null;
@@ -507,7 +509,7 @@ def test_chapter_title_keeps_its_size_when_it_fits(browser):
     ctx = _phone(browser, 390, 18)
     try:
         page = ctx.new_page()
-        page.goto(f"{BASE}/cant/4")
+        page.goto(f"{BASE}/cant/1")
         page.wait_for_selector("article.chapter-text .verse", timeout=20_000)
         page.wait_for_timeout(600)
         f = _title_fit(page)
