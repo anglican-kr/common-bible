@@ -44,7 +44,7 @@ import { preloadOffice, isOfficeLoaded, findOffice } from "./office-engine.js";
 import { DOT_OFFICES, officesOn } from "./office-log.js";
 
 const {
-  _$, el, clearNode, HEADER_ICON_PATHS, SCROLL_ANCHORING, focusSpotOf, restoreFocusSpot, headerIcon,
+  _$, el, clearNode, CAL_SCROLL_CLASS, HEADER_ICON_PATHS, SCROLL_ANCHORING, focusSpotOf, restoreFocusSpot, headerIcon,
   isModifiedClick, isSmallLayout, LARGE_LAYOUT_QUERY, roomBesidePanels, SHEET_INERT_SELECTORS, DATE_PICKER_FOCUS_KEY, datePickerTrigger, calendarDropTrigger,
 } = window.appHelpers;
 // barBottom: 상단 바의 아래쪽(화면 위에서 잰 값). onBarResize: 상단 바의 크기가 바뀔 때마다 부른다.
@@ -3236,6 +3236,7 @@ function commitList(month, anchor, today, rowOf, isStale) {
 function drawList(anchor, today, rowOf, isStale) {
   stopList?.();
   clearNode($app);
+  document.documentElement.classList.add(CAL_SCROLL_CLASS);   // clearNode가 뗀 것을 다시 붙인다. 줄에 맞추는 스크롤과 포커스보다 먼저다
   const root = el("div", { className: "calendar cal-list" });
   const above = el("div", { "aria-hidden": "true" });
   const below = el("div", { "aria-hidden": "true" });
@@ -3323,6 +3324,7 @@ function commitWeeks(model, today, rowOf, isStale, atToday) {
   commitMonthBar(model, "month");
   clearNode($app);
   const key = `${String(model.year).padStart(4, "0")}-${String(model.month).padStart(2, "0")}`;
+  document.documentElement.classList.add(CAL_SCROLL_CLASS);   // 목록과 같다(`drawList`)
   const root = el("div", { className: "calendar cal-weeks" });
   const above = el("div", { "aria-hidden": "true" });
   const below = el("div", { "aria-hidden": "true" });

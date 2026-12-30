@@ -1728,6 +1728,8 @@ export interface AppHelpers {
     ...children: Array<Node | string | null | undefined>
   ) => HTMLElementTagNameMap[K];
   clearNode: (node: Node) => void;
+  /** 캘린더의 목록이나 월간 표가 #app에 있는 동안 `<html>`에 붙는 클래스(pitfalls §47). `clearNode`가 #app을 비우며 뗀다. */
+  CAL_SCROLL_CLASS: string;
   /** 운문 줄 머리 따옴표의 걸침 클래스(ADR-006) — 따옴표가 아니면 "". */
   hangingQuoteClass: (ch: string | undefined) => string;
   quoteRuns: (text: string) => Array<[number, number]>;
