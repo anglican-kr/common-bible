@@ -205,7 +205,8 @@ def style_in_state(cdp, expression, prop, state="hover"):
 # 풀이보다 먼저 적용되고, 나중에 등록한 `route`가 먼저 등록한 것보다 먼저 적용된다.
 
 # 태그와 그 요청에 `index.html`의 CSP가 허용한 주소를 모두 덮는 목록. Chromium의 호스트 규칙에 쓰는 표기다(`*`는 아무 글자열이고
-# 점도 포함한다). CSP에 구글 주소를 더하면 여기에도 더한다(`test_analytics_guard.py`가 견준다).
+# 점도 포함한다). CSP에 구글 주소를 더하면 여기에도 더한다(`test_analytics_guard.py`가 견준다). 여는 시간을 재는
+# `tools/perf/measure.py`의 목록도 같게 둔다(유닛 `measure.test.js`가 비교한다).
 ANALYTICS_HOSTS = (
     "*.googletagmanager.com",   # 태그 스크립트(gtag.js)
     "*.google-analytics.com",   # 수집(g/collect)

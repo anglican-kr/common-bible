@@ -18,6 +18,10 @@ if (!port || !root || !data) {
   console.error("usage: node tools/perf/serve_h2.mjs <port> <app dir> <data dir>");
   process.exit(2);
 }
+if (!fs.existsSync(path.join(root, "index.html"))) {
+  console.error(`${root} 폴더에 index.html이 없다`);
+  process.exit(2);
+}
 
 const TYPES = {
   ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".html": "text/html; charset=utf-8",
@@ -74,7 +78,8 @@ function pathOf(address) {
 http2.createSecureServer(certificate()).on("stream", (stream, headers) => {
   stream.on("error", () => {});   // the page went away
   const asked = pathOf(headers[":path"] ?? "/");
-  const found = asked === null ? null : answer(asked);
+  let found = null;
+  try { found = asked === null ? null : answer(asked); } catch (e) { console.error(e instanceof Error ? e.message : e); }   // the copy is being rebuilt
   if (!found) {
     stream.respond({ ":status": 404 });
     stream.end();

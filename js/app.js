@@ -794,7 +794,6 @@ window.addEventListener("DOMContentLoaded", () => {
   //    view already reads them (coding-pitfalls §38). Only a start with something to move waits (for the book list).
   //    Called inside the promise, so a missing bookmark module cannot stop the first view.
   Promise.resolve().then(() => window.migrateStoredBookmarks()).catch(() => {}).finally(() => route().finally(() => {
-    performance.mark("app-first-screen");   // 진단 정보의 시작 시간(diagnostics.js `startupTimes`)
     // 2. Load non-critical work after first paint. Each item targets a surface
     //    the user cannot interact with until they explicitly open it (drawers)
     //    or that has no first-paint impact (version label, header

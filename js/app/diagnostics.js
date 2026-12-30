@@ -56,7 +56,7 @@ export function scrubReport(text) {
 /**
  * 이번에 앱을 연 데 걸린 시간 한 줄(ADR-077 §4, 설계 performance.md §3). 페이지를 열기 시작한 때부터 잰 ms이고, 화면 진단 정보의 맨 위에
  * 담는다. 읽은 화면이나 주소는 적지 않는다. 브라우저가 알려 주지 않는 값은 「?」다.
- * - 첫 페인트: 런치 스크린이 보인 때. 첫 화면: 처음 여는 화면을 그린 때(app.js). 자료를 받지 못해 실패 화면을
+ * - 첫 페인트: 런치 스크린이 보인 때. 첫 화면: 처음 여는 화면을 그린 때(routing.js). 자료를 받지 못해 실패 화면을
  *   그린 때도 적고, 홈의 전례일 이름처럼 그 뒤에 채우는 글은 기다리지 않는다. 시작 화면 끝: 런치 스크린이 옅어지기 시작하고
  *   50ms 뒤(settings-ui.js `launchDone`)
  * @param {Pick<Performance, "getEntriesByName" | "getEntriesByType">} perf

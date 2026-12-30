@@ -21,6 +21,8 @@ ANALYTICS_HOSTS = ("*.googletagmanager.com", "*.google-analytics.com", "*.google
 RULES = ", ".join([*(f"MAP {host} ~NOTFOUND" for host in ANALYTICS_HOSTS), "MAP perf.test 127.0.0.1"])
 SLOW_4G = {"offline": False, "latency": 150, "downloadThroughput": 1.6e6 / 8, "uploadThroughput": 750e3 / 8}
 PHONE_MAX_WIDTH = 700
+# tests/e2e/conftest.py의 ANALYTICS_PROBE_URL과 같다. 측정 ID도 방문 내용도 싣지 않아, 구글까지 가더라도 기록되지 않는다
+ANALYTICS_PROBE_URL = "https://www.google-analytics.com/e2e-guard-check"
 
 # 첫 화면의 글이 #app에 처음 나타난 때와, 런치 스크린이 옅어지기 시작한 때를 적는다
 WATCH = """
@@ -51,8 +53,24 @@ def browser_env():
     return {**os.environ, "no_proxy": no_proxy, "NO_PROXY": no_proxy}
 
 
+def check_analytics_blocked(browser):
+    """구글 애널리틱스로 가는 요청이 브라우저를 떠나지 않는지 본다. 운영체제나 자동 설정 파일로 프록시를 정한 기기에서는 떠날 수 있다."""
+    page = browser.new_page()
+    try:
+        page.goto(ANALYTICS_PROBE_URL, timeout=10_000)
+    except Error as error:
+        if "ERR_NAME_NOT_RESOLVED" in str(error):
+            page.close()
+            return
+    raise SystemExit("이 기기에서는 구글 애널리틱스로 가는 요청이 막히지 않아 재지 않는다. 프록시 설정을 확인한다")
+
+
 def open_once(context, url, cpu):
     page = context.new_page()
+    failed = []   # 받지 못한 데이터. 실패 화면의 글도 「본문」으로 재어지므로 하나라도 있으면 그 값을 쓰지 않는다
+    is_data = lambda address: "/data/" in address and address.split("?")[0].endswith(".json")
+    page.on("response", lambda r: failed.append(r.url) if r.status >= 400 and is_data(r.url) else None)
+    page.on("requestfailed", lambda r: failed.append(r.url) if is_data(r.url) else None)
     page.add_init_script(WATCH)
     cdp = context.new_cdp_session(page)
     cdp.send("Network.enable")
@@ -62,8 +80,8 @@ def open_once(context, url, cpu):
     page.goto(url, wait_until="load", timeout=60_000)
     page.wait_for_function("() => window.__perf.fade && window.__perf.content", timeout=30_000)
     page.wait_for_timeout(1_200)   # 첫 화면 뒤의 작업(스타일 계산, 서비스 워커 등록)까지 센다
-    if page.locator("#app .state-action").count():   # 전체 화면 실패(views.js `commitFailure`)의 글도 「본문」으로 재어진다
-        raise SystemExit("화면 대신 실패 화면이 열렸다. 주소와 데이터 폴더를 확인한다")
+    if failed or page.locator("#app .state-action").count():   # `.state-action`은 전체 화면 실패의 단추다(views.js `commitFailure`)
+        raise SystemExit(f"화면을 제대로 열지 못했다. 주소와 데이터 폴더를 확인한다 {failed}")
     result = page.evaluate(READ)
     metrics = {m["name"]: m["value"] * 1000 for m in cdp.send("Performance.getMetrics")["metrics"]}
     result |= {"스타일": metrics["RecalcStyleDuration"], "레이아웃": metrics["LayoutDuration"],
@@ -105,6 +123,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(args=[f"--host-resolver-rules={RULES}", "--ignore-certificate-errors"],
                                     env=browser_env())
+        check_analytics_blocked(browser)
         results = []
         if args.cold:
             for _ in range(args.runs):

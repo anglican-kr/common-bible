@@ -2426,6 +2426,34 @@ def test_debug_send_opens_where_the_service_worker_cannot_be_read(browser):
         ctx.close()
 
 
+def test_first_screen_time_waits_for_a_screen_that_is_drawn(browser):
+    """「첫 화면」의 시간은 화면을 그린 때다. 첫 화면을 받는 동안 다른 화면으로 옮기면, 그리지 못한 첫 화면이 아니라 옮겨 간 화면을 그린 때를
+    적는다(ADR-077 §4)."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    try:
+        page = ctx.new_page()
+        chapter, calendar = [], []
+        page.route("**/data/bible/ps-119.json*", lambda route: chapter.append(route))
+        page.route("**/data/lectionary/sanctoral.json*", lambda route: calendar.append(route))
+        page.goto(f"{BASE}/ps/119")
+        page.wait_for_function("() => typeof window.navigate === 'function' && window.parsePath?.().view === 'chapter'")
+        page.wait_for_timeout(300)
+        page.evaluate("() => window.navigate('/calendar/list')")
+        page.wait_for_timeout(300)
+        for route in chapter:   # 떠난 화면의 본문이 이제 온다. 그 화면은 그리지 않는다
+            route.continue_()
+        page.wait_for_timeout(500)
+        assert chapter and calendar
+        marked = "() => performance.getEntriesByName('app-first-screen').length"
+        assert page.evaluate(marked) == 0, "아직 아무 화면도 그리지 않았다"
+        for route in calendar:
+            route.continue_()
+        page.wait_for_selector(".cal-list .cal-row", timeout=20_000)
+        page.wait_for_function("() => performance.getEntriesByName('app-first-screen').length === 1")
+    finally:
+        ctx.close()
+
+
 def test_debug_send_leaves_the_text_to_select_when_copying_is_refused(browser):
     ctx, page = _debug_page(browser, init_scripts=["""Object.defineProperty(navigator.clipboard, "writeText",
       { value: () => Promise.reject(new DOMException("refused", "NotAllowedError")) });"""])
