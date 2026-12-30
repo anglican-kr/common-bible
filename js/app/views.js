@@ -1319,7 +1319,7 @@ function fitDateCell(cell) {
     return fits;
   };
   if (fitAll()) return;
-  // Even the shortest length does not fit (「28일」 at the largest font size on a screen narrower than 340px): the title's font steps down as a long
+  // Even the shortest length does not fit (「28일」 on a 320px screen, or at the largest font size under 342px): the title's font steps down as a long
   // chapter title's does (title-shrink-1, -2, 사용자 결정 2026-11-19), and the length is chosen again at the smaller size.
   for (const step of TITLE_SHRINK_STEPS) {
     $title.classList.remove(...TITLE_SHRINK_STEPS);
@@ -1370,7 +1370,8 @@ function hiddenTodayWidth() {
 
 /**
  * Set the large layout's date row to one length, its date cell as wide as that length's longest date — on the calendar as well, so ‹ › stand
- * where they stand on the lectionary.
+ * where they stand on the lectionary. In a narrow window (under 800px at the default font size) the lectionary, with more buttons, takes a
+ * shorter length than the calendar, and ‹ › differ there.
  * @param {HTMLElement} holder @param {number} len
  */
 function setDateRowLength(holder, len) {

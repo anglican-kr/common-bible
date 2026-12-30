@@ -108,6 +108,36 @@ def test_my_parish_is_not_shared(mobile_context):
     assert _share(page) == plain
 
 
+def test_sharing_while_the_next_screen_loads_shares_the_one_shown(browser):
+    """다른 탭을 누르고 받는 동안 제목 표시줄은 앞 화면의 것이다. 그때 공유하면 제목도 링크도 앞 화면의 것이고, 새 주소의 쿼리가 섞이지 않는다.
+    그동안 창이 큰 화면이 되어 줄을 다시 그려도 같다. 다 그리면 새 화면의 것이다."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, user_agent=IPHONE_UA, service_workers="block")
+    ctx.add_init_script(CLEAR_APP_STORAGE + SHARES % OK)
+    try:
+        page = ctx.new_page()
+        _open(page, "lectionary/2027-02-10?set=2")
+        before = _share(page)
+        assert before["url"] == f"{SITE}/2027-02-10?set=2"
+        page.wait_for_load_state("networkidle")
+        held, holding = [], [True]
+        page.route("**/data/**", lambda route: held.append(route) if holding[0] else route.continue_())
+        page.locator(".lect-tab", has_text="저녁기도").click()
+        page.wait_for_selector("#app > .loading")
+        assert "office=evening" in page.url
+        assert _share(page) == before
+        page.set_viewport_size({"width": 1280, "height": 800})
+        page.wait_for_selector("#page-title > .lect-bar-mid")
+        assert _share(page) == before
+        assert held
+        holding[0] = False
+        for route in held:
+            route.continue_()
+        page.wait_for_selector(".lect-day")
+        assert _share(page)["url"] == f"{SITE}/2027-02-10?office=evening"
+    finally:
+        ctx.close()
+
+
 def test_without_a_share_sheet_the_link_is_copied(browser):
     """공유 창이 없거나 거절하는 브라우저에서는 링크를 복사하고 알린다. 공유 창을 그냥 닫으면 아무 일도 없다."""
     refuse = "Promise.reject(new DOMException('x', '%s'))"

@@ -2,7 +2,7 @@
 "use strict";
 
 // ── 공유 단추(ADR-116) ──
-// 전례독서의 머리(lectionary-share.js)와 장 화면의 제목 줄(views.js)이 함께 쓴다. 휴대폰과 PC 모두 기기의 공유 창(Web Share API)을 열고, 공유 창이
+// 전례독서(lectionary-share.js)와 장 화면(views.js)의 제목 줄이 함께 쓴다. 휴대폰과 PC 모두 기기의 공유 창(Web Share API)을 열고, 공유 창이
 // 없거나 거절하는 브라우저에서는 링크를 복사한다. 무엇을 공유하는지는 화면이 함수로 넘기고, 누를 때 부른다.
 
 const { el, icon, ICON_PATHS, chapterLabel, verseRefLabel } = window.appHelpers;

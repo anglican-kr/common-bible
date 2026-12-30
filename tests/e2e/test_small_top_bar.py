@@ -235,7 +235,7 @@ def test_date_length_is_chosen_by_the_longest_date(browser):
     ctx.close()
 
 
-# 시험의 본고딕(tests/e2e/fonts.conf)으로 2026-12-30에 잰 폭이다. 글자 24px의 「28일」은 340px까지 그대로 들어가고, 338-334px에서 한 단계,
+# 시험의 본고딕(tests/e2e/fonts.conf)으로 2026-12-30에 잰 폭이다. 글자 24px의 「28일」은 342px까지 그대로 들어가고, 340-334px에서 한 단계,
 # 332-330px에서 두 단계를 줄인다. 328px부터는 「오늘」을 숨기고 처음 크기부터 다시 골라 298px까지 그대로, 296-290px은 한 단계, 288-286px은 두 단계다
 @pytest.mark.parametrize("width, step, today", [
     (360, None, True), (336, "title-shrink-1", True), (331, "title-shrink-2", True),
@@ -825,16 +825,16 @@ def test_bar_buttons_keep_the_round_hover_where_the_pointer_can_hover(browser):
     ctx.close()
 
 
-@pytest.mark.parametrize("font", [None, "16", "24"])
+@pytest.mark.parametrize("font", [None, "16", "22", "24"])
 def test_the_lectionary_bar_fits_its_buttons_at_every_width(browser, font):
     """⑦ 전례독서의 줄은 어느 폭과 글자 크기에서도 공유 단추가 보이고 단추가 겹치지 않는다(‹와 날짜의 8px은 빼고, ADR-085 §2). 달력을 열었다 닫으면
-    앞의 줄로 돌아온다(ADR-116 §1). 달력이 열린 동안에는 해와 달의 두 단추가 넓어 「오늘」, 글자, 공유 단추가 차례로 숨을 수 있다.
-    연 자리를 다시 누르면 닫히게 월간 달력 단추는 움직이지 않는다. 폭 320px의 가장 큰 글자에서만 공유 단추까지 숨어 옮겨 간다."""
+    앞의 줄로 돌아온다(ADR-116 §1). 달력이 열린 동안에는 해와 달의 두 단추가 넓어 「오늘」과 글자 단추가 차례로 숨을 수 있다.
+    연 자리를 다시 누르면 닫히게 월간 달력 단추는 움직이지 않는다(공유 단추가 남는다)."""
     ctx = _context(browser, width=430, font=font)
     page = ctx.new_page()
     row = """() => [...document.querySelectorAll('#page-title :is(.lect-date, .cal-picker-chip, .lect-datenav-btn, .cal-picker-step), #page-title > .lect-bar-end > *')]
       .filter((e) => e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return { name: e.className, l: r.left, r: r.right }; })"""
-    for width in (430, 402, 390, 375, 360, 320):
+    for width in (430, 402, 390, 375, 360, 344, 330, 320):
         page.set_viewport_size({"width": width, "height": 844})
         _open(page, "/lectionary/2027-12-28", ".lect-day")
         closed = page.evaluate(row)
@@ -849,7 +849,7 @@ def test_the_lectionary_bar_fits_its_buttons_at_every_width(browser, font):
         for a, b in zip(opened, opened[1:]):
             assert a["r"] <= b["l"] + 0.5, (width, a, b)
         at = [next(b["l"] for b in r if "cal-picker-trigger" in b["name"]) for r in (closed, opened)]
-        assert abs(at[0] - at[1]) <= 0.5 or (width, font) == (320, "24"), (width, at)
+        assert abs(at[0] - at[1]) <= 0.5, (width, at)
         press_center(page, "#page-title .cal-picker-trigger")
         page.wait_for_selector(".cal-picker", state="hidden")
         assert page.evaluate(row) == closed, width

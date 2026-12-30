@@ -1705,7 +1705,7 @@ a.lect-datenav-btn:focus-visible { background: var(--bg-card); }
 .lect-bar-mid > :first-child { margin-inline-end: -8px; }
 .lect-bar-mid > :last-child { margin-inline-start: -8px; }
 /* 큰 화면의 글자 칸은 가운데 맞춤이고, 폭은 views.js `setDateRowLength`가 그 표기의 가장 긴 날짜에 맞춘다. 달이 바뀌어도, 캘린더와 전례독서를 오가도
-   ‹ ›가 움직이지 않는다. */
+   ‹ ›가 움직이지 않는다. 좁은 창(기본 글자에서 800px 미만)의 전례독서는 단추가 많아 날짜를 줄이므로 캘린더와 자리가 다르다. */
 .lect-date {
   text-align: center;
   white-space: nowrap;
@@ -9567,6 +9567,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
   }
   /* 상단 바의 두 단추는 제목 글자 크기를 따르고, 높이는 상단 바의 줄에 맞춘다 */
   .lect-bar-title > .cal-picker-ym .cal-picker-chip { min-height: 2rem; padding: 0 0.5rem; }
+  /* 전례독서에서 「오늘」과 글자 단추를 숨기고 가장 작은 글씨로도 모자라면 두 단추의 안쪽 여백을 줄인다. 공유 단추를 숨기면 월간 달력 단추가 오른쪽으로
+     옮겨 가, 달력을 연 자리를 다시 누를 때 달력의 ›가 눌린다(폭 320px에 글자 22px, ADR-116 §1) */
+  #page-title.title-no-type.title-shrink-2 > .lect-bar-title > .cal-picker-ym .cal-picker-chip { padding: 0 0.15rem; }
   /* ‹의 누르는 영역이 머리와 8px 겹친다(ADR-085 §2). 그 몫을 달 단추 밖의 여백으로 두어 단추를 누르는 자리가 가려지지 않게 한다 */
   .lect-bar-title > .cal-picker-ym { padding-inline-end: 8px; }
   .lect-bar-title > .cal-picker-title[hidden] { display: none; }

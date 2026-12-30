@@ -70,7 +70,7 @@ import {
 } from "./eucharist-rite.js";
 import { eveningStartOf, officeTabAt } from "./sunset.js";
 import { buildTypeButton } from "./type-panel.js";
-import { buildLectionaryShareButton } from "./lectionary-share.js";
+import { buildLectionaryShareButton, drawnSearch } from "./lectionary-share.js";
 import { settleBodyFont } from "./fonts.js";
 import { noteLectionaryDrawn } from "./reading-progress.js";
 import { officeDayOf } from "./office-log.js";
@@ -2462,7 +2462,7 @@ if (typeof window.matchMedia === "function") {
       const key = active instanceof HTMLElement && $title.contains(active) ? active.dataset.focusKey : null;
       // 누르거나 탭한 단추에는 포커스 테두리가 없었으므로 새 단추에도 그리지 않는다
       const ring = active instanceof HTMLElement && active.matches(":focus-visible");
-      commitTitleDateNav(titleModel.nav, titleModel.shareOf);
+      commitTitleDateNav(titleModel.nav, titleModel.shareOf, null, titleModel.searchOf);
       // 작은 화면에는 보기 전환 단추가 없어 날짜 고르기 단추가 포커스를 넘겨받는다
       const twin = key ? $title.querySelector(`[data-focus-key="${key}"]`) ?? $title.querySelector(".cal-picker-trigger") : null;
       if (twin instanceof HTMLElement) twin.focus(ring ? { preventScroll: true } : { preventScroll: true, focusVisible: false });
@@ -2472,7 +2472,7 @@ if (typeof window.matchMedia === "function") {
 
 /**
  * 날짜 이동 줄에 그린 전례독서와 그 화면에서 공유할 것. 레이아웃이 바뀌면 같은 줄을 다시 그린다.
- * @type {{ nav: DateNavModel, shareOf: () => import("./lectionary-share.js").LectionaryShare } | null}
+ * @type {{ nav: DateNavModel, shareOf: () => import("./lectionary-share.js").LectionaryShare, searchOf: () => string } | null}
  */
 let titleModel = null;
 
@@ -2486,13 +2486,14 @@ let titleModel = null;
  * ADR-084 §2). 그린 날이 오늘이면 「오늘」을 숨긴다(ADR-084 §1).
  * @param {DateNavModel} m @param {() => import("./lectionary-share.js").LectionaryShare} shareOf  공유 단추를 누를 때 부른다(ADR-116 §2)
  * @param {DateBarEndSpot | null} [endFrom]  다시 그리기 전의 오른쪽 칸(`dateBarEndSpot`). 없으면 움직이지 않고 그린다
+ * @param {() => string} [searchOf]  공유할 쿼리(`drawnSearch`). 레이아웃이 바뀌어 줄만 다시 그릴 때는 앞에 그린 화면의 것을 넘긴다
  */
-function commitTitleDateNav(m, shareOf, endFrom = null) {
+function commitTitleDateNav(m, shareOf, endFrom = null, searchOf = drawnSearch()) {
   const p = /** @type {{ y: number, m: number, d: number }} */ (parseDate(m.date));
   const full = dateLabel(m.date);
   const label = el("time", { className: "lect-date-label", datetime: m.date },
     buildFitText(titleDateLengths(p.y, p.m, p.d), titleDateProbes(p.y, true)));
-  titleModel = { nav: m, shareOf };
+  titleModel = { nav: m, shareOf, searchOf };
   if (!isLargeLayout()) {
     // 작은 화면의 날짜는 글자이고, 오른쪽 단추가 월간 달력을 내린다(ADR-058 §3). 스크린 리더는 날짜 글자 뒤에 숨긴 전체 날짜를 읽는다
     const drop = calendarDropTrigger(`${full}, 날짜 고르기`);
@@ -2508,7 +2509,7 @@ function commitTitleDateNav(m, shareOf, endFrom = null) {
       next: { href: m.hrefs.next, label: "다음날" },
       view: { trigger: drop },
       typeButton: true,
-      share: buildLectionaryShareButton(shareOf),
+      share: buildLectionaryShareButton(shareOf, searchOf),
     });
     // 달력이 열린 채 같은 화면을 다시 그리면(다른 기기에서 받은 설정) 새 단추가 패널의 단추다(calendar.js `adoptPickerTrigger`)
     window.adoptCalendarPickerTrigger?.(drop, "lectionary");
@@ -2533,7 +2534,7 @@ function commitTitleDateNav(m, shareOf, endFrom = null) {
       { href: `/calendar/list/${m.date}`, label: "목록으로 보기", icon: HEADER_ICON_PATHS.viewList },
     ],
     typeButton: true,
-    share: buildLectionaryShareButton(shareOf),
+    share: buildLectionaryShareButton(shareOf, searchOf),
   });
 }
 

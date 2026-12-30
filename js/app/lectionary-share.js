@@ -2,7 +2,8 @@
 "use strict";
 
 // ── 전례독서에서 공유하는 주소(ADR-116 §2, §3) ──
-// 무엇을 공유하는지는 lectionary.js가 정해 함수로 넘기고, 누를 때 부른다. 화면을 그린 뒤 주소를 고쳐 쓰기 때문이다. 단추와 공유 창은 share.js가 맡는다.
+// 무엇을 공유하는지는 lectionary.js가 정해 함수로 넘기고, 누를 때 부른다. 화면을 그린 뒤 주소를 고쳐 쓰기 때문이다(`drawnSearch`). 단추와 공유 창은
+// share.js가 맡는다.
 
 import { PICK_KEYS } from "./masked-address.js";
 import { SHARE_BASE, buildShareButton } from "./share.js";
@@ -35,16 +36,29 @@ function shareUrl(share, search) {
 // ── END LECTIONARY_SHARE ──
 
 /**
- * 제목 표시줄의 오른쪽 끝에 놓는 공유 단추(ADR-116 §1). 장 화면의 것과 같은 단추다.
- * @param {() => LectionaryShare} shareOf  누를 때 부른다
+ * 지금 그리는 화면의 쿼리를 읽는 함수. 다른 날이나 탭을 누르면 주소는 바로 바뀌고, 제목 표시줄과 공유 단추는 새 화면을 그릴 때까지 앞 화면의 것이다.
+ * 그동안에는 앞 화면의 쿼리를 낸다. 새 주소를 읽으면 앞 날짜에 새 화면의 탭이나 고른 전례일(소속교회의 축성일)이 붙는다. 주소는 화면을 그린 바로
+ * 뒤에 고쳐 쓰므로 그 일이 끝난 다음(마이크로태스크)에 적어 둔다.
+ * @returns {() => string}
  */
-function buildLectionaryShareButton(shareOf) {
+function drawnSearch() {
+  const seq = window.routeSeq?.();
+  let search = location.search;
+  queueMicrotask(() => { search = location.search; });
+  return () => (window.routeSeq?.() === seq ? location.search : search);
+}
+
+/**
+ * 제목 표시줄의 오른쪽 끝에 놓는 공유 단추(ADR-116 §1). 장 화면의 것과 같은 단추다.
+ * @param {() => LectionaryShare} shareOf  누를 때 부른다 @param {() => string} searchOf  그 화면의 쿼리(`drawnSearch`)
+ */
+function buildLectionaryShareButton(shareOf, searchOf) {
   const button = buildShareButton("title-share-btn", () => {
     const share = shareOf();
-    return { title: share.title, url: shareUrl(share, location.search) };
+    return { title: share.title, url: shareUrl(share, searchOf()) };
   });
   button.dataset.focusKey = "share";   // 창의 크기가 바뀌어 줄을 다시 그려도 포커스가 새 단추로 간다
   return button;
 }
 
-export { buildLectionaryShareButton };
+export { buildLectionaryShareButton, drawnSearch };
