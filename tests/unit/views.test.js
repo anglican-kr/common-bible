@@ -1268,13 +1268,13 @@ function loadPopover({ large = true, mobileNames = {}, books = null, bookOrder =
   };
 }
 
-test("setTitleWithChapterPicker: appends picker btn + 글자 btn + bookmark btn + share btn — no home button (ADR-043 §3, ADR-101 §6, ADR-116 §5)", () => {
+test("setTitleWithChapterPicker: appends picker btn + 글자 btn + share btn + bookmark btn — no home button (ADR-043 §3, ADR-101 §6, ADR-116 §5)", () => {
   const h = loadPopover();
   const book = { id: "gen", name_ko: "창세기", chapter_count: 50, has_prologue: false, division: "old_testament" };
   h.setTitleWithChapterPicker(book, 3);
-  // The large layout: ‹, the title button, the two buttons of the open picker, ›, the 글자 button, the bookmark list button, the share button — the way up to
+  // The large layout: ‹, the title button, the two buttons of the open picker, ›, the 글자 button, the share button, the bookmark list button — the way up to
   // the book list is the 성서 tab, not a title button (ADR-099 §1)
-  assert.deepEqual(h.$title.children.map((c) => c.className), ["title-step", "title-picker-btn", "title-pick-chips", "title-step", "title-type-btn", "", "title-share-btn"]);
+  assert.deepEqual(h.$title.children.map((c) => c.className), ["title-step", "title-picker-btn", "title-pick-chips", "title-step", "title-type-btn", "title-share-btn", ""]);
   assert.equal(h.btn().tagName, "BUTTON"); // picker btn
   assert.equal(h.listBtn().tagName, "BUTTON"); // bookmark list btn
   // The list button knows the chapter (its menu's 「절 선택」), and the ribbon stands for it (ADR-096 §1, §5)
@@ -1567,7 +1567,7 @@ const stepBook = (id) => STEP_BOOKS.find((b) => b.id === id);
 test("‹ ›: 휴대폰은 장 이름 뒤, 큰 화면은 장 이름 앞뒤다(ADR-099 §1)", () => {
   const phone = loadPopover({ large: false, books: STEP_BOOKS });
   phone.setTitleWithChapterPicker(stepBook("gen"), 2);
-  assert.deepEqual(phone.$title.children.map((c) => c.className), ["title-picker-btn", "title-pick-chips", "title-step", "title-step", "title-type-btn", "", "title-share-btn"]);
+  assert.deepEqual(phone.$title.children.map((c) => c.className), ["title-picker-btn", "title-pick-chips", "title-step", "title-step", "title-type-btn", "title-share-btn", ""]);
   assert.equal(phone.step("prev").getAttribute("href"), "/gen/1");
   assert.equal(phone.step("next").getAttribute("href"), "/gen/3");
   assert.equal(phone.step("next").getAttribute("aria-label"), "다음 장, 창세기 3장");

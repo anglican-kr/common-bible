@@ -596,10 +596,10 @@ function setTitleWithChapterPicker(book, currentCh) {
   $title.append(btn, buildPickerChips(picker), buildChapterStep("prev", book, currentCh), buildChapterStep("next", book, currentCh));
   placeChapterSteps();
   if (picker.overlay.isOpen) syncPickerChips(picker);
-  // 제목 줄의 오른쪽 끝은 글자 단추, 북마크 목록 단추, 공유 단추의 차례다(ADR-101 §6, ADR-116 §5)
+  // 제목 줄의 오른쪽 끝은 글자 단추, 공유 단추, 북마크 목록 단추의 차례다(ADR-101 §6, ADR-116 §5)
   $title.appendChild(buildTypeButton());
-  $title.appendChild(buildBookmarkHeaderBtn(isPrologue ? null : book.id, isPrologue ? null : currentCh));
   $title.appendChild(buildShareButton("title-share-btn", () => chapterShareOf(book, isPrologue ? "prologue" : currentCh, window.parsePath())));
+  $title.appendChild(buildBookmarkHeaderBtn(isPrologue ? null : book.id, isPrologue ? null : currentCh));
   window.setRibbonChapter?.(isPrologue ? null : { bookId: book.id, chapter: currentCh });
   if (mobileText) $title.setAttribute("aria-label", fullText);
   // Measured with or without a short name: a phone title that still does not fit takes a smaller font.

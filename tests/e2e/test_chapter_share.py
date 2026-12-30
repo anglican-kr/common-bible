@@ -60,8 +60,8 @@ def test_share_sends_the_chapter_or_the_verses_in_the_address(browser, width):
 
 
 @pytest.mark.parametrize("width", [375, 390, 1280])
-def test_share_stands_right_of_the_bookmark_list_button(browser, width):
-    """차례는 글자, 북마크 목록, 공유이고 44px씩 떨어진다. 이름이 가장 긴 책도 평소의 글자 크기와 휴대폰 폭에서는 자르지 않는다."""
+def test_share_stands_right_of_the_type_button(browser, width):
+    """차례는 글자, 공유, 북마크 목록이고 44px씩 떨어진다. 이름이 가장 긴 책도 평소의 글자 크기와 휴대폰 폭에서는 자르지 않는다."""
     ctx = _context(browser, width)
     try:
         page = ctx.new_page()
@@ -69,8 +69,8 @@ def test_share_stands_right_of_the_bookmark_list_button(browser, width):
             _open(page, path)
             m = page.evaluate(ROW)
             assert m["share"] and m["over"] == 0 and not m["cut"], (path, m)
-            assert abs(m["share"][0] - m["list"][1]) < 1 and abs(m["list"][0] - m["type"][1]) < 1, (path, m)
-            assert m["share"][1] - m["share"][0] >= 43.9 and m["share"][1] <= width, (path, m)
+            assert abs(m["share"][0] - m["type"][1]) < 1 and abs(m["list"][0] - m["share"][1]) < 1, (path, m)
+            assert m["share"][1] - m["share"][0] >= 43.9 and m["list"][1] <= width, (path, m)
             assert m["next"][1] <= m["type"][0] + 0.5, (path, m)
     finally:
         ctx.close()

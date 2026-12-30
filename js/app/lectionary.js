@@ -2410,7 +2410,7 @@ document.addEventListener("visibilitychange", () => {
  * 캘린더와 전례독서의 머리(DESIGN.md §6 「날짜 이동 줄」). 화면마다 다른 것은 글자(날짜 `<time>` · 달)와 라벨, 단추가 가는 곳뿐이다. 모두 문장 안
  * 요소(`<a>` · `<span>` · `<button>`)라 머리의 `<h1>` 안에 넣을 수 있다. 「오늘」의 `data-focus-key`는 `today` — 앞뒤 단추가 자리만 남는 범위
  * 끝에서 포커스가 돌아갈 대체 자리다.
- * - 작은 화면(ADR-062 §2, ADR-085 §1): 왼쪽 칸(`.lect-bar-title`)에 글자와 ‹ ›, 오른쪽 칸(`.lect-bar-end`)에 「오늘」 월간 달력 단추(전례독서는 앞에 글자, 맨 끝에 공유 단추). 왼쪽 칸이
+ * - 작은 화면(ADR-062 §2, ADR-085 §1): 왼쪽 칸(`.lect-bar-title`)에 글자와 ‹ ›, 오른쪽 칸(`.lect-bar-end`)에 「오늘」 월간 달력 단추(전례독서는 앞에 글자와 공유 단추). 왼쪽 칸이
  *   남는 폭을 다 쓰고 그 안의 글자와 ‹ ›는 왼쪽에 붙어, 그 사이가 비어 보인다. 글자 묶음의 폭은 고른 표기의 가장 긴 글에 맞춰(views.js
  *   `fitDateCell`, ADR-085 §2) 날을 옮겨도 ‹ ›가 움직이지 않는다. 내려오는 달력이 열리면 calendar.js `mountPickerHead`가 달력의 머리를 왼쪽 칸에 넣는다.
  * - 큰 화면(ADR-097 §2, ADR-093 §7): ‹ 글자 ›는 제목 줄의 가운데, 「오늘」과 보기 단추(월간, 목록)는 제목 줄의 오른쪽 끝(`.lect-bar-end`)이다. 전례독서의 글자와 공유 단추는 작은 화면과 같다.
@@ -2424,7 +2424,7 @@ document.addEventListener("visibilitychange", () => {
  *   `shownDate`는 전례독서가 그린 날이다. 오늘이면 「오늘」을 숨겨 그 왼쪽의 단추가 오른쪽으로 붙는다(ADR-084 §1, `buildTodaySlot`).
  *   `endFrom`은 전례독서의 줄을 다시 그리기 전의 오른쪽 칸이다. 「오늘」이 나타나거나 사라지면 단추가 그 자리에서 옮겨 간다(`moveDateBarEnd`)
  *   `typeButton`이면 오른쪽 칸의 맨 앞에 글자 단추를 둔다(전례독서, ADR-101 §6).
- *   `share`는 오른쪽 칸의 맨 끝에 두는 공유 단추다(전례독서, ADR-116 §1). 장 화면의 공유 단추와 같은 자리다
+ *   `share`는 글자 단추 바로 오른쪽에 두는 공유 단추다(전례독서, ADR-116 §1). 장 화면과 같다
  */
 function commitDateBar(o) {
   const small = !isLargeLayout();
@@ -2445,8 +2445,8 @@ function commitDateBar(o) {
   }
   clearNode($title);
   if (o.typeButton) end.appendChild(buildTypeButton());
-  end.append(today, ...views);
   if (o.share) end.appendChild(o.share);
+  end.append(today, ...views);
   if (small) $title.append(el("span", { className: "lect-bar-title" }, date, prev, next), end);
   else $title.append(el("span", { className: "lect-bar-mid" }, prev, date, next), end);
   applyTitleCompactness();   // 글자 칸에 들어가는 표기를 고르고(ADR-062 §4), 데스크톱에서는 상단 바에 이 줄이 들어가는지 다시 잰다(views.js fitTopBar)

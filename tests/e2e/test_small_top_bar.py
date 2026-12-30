@@ -2,7 +2,7 @@
 
   ① 모든 화면에서 제목은 왼쪽에서 시작하고 단추는 오른쪽 끝이다. 맨 오른쪽 그림은 제목과 같은 여백에서 끝난다(§1)
   ② 캘린더와 전례독서: 왼쪽에 달이나 날짜와 ‹ ›, 오른쪽 끝에 「오늘」 월간 달력 단추(ADR-085 §1). 날을 옮겨도 ‹ ›가 움직이지 않고(ADR-085 §2),
-     맨 오른쪽 그림이 끝나는 자리가 두 화면에서 같다. 전례독서는 맨 끝이 공유 단추다(ADR-116 §1)
+     맨 오른쪽 그림이 끝나는 자리가 두 화면에서 같다. 전례독서는 그 앞에 글자 단추와 공유 단추가 있다(ADR-116 §1)
   ③ 달과 날짜의 표기 — 폭에 따라 「2027년 1월 2일」, 「27년 1월 2일」, 「1월 2일」, 「2일」. 가장 긴 날짜로 정해 날을 옮겨도 같다. 가장 큰 글자에
      320px보다 좁은 화면에서는 제목 글씨를 줄인다(§4)
   ④ 달력을 내리면 달력의 머리가 상단 바의 글자와 ‹ › 자리에 들어가고(달력의 ‹ ›는 머리의 제목 바로 오른쪽, ADR-085 §3), ‹ ›는 달력만
@@ -104,7 +104,7 @@ def _open(page, path, ready):
 
 @pytest.mark.parametrize("path, ready, button", [
     ("/old_testament", ".book-list", ".title-bookmark-btn"),
-    ("/gen/1", ".chapter-text .verse", ".title-share-btn"),
+    ("/gen/1", ".chapter-text .verse", ".title-bookmark-btn"),
     ("/search?q=%EC%82%AC%EB%9E%91", "#search-inpage-bar", None),
 ])
 def test_title_starts_at_the_left_and_buttons_stand_at_the_right(browser, path, ready, button):
@@ -154,15 +154,16 @@ def _bar_controls(page):
 
 def test_date_bar_has_the_text_at_the_left_and_the_buttons_at_the_right(browser):
     """② 왼쪽에 달이나 날짜와 ‹ ›, 오른쪽 끝에 「오늘」 월간 달력 단추가 화면의 차례와 문서의 차례로 같다(ADR-085 §1). 전례독서는 「오늘」 앞에
-    글자 단추가, 맨 끝에 공유 단추가 있다(ADR-101 §6, ADR-116 §1). 맨 오른쪽 그림이 끝나는 자리는 두 화면이 같다."""
+    글자 단추와 공유 단추가 있다(ADR-101 §6, ADR-116 §1). 「오늘」과 월간 달력 단추의 자리는 두 화면이 같다."""
     ctx = _context(browser)
     page = ctx.new_page()
+    seen = []
     for path, ready in BARS:
         _open(page, path, ready)
         left, right = _content_edges(page)
         assert abs(page.evaluate(TITLE_TEXT_LEFT) - left) <= 1, path
         controls = _bar_controls(page)
-        end = ["type", "today", "calendar", "share"] if "lectionary" in path else ["today", "calendar"]
+        end = ["type", "share", "today", "calendar"] if "lectionary" in path else ["today", "calendar"]
         assert [c["kind"] for c in controls] == ["prev", "next", *end], path
         assert all(a["right"] <= b["left"] + 0.5 for a, b in zip(controls, controls[1:])), path
         assert abs(page.evaluate(GLYPH_RIGHT, "#page-title > .lect-bar-end > :last-child") - right) <= 1.5, path
@@ -174,6 +175,8 @@ def test_date_bar_has_the_text_at_the_left_and_the_buttons_at_the_right(browser)
         assert text + 8 <= page.evaluate(GLYPH_LEFT, "#page-title > .lect-bar-title > a.lect-datenav-btn"), path
         # › 와 오른쪽 칸 사이는 비어 있다(전례독서는 글자 단추와 공유 단추만큼 좁다)
         assert controls[2]["left"] - controls[1]["right"] > (4 if "lectionary" in path else 20), path
+        seen.append(controls[-2:])
+    assert seen[0] == seen[1]
     ctx.close()
 
 
@@ -256,7 +259,7 @@ def test_date_shrinks_its_font_when_even_the_shortest_length_does_not_fit(browse
     assert ("title-no-today" not in classes) == today, classes
     assert page.locator("#page-title .lect-today").is_visible() == today
     kinds = [c["kind"] for c in _bar_controls(page)]
-    assert kinds == ["prev", "next", "type", *(["today"] if today else []), "calendar", "share"], kinds
+    assert kinds == ["prev", "next", "type", "share", *(["today"] if today else []), "calendar"], kinds
     date = page.evaluate(
         """() => { const e = [...document.querySelectorAll('#page-title .fit-len')].find((x) => x.getClientRects().length);
             const cell = e.closest('.lect-date'); return { right: e.getBoundingClientRect().right, cell: cell.getBoundingClientRect().right,
@@ -420,7 +423,7 @@ END_STATE = f"""() => {{ const moves = {MOVES};
   const shown = [...title.querySelectorAll('.lect-date-label .fit-len')].find((e) => e.getClientRects().length);
   const type = title.querySelector('.lect-bar-end > .title-type-btn');
   return {{ type: box('#page-title .lect-bar-end > .title-type-btn'), today: box('#page-title a.lect-today'),
-           ghost: box('#page-title .lect-today-ghost'), view: box('#page-title .lect-bar-end > .title-view-btn'),
+           ghost: box('#page-title .lect-today-ghost'), view: box('#page-title .lect-bar-end > .title-view-btn'), share: box('#page-title .lect-bar-end > .title-share-btn'),
            next: box("#page-title a[data-focus-key='next']"), dateCell: box('#page-title .lect-date'),
            date: shown ? shown.textContent : null, noToday: title.classList.contains('title-no-today'),
            gap: parseFloat(getComputedStyle(title.querySelector('.lect-bar-end')).columnGap) || 0,
@@ -438,8 +441,8 @@ def _step_day(page, key, date):
 
 @pytest.mark.parametrize("width", [390, 1280])
 def test_today_is_hidden_on_todays_lectionary_and_the_buttons_close_up(browser, width):
-    """⑤ 전례독서가 오늘이면 어느 탭이든 「오늘」을 숨기고, 숨긴 「오늘」은 자리를 차지하지 않아 글자 단추가 오른쪽으로 붙는다(빈 자리 없음).
-    숨긴 「오늘」은 눌리지 않고 포커스를 받지 않으며 읽히지 않는다. 다른 날에는 「오늘」이 글자 단추와 보기 단추 사이에 선다. 큰 화면의 제목 줄도
+    """⑤ 전례독서가 오늘이면 어느 탭이든 「오늘」을 숨기고, 숨긴 「오늘」은 자리를 차지하지 않아 글자 단추와 공유 단추가 오른쪽으로 붙는다(빈 자리 없음).
+    숨긴 「오늘」은 눌리지 않고 포커스를 받지 않으며 읽히지 않는다. 다른 날에는 「오늘」이 공유 단추와 보기 단추 사이에 선다. 큰 화면의 제목 줄도
     같다. 캘린더의 「오늘」은 그대로다(ADR-084 §1)."""
     ctx = _context(browser, width=width)
     page = ctx.new_page()
@@ -450,7 +453,8 @@ def test_today_is_hidden_on_todays_lectionary_and_the_buttons_close_up(browser, 
     assert slot.get_attribute("aria-hidden") == "true" and slot.get_attribute("data-focus-key") is None
     assert slot.is_hidden()
     today = page.evaluate(END_STATE)
-    assert today["today"] is None and abs(today["view"]["left"] - today["type"]["right"] - today["gap"]) <= 0.5, today
+    assert today["today"] is None and abs(today["view"]["left"] - today["share"]["right"] - today["gap"]) <= 0.5, today
+    assert abs(today["share"]["left"] - today["type"]["right"] - today["gap"]) <= 0.5, today
     for tab in ("?office=morning", "?office=evening"):
         _open(page, f"/lectionary/2027-01-02{tab}", ".lect-reading .verse")
         assert page.locator("#page-title a.lect-today").count() == 0, tab
@@ -458,7 +462,7 @@ def test_today_is_hidden_on_todays_lectionary_and_the_buttons_close_up(browser, 
     _open(page, "/lectionary/2027-01-03", ".lect-day")
     other = page.evaluate(END_STATE)
     assert other["today"] is not None and other["view"] == today["view"], other
-    assert abs(other["today"]["left"] - other["type"]["right"] - other["gap"]) <= 0.5, other
+    assert abs(other["today"]["left"] - other["share"]["right"] - other["gap"]) <= 0.5, other
     assert abs(other["view"]["left"] - other["today"]["right"] - other["gap"]) <= 0.5, other
     _open(page, "/calendar/list", ".cal-list .cal-row")
     assert page.locator("#page-title a.lect-today").count() == 1
@@ -838,7 +842,7 @@ def test_the_lectionary_bar_fits_its_buttons_at_every_width(browser, font):
         page.set_viewport_size({"width": width, "height": 844})
         _open(page, "/lectionary/2027-12-28", ".lect-day")
         closed = page.evaluate(row)
-        assert "title-share-btn" in closed[-1]["name"] and closed[-1]["r"] <= width, (width, closed)
+        assert any("title-share-btn" in b["name"] for b in closed) and closed[-1]["r"] <= width, (width, closed)
         assert closed[1]["l"] >= closed[0]["r"] - 8.5, (width, closed)
         for a, b in zip(closed[1:], closed[2:]):
             assert a["r"] <= b["l"] + 0.5, (width, a, b)

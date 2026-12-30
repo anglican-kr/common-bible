@@ -9359,18 +9359,18 @@ body.cites-shown .note-anchor--variant:focus-visible {
   html[data-dock-left~="bookmarks"] #page-title > .title-bookmark-btn { left: var(--space-6); right: auto; }
   html[data-dock-left~="bookmarks"] #page-title:has(> .title-back-btn) > .title-bookmark-btn { left: calc(var(--space-6) + var(--icon-btn-touch)); }
   html[data-dock-left~="bookmarks"] #page-title:has(> .title-bookmark-btn) > .title-start { left: calc(var(--space-6) + var(--icon-btn-touch)); }
-  html[data-dock-left~="bookmarks"] #page-title > .title-type-btn { right: calc(var(--space-6) + var(--title-share)); }
+  html[data-dock-left~="bookmarks"] #page-title { --title-fixed: 0px; }
   /* The headphone button follows the PC's player docked on the right (ADR-104 §5, user decision 2026-12-24, #1158), also
      while the player is hidden: one step inside the bookmark list button, or outermost when that button stands left. The
-     글자 button goes one step in. `player-dock-right` comes from audio-sheet.js `_paintHeadphoneSide`. */
-  html.player-dock-right #page-title:has(> .title-audio-btn) > .title-audio-btn.title-start { left: auto; right: calc(var(--space-6) + var(--title-share) + var(--icon-btn-touch)); }
-  html.player-dock-right #page-title:has(> .title-audio-btn) > .title-type-btn { right: calc(var(--space-6) + var(--title-share) + 2 * var(--icon-btn-touch)); }
-  html.player-dock-right[data-dock-left~="bookmarks"] #page-title:has(> .title-audio-btn) > .title-audio-btn.title-start { right: calc(var(--space-6) + var(--title-share)); }
-  html.player-dock-right[data-dock-left~="bookmarks"] #page-title:has(> .title-audio-btn) > .title-type-btn { right: calc(var(--space-6) + var(--title-share) + var(--icon-btn-touch)); }
+     share and 글자 buttons go one step in. `player-dock-right` comes from audio-sheet.js `_paintHeadphoneSide`. */
+  html.player-dock-right #page-title:has(> .title-audio-btn) > .title-audio-btn.title-start { left: auto; right: calc(var(--space-6) + var(--icon-btn-touch)); }
+  html.player-dock-right #page-title:has(> .title-audio-btn) { --title-fixed: calc(2 * var(--icon-btn-touch)); }
+  html.player-dock-right[data-dock-left~="bookmarks"] #page-title:has(> .title-audio-btn) > .title-audio-btn.title-start { right: var(--space-6); }
+  html.player-dock-right[data-dock-left~="bookmarks"] #page-title:has(> .title-audio-btn) { --title-fixed: var(--icon-btn-touch); }
   /* Both buttons on one side (ADR-106 §7): the one remembered for the top cell is outermost, the player's when both are
      remembered by side only (`data-dock-first`, overlay.js `updateDockRoot`). */
-  html.player-dock-right[data-dock-first="player"]:not([data-dock-left~="bookmarks"]) #page-title:has(> .title-audio-btn) > .title-audio-btn.title-start { right: calc(var(--space-6) + var(--title-share)); }
-  html.player-dock-right[data-dock-first="player"]:not([data-dock-left~="bookmarks"]) #page-title:has(> .title-audio-btn) > .title-bookmark-btn { right: calc(var(--space-6) + var(--title-share) + var(--icon-btn-touch)); }
+  html.player-dock-right[data-dock-first="player"]:not([data-dock-left~="bookmarks"]) #page-title:has(> .title-audio-btn) > .title-audio-btn.title-start { right: var(--space-6); }
+  html.player-dock-right[data-dock-first="player"]:not([data-dock-left~="bookmarks"]) #page-title:has(> .title-audio-btn) > .title-bookmark-btn { right: calc(var(--space-6) + var(--icon-btn-touch)); }
   html.player-dock-left[data-dock-first="player"][data-dock-left~="bookmarks"] #page-title:has(> .title-audio-btn) > .title-start { left: var(--space-6); }
   html.player-dock-left[data-dock-first="player"][data-dock-left~="bookmarks"] #page-title:has(> .title-audio-btn) > .title-bookmark-btn { left: calc(var(--space-6) + var(--icon-btn-touch)); }
   html.player-dock-left[data-dock-first="player"][data-dock-left~="bookmarks"] #page-title:has(> .title-back-btn):has(> .title-audio-btn) > .title-start { left: calc(var(--space-6) + var(--icon-btn-touch)); }
@@ -9404,10 +9404,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
     align-items: center;
   }
   #page-title > :is(.title-back-btn, .title-start) { left: var(--space-6); }
-  #page-title > :is(.title-share-btn, .title-actions, .lect-bar-end, .bm-select-allbtn, .title-end) { right: var(--space-6); }
-  /* 공유 단추가 있으면 그 왼쪽에 북마크 목록 단추, 그 왼쪽에 글자 단추다(ADR-101 §6, ADR-116 §5) */
-  #page-title > .title-bookmark-btn { right: calc(var(--space-6) + var(--title-share)); }
-  #page-title > .title-type-btn { right: calc(var(--space-6) + var(--title-share) + var(--icon-btn-touch)); }
+  #page-title > :is(.title-bookmark-btn, .title-actions, .lect-bar-end, .bm-select-allbtn, .title-end) { right: var(--space-6); }
+  /* 북마크 목록 단추의 왼쪽에 공유 단추, 그 왼쪽에 글자 단추다(ADR-101 §6, ADR-116 §5) */
+  #page-title > .title-share-btn { right: calc(var(--space-6) + var(--title-fixed)); }
+  #page-title > .title-type-btn { right: calc(var(--space-6) + var(--title-fixed) + var(--title-share)); }
   /* No title row on the home and the book list (ADR-097 §2). The heading is kept for screen readers; the book list's
      bookmark list button stands in the top bar instead (#header-list-slot), so its twin here is taken out. */
   html:is(.home-view, .book-list-view) #page-title {
@@ -9479,28 +9479,20 @@ body.cites-shown .note-anchor--variant:focus-visible {
 
   /* 오른쪽 끝 단추의 그림이 제목의 왼쪽 끝과 같은 여백에서 끝나게 단추를 바깥으로 민다(사용자 결정 2026-11-28).
      누르는 영역은 상단 바의 바깥 여백으로 넓어진다. 그림(--bar-icon, Phosphor 256칸)은 단추 가운데에 있다(ADR-108).
-     --bar-icon-shift는 44px 단추(날짜 이동 줄)의 것이다. 캘린더의 맨 오른쪽인 월간 달력 그림(calendar-dots, 사용자 결정 2026-12-27)과 목록 그림은 둘 다
+     --bar-icon-shift는 44px 단추(날짜 이동 줄)의 것이다. 맨 오른쪽의 월간 달력 그림(calendar-dots, 사용자 결정 2026-12-27)과 목록 그림은 둘 다
      256칸의 32칸 안쪽에서 끝난다. --bar-icon-shift-sm은 2.45rem 단추(북마크 목록, 더 보기)의 것이고 북마크 목록 그림(bookmarks)이 끝나는 48칸에
-     맞춘다. 휴대폰의 리본은 맨 오른쪽 그림의 오른쪽 끝에 선다(ADR-096 §1). 그림을 바꾸면 이 값도 다시 잰다(helpers.js ICON_PATHS). */
+     맞춘다. 휴대폰의 리본은 이 그림의 오른쪽 끝에 선다(ADR-096 §1). 그림을 바꾸면 이 값도 다시 잰다(helpers.js ICON_PATHS). */
   #app-header {
     --bar-glyph-inset: calc(var(--bar-icon) * 32 / 256);
     --bar-glyph-inset-list: calc(var(--bar-icon) * 48 / 256);
     --bar-icon-shift: calc((var(--touch-target) - var(--bar-icon)) / 2 + var(--bar-glyph-inset));
     --bar-icon-shift-sm: calc((var(--icon-btn-touch) - var(--bar-icon)) / 2 + var(--bar-glyph-inset-list));
   }
-  /* 장 화면의 맨 오른쪽은 공유 그림(share)이고 256칸의 24칸 안쪽에서 끝난다(ADR-116 §5). 숨기면 북마크 목록 그림이 맨 오른쪽이다 */
-  #page-title:has(> .title-share-btn):not(.title-no-share) {
-    --bar-icon-shift-sm: calc((var(--icon-btn-touch) - var(--bar-icon)) / 2 + var(--bar-icon) * 24 / 256);
-  }
-  /* 전례독서의 맨 오른쪽도 공유 그림이다(ADR-116 §1). 누르는 자리는 이 줄의 다른 단추처럼 44px이다 */
-  #page-title:not(.title-no-share):has(> .lect-bar-end > .title-share-btn) {
-    --bar-icon-shift: calc((var(--touch-target) - var(--bar-icon)) / 2 + var(--bar-icon) * 24 / 256);
-  }
   .lect-bar-end { margin-inline-end: calc(-1 * var(--bar-icon-shift)); }
-  #page-title > .title-share-btn,
+  #page-title > .title-bookmark-btn,
   #page-title > .title-actions { right: calc(-1 * var(--bar-icon-shift-sm)); }
-  #page-title > .title-bookmark-btn { right: calc(var(--title-share) - var(--bar-icon-shift-sm)); }
-  #page-title > .title-type-btn { right: calc(var(--title-share) + var(--icon-btn-touch) - var(--bar-icon-shift-sm)); }
+  #page-title > .title-share-btn { right: calc(var(--title-fixed) - var(--bar-icon-shift-sm)); }
+  #page-title > .title-type-btn { right: calc(var(--title-fixed) + var(--title-share) - var(--bar-icon-shift-sm)); }
   /* 「전체 선택」은 글자 단추라 안쪽 여백만큼 민다 */
   #page-title > .bm-select-allbtn { right: calc(-1 * var(--space-2)); }
 
@@ -9515,7 +9507,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   #page-title:has(> .title-actions) { padding-inline-end: calc(var(--icon-btn-touch) * 2 + var(--space-1) - var(--bar-icon-shift-sm)); }
 
   /* 캘린더와 전례독서(ADR-085 §1): 글자 칸이 남는 폭을 다 쓰고 그 안에 달이나 날짜와 ‹ ›가 왼쪽부터 선다. 그 뒤는 비고, 단추 칸(「오늘」, 월간
-     달력 단추. 전례독서는 앞에 글자, 맨 끝에 공유 단추)은 늘 오른쪽 끝이다. */
+     달력 단추. 전례독서는 앞에 글자와 공유 단추)은 늘 오른쪽 끝이다. */
   /* 오늘의 전례독서에서 숨긴 「오늘」의 폭(`.lect-today`의 폭, 이 칸에는 단추 사이 간격이 없다)만큼 글자 칸 뒤를 비워, 글자 칸의 폭이 다른 날과
      같다. 글자 단추는 오른쪽으로 붙고, 날짜의 표기와 ‹ ›의 자리는 날마다 같다(ADR-084 §1). 「오늘」을 숨기는 가장 좁은 줄(ADR-101 §6)은 어느
      날이든 「오늘」이 없어 비우지 않는다. */
@@ -9567,9 +9559,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
   }
   /* 상단 바의 두 단추는 제목 글자 크기를 따르고, 높이는 상단 바의 줄에 맞춘다 */
   .lect-bar-title > .cal-picker-ym .cal-picker-chip { min-height: 2rem; padding: 0 0.5rem; }
-  /* 전례독서에서 글자 단추와 「오늘」을 숨기고 가장 작은 글씨로도 모자라면 두 단추의 안쪽 여백을 줄인다. 공유 단추를 숨기면 월간 달력 단추가 오른쪽으로
-     옮겨 가, 달력을 연 자리를 다시 누를 때 달력의 ›가 눌린다(폭 320px에 글자 22px, ADR-116 §1) */
-  #page-title.title-no-today.title-shrink-2 > .lect-bar-title > .cal-picker-ym .cal-picker-chip { padding: 0 0.15rem; }
   /* ‹의 누르는 영역이 머리와 8px 겹친다(ADR-085 §2). 그 몫을 달 단추 밖의 여백으로 두어 단추를 누르는 자리가 가려지지 않게 한다 */
   .lect-bar-title > .cal-picker-ym { padding-inline-end: 8px; }
   .lect-bar-title > .cal-picker-title[hidden] { display: none; }
@@ -9780,8 +9769,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 
 /* ── 장 화면의 공유 단추(ADR-116 §5) ──
-   북마크 목록 단추의 오른쪽, 제목 줄의 맨 끝이다. --title-share는 이 단추가 차지하는 폭이고, 다른 단추가 그만큼 안쪽에 선다. */
-#page-title { --title-share: 0px; }
+   글자 단추의 바로 오른쪽이다. --title-fixed는 그 바깥에 서는 단추(북마크 목록, 큰 화면에서 오른쪽에 붙인 헤드폰)의 폭이고, --title-share는 이
+   단추가 차지하는 폭이라 글자 단추가 그만큼 안쪽에 선다. */
+#page-title { --title-fixed: var(--icon-btn-touch); --title-share: 0px; }
 #page-title:has(> .title-share-btn):not(.title-no-share) { --title-share: var(--icon-btn-touch); }
 #page-title.title-no-share > .title-share-btn,
 #page-title.title-no-share > .lect-bar-end > .title-share-btn { display: none; }
@@ -9835,8 +9825,8 @@ body.cites-shown .note-anchor--variant:focus-visible {
 /* ── 장 화면의 리본(ADR-096 §1) ──
    코드에서는 제목 표시줄 안(#app-header, 제목 다음)이고, 화면에서는 #sticky-group의 아래 끝에 매달린다. #app-header는 자리를
    잡지 않으므로 기준은 #sticky-group(sticky)이고, 장 화면에서는 그 아래 끝이 제목 표시줄의 아래 끝이다(구분 탭과 전례독서 탭의 칸이
-   비어 있다). 오른쪽 끝은 읽기 칸의 오른쪽 끝(본문과 제목 표시줄이 같은 --max-width와 --space-4 여백을 쓴다)이고, 휴대폰에서는 곧 맨 오른쪽
-   단추(공유, 숨겼으면 북마크 목록) 그림의 오른쪽 끝이다(그 단추는 그림이 제목의 왼쪽 여백과 같은 자리에서 끝나게 밀려 있다). 누르는 자리는 44px이고 리본(14×20, 꼬리의
+   비어 있다). 오른쪽 끝은 읽기 칸의 오른쪽 끝(본문과 제목 표시줄이 같은 --max-width와 --space-4 여백을 쓴다)이고, 휴대폰에서는 곧 북마크
+   목록 단추 그림의 오른쪽 끝이다(그 단추는 그림이 제목의 왼쪽 여백과 같은 자리에서 끝나게 밀려 있다). 누르는 자리는 44px이고 리본(14×20, 꼬리의
    세 꼭짓점은 둥글다)은 그 위쪽 가운데에 있다. 빈 리본은 옅은 회색으로, 채운 리본은 본문 색으로 채운다(ADR-088 §6, ADR-096 §1). 빈 리본의
    회색은 본문 색을 바탕에 섞어 바탕과의 대비가 2:1 둘레다(라이트 34%, 다크 27%. 사용자 결정 2026-12-23, 3:1 기준(WCAG 1.4.11)에는
    못 미친다). 두 상태는 aria-pressed로도 알린다. */
