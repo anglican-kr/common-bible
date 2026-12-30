@@ -352,8 +352,8 @@ Object.defineProperty(navigator.serviceWorker, 'controller', { configurable: tru
 
 @pytest.mark.parametrize("controlled", [True, False])
 def test_first_takeover_reload_is_not_an_update_reopen(browser, controlled):
-    """서비스 워커가 페이지를 처음 맡을 때(처음 방문)도 앱은 화면을 다시 불러오고 보던 자리를 되살린다. 그 화면은 사용자가 방금 연
-    화면이라 업데이트로 다시 연 화면으로 다루지 않는다: 런치 스크린이 전처럼 옅어지고 설치 안내의 방문으로 센다. 이미 맡고 있던
+    """서비스 워커가 페이지를 처음 맡을 때(첫 방문) 그 빌드를 알 수 없으면(여기서는 `controller`가 없다) 앱은 화면을 다시 불러오고 보던 자리를
+    되살린다. 같은 빌드면 다시 불러오지 않는 것은 test_first_visit.py가 본다. 다시 연 화면은 사용자가 방금 연 화면이라 업데이트로 다시 연 화면으로 다루지 않는다: 런치 스크린이 전처럼 옅어지고 설치 안내의 방문으로 센다. 이미 맡고 있던
     서비스 워커가 바뀔 때만 업데이트다."""
     ctx = _mobile(browser, _SW_NONE_STUB, _SW_CONTROLLED_STUB if controlled else "")
     page = ctx.new_page()

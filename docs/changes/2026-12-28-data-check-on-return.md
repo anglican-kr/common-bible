@@ -21,8 +21,8 @@ title: "fix: 앱을 열어 둔 동안에도 데이터 변경 확인"
 
 ## 검증
 
-- 3.0.4까지 든 dev를 합치고 리뷰를 반영한 뒤(2026-12-30) 유닛 테스트 전체 3,870건과 `npm run typecheck`가 통과했다. 새 유닛 테스트는 구현 전에 실패하는 것을 확인했다(2026-12-28).
-- e2e: 새 `test_data_check.py`와 관련 파일 `test_auto_update.py`, `test_update_dialog.py` 86건과 `test_settings.py`의 오프라인 저장 관련 11건이 통과했다(2026-12-30). 전체 e2e는 돌리지 않았다.
+- 리뷰를 반영하고 #1355 PR까지 머지된 dev를 합친 뒤(2026-12-30) 유닛 테스트 전체 3,885건과 `npm run typecheck`가 통과했다. 새 유닛 테스트는 구현 전에 실패하는 것을 확인했다(2026-12-28).
+- e2e: 새 `test_data_check.py`와 관련 파일 `test_auto_update.py`, `test_update_dialog.py` 86건과 `test_settings.py`의 오프라인 저장과 진단 정보 관련 13건, #1353 PR의 `test_first_visit.py` 10건이 dev를 합친 트리에서 통과했다(2026-12-30). `test_auto_update.py`의 `test_restore_keeps_the_reopened_screens_memory_when_another_tab_is_opened_first`는 부하가 있을 때 가끔 실패한다. 시간 초과와, 저장된 스크롤 위치가 31px 작은 것(본문을 그린 직후 문서 높이가 줄 때 스크롤하면 생긴다)의 두 가지이고, 이 변경이 없는 dev에서도 같은 시간 초과와 같은 31px 차이를 확인했다. 전체 e2e는 돌리지 않았다.
 - 2026-12-28에 실제 서비스 워커를 켠 헤드리스 Chromium에서 앱을 열어 둔 채 창세기 1장과 매니페스트를 바꾸고, 시계를 10분 앞당겨 `visibilitychange`를 보낸 뒤 그 장을 다시 열었다. 수정 전 코드는 옛 본문을, 수정한 코드는 새 본문을 보였다.
 - 실제 iPhone에서는 확인하지 않았다.
 

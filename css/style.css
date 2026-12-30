@@ -498,7 +498,7 @@ body {
   box-shadow: var(--shadow-3);
 }
 /* 캘린더 화면은 스크롤해도 상단 바 아래에 그림자를 두지 않는다. 목록에서는 고정된 주간 라벨이 경계다(사용자 결정 2026-11-27). */
-body:has(#app .calendar) #sticky-group.scrolled { box-shadow: none; }
+body #sticky-group.scrolled:has(~ #app .calendar) { box-shadow: none; }
 
 /* iOS가 보이는 영역만 스크롤하고 고정 위치의 기준 영역을 그대로 두는 동안(known-issues §88), bars.js가 html에 .vv-shifted와 그 차이
    --vv-shift를 붙인다. 상단 바와 고정되는 주간 라벨은 고정 자리(top)를 그만큼 내려 보이는 화면에 둔다. 화면 아래의 막대는 옮기기(translate)를
@@ -2760,8 +2760,10 @@ a.cal-cell:focus-visible { background: var(--bg-card); }
 
 /* 목록 보기(ADR-038 §2). 위쪽 줄을 더해도 보던 줄은 브라우저의 스크롤 고정이 지킨다(Safari 27 전에는 코드가 고친다). 상단 바에 가려진 줄이
    기준이 되면 늦게 온 글꼴로 그 줄의 높이가 바뀔 때 보던 줄이 밀리므로, 상단 바의 잰 높이(--top-bar-h, bars.js watchBar)를 알린다.
-   8px은 맨 위 줄로 치지 않는 앞줄의 자투리다(calendar.js ROW_PEEK_PX). */
-html:has(:is(.cal-list, .cal-weeks)) { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week-h) + 8px); }
+   8px은 맨 위 줄로 치지 않는 앞줄의 자투리다(calendar.js ROW_PEEK_PX).
+   목록이나 월간 표가 화면에 있는 동안 calendar.js가 <html>에 .cal-scroll-view를 붙이고, #app을 비울 때 뗀다(helpers.js `clearNode`). 전에는
+   `html:has(…)`로 골랐는데, 그러면 화면 어디의 글자가 바뀌어도 브라우저가 문서 전체의 스타일을 다시 계산했다(pitfalls §47) */
+html.cal-scroll-view { scroll-padding-top: calc(var(--top-bar-h) + var(--cal-week-h) + 8px); }
 /* 상단 바는 늘 화면 맨 위에 있어 보이게 스크롤할 일이 없다. 그런데 위 여백이 상단 바를 덮어, 키보드로 상단 바의 단추에 포커스가 가면 브라우저가
    단추를 가려진 것으로 보고 페이지를 수백 px 스크롤했다. 그러면 앞 달 묶음이 상단 바 아래로 와서 상단 바의 달과 「월간으로 보기」가 앞 달로
    바뀌었다(known-issues §56, §86). 상단 바 안의 요소는 보이게 할 자리(스크롤 여백, `scroll-margin`)를 위 여백만큼 아래로 옮겨 이미 보이는 것으로
@@ -2771,11 +2773,11 @@ html:has(:is(.cal-list, .cal-weeks)) { scroll-padding-top: calc(var(--top-bar-h)
    글을 쓰는 칸(검색)에 포커스가 갈 때와 그 칸에 글을 쓸 때는 Chromium이 이 자리를 쓰지 않고 글자 커서를 보이게 스크롤해, 그 칸에 포커스가
    있는 동안만 위 여백을 없앤다. 그동안은 스크롤 고정이 상단 바에 가려진 줄을 기준으로 삼을 수 있다(구현하며 정함 2026-12-05,
    topics/liturgical.md 「캘린더 목록 보기」) */
-html:has(:is(.cal-list, .cal-weeks)) #sticky-group :not(#search-panel, #search-panel *) {
+html.cal-scroll-view #sticky-group :not(#search-panel, #search-panel *) {
   scroll-margin-top: calc(-1 * (var(--top-bar-h) + var(--cal-week-h) + 8px));
   scroll-margin-bottom: calc(var(--top-bar-h) + var(--cal-week-h) + 8px);
 }
-html:has(:is(.cal-list, .cal-weeks)):has(#sticky-group input:focus) { scroll-padding-top: 0px; }
+html.cal-scroll-view:has(#sticky-group input:focus) { scroll-padding-top: 0px; }
 .cal-list-month {
   margin: 0;
   padding: var(--space-6) var(--space-4) var(--space-2);
@@ -3153,7 +3155,7 @@ html.drop-push .drop-backing {
    패널의 끝이 본문보다 앞서 간다(코드 리뷰 2026-12-05). 바탕의 위쪽은 상단 바와 패널 뒤라 그림자는 아래로만 보인다. 밀어 낸 길이(--drop-h)가 없으면
    그림자의 자리도 0이다. 큰 화면은 제목 단추 아래의 팝오버라(이슈 #1142) 선과 바탕이 없다 */
 @media not all and (min-width: 700px) and (min-height: 600px) {
-  html:has(.chapter-popover.drop-panel:not([hidden])) .drop-backing {
+  html .drop-backing:has(~ .chapter-popover.drop-panel:not([hidden])) {
     display: block;
     box-shadow: var(--shadow-3);
     clip-path: inset(0 0 calc(-1 * min(var(--drop-h, 0px), 32px)) 0);
@@ -7877,7 +7879,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
     background: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
     --bg: color-mix(in srgb, #ffffff 10%, var(--sheet-bg));
   }
-  html:has(#audio-sheet[data-place="float"]:not([hidden]):not([data-at])) #cite-sheet:not([data-side-mode]):not([data-at]) {
+  html #cite-sheet:not([data-side-mode]):not([data-at]):has(~ #audio-sheet[data-place="float"]:not([hidden]):not([data-at])) {
     --cite-float-lift: calc(var(--player-float-h, 0px) + var(--side-panel-gap));
   }
   /* Over the chip it was opened from, or moved there (citations.js `_placeFloat`): under the title row, where the floating
@@ -7890,7 +7892,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
     height: min(calc(45vh - var(--side-panel-gap)), calc(100dvh - var(--cite-float-top) - var(--side-panel-gap) - env(safe-area-inset-bottom)));
     --player-enter: translateY(calc(-1 * var(--space-3)));
   }
-  html:has(#audio-sheet[data-place="float"][data-at="top"]:not([hidden])) #cite-sheet:not([data-side-mode])[data-at="top"] {
+  html #cite-sheet:not([data-side-mode])[data-at="top"]:has(~ #audio-sheet[data-place="float"][data-at="top"]:not([hidden])) {
     --cite-float-drop: calc(var(--player-float-h, 0px) + var(--side-panel-gap));
   }
   /* Under the PC's docked player too (it stands under the title row on the right below two columns, ADR-100 §6): the panel
@@ -12466,7 +12468,7 @@ html.dock-dragging, html.dock-dragging * { user-select: none; -webkit-user-selec
 /* Beside the results each pick searches at once: no 「적용」 (search.js `atOnce`, ADR-097 §8). The limit note stays. While the
    panel is open the search field's popover leaves out its 「책 선택」 row: the panel is already there. */
 .book-filter-sheet.book-filter-at-once .book-filter-apply { display: none; }
-html:has(#book-filter-sheet:not([hidden])) #search-panel .search-book-row { display: none; }
+html :where(#sticky-group):has(~ #book-filter-sheet:not([hidden])) #search-panel .search-book-row { display: none; }
 /* The panels' own sheet chrome (drag handle, width handle) is not drawn on the floating panel. */
 .side-panel[data-side-mode] :is(#bookmark-drawer-handle, #cite-sheet-handle, #propers-sheet-handle, #type-sheet-handle, .book-filter-handle,
   #bookmark-drawer-resize, #cite-sheet-resize, #propers-sheet-resize, .book-filter-resize) { display: none; }
@@ -12969,7 +12971,7 @@ a.title-step:focus-visible { background: var(--bg-card); }
   #app:has(~ #audio-bar:not([hidden])) { padding-bottom: calc(var(--space-6) * 3); }
 
   /* The end of the chapter scrolls clear of the floating bar in its first place. */
-  html:has(#audio-sheet[data-place="float"]:not([hidden]):not([data-at])) #app {
+  html #app:has(~ #audio-sheet[data-place="float"]:not([hidden]):not([data-at])) {
     padding-bottom: calc(var(--touch-target) + 2 * var(--space-1) + 2 * var(--side-panel-gap));
   }
 
@@ -13046,7 +13048,9 @@ a.title-step:focus-visible { background: var(--bg-card); }
      over the screen (a window under two columns) takes the same room: the bar moves into what is left and narrows to it,
      down to the width its controls need. Where even that is wider than what is left (a tablet held upright), the panel
      stands over the bar's right end (z-index below), so the panel stays usable and the bar can be moved. */
-  html:has(.side-panel[data-side-mode="float"]:not([hidden])) #audio-sheet[data-place="float"]:not([data-at="free"]) {
+  /* Both sibling orders: the panels stand before the bar in index.html, except 「책 선택」, which search.js appends to the end of the body. */
+  html .side-panel[data-side-mode="float"]:not([hidden]) ~ #audio-sheet[data-place="float"]:not([data-at="free"]),
+  html #audio-sheet[data-place="float"]:not([data-at="free"]):has(~ .side-panel[data-side-mode="float"]:not([hidden])) {
     left: calc((100% - var(--side-dock-space)) / 2);
   }
   /* Beside a docked panel the bar stays under the screen's centre, wherever the two columns put it (ADR-097 §4), as the
@@ -13054,7 +13058,8 @@ a.title-step:focus-visible { background: var(--bg-card); }
   html.side-docked #audio-sheet[data-place="float"]:not([data-at="free"]) {
     left: calc(var(--two-col-left) + (100% - var(--two-col-left) - var(--two-col-right)) / 2);
   }
-  html:has(.side-panel[data-side-mode="float"]:not([hidden])) #audio-sheet[data-place="float"] {
+  html .side-panel[data-side-mode="float"]:not([hidden]) ~ #audio-sheet[data-place="float"],
+  html #audio-sheet[data-place="float"]:has(~ .side-panel[data-side-mode="float"]:not([hidden])) {
     width: min(40rem, max(27rem, calc(100vw - var(--side-dock-space) - 2 * var(--side-panel-gap))));
   }
   /* Beside a docked panel on either side (ADR-104) the bar is no wider than the reading column, so neither end goes under

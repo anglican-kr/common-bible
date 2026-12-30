@@ -10,6 +10,7 @@ import json
 import os
 import re
 import threading
+import time
 import traceback
 
 import pytest
@@ -205,7 +206,8 @@ def style_in_state(cdp, expression, prop, state="hover"):
 # 풀이보다 먼저 적용되고, 나중에 등록한 `route`가 먼저 등록한 것보다 먼저 적용된다.
 
 # 태그와 그 요청에 `index.html`의 CSP가 허용한 주소를 모두 덮는 목록. Chromium의 호스트 규칙에 쓰는 표기다(`*`는 아무 글자열이고
-# 점도 포함한다). CSP에 구글 주소를 더하면 여기에도 더한다(`test_analytics_guard.py`가 견준다).
+# 점도 포함한다). CSP에 구글 주소를 더하면 여기에도 더한다(`test_analytics_guard.py`가 견준다). 여는 시간을 재는
+# `tools/perf/measure.py`의 목록도 같게 둔다(유닛 `measure.test.js`가 비교한다).
 ANALYTICS_HOSTS = (
     "*.googletagmanager.com",   # 태그 스크립트(gtag.js)
     "*.google-analytics.com",   # 수집(g/collect)
@@ -376,8 +378,8 @@ def browser(browser, browser_name):
     `mobile_context`, pytest-playwright의 `context`도 이 메서드를 호출한다), 페이지를 바로 만드는 곳은 없다.
 
     워커를 막는 까닭: known-issues §80을 고친 뒤(2026-12-02) 로컬 서버에서도 워커가 처음 방문에 설치를 마치고 화면을 넘겨받는다.
-    앱은 그때(`controllerchange`) 화면을 다시 불러, 시험 도중에 화면이 새로 고쳐지며 많은 시험이 아무 때나 실패했다. 워커가
-    보내는 요청은 `route`가 잡지 못하므로, 막으면 Chromium이 아닌 브라우저에서 워커를 거쳐 구글로 가는 요청도 생기지 않는다
+    앱은 그때(`controllerchange`) 화면을 다시 불러, 시험 도중에 화면이 새로 고쳐지며 많은 시험이 아무 때나 실패했다. 이제는 워커와
+    화면의 빌드가 다를 때만 다시 불러오지만(2026-12-30, ADR-067 §4), 워커가 맡은 뒤의 요청은 여전히 시험이 바꿀 수 없다. 워커가 보내는 요청은 `route`가 잡지 못하므로, 막으면 Chromium이 아닌 브라우저에서 워커를 거쳐 구글로 가는 요청도 생기지 않는다
     (known-issues §97). 워커가 필요한 시험은 `service_workers="allow"`를 직접 넘긴다. 넘긴 값은 `None`이라도 그대로 둔다.
     시험이 `browser_type.launch`로 따로 띄운 브라우저는 이 감싸기를 거치지 않으므로, 앱을 열면 `service_workers="block"`을 직접
     넘긴다(`test_safe_area_sides.py`)."""
@@ -434,6 +436,15 @@ def wait_app_ready(page) -> None:
         "() => !!document.getElementById('app') && "
         "document.getElementById('app').children.length > 0"
     )
+
+
+def wait_until_async(page, expression, arg=None, timeout=10_000) -> None:
+    """비동기 함수(`async () => …`)가 참을 돌려줄 때까지 기다린다. `page.wait_for_function`은 비동기 함수가 돌려준 Promise 자체를 참으로 보아
+    기다리지 않고 바로 지나간다(2026-12-30 확인)."""
+    deadline = time.monotonic() + timeout / 1000
+    while not page.evaluate(expression, arg):
+        assert time.monotonic() < deadline, f"{timeout}ms 안에 참이 되지 않았다: {expression} {arg or ''}"
+        page.wait_for_timeout(100)
 
 
 def open_profile_menu(page):

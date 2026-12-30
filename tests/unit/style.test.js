@@ -193,3 +193,18 @@ test("루브릭 색은 읽는 글의 표지와 지시문에만 쓴다(ADR-088 §
   assert.ok(users.length > 5);
   for (const sel of users) assert.doesNotMatch(sel, /tab-|header-nav|audio|btn|badge|notice|switch|bookmark/, sel);
 });
+
+// pitfalls §47: `html:has(…)`이나 `body:has(…)`가 하나라도 있으면, 화면 어디의 글자가 바뀌어도 브라우저가 문서 전체의 스타일을 다시 계산한다.
+// 상태는 <html>의 클래스로 알리거나, 형제 요소의 `:has(~ …)`로 고른다. 상태를 나타내는 클래스가 앞에 있는 선택자(`html.drop-push:has(…)`)는
+// 그 상태인 동안에만 다시 계산하므로 보지 않는다. <html>의 속성(`lang`, `data-theme`, `data-season`, `data-display-mode`)과 `os-*`, `launch-done`,
+// 설정이 정하는 `key-shortcuts-off`와 <body>의 `cites-shown`은 어느 화면에서나 있어, 앞에 있어도 막는다.
+const ROOT_HAS = /(?:^|[\s,(])(?:html|body|:root|:(?:is|where)\((?:[^()]*[\s,])?(?:html|body|:root)(?:\s*,[^()]*)?\))(?:\[[^\]]*\]|\.(?:os-[\w-]+|launch-done|key-shortcuts-off|cites-shown)(?![\w-])|:[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?)*?:has\(/;
+test("<html>과 <body>에 바로 붙인 :has()가 없다(pitfalls §47)", () => {
+  const selectors = [...CSS.matchAll(/(?<=^|[{};])\s*([^{};@]+?)\s*\{/g)].map((m) => m[1].replace(/\s+/g, " "));
+  assert.ok(selectors.some((sel) => sel.startsWith("html.cal-scroll-view")), "선택자를 읽지 못했다");
+  const rooted = selectors.filter((sel) => ROOT_HAS.test(sel));
+  assert.deepEqual(rooted, []);
+  for (const sel of ["html:has(.a)", "body:has(.a) .b", "html:not(:is(.a, .b)):has(.c)", 'html[data-theme="dark"]:has(.a)', "html[lang]:has(.a)", "html.os-ios:has(.a)", "html.launch-done:not(.b):has(.a)",
+    "body.cites-shown:has(.a) .b", "html.key-shortcuts-off:has(.a)", ":is(html, body):has(.a)", ":where(html):has(.a)"]) assert.match(sel, ROOT_HAS);
+  for (const sel of ["html.drop-push:has(.a)", "html #app:has(~ .a)", 'html[data-theme="dark"] #app:has(.a)', "body.cites-shown .a:has(+ .b)", ":where(#sticky-group):has(~ .a)"]) assert.doesNotMatch(sel, ROOT_HAS);
+});

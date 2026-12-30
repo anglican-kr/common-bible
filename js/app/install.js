@@ -210,8 +210,8 @@ const MOVED_KEY = "bible-moved";
 
 /**
  * Whether the user came from the old address's notice; the mark leaves the address, so a shared URL does not carry it.
- * The tab remembers it until the guide is closed (`forgetMoved`): on a first visit the new service worker reloads the
- * page when it takes it (app.js `reloadOnControllerChange`), on a slow network after the guide has opened. Inside an
+ * The tab remembers it until the guide is closed (`forgetMoved`): on a first visit a service worker of another build
+ * reloads the page when it takes it (app.js `reloadOnControllerChange`), on a slow network after the guide has opened. Inside an
  * in-app browser the mark stays, so the URL handed to the device browser carries it. Called at module load, before
  * routing reads the URL.
  * @returns {boolean}

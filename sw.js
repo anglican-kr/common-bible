@@ -416,6 +416,46 @@ function versionReply(data) {
 }
 // ── END VERSION_REPLY ──
 
+// ── BEGIN KEEP_LOADED ──
+// 첫 방문에 이 워커가 페이지를 맡아도 앱은 화면을 다시 불러오지 않는다(ADR-067 §4). 그 전에 페이지가 받은 데이터와 글꼴은 이 워커를 거치지
+// 않아 캐시에 없으므로, 페이지가 알려 준 주소(KEEP_LOADED)를 여기서 캐시에 둔다. 그러지 않으면 첫 방문에 본 화면이 오프라인에서 열리지 않는다.
+// 셸 파일은 설치할 때 받아 두었다. 데이터는 HTTP 캐시의 사본이 그대로인지만 서버에 묻는다(304).
+
+/**
+ * The cache the fetch handler would have kept this file in, or null for a file it keeps nowhere, the shell holds already,
+ * or audio (a played mp3 is kept when it is played again).
+ * @param {string} href
+ * @returns {string | null}
+ */
+function keepCacheFor(href) {
+  const { origin, hostname, pathname } = new URL(href, self.location.href);
+  if (isFontFile(hostname, pathname)) return FONT_CACHE;
+  if (origin !== self.location.origin) return null;
+  if (MANIFEST_PATHS.has(pathname)) return MANIFEST_CACHE;
+  if (pathname === SIZE_LIST_PATH || pathname === DATA_VERSION_PATH || pathname === BIBLE_UNITS_PATH) return DATA_CACHE;
+  return cacheNameFor(pathname) === DATA_CACHE ? DATA_CACHE : null;
+}
+
+/**
+ * Keep the files a page loaded before this worker took it. One that fails is left for the next time it is read.
+ * @param {unknown} urls
+ * @returns {Promise<void>}
+ */
+async function keepLoaded(urls) {
+  if (!Array.isArray(urls)) return;
+  await Promise.all([...new Set(urls)].map(async (url) => {
+    try {
+      const name = keepCacheFor(url);
+      if (!name) return;
+      const cache = await caches.open(name);
+      if (await cache.match(url)) return;
+      const res = await fetch(url, name === FONT_CACHE ? {} : { cache: "no-cache" });
+      if (res.ok) await cache.put(url, res);
+    } catch { /* offline, no room, a malformed address */ }
+  }));
+}
+// ── END KEEP_LOADED ──
+
 // ── BEGIN IDLE_SWITCH ──
 // 자동 업데이트(ADR-067 §2): 가려진 페이지가 바꿔도 되는지 물으면, 같은 앱의 창이 모두 가려져 있고 모두 하던 일이 없다고 답할 때만
 // 바꾼다. 화면이 보이는 창이 있으면 묻지 않고, 정한 시간 안에 답하지 않은 창이 있으면 바꾸지 않는다.
@@ -506,6 +546,10 @@ self.addEventListener("message", (event) => {
         .then((idle) => (idle ? self.skipWaiting() : undefined))
         .catch(() => { /* not switching now: the next hide asks again */ })
     );
+    return;
+  }
+  if (event.data && event.data.type === "KEEP_LOADED") {
+    event.waitUntil(keepLoaded(event.data.urls));
     return;
   }
   if (event.data && event.data.type === "GET_VERSION") {

@@ -557,12 +557,95 @@ const dataChecker = createDataChecker({
 // in-app browser's page to the device browser) when it came while that route was drawing.
 let reloadingForSwitch = false;
 
+const VERSION_REPLY_TIMEOUT_MS = 1500;
+
+/**
+ * Ask a worker for the version (with its app commit and build number) it has cached. Empty on timeout or error.
+ * @param {ServiceWorker} worker @returns {Promise<{ version: string, app: string, build: number }>}
+ */
+function askWorkerVersion(worker) {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    let settled = false;
+    /** @param {{ version?: string, app?: string, build?: number } | undefined} reply — sw.js's GET_VERSION reply */
+    const finish = (reply) => {
+      if (settled) return;
+      settled = true;
+      resolve({
+        version: (reply && reply.version) || "",
+        app: (reply && reply.app) || "",
+        build: (reply && reply.build) || 0,
+      });
+    };
+    channel.port1.onmessage = (e) => finish(e.data);
+    try {
+      worker.postMessage({ type: "GET_VERSION" }, [channel.port2]);
+    } catch {
+      finish(undefined);
+      return;
+    }
+    setTimeout(() => finish(undefined), VERSION_REPLY_TIMEOUT_MS);
+  });
+}
+
+// ── BEGIN FIRST_TAKEOVER ── (tests/unit/app.test.js가 슬라이스해 검증)
+/**
+ * Whether a page and a worker are the same build (ADR-067 §4). False when either is unknown: the page then reloads.
+ * @param {{ version?: string, app_commit?: string, build?: unknown } | null | undefined} page  the page's version.json
+ * @param {{ version: string, app: string, build: number }} worker  the worker's GET_VERSION reply
+ * @returns {boolean}
+ */
+function sameBuild(page, worker) {
+  // A build without an app commit or a build number (the repo's file) answers "" and 0, as sw.js `versionReply`
+  return !!page && !!page.version && page.version === worker.version
+    && (page.app_commit || "") === worker.app && (page.build || 0) === worker.build;
+}
+
+/**
+ * The files a page read before a worker took it, which went past the worker's caches.
+ * @param {{ name: string, startTime: number }[]} entries  resource timings
+ * @param {number} takenAt  when the worker took the page
+ * @returns {string[]}
+ */
+function readBefore(entries, takenAt) {
+  return entries.filter((e) => e.startTime < takenAt).map((e) => e.name);
+}
+// ── END FIRST_TAKEOVER ──
+
+/**
+ * Have the first service worker keep what this page read before it took the page, so the screens seen on a first visit
+ * open offline (sw.js KEEP_LOADED). Reads still under way are told when they finish.
+ * @param {ServiceWorker} worker @param {number} takenAt
+ */
+function keepWhatWasRead(worker, takenAt) {
+  // A font tried and given up before the worker came is not kept, as fonts.js `dropUnchosenFontFiles` would not keep it
+  const givenUp = (/** @type {string} */ url) => {
+    const from = (/** @type {string | undefined} */ prefix) => !!prefix && url.startsWith(prefix);
+    return window.fontCatalog.cachedPrefixes.some(from)
+      && !from(window.appStorage.loadFontChoice("ui").cached) && !from(window.appStorage.loadFontChoice("body").cached);
+  };
+  /** @param {string[]} urls */
+  const tell = (urls) => {
+    // Absolute, as the timings are: the page and the search worker read some of the same files, each asked for once
+    const full = [...new Set(urls.map((url) => new URL(url, location.href).href))].filter((url) => !givenUp(url));
+    if (full.length) worker.postMessage({ type: "KEEP_LOADED", urls: full });
+  };
+  try {
+    tell([...readBefore(performance.getEntriesByType("resource"), takenAt), ...(window.searchDataUrls?.() ?? [])]);
+    new PerformanceObserver((list) => tell(readBefore(list.getEntries(), takenAt))).observe({ type: "resource" });
+  } catch { /* those files are kept the next time they are read */ }
+}
+
 /**
  * Reload when another service worker takes this page. Listened for from the start, before the first route: another tab
  * can switch while this one is still drawing its first screen (the update dialog's button, data the app cannot read), and the
  * page would otherwise run on under the new worker, which serves the new build's files to this old app. A switch before
  * this module ran (while the modules before it were fetched) is noted by pre-fetch.js, the page's first script, and
- * reloads at once (`swSwitchedBeforeApp`). The rest of the update code waits for the first route (`registerServiceWorker`).
+ * handled at once (`swSwitchedBeforeApp`). The rest of the update code waits for the first route (`registerServiceWorker`).
+ *
+ * The first worker of a first visit is no switch: when it is the build this page runs, the page goes on under it. A
+ * reload would only show the launch screen a second time to someone who has just opened the app (ADR-067 §4). It can take
+ * the page before this module ran too: a page opened or refreshed while the worker was still installing.
  */
 function reloadOnControllerChange() {
   if (!("serviceWorker" in navigator)) return;
@@ -578,13 +661,16 @@ function reloadOnControllerChange() {
   }
   if (!container) return;
   // Whether a service worker already controls this page. On a first visit none does: the new worker takes the page when
-  // it activates (sw.js `clients.claim()`), which reloads it like an update does — but the user has just opened that
-  // page, so the reload is recorded as a first takeover, not an update (tab-history.js `reopenedForUpdate`). After a
-  // switch before this module ran it reads the new worker; that page has not drawn its first screen, and `saveForUpdate`
-  // records it as the user's own opening unless an update reopened it.
-  const controlled = !!container.controller;
+  // it activates (sw.js `clients.claim()`). Where that reloads the page (another build), the user has just opened it, so
+  // the reload is recorded as a first takeover, not an update (tab-history.js `reopenedForUpdate`). pre-fetch.js read
+  // the page's build only when no worker controlled the page, and that decides here: `controller` can already be the first
+  // worker while its `controllerchange` is still queued (the event is a task of its own). After a switch before this module
+  // ran `controller` is the new worker; that page has not drawn its first screen, and `saveForUpdate` records it as the
+  // user's own opening unless an update reopened it.
+  let controlled = !window.pageBuildPromise && !!container.controller;
   let refreshing = false;
-  const reload = () => {
+  /** @param {boolean} [first]  the first worker took the page, not an update */
+  const reload = (first = false) => {
     if (refreshing) return;
     refreshing = true;
     reloadingForSwitch = true;
@@ -593,7 +679,7 @@ function reloadOnControllerChange() {
     // 캘린더 목록은 스크롤 값이 아니라 주소로 자리를 잇는다(ADR-038 §2). 같은 주소를 다시 그리기 전과 같이 알려 목록이 맨 위 줄을 주소에
     // 적게 한 뒤(calendar.js `savePosition`) 그 주소를 기억에 적는다. 알림의 단추로 바꿀 때와 돌아와 스크롤한 뒤 바뀔 때도 그 줄로 열린다.
     window.dispatchEvent(new Event("route:before-redraw"));
-    const saved = window.tabHistory?.saveForUpdate(!controlled);
+    const saved = window.tabHistory?.saveForUpdate(first);
     // A screen drawn just now has its visit waiting for an idle callback that the reload can cut off, and the reloaded
     // page counts that screen as already sent (`saveForUpdate`). When nothing could be written (storage blocked or
     // full), the reloaded page sends that visit itself, so it is not sent here too.
@@ -602,8 +688,29 @@ function reloadOnControllerChange() {
     window.audioLog?.note("업데이트로 다시 불러옴", document.visibilityState);
     window.location.reload();
   };
-  container.addEventListener("controllerchange", reload);
-  if (window.swSwitchedBeforeApp) reload();
+  const firstTakeover = () => {
+    controlled = true;   // the next worker is an update
+    const takenAt = performance.now();
+    const worker = container.controller;
+    if (!worker) {
+      reload(true);
+      return;
+    }
+    const pageBuild = Promise.race([window.pageBuildPromise, new Promise((resolve) => setTimeout(resolve, VERSION_REPLY_TIMEOUT_MS))]);
+    Promise.all([pageBuild, askWorkerVersion(worker)]).then(([page, reply]) => {
+      if (refreshing) return;
+      if (sameBuild(/** @type {{ version?: string } | null | undefined} */ (page), reply)) keepWhatWasRead(worker, takenAt);
+      else reload(true);
+    });
+  };
+  container.addEventListener("controllerchange", () => {
+    if (controlled) reload();
+    else firstTakeover();
+  });
+  if (!window.swSwitchedBeforeApp) return;
+  // pre-fetch.js read the page's build only when no worker controlled it: the switch was a first takeover
+  if (window.pageBuildPromise) firstTakeover();
+  else reload();
 }
 
 function registerServiceWorker() {
@@ -614,35 +721,6 @@ function registerServiceWorker() {
     if (!navigator.serviceWorker) return;
   } catch {
     return;
-  }
-
-  // Ask the waiting SW for the version (with its app commit and build number) it has cached, since loadVersion()
-  // returns the version of the currently running app (served by the active SW).
-  // Falls back to "" on timeout/error so the dialog still opens.
-  /** @param {ServiceWorker} waitingSW @returns {Promise<{ version: string, app: string, build: number }>} */
-  function fetchWaitingVersion(waitingSW) {
-    return new Promise((resolve) => {
-      const channel = new MessageChannel();
-      let settled = false;
-      /** @param {{ version?: string, app?: string, build?: number } | undefined} reply — sw.js's GET_VERSION reply */
-      const finish = (reply) => {
-        if (settled) return;
-        settled = true;
-        resolve({
-          version: (reply && reply.version) || "",
-          app: (reply && reply.app) || "",
-          build: (reply && reply.build) || 0,
-        });
-      };
-      channel.port1.onmessage = (e) => finish(e.data);
-      try {
-        waitingSW.postMessage({ type: "GET_VERSION" }, [channel.port2]);
-      } catch {
-        finish(undefined);
-        return;
-      }
-      setTimeout(() => finish(undefined), 1500);
-    });
   }
 
   // Bumped by each call of `showUpdateDialog`: after the version round-trip only the latest call goes on (a second call
@@ -688,7 +766,9 @@ function registerServiceWorker() {
   async function showUpdateDialog(waitingSW) {
     if (updateOverlay.isOpen && updateDialogWorker === waitingSW) return;
     const ticket = ++updateDialogTicket;
-    const { version, build } = await fetchWaitingVersion(waitingSW);
+    // The worker is asked, since loadVersion() returns the version of the running app. Without an answer the dialog
+    // still opens, with no version.
+    const { version, build } = await askWorkerVersion(waitingSW);
     // 「자동 업데이트」 was switched on (which also withdraws a manual check's ask), or the data check required the update,
     // during the round-trip or while waiting for the other windows.
     const stillWanted = () => ticket === updateDialogTicket && !(updateOverlay.isOpen && updateDialogWorker === waitingSW)

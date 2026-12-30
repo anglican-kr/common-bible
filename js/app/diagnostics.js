@@ -54,6 +54,36 @@ export function scrubReport(text) {
 }
 
 /**
+ * 이번에 앱을 연 데 걸린 시간 한 줄(ADR-077 §4, 설계 performance.md §3). 페이지를 열기 시작한 때부터 잰 ms이고, 화면 진단 정보의 맨 위에
+ * 담는다. 읽은 화면이나 주소는 적지 않는다. 브라우저가 알려 주지 않는 값은 「?」다.
+ * - 첫 페인트: 런치 스크린이 보인 때. 첫 화면: 처음 여는 화면을 그린 때(routing.js). 자료를 받지 못해 실패 화면을
+ *   그린 때도 적고, 홈의 전례일 이름처럼 그 뒤에 채우는 글은 기다리지 않는다. 시작 화면 끝: 런치 스크린이 옅어지기 시작하고
+ *   50ms 뒤(settings-ui.js `launchDone`)
+ * @param {Pick<Performance, "getEntriesByName" | "getEntriesByType">} perf
+ * @param {boolean} controlled  서비스 워커가 이 페이지를 열 때부터 맡았는가(첫 방문에 나중에 맡은 것은 아니다)
+ * @returns {string}
+ */
+export function startupTimes(perf, controlled) {
+  /** @param {string} name */
+  const at = (name) => {
+    const entry = perf.getEntriesByName(name)[0];
+    return entry ? `${Math.round(entry.startTime)}ms` : "?";
+  };
+  const nav = /** @type {PerformanceNavigationTiming | undefined} */ (perf.getEntriesByType("navigation")[0]);
+  // 브라우저의 기록에는 나중에 불러온 모듈도 있다. 시작할 때의 수를 보려고 첫 화면을 그린 때까지 받기 시작한 것만 센다
+  const drawn = perf.getEntriesByName("app-first-screen")[0]?.startTime ?? Infinity;
+  const scripts = perf.getEntriesByType("resource")
+    .filter((entry) => entry.startTime <= drawn && /^\/js\/.*\.js$/.test(pathOf(entry.name))).length;
+  return `시작: 첫 페인트 ${at("first-contentful-paint")}, 첫 화면 ${at("app-first-screen")}, 시작 화면 끝 ${at("app-launch-done")}, `
+    + `JS 파일 ${scripts}개, ${nav?.type ?? "?"}, 서비스 워커 ${controlled ? "있음" : "없음"}`;
+}
+
+/** @param {string} url @returns {string} 주소의 경로. 읽지 못하는 주소는 빈 글 */
+function pathOf(url) {
+  try { return new URL(url).pathname; } catch { return ""; }
+}
+
+/**
  * 세 기록을 재생 기록, 동기화 기록, 화면 진단 정보의 차례로 한 글에 담는다(ADR-077 §4). 머리에는 빌드, 만든 때, 기기를 적는다.
  * dev 호스트에서 「드라이브 확인」을 했으면(drive-check.js) 그 결과를 맨 끝 절에 담는다. 하지 않았으면 그 절이 없다.
  * @param {{ now: Date, build: string, device: string, standalone: boolean, play: string, sync: string, screen: string, drive?: string }} parts

@@ -104,6 +104,7 @@
 - `tools/`: 개발자용 보조 도구다. 앱은 쓰지 않는다.
   - `booklet/`: 「전례독서」 책자 PDF와 엔진을 대조한다. pypdf로 본문을 추출하는 코드, 2027년 책자 형식의 파서, 엔진 결과를 파일로 내는 코드, 대조 보고서가 있다(README).
   - `csp/`: 릴리스 전에 주요 화면을 실제 브라우저로 돌며 콘솔의 CSP 위반을 모은다(README).
+  - `perf/`: 앱을 여는 데 걸리는 시간을 잰다. 운영처럼 HTTP/2와 압축으로 연 앱을 느린 네트워크와 CPU에서 연다(README).
   - `prose/`: 문장 교정 도구다. `prose.py lint`는 문서와 코드 주석에서 기계로 찾을 수 있는 글쓰기 규칙 위반을 세고, `prose.py same-code`는 주석과 문서 말고 바뀐 코드가 없는지 본다(README). 교정할 파일의 순서와 상태는 `progress.md`에 있다.
 - CI(`.github/workflows/`)
   - `test.yml`: 필수 검사 「Unit tests」. Node 24로 `npm ci` 뒤에 `node --test tests/unit/*.test.js`와 `npm run typecheck`를 돌린다(ADR-012, 013). 유닛 테스트 가운데 `strip_deploy.test.js`가 설치한 도구를 쓴다(2026-12-02). 로컬에서도 `npm test` 전에 `npm ci`가 있어야 한다. `node_modules`를 원래 폴더로 이어 둔 작업 폴더는 #771이 머지된 뒤 원래 폴더에서 `npm ci`를 한 번 실행한다. 도구가 없으면 그 시험이 실행할 명령(`cd <앱 checkout> && npm ci`)을 적고 실패한다. 같은 잡이 `scripts/test_*.py`(릴리스 스크립트의 파이썬 유닛 테스트)도 실행한다. `pull_request` 이벤트로 실행되고, dev에 머지된 커밋에서 한 번 더 실행된다.
@@ -191,6 +192,8 @@ git push origin <PR의 끝 커밋>:dev
 - **e2e가 도는 동안 작업 트리에 쓰지 않는다.** 서버가 디스크의 파일을 그대로 내준다.
 - **e2e는 수정한 코드와 관련된 파일만 돌린다**(사용자 결정 2026-11-07). 전체는 459건에 13분 20초가 걸려 매번 돌리면 시간만 쓴다. 바꾼 줄을 지나는 파일을 `grep`으로 고른다(검색어, 화면 이름, 바꾼 함수가 그려 주는 요소의 선택자). 파일 안에서 한 건만 고를 때는 `파일::시험이름`으로 쓴다. 고른 파일과 고른 까닭, 통과 건수를 원장 「검증」에 적는다. 전체를 돌리라는 말이 없으면 돌리지 않는다.
 - **WebKit(Safari의 엔진)에서 재기**: Playwright가 WebKit을 내려받는 주소는 클라우드 세션에서 막혀 있다. Ubuntu 24.04 컨테이너에서는 apt로 WebKitGTK(`gir1.2-webkit2-4.1`, `xvfb`)를 설치하고, 시스템의 Python 3.12(`/usr/bin/python3.12`, `gi` 모듈)로 `xvfb-run` 아래에서 페이지를 열어 잰다. 스크립트는 `WebKit2.WebView.call_async_javascript_function`으로 실행한다. 앱의 CSP가 끼워 넣은 `<style>`을 막으므로 시험용 스타일은 요소의 `style`로 준다. 아이폰의 Safari와 버전이 달라 결과가 다를 수 있다(2026-11-24, WebKitGTK 2.52에서 ◯가 넘어가지 않았다).
+- **e2e에서 비동기 조건을 기다릴 때**: `page.wait_for_function`에 `async` 함수를 주면 기다리지 않고 바로 지나간다. 함수가 돌려준 Promise 자체를 참으로 보기 때문이다. 캐시나 IndexedDB처럼 비동기로 읽는 값은 `conftest.py`의 `wait_until_async`로 기다린다(2026-12-30, 이렇게 지나가던 시험 둘을 고쳤다).
+- **`frozen_today`를 쓰는 e2e**: Playwright의 고정 시계는 `performance`도 바꿔 `performance.getEntriesByType("resource")`가 비어 있다. 요청 기록을 읽는 동작(첫 방문에 받은 파일을 캐시에 두기, ADR-067 §4)은 시계를 고정하지 않은 시험에서 본다(2026-12-30).
 - **스스로 스크롤하는 화면을 Playwright로 찍을 때**: `page.screenshot(clip=…)`은 Chromium에서 요청 두 번으로 찍는다. 먼저 스크롤 위치를 읽고(`Page.getLayoutMetrics`), 다음 요청에서 그 위치를 더한 문서 좌표로 찍는다(`Page.captureScreenshot`). 두 요청 사이에 스크롤이 바뀌면 실제 화면에는 없는 그림이 찍힌다. 상단 바 자리가 비거나 상단 바가 아래로 밀린 그림이다. 캘린더가 오늘 줄로 스크롤하는 동안 찍은 그림이 그랬다(#1219 이슈, Playwright 1.60.0과 Chromium 148에서 확인, 2026-12-27). 화면이 정말 그렇게 그려지는지는 화면 안에서 프레임마다 기록해 보거나(`requestAnimationFrame` 안에서 `getBoundingClientRect`와 `elementsFromPoint`로 본다), CDP `Page.captureScreenshot`을 `clip` 없이 불러 화면 전체를 한 번에 찍은 뒤 잘라 본다. Playwright의 버전이 바뀌면 찍는 방식도 달라질 수 있다.
 - **섞인 변경을 항목별로 커밋할 때**는 최종 파일에서 뒤 항목의 변경을 뺀 중간 상태의 파일을 `git add`하고, 다시 최종 파일로 되돌린다.
 - **유닛 하네스**: 뷰와 엔진 테스트는 마커 블록(`// ── BEGIN X ──`)을 vm 하나에 차례로 불러온다. 블록 최상위의 `const` 이름이 겹치면 재선언 오류로 불러오기가 실패한다.

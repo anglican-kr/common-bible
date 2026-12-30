@@ -6,7 +6,7 @@ import urllib.parse
 
 import pytest
 
-from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT, IPHONE_UA, RECORD_ANNOUNCEMENTS, close_popovers, open_settings
+from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT, IPHONE_UA, RECORD_ANNOUNCEMENTS, close_popovers, open_settings, wait_until_async
 
 BASE = "http://localhost:8080"
 
@@ -1356,7 +1356,7 @@ def test_offline_save_keeps_files_until_delete_is_confirmed(browser):
         modal.wait_for(state="visible")
         modal.get_by_role("button", name="삭제").click()
         page.wait_for_function("() => !document.querySelector('.settings-view .offline-row .switch-input').checked")
-        page.wait_for_function("async () => !(await caches.has('data'))")
+        wait_until_async(page, "async () => !(await caches.has('data'))")
         assert _ls(page, "bible-offline-save") is None
     finally:
         ctx.close()
@@ -2409,6 +2409,47 @@ def test_debug_send_copies_where_files_cannot_be_shared(browser):
         assert page.evaluate("() => window.__shared") == []
         page.wait_for_selector("#notice-stack .snackbar:text-is('복사했어요. help@anglican.kr로 보내 주세요. 디버그 모드를 껐어요.')")
         assert not _debug_switch(page).is_checked()
+    finally:
+        ctx.close()
+
+
+def test_debug_send_opens_where_the_service_worker_cannot_be_read(browser):
+    """저장소를 막은 페이지에서는 `navigator.serviceWorker`를 읽기만 해도 예외가 난다. 그래도 「보내기」의 창이 열리고, 진단 정보의 시작 시간
+    줄에 서비스 워커가 없다고 적는다(ADR-077 §4)."""
+    ctx, page = _debug_page(browser, init_scripts=["""Object.defineProperty(Navigator.prototype, "serviceWorker",
+      { get() { throw new DOMException("blocked", "SecurityError"); } });"""])
+    try:
+        start = next(line for line in _open_send_dialog(page).splitlines() if line.startswith("시작: "))
+        assert start.endswith(", 서비스 워커 없음"), start
+        assert re.match(r"시작: 첫 페인트 \d+ms, 첫 화면 \d+ms, 시작 화면 끝 \d+ms, JS 파일 [1-9]\d*개, ", start), start
+    finally:
+        ctx.close()
+
+
+def test_first_screen_time_waits_for_a_screen_that_is_drawn(browser):
+    """「첫 화면」의 시간은 화면을 그린 때다. 첫 화면을 받는 동안 다른 화면으로 옮기면, 그리지 못한 첫 화면이 아니라 옮겨 간 화면을 그린 때를
+    적는다(ADR-077 §4)."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, user_agent=IPHONE_UA)
+    try:
+        page = ctx.new_page()
+        chapter, calendar = [], []
+        page.route("**/data/bible/ps-119.json*", lambda route: chapter.append(route))
+        page.route("**/data/lectionary/sanctoral.json*", lambda route: calendar.append(route))
+        page.goto(f"{BASE}/ps/119")
+        page.wait_for_function("() => typeof window.navigate === 'function' && window.parsePath?.().view === 'chapter'")
+        page.wait_for_timeout(300)
+        page.evaluate("() => window.navigate('/calendar/list')")
+        page.wait_for_timeout(300)
+        for route in chapter:   # 떠난 화면의 본문이 이제 온다. 그 화면은 그리지 않는다
+            route.continue_()
+        page.wait_for_timeout(500)
+        assert chapter and calendar
+        marked = "() => performance.getEntriesByName('app-first-screen').length"
+        assert page.evaluate(marked) == 0, "아직 아무 화면도 그리지 않았다"
+        for route in calendar:
+            route.continue_()
+        page.wait_for_selector(".cal-list .cal-row", timeout=20_000)
+        page.wait_for_function("() => performance.getEntriesByName('app-first-screen').length === 1")
     finally:
         ctx.close()
 

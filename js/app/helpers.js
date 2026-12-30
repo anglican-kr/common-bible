@@ -147,9 +147,18 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     return node;
   }
 
-  /** @param {Node} node */
+  /** `<html>` carries this while the calendar's list or month table is in #app: CSS scroll padding under the week labels. */
+  const CAL_SCROLL_CLASS = "cal-scroll-view";
+
+  /**
+   * Remove every child. Every screen empties #app through here before it draws, so this is also where the calendar's
+   * class comes off `<html>`: in the same step as the list itself, as a `:has(.cal-list)` rule would, without that
+   * rule's cost (pitfalls §47).
+   * @param {Node} node
+   */
   function clearNode(node) {
     while (node.firstChild) node.removeChild(node.firstChild);
+    if (/** @type {Partial<Element>} */ (node).id === "app") document.documentElement.classList.remove(CAL_SCROLL_CLASS);
   }
 
   /**
@@ -1429,7 +1438,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
    * 버전 줄의 글과 링크(ADR-070 §4). 설정 화면은 `lines`를 한 줄씩 보인다(사용자 결정 2026-12-05): 「Via Media 2.3.12.3」(dev
    * 호스트의 빌드 식별자, 운영과 앱 빌드 번호가 없는 빌드는 「Via Media 2.3.12」, `shownVersion`) 아래에 「데이터 2026.12.05.1」
    * (데이터 버전과 데이터 빌드 번호). 데이터 빌드 번호나 데이터 버전이 없는 데이터 빌드는 해시를 보인다(「데이터 2026.12.04-77a3d84」,
-   * 데이터 버전도 없으면 「데이터 77a3d84」). 데이터 해시도 없으면 한 줄이다. `label`은 화면 진단 정보의 첫 줄이다. 그 줄들을
+   * 데이터 버전도 없으면 「데이터 77a3d84」). 데이터 해시도 없으면 한 줄이다. `label`은 화면 진단 정보에서 시작 시간의 다음 줄이다. 그 줄들을
    * 「 · 」로 잇되, 앱은 운영에서도 빌드 식별자다(문제를 알려 올 때 어느 빌드인지 가리킨다).
    * 링크는 `releaseUrl`이다(dev 호스트에서 앱 빌드 번호가 있으면 그 빌드의 pre-release, 아니면 그 버전의 Release). 양의 정수가
    * 아닌 빌드 번호, 짧은 해시의 형식(16진수 7-40자)이 아닌 해시, 날짜의 형식(YYYY.MM.DD)이 아닌 데이터 버전은 없는 것으로 본다.
@@ -1455,7 +1464,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   return {
-    _$, chUnit, chUnitNoun, chapterTitle, chapterSource, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, quoteRunPlan, wrapQuoteRuns, missingQuotes, verseRuns, fillMissingQuotes, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, icon, headerIcon,
+    _$, chUnit, chUnitNoun, chapterTitle, chapterSource, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, CAL_SCROLL_CLASS, hangingQuoteClass, quoteRuns, quoteRunPlan, wrapQuoteRuns, missingQuotes, verseRuns, fillMissingQuotes, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, icon, headerIcon,
     ICON_PATHS, HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, revealScrollLeft, revealTopTab, SCROLL_ANCHORING,
     isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TWO_COLUMN_QUERY, isTwoColumn, roomBesidePanels, buildSidePanel, TOUCH_INPUT_QUERY, isTouchInput, dragClickGuard,
     SHEET_INERT_SELECTORS, APP_NAME,

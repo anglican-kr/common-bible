@@ -874,6 +874,8 @@ def test_the_calendar_and_the_type_sheet_are_not_open_together(browser, key):
     press_center(page, "#page-title .title-type-btn")
     page.wait_for_selector("#type-sheet:not([hidden])")
     if key:
+        # 시트는 열린 다음 프레임에 포커스를 자기 안으로 옮긴다(overlay.js). 그 전에 단추로 보낸 포커스는 시트로 돌아가고 Enter가 시트의 「닫기」를 누른다
+        page.wait_for_function("() => document.querySelector('#type-sheet').contains(document.activeElement)")
         page.locator("#page-title .cal-picker-trigger").focus()
         page.keyboard.press("Enter")
     else:

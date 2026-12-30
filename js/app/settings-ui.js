@@ -485,6 +485,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   /** The page behind the launch screen takes over: its background, and the browser UI's color with it. */
   function launchDone() {
     document.documentElement.classList.add("launch-done");
+    performance.mark("app-launch-done");   // 진단 정보의 시작 시간(diagnostics.js `startupTimes`)
     updateThemeMetaColor();
   }
 
@@ -1636,6 +1637,15 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     },
   });
 
+  /**
+   * Whether a service worker controlled this page from its start, which the startup times are read against: a first visit
+   * goes on under the worker that takes it later (ADR-067 §4), and js/pre-fetch.js read the page's build only there.
+   * Reading `navigator.serviceWorker` can throw (storage blocked, see app.js).
+   */
+  function swControlledAtStart() {
+    try { return !!navigator.serviceWorker?.controller && !window.pageBuildPromise; } catch { return false; }
+  }
+
   /** Build the report now, then open the dialog: over the settings popover (desktop), else once no window is open. */
   async function openDiagnosticsDialog() {
     try {
@@ -1654,7 +1664,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       standalone: matchMedia("(display-mode: standalone)").matches || /** @type {any} */ (navigator).standalone === true,
       play: window.audioLog?.report() ?? "",
       sync: window.syncDebugLog?.dump() ?? "",
-      screen: viewportDiag?.report?.() ?? "",
+      screen: [diagModule.startupTimes(performance, swControlledAtStart()), viewportDiag?.report?.() ?? ""].join("\n"),
       drive: driveCheck.report,
     });
     diagFile = diagModule.reportFileName(now);
