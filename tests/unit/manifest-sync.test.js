@@ -720,3 +720,20 @@ test("syncManifests: with no space to store the snapshot, later passes do not ev
   await ms.syncManifests();
   assert.equal((await readSnapshot(fakeIDB, "bible-v2")).entries["bible/gen-1.json"], "sha256:b", "stored once there is room");
 });
+
+test("syncManifests: a cache that cannot be opened keeps the snapshot, so the next pass still evicts the changed file", async () => {
+  let current = manifest({ "bible/gen-1.json": "sha256:a" });
+  const { ms, fakeCaches, fakeIDB } = load({
+    fetchStub: async (url) => ({ ok: true, json: async () => (url.includes("audio") ? manifest({}) : current) }),
+  });
+  await ms.syncManifests();
+  await (await fakeCaches.open("data")).put({ url: "https://example.test/data/bible/gen-1.json" });
+  current = manifest({ "bible/gen-1.json": "sha256:b" });
+  const open = fakeCaches.open;
+  fakeCaches.open = async () => { throw new Error("cache error"); };
+  await ms.syncManifests().catch(() => {});
+  assert.equal((await readSnapshot(fakeIDB, "bible-v2")).entries["bible/gen-1.json"], "sha256:a");
+  fakeCaches.open = open;
+  assert.equal(await ms.syncManifests(), true);
+  assert.equal(fakeCaches._store.get("data").size, 0);
+});

@@ -150,9 +150,9 @@ async function _fetchWithin(url, init, signal, read) {
 
 /**
  * Does the audio manifest list this mp3? sw.js keeps a copy of the manifest in its manifest cache and refreshes it on
- * every online start (manifest-sync fetches it at boot), so Cache Storage is read first and the answer never waits on
- * the network. The network is asked only when no cache holds it (first visit, or no service worker). Unreadable → false
- * (the bar goes, no notice).
+ * every online start and while the app stays open (manifest-sync fetches it), so Cache Storage is read first and the
+ * answer never waits on the network. The network is asked only when no cache holds it (first visit, or no service
+ * worker). Unreadable → false (the bar goes, no notice).
  * @param {string} key @param {AbortSignal} signal @returns {Promise<boolean>}
  */
 async function audioListed(key, signal) {

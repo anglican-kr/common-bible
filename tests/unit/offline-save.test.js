@@ -345,3 +345,26 @@ test("켤 때도 크기 목록을 새로 받는다 — 설정에서 크기를 �
   assert.ok(caches.has("data", "bible/gen-2.json"));
   assert.equal(os.getState().total, 300);
 });
+
+test("끊긴 요청이 모두 끝나기 전에 다시 연결되어도 남은 것을 이어서 받는다", async () => {
+  /** @type {{ resolve: (res: Response) => void, reject: (err: Error) => void }[]} */
+  const asked = [];
+  const { os, caches, navigator, fire, until, settle } = load({ enabled: true,
+    sizes: { format: 1, sizes: { "bible/gen-1.json": 100, "bible/gen-2.json": 200 } },
+    answer: () => new Promise((resolve, reject) => { asked.push({ resolve, reject }); }) });
+  const wait = () => new Promise((r) => setTimeout(r, 10));
+  os.resume();
+  await wait();
+  navigator.onLine = false;
+  asked[0].reject(new TypeError("offline"));
+  await wait();
+  navigator.onLine = true;
+  fire("online");   // the second request has not failed yet: the pass still says "saving"
+  asked[1].reject(new TypeError("offline"));
+  await wait();
+  assert.equal(asked.length, 4, "both files are asked for again");
+  asked[2].resolve(new Response("1"));
+  asked[3].resolve(new Response("2"));
+  assert.equal((await settle()).status, "done");
+  assert.ok(caches.has("data", "bible/gen-1.json") && caches.has("data", "bible/gen-2.json"));
+});

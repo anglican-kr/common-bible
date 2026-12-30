@@ -35,7 +35,9 @@ def _until(check, seconds=5):
 
 
 def _cached(page):
-    return page.evaluate("async () => (await (await caches.open('data')).keys()).map((r) => new URL(r.url).pathname).sort()")
+    """캐시에 있는 장. 확인은 `data-version.json`의 사본도 이 캐시에 두므로(js/app/data-fetch.js `keepDataInfo`) 장만 본다."""
+    return page.evaluate("""async () => (await (await caches.open('data')).keys())
+        .map((r) => new URL(r.url).pathname).filter((p) => p.startsWith('/data/bible/')).sort()""")
 
 
 def test_returning_to_the_app_drops_only_the_changed_chapter(browser):

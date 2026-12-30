@@ -1389,7 +1389,7 @@ def test_offline_save_reports_a_server_error_and_keeps_the_switch_on(browser):
         pop = open_settings(page)
         pop.get_by_role("switch", name=OFFLINE_SWITCH).click()
         page.wait_for_function("() => document.querySelector('.settings-popover .offline-caption').textContent.startsWith('일부 자료를 받지 못했습니다.')")
-        assert re.fullmatch(r"일부 자료를 받지 못했습니다\. 앱을 다시 열면 이어서 저장합니다\. \d+\.\dMB / \d+\.\dMB",
+        assert re.fullmatch(r"일부 자료를 받지 못했습니다\. 잠시 뒤 이어서 저장합니다\. \d+\.\dMB / \d+\.\dMB",
                             _caption(pop).inner_text())
         assert pop.get_by_role("switch", name=OFFLINE_SWITCH).is_checked() is True
         assert pop.locator(".offline-progress").is_visible()

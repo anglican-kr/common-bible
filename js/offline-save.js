@@ -258,6 +258,9 @@ window.offlineSave = (() => {
     };
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));
     if (gen !== generation) return;
+    // Back online before the last request gave up: the `online` event came while the status was still "saving" and did
+    // nothing, and no other one comes.
+    if (outcome === "offline" && navigator.onLine) return run();
     if (outcome === "no-space") stopForSpace(saved, total);
     else update({ status: outcome ?? "done", saved, total });
   }

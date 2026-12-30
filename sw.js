@@ -215,6 +215,7 @@ function isArtPath(pathname) {
 
 // 「오프라인 저장」이 받는 요청에 붙는 머리글(js/offline-save.js). 페이지가 응답을 받아 직접 저장하고 그
 // 저장을 기다려야 공간 부족을 알 수 있으므로, 여기서는 캐시를 보지도 저장하지도 않고 네트워크로만 보낸다.
+// 앱을 열어 둔 동안 서버 데이터의 형식을 묻는 요청(js/app/data-fetch.js `readsServerData`)에도 붙는다. 저장한 사본은 지금의 서버를 말해 주지 않는다.
 const OFFLINE_SAVE_HEADER = "X-Offline-Save";
 
 // Network-first for content-hash manifests. The manifest must reflect what

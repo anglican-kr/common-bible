@@ -165,13 +165,14 @@ window.manifestSync = (() => {
   }
 
   /**
+   * Rejects when the cache cannot be opened or read, so the caller does not store the snapshot: the files not evicted
+   * here would otherwise never be compared again.
    * @param {string} cacheName
    * @param {Set<string>} staleKeys
    */
   async function _invalidateCache(cacheName, staleKeys) {
     if (!staleKeys.size) return 0;
-    let cache;
-    try { cache = await caches.open(cacheName); } catch { return 0; }
+    const cache = await caches.open(cacheName);
     const requests = await cache.keys();
     let evicted = 0;
     for (const req of requests) {

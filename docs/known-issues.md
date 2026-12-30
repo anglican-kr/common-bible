@@ -882,3 +882,9 @@ ADR-038 §3의 렌더 기반이 복원하는 전례 표기는 계응 ◯(`.respo
 ## 133. 데이터 변경을 확인할 때 다른 탭이 재생 중인 mp3의 캐시를 지울 수 있다 (2026-12-30)
 
 - §133 → [topics/cache-release.md](topics/cache-release.md)
+
+---
+
+## 134. 재생하지 않은 채 열어 둔 장은 처음 재생할 때 옛 녹음에서 새 녹음으로 바뀔 수 있다 (2026-12-30)
+
+- §134 → [topics/cache-release.md](topics/cache-release.md)

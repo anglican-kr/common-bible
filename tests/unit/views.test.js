@@ -100,9 +100,9 @@ function loadDataFetching() {
   const ctx = {
     Promise, Object, Array, Set, Map, JSON, console, Error,
     window: windowStub,
-    fetch: async (url) => {
+    fetch: async (url, init) => {
       fetchCalls.push(url);
-      return fetchImpl(url);
+      return fetchImpl(url, init);
     },
   };
   vm.createContext(ctx);
@@ -602,14 +602,38 @@ test("readsServerData: false when the server's format could not be asked (a serv
   const h = loadDataFetching();
   /** @type {() => object} */
   let answer = () => ({ ok: false, status: 502 });
-  h.setFetch(async (url) => (url === "/data/data-version.json" ? answer()
-    : { ok: true, json: async () => ({ version: "3.0.0", data_formats: [1] }) }));
+  /** @type {any} */
+  let init;
+  h.setFetch(async (url, opts) => {
+    if (url !== "/data/data-version.json") return { ok: true, json: async () => ({ version: "3.0.0", data_formats: [1] }) };
+    init = opts;
+    return answer();
+  });
   await h.loadVersion();
   assert.equal(await h.ctx.readsServerData(), false);
+  assert.equal(init?.headers?.["X-Offline-Save"], "1", "past the service worker, whose stored copy would answer without a connection");
+  answer = () => ({ ok: false, status: 403 });
+  assert.equal(await h.ctx.readsServerData(), false, "refused, not missing");
   answer = () => { throw new TypeError("offline"); };
   assert.equal(await h.ctx.readsServerData(), false);
   answer = () => ({ ok: false, status: 404 });
   assert.equal(await h.ctx.readsServerData(), true, "no such file: nothing to compare");
+});
+
+test("readsServerData: a good answer replaces the copy sw.js keeps for a launch without a connection", async () => {
+  const h = loadDataFetching();
+  /** @type {any[]} */
+  const kept = [];
+  /** @type {any} */ (h.ctx).caches = { open: async (name) => ({ put: async (url, res) => { kept.push([name, url, await res.json()]); } }) };
+  let ok = true;
+  h.setFetch(async (url) => (url === "/version.json" ? Response.json({ version: "3.0.0", data_formats: [1] })
+    : ok ? Response.json({ format: 1, version: "2026.12.30" }) : new Response("", { status: 502 })));
+  await h.loadVersion();
+  assert.equal(await h.ctx.readsServerData(), true);
+  ok = false;
+  assert.equal(await h.ctx.readsServerData(), false);
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(JSON.parse(JSON.stringify(kept)), [["data", "/data/data-version.json", { format: 1, version: "2026.12.30" }]]);
 });
 
 test("loadVersion: calls made while the first fetch is in flight share it (one request, one result)", async () => {

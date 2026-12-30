@@ -222,6 +222,11 @@ test("DATA_CHECK: 앱을 열 때는 늘 비교하고, 바뀐 것이 없거나 �
   state.readable = false;
   await checker.start();
   assert.deepEqual([state.syncs, state.resumes], [1, 1]);
+  assert.equal(state.audioBusy?.(), true, "play pressed while the manifests are on their way keeps its mp3");
+  state.playing = false;
+  assert.equal(state.audioBusy?.(), false);
+  state.paused = true;
+  assert.equal(state.audioBusy?.(), false, "a launch compares the audio put off for a paused chapter");
   state.syncImpl = () => Promise.reject(new Error("no idb"));
   await checker.start();
   assert.deepEqual([state.syncs, state.resumes], [2, 2]);
@@ -324,6 +329,7 @@ test("DATA_CHECK: 인터넷 없이 앱을 열었으면 연결된 뒤 첫 확인�
   const { checker, state } = makeDataChecker();
   state.online = false;
   await checker.start();
+  assert.equal(state.audioBusy?.(), true, "an mp3 put off earlier is not deleted with nothing to replace it");
   state.online = true;
   state.now += 1000;
   await checker.look();

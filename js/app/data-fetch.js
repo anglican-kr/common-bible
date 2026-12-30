@@ -138,19 +138,34 @@ function readsDataFormat(dataFormats, format) {
 }
 
 /**
+ * Store a good answer as sw.js does (DATA_CACHE, ADR-063 §3), so a later launch without a connection names the data
+ * version this device compared last.
+ * @param {Response} res
+ */
+async function keepDataInfo(res) {
+  try {
+    const copy = res.clone();
+    await (await caches.open("data")).put(`${DATA_DIR}/data-version.json`, copy);
+  } catch { /* no Cache Storage or no space: the old copy stays */ }
+}
+
+/**
  * Whether this app reads the data the server has now: the format check of ADR-063 §5 for an app left open, before
  * app.js compares the manifests again (ADR-021 §2). It only answers; loadVersion() is what asks for the new app, so it is
  * not called here even when it failed at the start: it would reload the page in the middle of reading. False when this
  * app's own version.json cannot be read or the server's format cannot be asked (no connection, a server error); a site
- * without data-version.json, or a file without a format number, has nothing to compare.
+ * without data-version.json, or a file without a format number, has nothing to compare. The request carries the header that
+ * sw.js sends straight to the network (`OFFLINE_SAVE_HEADER`): without a connection it would answer with its stored copy,
+ * which says nothing about the server now. So this page replaces that copy itself (`keepDataInfo`).
  * @returns {Promise<boolean>}
  */
 async function readsServerData() {
   try {
     let formats = appDataFormats;
     if (!appVersion) formats = (await (await fetch("/version.json")).json()).data_formats;
-    const res = await fetch(`${DATA_DIR}/data-version.json`);
-    if (!res.ok) return res.status < 500;
+    const res = await fetch(`${DATA_DIR}/data-version.json`, { cache: "no-cache", headers: { "X-Offline-Save": "1" } });
+    if (!res.ok) return res.status === 404;
+    void keepDataInfo(res);
     const format = (await res.json().catch(() => null))?.format;
     return !(Number.isInteger(format) && format > 0) || readsDataFormat(formats, format);
   } catch {

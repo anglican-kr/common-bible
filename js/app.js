@@ -500,7 +500,8 @@ const DATA_CHECK_MIN_GAP_MS = 5 * 60 * 1000;
  * A look is put off while audio plays (its mp3 may be the changed file, and the player still reads it from the cache),
  * and does nothing when this app cannot read the server's data (the cached files are the ones it can read). Audio
  * started while the manifests are on their way, or paused in the middle of a chapter, puts off only the audio cache
- * (`audioHeld` handed to `sync`).
+ * (`audioHeld` handed to `sync`). The launch also leaves the audio cache alone when play was pressed meanwhile or there is
+ * no connection: an mp3 an earlier look put off would be deleted with nothing to replace it.
  * A launch without a connection compares only the service worker's copies, so it does not count as the last comparison:
  * the look that comes with the connection compares at once. Nor does a time later than now (the clock was set back).
  * When the launch's comparison never ends (iOS stopped the page), the first look that ends resumes 「오프라인 저장」 for it.
@@ -516,7 +517,7 @@ function createDataChecker({ sync, resume, failed, readable, playing, audioHeld,
   return {
     async start() {
       if (online()) last = now();
-      try { await sync(); } catch { /* best-effort */ }
+      try { await sync(() => !online() || playing()); } catch { /* best-effort */ }
       goOn();
     },
     async look() {
