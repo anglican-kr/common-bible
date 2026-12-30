@@ -518,6 +518,12 @@ test("_selectVerses: 두 장에 걸친 인용이 옮겨 실린 절까지 이르�
   assert.deepEqual(picked(c, ISA_40, [part(40, 30, 41, 6)], 40), ["41:6", "40:30", "40:31"]);
 });
 
+// 41:6은 41장의 차례에 `_findRelocated`가 40장에서 찾아 보인다. 40장에서도 고르면 두 번 나온다
+test("_selectVerses: 이 장에 이르지 않는 자리의 옮겨 실린 절은 고르지 않는다", () => {
+  const c = loadCitations();
+  assert.deepEqual(picked(c, ISA_40, [part(40, 31), part(41, 6)], 40), ["40:31"]);
+});
+
 test("_selectVerses: 여러 장에 걸친 인용은 첫 장의 끝, 가운데 장의 전체, 끝 장의 처음이다", () => {
   const c = loadCitations();
   const verses = [1, 2, 3, 4].map((number) => ({ number }));

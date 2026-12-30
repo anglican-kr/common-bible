@@ -859,7 +859,8 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   /**
    * The verses of a fetched chapter file that any of the cite parts covers, in the file's (the printed) order. A verse printed
    * here from another chapter (`chapter_ref`, ADR-003) counts by its own chapter: 이사 40 holds 41:6-7, which 「40:6-8」 does not
-   * cover and 「40:19-41:10」 does.
+   * cover and 「40:19-41:10」 does. Only a part that reaches this chapter counts: in 「40:31, 41:6」 the 41:6 is left to
+   * `_findRelocated`, or it would be drawn twice.
    *
    * @param {ReadonlyArray<BibleVerse>} allVerses
    * @param {ReadonlyArray<CitePart>} parts
@@ -871,6 +872,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
       return parts.some((p) => {
         const endCh = p.endCh ?? p.startCh;
         const endV = p.endV ?? p.startV;
+        if (currentCh < p.startCh || currentCh > endCh) return false;
         return (ch > p.startCh || (ch === p.startCh && v.number >= p.startV))
           && (ch < endCh || (ch === endCh && v.number <= endV));
       });
@@ -1043,7 +1045,9 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     if (expanded) return;
     const runs = verseRuns(picks);
     for (const [first] of runs.slice(1)) {
-      if (picks[first].chapter === picks[first - 1].chapter) breakBefore(picks[first].lines[0]);   // chapters have a divider
+      const [line] = picks[first].lines;
+      // Articles have a divider between them. Two can come from one chapter file (「40:31, 41:6」), so the file does not tell.
+      if (line.parentElement === picks[first - 1].lines[0].parentElement) breakBefore(line);
     }
     fillMissingQuotes(runs.map((run) => run.flatMap((i) => picks[i].lines)));
   }

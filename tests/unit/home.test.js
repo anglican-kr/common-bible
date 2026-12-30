@@ -242,6 +242,18 @@ test("bookmarkSnippet: 인용으로 나뉜 절은 따옴표와 안의 글을 붙
   assert.equal(F.bookmarkSnippet(data, "31"), "“또한 ‘누구든지 이혼장을 써주어라.’ 하신 말씀이 있다.");
 });
 
+// 잠언 5장은 6:22를, 다니 3장은 그리스어 추가 본문을 같은 번호의 제 절보다 앞에 싣는다
+test("bookmarkSnippet: 번호가 같으면 그 장의 절이 옮겨 실린 절과 그리스어 추가 본문보다 먼저다", () => {
+  const seg = (/** @type {string} */ text) => [{ type: "prose", text }];
+  const data = { verses: [
+    { number: 22, chapter_ref: 6, segments: seg("옮겨 실린 절") }, { number: 22, segments: seg("제 절") },
+    { number: 24, lxx_only: true, segments: seg("추가 본문") }, { number: 24, alt_ref: 91, segments: seg("히브리 본문") },
+    { number: 50, lxx_only: true, segments: seg("추가 본문만") }] };
+  assert.equal(F.bookmarkSnippet(data, "22"), "제 절");
+  assert.equal(F.bookmarkSnippet(data, "24"), "히브리 본문");
+  assert.equal(F.bookmarkSnippet(data, "50"), "추가 본문만");   // 추가 본문만 골라 저장한 북마크
+});
+
 test("placesKey: 책, 장, 가는 곳, 읽은 비율 가운데 하나라도 다르면 열쇠가 다르다(#1223)", () => {
   const card = { book: { id: "john", name_ko: "요한의 복음서" }, chapter: 3, href: "/john/3?resume=1", read: 0.5 };
   const key = F.placesKey([card]);
