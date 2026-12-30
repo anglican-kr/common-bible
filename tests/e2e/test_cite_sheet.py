@@ -24,6 +24,13 @@ def _open_chapter(browser, path="matt/16"):
     return ctx, page
 
 
+# 시트의 장마다 절 번호와, 그 가운데 강조한 번호
+_SHEET_VERSES = """() => [...document.querySelectorAll('#cite-sheet-body article')].map((a) => {
+  const nums = [...a.querySelectorAll('.verse-num')];
+  return { all: nums.map((n) => n.dataset.v), cited: nums.filter((n) => n.closest('.verse-highlight')).map((n) => n.dataset.v) };
+})"""
+
+
 def _sheet_open(page) -> bool:
     return page.evaluate(
         "() => { const s = document.getElementById('cite-sheet');"
@@ -658,5 +665,38 @@ def test_the_late_click_after_a_short_drag_does_not_send_the_panel_across(browse
         page.evaluate("() => new Promise((r) => setTimeout(() => { document.getElementById('cite-sheet-move').click(); r(); }, 60))")
         page.wait_for_timeout(200)
         assert page.evaluate(_FLOAT_STATE)["at"] is None
+    finally:
+        ctx.close()
+
+
+def test_a_verse_printed_in_another_chapter_is_not_taken_for_the_cited_one(browser):
+    """이사 41:6-7은 인쇄본이 40장의 19절 뒤에 싣는다(ADR-003). 1베드 1:25의 「이사 40:6-8」에는 나오지 않고, 넓혀 보기에서 강조하지도 않는다."""
+    ctx, page = _open_chapter(browser, "1pet/1")
+    try:
+        page.locator(".cite-chip", has_text="이사 40:6-8").first.click()
+        page.wait_for_selector("#cite-sheet-body article")
+        assert page.evaluate(_SHEET_VERSES) == [{"all": ["6", "7", "8"], "cited": []}]
+        page.click(".cite-sheet-ref-expand")
+        page.wait_for_selector("#cite-sheet-body .verse-highlight")
+        whole = page.evaluate(_SHEET_VERSES)
+        assert [len(whole), whole[0]["all"].count("6"), whole[0]["cited"]] == [1, 2, ["6", "7", "8"]]
+    finally:
+        ctx.close()
+
+
+def test_a_reference_over_three_chapters_shows_the_middle_one(browser):
+    """이사 36장의 ※ 「2열왕 18:13-20:19」는 가운데 19장까지 보인다."""
+    ctx = browser.new_context()
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_COACHMARK_SEEN)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/isa/36")
+        page.wait_for_selector(".parallel-anchor", state="attached", timeout=10_000)
+        page.locator(".parallel-anchor").first.dispatch_event("click")
+        page.locator(".parallel-tooltip-ref", has_text="2열왕 18:13-20:19").click()
+        page.wait_for_function("() => document.querySelectorAll('#cite-sheet-body article').length >= 2")
+        verses = [a["all"] for a in page.evaluate(_SHEET_VERSES)]
+        assert [(v[0], v[-1]) for v in verses] == [("13", "37"), ("1", "37"), ("1", "19")]
     finally:
         ctx.close()

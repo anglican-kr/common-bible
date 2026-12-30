@@ -2275,13 +2275,19 @@ export interface AppStorage {
 // ── App citations facade (js/app/citations.js) ─────────────────────────────
 // ADR-022 cite chip + verse note rendering helpers.
 
+/** One comma-separated piece of a cite: 「40:6-8」, or over chapters 「18:13-20:19」 (`endCh`). A single verse has no `endV`. */
+export interface CitePart { startCh: number; startV: number; endCh: number | null; endV: number | null }
+
 export interface AppCitations {
   _computeCiteShowPositions: (verses: ReadonlyArray<BibleVerse>) => Set<string>;
+  // Test seams — the chapters a cite takes verses from, and those verses of one chapter file.
+  _citedChapters: (parts: ReadonlyArray<CitePart>) => number[];
+  _selectVerses: (allVerses: ReadonlyArray<BibleVerse>, parts: ReadonlyArray<CitePart>, currentCh: number) => BibleVerse[];
   // Test seam — ADR-003 cross-chapter relocation lookup, bounded to RELOCATION_MAX_DISTANCE chapters.
   _findRelocated: (
     bookId: string,
     ch: number,
-    parts: Array<{ startCh: number; startV: number; endCh: number | null; endV: number | null }>,
+    parts: ReadonlyArray<CitePart>,
   ) => Promise<{ verses: Array<BibleVerse>; fromChapter: number; chapterData: BibleChapter } | null>;
   // Test seam — known-issues §74, where Tab moves focus around an open note tooltip (null: the browser's own order).
   _noteTooltipTabTarget: <T>(at: {
