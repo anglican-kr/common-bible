@@ -38,6 +38,7 @@ title: "fix: 화면을 열 때 문서 전체의 스타일을 되풀이해 계산
 - `docs/topics/design-system.md`: 「함정」에 pitfalls §47, 「지금 동작」의 `--top-bar-h`를 쓰는 곳
 - `docs/coding-pitfalls.md`: §47
 - `docs/topics/liturgical.md`, `docs/topics/routing.md`: 바뀐 선택자
+- `docs/design/performance.md`: 1단계의 상태
 
 ## 리뷰 반영
 
