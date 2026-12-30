@@ -6,7 +6,7 @@ import urllib.parse
 
 import pytest
 
-from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT, IPHONE_UA, RECORD_ANNOUNCEMENTS, close_popovers, open_settings
+from .conftest import CLEAR_APP_STORAGE, MOBILE_VIEWPORT, IPHONE_UA, RECORD_ANNOUNCEMENTS, close_popovers, open_settings, wait_until_async
 
 BASE = "http://localhost:8080"
 
@@ -1356,7 +1356,7 @@ def test_offline_save_keeps_files_until_delete_is_confirmed(browser):
         modal.wait_for(state="visible")
         modal.get_by_role("button", name="삭제").click()
         page.wait_for_function("() => !document.querySelector('.settings-view .offline-row .switch-input').checked")
-        page.wait_for_function("async () => !(await caches.has('data'))")
+        wait_until_async(page, "async () => !(await caches.has('data'))")
         assert _ls(page, "bible-offline-save") is None
     finally:
         ctx.close()

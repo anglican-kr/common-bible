@@ -9,6 +9,7 @@
 // Coverage:
 //   - updateBlocked: 하던 일이 하나씩 있을 때(오디오 재생, 열린 창, 컨트롤러 밖의 창, 고른 절, 북마크 선택 모드, 찾지 않은 검색어) 막고,
 //     아무것도 없거나, 멈춘 오디오이거나, 보이지 않는 것이면 막지 않는다
+//   - sameBuild, readBefore(FIRST_TAKEOVER): 첫 방문에 화면을 다시 불러오지 않아도 되는지, 서비스 워커가 맡기 전에 받은 파일이 무엇인지
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -190,4 +191,36 @@ test("UPDATE_CHECK: 오프라인이면 찾지 않고 10분 뒤에 다시 본다 
   state.online = true;
   checker.look();
   assert.equal(state.updates, 1);
+});
+
+// ── 첫 방문에 서비스 워커가 화면을 맡을 때 (ADR-067 §4) ───────────────────────
+const firstCtx = vm.createContext({});
+vm.runInContext(`${extractBlock("FIRST_TAKEOVER")}\nglobalThis.__exports = { sameBuild, readBefore };`, firstCtx);
+const { sameBuild, readBefore } = firstCtx.__exports;
+
+test("sameBuild: 버전, 앱 커밋, 빌드 번호가 모두 같을 때만 같은 빌드다", () => {
+  const page = { version: "3.0.4", data_formats: [1], app_commit: "2d26415", build: 3 };
+  const worker = { version: "3.0.4", app: "2d26415", build: 3 };
+  assert.equal(sameBuild(page, worker), true);
+  assert.equal(sameBuild(page, { ...worker, version: "3.0.5" }), false);
+  assert.equal(sameBuild(page, { ...worker, app: "403996c" }), false);
+  assert.equal(sameBuild(page, { ...worker, build: 4 }), false);
+});
+
+test("sameBuild: 빌드 식별자가 없는 저장소의 파일은 버전으로 비교한다", () => {
+  assert.equal(sameBuild({ version: "3.0.4" }, { version: "3.0.4", app: "", build: 0 }), true);
+  assert.equal(sameBuild({ version: "3.0.4" }, { version: "3.0.4", app: "", build: 1 }), false);
+});
+
+test("sameBuild: 어느 한쪽을 알 수 없으면 같다고 보지 않는다", () => {
+  const unknown = { version: "", app: "", build: 0 };
+  assert.equal(sameBuild(null, { version: "3.0.4", app: "", build: 0 }), false);
+  assert.equal(sameBuild(undefined, unknown), false);
+  assert.equal(sameBuild({}, unknown), false);
+  assert.equal(sameBuild({ version: "3.0.4" }, unknown), false);
+});
+
+test("readBefore: 서비스 워커가 맡기 전에 시작한 요청의 주소만 고른다", () => {
+  const entries = [{ name: "https://a/data/bible/john-3.json", startTime: 100 }, { name: "https://a/data/bible/john-4.json", startTime: 900 }];
+  assert.deepEqual([...readBefore(entries, 500)], ["https://a/data/bible/john-3.json"]);
 });

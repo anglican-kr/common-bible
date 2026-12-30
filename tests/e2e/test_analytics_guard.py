@@ -302,7 +302,7 @@ SW_CONTROLLER = "() => !!(navigator.serviceWorker && navigator.serviceWorker.con
 ])
 def test_contexts_block_service_workers_unless_a_test_allows_them(browser, asked):
     """`browser.new_context`가 만드는 컨텍스트는 따로 정하지 않으면 서비스 워커를 막는다(`conftest.py`의 `browser`). 워커가 보내는
-    요청은 `route`를 거치지 않고, 워커가 화면을 넘겨받으면 앱이 시험 도중에 화면을 다시 부른다. `service_workers="allow"`를 넘긴
+    요청은 `route`를 거치지 않고, 워커가 화면과 다른 빌드면 앱이 시험 도중에 화면을 다시 불러온다(ADR-067 §4). `service_workers="allow"`를 넘긴
     시험에서는 워커가 설치를 마치고 화면을 넘겨받는다(known-issues §80을 고친 뒤). 이것이 이 시험이 막는 값을 보는지 확인한다."""
     ctx = browser.new_context(**asked)
     ctx.add_init_script(CLEAR_APP_STORAGE)

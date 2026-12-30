@@ -112,8 +112,8 @@ window.tabHistory = (() => {
    * @param {boolean} [seen]  whether `path`'s screen was drawn, and its visit sent, before the reload. The reload then
    *   sends no second visit for it (ADR-067 §4). False while a route is drawing: that screen's visit is still owed,
    *   unless it is the screen an update reopened, whose visit was sent before that update.
-   * @param {boolean} [first]  whether the reload is not an update: the service worker taking the page for the first time
-   *   (a first visit), or a page reloaded before it drew its first screen (another tab switched to a new version). The
+   * @param {boolean} [first]  whether the reload is not an update: a service worker of another build taking the page for
+   *   the first time (a first visit), or a page reloaded before it drew its first screen (another tab switched to a new version). The
    *   user has just opened that page, so it is not an update reopen (`reopenedForUpdate`).
    * @returns {string}
    */

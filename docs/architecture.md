@@ -187,7 +187,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 
 | 파일                  | 역할                                                                                                                              | 라인 수 |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `js/pre-fetch.js`     | 첫 페인트 직전에 `data/books.json`을 비동기로 미리 가져온다. 시작 화면의 테마와 그날 절기의 색을 정한다([ADR-088](decisions/088-seasonal-visual-system.md) §8). 글꼴의 목록(`FONT_CATALOG`, `window.fontCatalog`)을 두고, 고른 화면 글꼴과 본문 글꼴을 `<html>`에 적고 Google Fonts의 글꼴이면 그 스타일시트를 넣는다([ADR-101](decisions/101-font-settings-and-type-panel.md) §2). app.js가 실행되기 전에 서비스 워커가 바뀌면 적어 둔다(ADR-067 §4)                      | ~110    |
+| `js/pre-fetch.js`     | 첫 페인트 직전에 `data/books.json`을 비동기로 미리 가져온다. 시작 화면의 테마와 그날 절기의 색을 정한다([ADR-088](decisions/088-seasonal-visual-system.md) §8). 글꼴의 목록(`FONT_CATALOG`, `window.fontCatalog`)을 두고, 고른 화면 글꼴과 본문 글꼴을 `<html>`에 적고 Google Fonts의 글꼴이면 그 스타일시트를 넣는다([ADR-101](decisions/101-font-settings-and-type-panel.md) §2). app.js가 실행되기 전에 서비스 워커가 바뀌면 적어 두고, 첫 방문에는 페이지의 빌드를 읽어 둔다(ADR-067 §4)                      | ~250    |
 | `js/gtag-init.js`     | Google Analytics 초기화                                                                                                           | ~15     |
 | `js/app.js`           | 앱 부트스트랩, 접근성을 위한 `keydown` 이벤트 처리, 오디오 캐시 LRU 소프트캡, 서비스 워커 등록, 업데이트 확인(앱으로 돌아오면 바로, 보는 동안 10분마다. `createUpdateChecker`, 「지금 확인」은 `checkForUpdates`, [ADR-075](decisions/075-update-notes-dialog.md) §5), 자동 업데이트(화면이 가려지고 하던 일이 없을 때 새 서비스 워커로 바꾸기. `updateBlocked`, [ADR-067](decisions/067-auto-update.md)), 업데이트 모달(자동 업데이트를 껐을 때와 「지금 확인」으로 찾았을 때. 다른 창이 열려 있으면 닫힌 뒤에 연다, ADR-075 §2), 탭에 돌아올 때 Drive `pollSync` 호출, `clearAllCaches` | ~510    |
 | `js/idb.js`           | IndexedDB를 여는 공용 모듈. 작업마다 열고 닫으며, 다른 탭이 버전을 올리면 연결을 닫는다 ([ADR-015](decisions/015-storage-strategy.md) D3) | ~220    |
@@ -571,7 +571,7 @@ python scripts/release.py patch                       # 또는 minor / major / X
    - 설정 「자동 업데이트」가 켜져 있으면(기본값) 알리지 않는다. 화면이 가려져 있고 하던 일(재생 중인 오디오, 열린 창, 고른 절이나 북마크, 찾지 않은 검색어, `updateBlocked`)이 없을 때 `SKIP_WAITING_IF_IDLE`을 보낸다. 지금 보이면 다음에 가려질 때(`visibilitychange`) 다시 본다. 서비스 워커는 열린 창이 모두 가려져 있고 다른 창이 모두 `UPDATE_IDLE_QUERY`에 1초 안에 바꿔도 된다고 답할 때만 `skipWaiting()`을 호출한다.
    - 꺼져 있으면 `GET_VERSION` 메시지로 새 서비스 워커의 `version.json`을 조회하고 토스트를 보인다. 사용자가 "업데이트"를 누르면 `SKIP_WAITING` 메시지가 간다.
    - 서버 데이터를 읽지 못하는 앱(ADR-063 §5)은 설정과 상관없이 바로 `SKIP_WAITING`을 보낸다.
-3. 새 서비스 워커가 활성화되면(`controllerchange`) 탭 기억을 `sessionStorage`에 적고(`saveForUpdate`) 페이지를 새로 고친다. 새로 고친 화면이 보던 자리를 되살린다(ADR-031 §6).
+3. 새 서비스 워커가 활성화되면(`controllerchange`) 탭 기억을 `sessionStorage`에 적고(`saveForUpdate`) 페이지를 새로 고친다. 새로 고친 화면이 보던 자리를 되살린다(ADR-031 §6). 첫 방문에 처음 활성화된 서비스 워커가 페이지와 같은 빌드면 새로 고치지 않는다(ADR-067 §4).
 
 화면이 보이는 동안 `skipWaiting()`을 호출하지 않는 이유: 사용자가 본문을 읽고 있을 때 갑자기 페이지가 새로 고쳐지면 안 된다.
 

@@ -422,6 +422,74 @@ test("셸 데이터 갱신: 운영에서만 쓰고, dev 호스트는 다른 셸 
   assert.ok(refresh < handler.indexOf("const targetCache = cacheNameFor(pathname);"),
     "the refresh must come before the cache-first branch, which would otherwise serve the stale copy");
 });
+
+// ── 첫 방문에 페이지가 먼저 받은 파일 (ADR-067 §4) ──────────────────────────
+// 서비스 워커가 화면을 다시 불러오지 않고 맡으므로, 그 전에 페이지가 받은 파일을 페이지가 알려 주면(KEEP_LOADED) 캐시에 둔다. 어느 캐시인지는
+// fetch 처리기와 같아야 한다. `// ── BEGIN/END KEEP_LOADED ──` 블록을 vm으로 실행한다(표시는 지우지 않는다).
+function loadKeepLoaded({ present = [], network = async () => ({ ok: true }) } = {}) {
+  /** @type {{ cache: string, url: string }[]} */
+  const stored = [];
+  /** @type {{ url: string, init: unknown }[]} */
+  const asked = [];
+  const ctx = vm.createContext({
+    URL, Set,
+    self: { location: { origin: "https://app.test", href: "https://app.test/sw.js" } },
+    SHELL_CACHE: "shell-x", DATA_CACHE: "data", AUDIO_CACHE: "audio", FONT_CACHE: "fonts", MANIFEST_CACHE: "manifests",
+    MANIFEST_PATHS: new Set(["/data/bible-manifest-v2.json", "/data/audio-manifest-v2.json"]),
+    SIZE_LIST_PATH: "/data/bible-sizes.json", DATA_VERSION_PATH: "/data/data-version.json", BIBLE_UNITS_PATH: "/data/bible-units.json",
+    isFontFile: (/** @type {string} */ host) => host === "fonts.gstatic.com",
+    cacheNameFor,
+    fetch: async (/** @type {string} */ url, /** @type {unknown} */ init) => { asked.push({ url, init }); return network(url); },
+    caches: { open: async (/** @type {string} */ cache) => ({
+      match: async (/** @type {string} */ url) => (present.includes(url) ? {} : undefined),
+      put: async (/** @type {string} */ url) => { stored.push({ cache, url }); },
+    }) },
+  });
+  vm.runInContext(extractBlock("KEEP_LOADED", SW_SOURCE, "sw.js") + "\nglobalThis.__keep = { keepCacheFor, keepLoaded };", ctx);
+  return { ...ctx.__keep, stored, asked };
+}
+
+test("KEEP_LOADED: 데이터, 매니페스트, 글꼴은 fetch 처리기가 쓰는 캐시에 둔다", () => {
+  const { keepCacheFor } = loadKeepLoaded();
+  const cacheOf = (/** @type {string} */ path) => keepCacheFor(`https://app.test${path}`);
+  assert.equal(cacheOf("/data/bible/john-3.json"), "data");
+  assert.equal(cacheOf("/data/lectionary/periods.json"), "data");
+  assert.equal(cacheOf("/data/search-ot.json"), "data");
+  assert.equal(cacheOf("/data/data-version.json"), "data");
+  assert.equal(cacheOf("/data/bible-units.json"), "data");
+  assert.equal(cacheOf("/data/bible-manifest-v2.json"), "manifests");
+  assert.equal(keepCacheFor("https://fonts.gstatic.com/s/notoserifkr/a.woff2"), "fonts");
+});
+
+test("KEEP_LOADED: 셸 파일, 그림, 오디오, 다른 곳의 파일은 두지 않는다", () => {
+  const { keepCacheFor } = loadKeepLoaded();
+  for (const path of ["/", "/js/app.js", "/data/books.json", "/data/art.json", "/data/art/a.webp", "/data/audio/john-3.mp3"]) {
+    assert.equal(keepCacheFor(`https://app.test${path}`), null, path);
+  }
+  assert.equal(keepCacheFor("https://fonts.googleapis.com/css2?family=Noto+Serif+KR"), null);
+  assert.equal(keepCacheFor("https://other.test/data/bible/john-3.json"), null);
+});
+
+test("KEEP_LOADED: 캐시에 없는 것만 한 번씩, 데이터는 서버에 바뀌었는지 물어 받는다", async () => {
+  const [kept, fresh] = ["https://app.test/data/bible/john-3.json", "https://app.test/data/bible/john-4.json"];
+  const h = loadKeepLoaded({ present: [kept] });
+  await h.keepLoaded([kept, fresh, fresh, "https://app.test/js/app.js"]);
+  assert.deepEqual(h.stored, [{ cache: "data", url: fresh }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.asked)), [{ url: fresh, init: { cache: "no-cache" } }]);
+});
+
+test("KEEP_LOADED: 하나가 실패해도 나머지를 두고, 오류 응답과 잘못된 값은 두지 않는다", async () => {
+  const [gone, broken, fine] = ["a", "b", "c"].map((n) => `https://app.test/data/bible/${n}.json`);
+  const h = loadKeepLoaded({ network: async (/** @type {string} */ url) => {
+    if (url === broken) throw new TypeError("offline");
+    return { ok: url !== gone };
+  } });
+  await h.keepLoaded([gone, broken, "http://[", fine]);
+  assert.deepEqual(h.stored, [{ cache: "data", url: fine }]);
+  await h.keepLoaded(undefined);
+  assert.equal(h.stored.length, 1);
+});
+
 // ── 데이터 버전 파일 (ADR-063 §3) ─────────────────────────────────────────────
 // /data/data-version.json은 dev와 운영 모두 매니페스트처럼 네트워크에서 먼저 받는다. 셸 캐시에서 먼저 내면 데이터만 낸
 // 배포 뒤에도 다음 앱 릴리스까지 처음 받은 값이 남아, 버전 줄과 형식 확인(ADR-063 §5)이 옛 데이터를 본다.
