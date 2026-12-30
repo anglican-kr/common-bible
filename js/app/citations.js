@@ -25,6 +25,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   /** @typedef {import("../types.js").BibleVerseSegment} BibleVerseSegment */
   /** @typedef {import("../types.js").BibleVerse} BibleVerse */
   /** @typedef {import("../types.js").BibleVerseNote} BibleVerseNote */
+  /** @typedef {import("../types.js").CitePart} CitePart */
   /** @typedef {import("../types.js").BibleChapter} BibleChapter */
   /** @typedef {import("../types.js").BooksData} BooksData */
   /** @typedef {import("../types.js").CiteParallelRef} CiteParallelRef */
@@ -843,39 +844,39 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   }
 
   /**
-   * Decide which verses of a fetched chapter belong to the slice for any of
-   * the cite parts (a part may span the current chapter as start/middle/end).
+   * The chapters a cite takes verses from, in order: those between the first and the last too (2열왕 18:13-20:19).
+   * @param {ReadonlyArray<CitePart>} parts
+   */
+  function _citedChapters(parts) {
+    /** @type {Set<number>} */
+    const chapters = new Set();
+    for (const p of parts) {
+      for (let ch = p.startCh; ch <= (p.endCh ?? p.startCh); ch++) chapters.add(ch);
+    }
+    return [...chapters].sort((a, b) => a - b);
+  }
+
+  /**
+   * The verses of a fetched chapter file that any of the cite parts covers, in the file's (the printed) order. A verse printed
+   * here from another chapter (`chapter_ref`, ADR-003) counts by its own chapter: 이사 40 holds 41:6-7, which 「40:6-8」 does not
+   * cover and 「40:19-41:10」 does. Only a part that reaches this chapter counts: in 「40:31, 41:6」 the 41:6 is left to
+   * `_findRelocated`, or it would be drawn twice.
    *
    * @param {ReadonlyArray<BibleVerse>} allVerses
-   * @param {Array<{ startCh: number, startV: number, endCh: number | null, endV: number | null }>} parts
+   * @param {ReadonlyArray<CitePart>} parts
    * @param {number} currentCh
    */
   function _selectVerses(allVerses, parts, currentCh) {
-    const wanted = new Set();
-    for (const p of parts) {
-      const endCh = p.endCh ?? p.startCh;
-      if (p.endV === null) {
-        if (currentCh === p.startCh) wanted.add(p.startV);
-        continue;
-      }
-      if (p.endCh === null) {
-        if (currentCh === p.startCh) {
-          for (let v = p.startV; v <= p.endV; v++) wanted.add(v);
-        }
-        continue;
-      }
-      // Cross-chapter range
-      if (currentCh === p.startCh) {
-        for (const v of allVerses) {
-          if (v.number >= p.startV) wanted.add(v.number);
-        }
-      } else if (currentCh > p.startCh && currentCh < endCh) {
-        for (const v of allVerses) wanted.add(v.number);
-      } else if (currentCh === endCh) {
-        for (let v = 1; v <= p.endV; v++) wanted.add(v);
-      }
-    }
-    return allVerses.filter((v) => wanted.has(v.number));
+    return allVerses.filter((v) => {
+      const ch = v.chapter_ref ?? currentCh;
+      return parts.some((p) => {
+        const endCh = p.endCh ?? p.startCh;
+        const endV = p.endV ?? p.startV;
+        if (currentCh < p.startCh || currentCh > endCh) return false;
+        return (ch > p.startCh || (ch === p.startCh && v.number >= p.startV))
+          && (ch < endCh || (ch === endCh && v.number <= endV));
+      });
+    });
   }
 
   // How far the printed text moves a verse from its own chapter (ADR-003). The farthest in the data today is
@@ -901,7 +902,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
    *
    * @param {string} bookId
    * @param {number} ch academic chapter as named by cite src
-   * @param {Array<{ startCh: number, startV: number, endCh: number | null, endV: number | null }>} parts
+   * @param {ReadonlyArray<CitePart>} parts
    * @returns {Promise<{ verses: Array<BibleVerse>, fromChapter: number, chapterData: BibleChapter } | null>}
    */
   async function _findRelocated(bookId, ch, parts) {
@@ -959,12 +960,12 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
    *
    * @param {HTMLElement} container
    * @param {ReadonlyArray<BibleVerse>} verses
-   * @param {Set<number> | null} [highlightedNumbers] verse numbers to mark as
-   *   the originally-cited slice (full-chapter expanded view).
+   * @param {ReadonlySet<BibleVerse> | null} [cited] the verses to mark as the originally-cited slice (full-chapter expanded
+   *   view). Not their numbers: a chapter may hold two verses of one number (`chapter_ref`).
    * @returns {HTMLElement[][]} each verse's lines, in the order of `verses` — the cited slice fills in the quotes it lost
    *   (`fillMissingQuotes`, ADR-022 §6 「기본 본문」)
    */
-  function _renderVerses(container, verses, highlightedNumbers) {
+  function _renderVerses(container, verses, cited) {
     const article = el("article", { className: "chapter-text cite-sheet-article", lang: "ko" });
     let isFirst = true;
     let prevVerseEndType = null;
@@ -977,7 +978,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
       linesOf.push(verseLines);
       const segs = v.segments || [{ type: "prose", text: v.text || "" }];
       const startsWithPoetry = segs[0]?.type === "poetry";
-      const isCited = !!(highlightedNumbers && highlightedNumbers.has(v.number));
+      const isCited = !!cited?.has(v);
 
       // Inter-verse break (mirror views.js logic).
       if (!isFirst) {
@@ -1112,12 +1113,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     }
     container.appendChild(headerEl);
 
-    const chapters = new Set();
-    for (const p of parsed.parts) {
-      chapters.add(p.startCh);
-      if (p.endCh) chapters.add(p.endCh);
-    }
-    const sortedChapters = [...chapters].sort((a, b) => a - b);
+    const sortedChapters = _citedChapters(parsed.parts);
     // The cited slice's verses in order, with the chapter file each comes from and its lines — the runs that follow each other
     // in the text get back the quotes the slice cut off (ADR-022 §6 「기본 본문」). The whole chapter (expanded) gets none.
     /** @type {Array<{ chapter: number, verses: ReadonlyArray<BibleVerse>, verse: BibleVerse, lines: HTMLElement[] }>} */
@@ -1143,13 +1139,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
           ? await _findRelocated(bookId, ch, parsed.parts)
           : null;
         if (expanded) {
-          if (relocated) {
-            const cited = new Set(relocated.verses.map((v) => v.number));
-            _renderVerses(container, relocated.chapterData.verses, cited);
-          } else {
-            const cited = new Set(slice.map((v) => v.number));
-            _renderVerses(container, data.verses, cited);
-          }
+          _renderVerses(container, (relocated?.chapterData ?? data).verses, new Set(relocated?.verses ?? slice));
         } else {
           const shown = slice.length > 0 || !relocated ? slice : relocated.verses;
           const home = slice.length > 0 || !relocated ? { chapter: ch, verses: data.verses }
@@ -1768,6 +1758,8 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
 
   return {
     _computeCiteShowPositions,
+    _citedChapters,   // test seam — tests/unit/citations.test.js
+    _selectVerses,   // test seam — tests/unit/citations.test.js
     _findRelocated,   // test seam — tests/unit/citations{,.data}.test.js
     _noteTooltipTabTarget,   // test seam — tests/unit/citations.test.js
     _outsideClickReturnsFocus,   // test seam — tests/unit/citations.test.js
