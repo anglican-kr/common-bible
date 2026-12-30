@@ -49,6 +49,8 @@ async function loadBooks() {
 
 /** @type {Promise<string> | null} */
 let versionPromise = null;
+/** @type {unknown} version.json's data_formats, as the last loaded version.json gave it (`readsServerData`) */
+let appDataFormats;
 
 /** @returns {Promise<string>} */
 async function loadVersion() {
@@ -65,6 +67,7 @@ async function fetchVersion() {
     const [res, dataInfo] = await Promise.all([fetch("/version.json"), fetchDataInfo()]);
     const data = await res.json();
     appVersion = data.version;
+    appDataFormats = data.data_formats;
     // Build ids (ADR-052) and the build number (ADR-070 §1): only the copy zipped by the server repo's build has them.
     // 데이터는 앱과 따로 배포한다(ADR-061 §6). 데이터 커밋, 데이터 버전(ADR-063 §2), 데이터 빌드 번호(ADR-070 §3)는 데이터
     // 빌드의 data-version.json이 알려 주고, 그 파일이 없는 사이트(전환 전)에서는 앱 빌드의 version.json에 적힌 커밋을 쓴다.
@@ -135,6 +138,45 @@ function readsDataFormat(dataFormats, format) {
 }
 
 /**
+ * Store a good answer as sw.js does (DATA_CACHE, ADR-063 §3), so a later launch without a connection names the data
+ * version this device compared last.
+ * @param {Response} copy
+ */
+async function keepDataInfo(copy) {
+  try {
+    await (await caches.open("data")).put(`${DATA_DIR}/data-version.json`, copy);
+  } catch { /* no Cache Storage or no space: the old copy stays */ }
+}
+
+/**
+ * Whether this app reads the data the server has now: the format check of ADR-063 §5 for an app left open, before
+ * app.js compares the manifests again (ADR-021 §2). It only answers; loadVersion() is what asks for the new app, so it is
+ * not called here even when it failed at the start: it would reload the page in the middle of reading. False when this
+ * app's own version.json cannot be read or the server's format cannot be asked (no connection, a server error); a site
+ * without data-version.json, or a file without a format number, has nothing to compare. The request carries the header that
+ * sw.js sends straight to the network (`OFFLINE_SAVE_HEADER`): without a connection it would answer with its stored copy,
+ * which says nothing about the server now. So this page replaces that copy itself (`keepDataInfo`), but not with a format
+ * this app cannot read: the next launch without a connection would ask for a new app it cannot fetch, over cached files it
+ * can read.
+ * @returns {Promise<boolean>}
+ */
+async function readsServerData() {
+  try {
+    let formats = appDataFormats;
+    if (!appVersion) formats = (await (await fetch("/version.json")).json()).data_formats;
+    const res = await fetch(`${DATA_DIR}/data-version.json`, { cache: "no-cache", headers: { "X-Offline-Save": "1" } });
+    if (!res.ok) return res.status === 404;
+    const copy = res.clone?.();   // before the body is read
+    const format = (await res.json().catch(() => null))?.format;
+    const readable = !(Number.isInteger(format) && format > 0) || readsDataFormat(formats, format);
+    if (readable && copy) void keepDataInfo(copy);
+    return readable;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * @param {string} bookId
  * @param {number} chapter
  * @returns {Promise<BibleChapter>}
@@ -171,11 +213,12 @@ function getBooksCache() { return booksCache; }
 
 // ── Window facade ──
 // External callers stay on window (out of ADR-034 PR2 scope, migrate when those
-// modules are touched): search.js (loadBooks), app.js (loadVersion), bookmark.js
+// modules are touched): search.js (loadBooks), app.js (loadVersion, readsServerData), bookmark.js
 // (getBooksCache); settings-ui.js reads the window.appVersion that loadVersion
 // mirrors. window.booksPromise is owned by js/pre-fetch.js and only read here.
 window.loadBooks = loadBooks;
 window.loadVersion = loadVersion;
+window.readsServerData = readsServerData;
 window.loadChapter = loadChapter;
 window.loadPrologue = loadPrologue;
 window.getBooksCache = getBooksCache;

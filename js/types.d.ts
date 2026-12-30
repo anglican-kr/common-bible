@@ -553,7 +553,9 @@ export interface ContentManifest {
 }
 
 export interface ManifestSync {
-  syncManifests: () => Promise<void>;
+  // Whether a file 「오프라인 저장」 keeps changed since the last pass (ADR-045 §4).
+  // `audioBusy`: true leaves the audio cache for a later pass (ADR-021 §2).
+  syncManifests: (audioBusy?: () => boolean) => Promise<boolean>;
   _staleKeys: (current: ContentManifest, previous: ContentManifest | null) => Set<string>;
   _urlToManifestKey: (requestUrl: string) => string | null;
 }
@@ -2809,6 +2811,8 @@ declare global {
     // 형식 확인(ADR-063 §5) — set by app.js at module load. data-fetch.js's loadVersion() calls it when this app
     // cannot read the server's data format: switch to the waiting service worker at once, or find one.
     requireAppUpdate?: () => void;
+    // data-fetch.js: whether this app reads the format of the data the server has now (app.js `createDataChecker`).
+    readsServerData?: () => Promise<boolean>;
     // 설정 「자동 업데이트」를 바꾼 뒤 settings-ui.js가 부른다(ADR-067 §3). 켜면 업데이트 모달을 닫고, 끄면 기다리는 새 버전의 모달을 띄운다(ADR-075 §2).
     applyAutoUpdateSetting?: () => void;
   }

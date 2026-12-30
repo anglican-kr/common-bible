@@ -504,6 +504,30 @@ test("데이터 버전 파일: 모든 호스트에서 캐시보다 네트워크�
     "before the cache-first branch, which would otherwise serve the copy cached at first use until the next release");
 });
 
+test("매니페스트: 네트워크에서 받지 못해 사본으로 답하면 사본이라는 머리글을 붙인다 — manifest-sync.js가 비교하지 않는다", async () => {
+  const start = SW_SOURCE.indexOf("const STORED_COPY_HEADER");
+  const code = SW_SOURCE.slice(start, SW_SOURCE.indexOf("// ── BEGIN SHELL_DATA_REFRESH ──"));
+  let reachable = true;
+  const ctx = vm.createContext({ Headers, Response, MANIFEST_CACHE: "manifests",
+    Request: class { constructor(req) { this.url = req.url; } },
+    fetch: async () => { if (!reachable) throw new TypeError("offline"); return Response.json({ from: "server" }); },
+    caches: { open: async () => ({ put: async () => {} }), match: async () => Response.json({ from: "copy" }) } });
+  vm.runInContext(`${code}\nglobalThis.__handle = handleManifest;`, ctx);
+  const ask = async (cacheName) => {
+    /** @type {any} */
+    let answer;
+    ctx.__handle({ request: { url: "/data/x.json" }, respondWith: (r) => { answer = r; } }, "/data/x.json", cacheName);
+    const res = await answer;
+    return [res.headers.get("X-Stored-Copy"), (await res.json()).from];
+  };
+  assert.deepEqual(await ask(), [null, "server"]);
+  reachable = false;
+  assert.deepEqual(await ask(), ["1", "copy"]);
+  assert.deepEqual(await ask("data"), [null, "copy"], "the size list and the version file are used as they are");
+  const page = fs.readFileSync(path.resolve(__dirname, "../../js/manifest-sync.js"), "utf8");
+  assert.match(page, /const STORED_COPY_HEADER = "X-Stored-Copy";/, "both files name the same header");
+});
+
 // GET_VERSION의 답(`versionReply`)에 새 판의 빌드 번호가 있어야 업데이트 알림이 네 자리 버전을 보이고 dev에서 그 빌드의
 // pre-release를 연다(ADR-070 §4). 앱 커밋은 이 ADR 전의 페이지가 읽으므로 그대로 답한다(ADR-063 §1).
 test("versionReply: GET_VERSION answers the installed version.json's version, app commit and build number", () => {

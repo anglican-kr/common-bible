@@ -215,13 +215,27 @@ function isArtPath(pathname) {
 
 // 「오프라인 저장」이 받는 요청에 붙는 머리글(js/offline-save.js). 페이지가 응답을 받아 직접 저장하고 그
 // 저장을 기다려야 공간 부족을 알 수 있으므로, 여기서는 캐시를 보지도 저장하지도 않고 네트워크로만 보낸다.
+// 앱을 열어 둔 동안 서버 데이터의 형식을 묻는 요청(js/app/data-fetch.js `readsServerData`)에도 붙는다. 저장한 사본은 지금의 서버를 말해 주지 않는다.
 const OFFLINE_SAVE_HEADER = "X-Offline-Save";
+
+// 네트워크에서 받지 못해 저장한 사본으로 답한 매니페스트에 붙는 머리글. js/manifest-sync.js는 이 답을 비교하지 않는다.
+const STORED_COPY_HEADER = "X-Stored-Copy";
+
+/** The stored manifest, labelled as a copy: it says nothing about the server now. */
+function asStoredCopy(/** @type {Response} */ res) {
+  const headers = new Headers(res.headers);
+  // The body is already decoded, as in withRevision.
+  headers.delete("content-encoding");
+  headers.delete("content-length");
+  headers.set(STORED_COPY_HEADER, "1");
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
 
 // Network-first for content-hash manifests. The manifest must reflect what
 // the server currently advertises so js/manifest-sync.js can detect drift
 // and invalidate stale Cache API entries. Each good response is stored in
 // MANIFEST_CACHE and that copy is the offline fallback (caches.match, so any
-// cache holding the path answers). The size list takes the same path with
+// cache holding the path answers), labelled with STORED_COPY_HEADER. The size list takes the same path with
 // DATA_CACHE as its store, and so does data-version.json (ADR-063 §3).
 function handleManifest(event, pathname, cacheName = MANIFEST_CACHE) {
   event.respondWith((async () => {
@@ -234,7 +248,7 @@ function handleManifest(event, pathname, cacheName = MANIFEST_CACHE) {
       return res;
     } catch {
       const cached = await caches.match(pathname);
-      if (cached) return cached;
+      if (cached) return cacheName === MANIFEST_CACHE ? asStoredCopy(cached) : cached;
       return new Response("", { status: 504, statusText: "Manifest unreachable" });
     }
   })());
@@ -614,7 +628,7 @@ function handleFontFile(event) {
 // Revalidate via { cache: "reload" } so a long-lived HTTP cache entry does not
 // overwrite the SW cache with stale bytes during background refresh.
 // Cache invalidation (data/audio) is driven by js/manifest-sync.js comparing
-// content-hash manifests on each app boot — see ADR-021.
+// content-hash manifests on each app boot and while the app stays open — see ADR-021.
 const DRIVE_HOSTNAMES = ["www.googleapis.com", "content.googleapis.com", "oauth2.googleapis.com", "accounts.google.com"];
 
 // 가까운 성당 찾기의 지도(ADR-111 §4): 지도 문서(js/map/)와 네이버의 호스트는 네트워크로만 보낸다. 네이버의 약관이 결과 데이터의 저장을

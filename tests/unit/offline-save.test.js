@@ -66,7 +66,7 @@ function makeCaches() {
 
 /**
  * @param {{ enabled?: boolean, onLine?: boolean, estimate?: { quota: number, usage: number } | null,
- *           failKeys?: string[], sizes?: unknown }} [opts]
+ *           failKeys?: string[], sizes?: unknown, answer?: (n: number) => Promise<Response> }} [opts]  answer: the nth data request's
  */
 function load(opts = {}) {
   const storage = new Map();
@@ -91,6 +91,10 @@ function load(opts = {}) {
     const key = href.slice(`${ORIGIN}/data/`.length);
     calls.data.push(key);
     calls.headers.push(init.headers ?? {});
+    if (opts.answer) {
+      const stopped = new Promise((_, reject) => { init.signal?.addEventListener("abort", () => reject(new Error("aborted"))); });
+      return Promise.race([opts.answer(calls.data.length), stopped]);
+    }
     inFlight++;
     calls.maxInFlight = Math.max(calls.maxInFlight, inFlight);
     await new Promise((r) => setTimeout(r, 1));
@@ -101,7 +105,7 @@ function load(opts = {}) {
   }
   const listeners = new Map();
   const ctx = {
-    console, URL, Response, Promise, Set, Map, setTimeout,
+    console, URL, Response, Promise, Set, Map, setTimeout, AbortController,
     location: { href: `${ORIGIN}/settings` },
     localStorage: {
       getItem: (k) => (storage.has(k) ? storage.get(k) : null),
@@ -297,4 +301,85 @@ test("캐시 초기화는 스위치를 끈다", () => {
   os.forget();
   assert.equal(storage.has("bible-offline-save"), false);
   assert.equal(os.isEnabled(), false);
+});
+
+test("다시 받을 때는 크기 목록도 새로 받는다 — 앱을 열어 둔 사이에 더해진 파일도 저장한다", async () => {
+  const opts = { enabled: true, sizes: { format: 1, sizes: { "bible/gen-1.json": 100 } } };
+  const { os, caches, settle, until } = load(opts);
+  os.resume();
+  await settle();
+  assert.ok(caches.has("data", "bible/gen-1.json"));
+  opts.sizes = { format: 1, sizes: { "bible/gen-1.json": 100, "bible/gen-2.json": 200 } };
+  os.resume();
+  await new Promise((r) => setTimeout(r, 20));
+  await until("done");
+  assert.ok(caches.has("data", "bible/gen-2.json"));
+  assert.equal(os.getState().total, 300);
+});
+
+test("다시 받기를 시작하면 앞서 보낸 요청의 응답은 저장하지 않는다 — 그사이 지운 파일이 옛 내용으로 돌아오지 않는다", async () => {
+  /** @type {((res: Response) => void)[]} */
+  const release = [];
+  const { os, caches, until } = load({ enabled: true, sizes: { format: 1, sizes: { "bible/gen-1.json": 100 } },
+    answer: () => new Promise((resolve) => { release.push(resolve); }) });
+  const wait = () => new Promise((r) => setTimeout(r, 20));
+  os.resume();
+  await wait();
+  os.resume();   // manifest-sync evicted the changed file while the first request was on its way
+  await wait();
+  release[1](new Response("new"));
+  await until("done");
+  release[0](new Response("old"));
+  await wait();
+  const saved = /** @type {Response} */ (caches.stores.get("data")?.get(`${ORIGIN}/data/bible/gen-1.json`));
+  assert.equal(await saved.text(), "new");
+});
+
+test("켤 때도 크기 목록을 새로 받는다 — 설정에서 크기를 본 뒤 데이터가 바뀌었어도 지금 있는 파일을 저장한다", async () => {
+  const opts = { sizes: { format: 1, sizes: { "bible/gen-1.json": 100, "bible/gone.json": 50 } }, failKeys: ["bible/gone.json"] };
+  const { os, caches, settle } = load(opts);
+  assert.equal((await os.summary())?.total, 150);
+  opts.sizes = { format: 1, sizes: { "bible/gen-1.json": 100, "bible/gen-2.json": 200 } };
+  os.enable();
+  assert.equal((await settle()).status, "done");
+  assert.ok(caches.has("data", "bible/gen-2.json"));
+  assert.equal(os.getState().total, 300);
+});
+
+test("끊긴 요청이 모두 끝나기 전에 다시 연결되어도 남은 것을 이어서 받는다", async () => {
+  /** @type {{ resolve: (res: Response) => void, reject: (err: Error) => void }[]} */
+  const asked = [];
+  const { os, caches, navigator, fire, until, settle } = load({ enabled: true,
+    sizes: { format: 1, sizes: { "bible/gen-1.json": 100, "bible/gen-2.json": 200 } },
+    answer: () => new Promise((resolve, reject) => { asked.push({ resolve, reject }); }) });
+  const wait = () => new Promise((r) => setTimeout(r, 10));
+  os.resume();
+  await wait();
+  navigator.onLine = false;
+  asked[0].reject(new TypeError("offline"));
+  await wait();
+  navigator.onLine = true;
+  fire("online");   // the second request has not failed yet: the pass still says "saving"
+  asked[1].reject(new TypeError("offline"));
+  await wait();
+  assert.equal(asked.length, 4, "both files are asked for again");
+  asked[2].resolve(new Response("1"));
+  asked[3].resolve(new Response("2"));
+  assert.equal((await settle()).status, "done");
+  assert.ok(caches.has("data", "bible/gen-1.json") && caches.has("data", "bible/gen-2.json"));
+});
+
+test("끄거나 캐시를 초기화하면 이미 보낸 요청도 멈춘다", async () => {
+  const wait = () => new Promise((r) => setTimeout(r, 20));
+  for (const stop of /** @type {const} */ (["disable", "forget"])) {
+    const { os, calls } = load({ enabled: true, sizes: { format: 1, sizes: { "bible/gen-1.json": 100 } }, answer: () => new Promise(() => {}) });
+    let ended = false;
+    void os._run().then(() => { ended = true; });   // the request never gets an answer: only the abort ends the pass
+    await wait();
+    assert.deepEqual([calls.data.length, ended], [1, false]);
+    await os[stop]();
+    await wait();
+    assert.ok(ended, stop);
+    assert.equal(os.isEnabled(), false);
+  }
 });

@@ -193,6 +193,160 @@ test("UPDATE_CHECK: 오프라인이면 찾지 않고 10분 뒤에 다시 본다 
   assert.equal(state.updates, 1);
 });
 
+// ── 데이터 변경을 확인하는 때(ADR-021 §2) ──
+// `createDataChecker`, sliced from the `// ── BEGIN DATA_CHECK ──` block.
+
+const dataCtx = vm.createContext({});
+vm.runInContext(`${extractBlock("DATA_CHECK")}\nglobalThis.__exports = { createDataChecker, DATA_CHECK_MIN_GAP_MS };`, dataCtx);
+const { createDataChecker, DATA_CHECK_MIN_GAP_MS } = dataCtx.__exports;
+
+function makeDataChecker() {
+  const state = { now: 1_000_000, playing: false, paused: false, failed: false, online: true, readable: true, changed: false, syncs: 0, resumes: 0,
+    /** @type {undefined | (() => boolean)} */ audioBusy: undefined,
+    /** @type {null | (() => Promise<boolean>)} */ syncImpl: null };
+  const checker = createDataChecker({
+    sync: (audioBusy) => { state.syncs++; state.audioBusy = audioBusy; return state.syncImpl ? state.syncImpl() : Promise.resolve(state.changed); },
+    resume: () => { state.resumes++; },
+    readable: async () => state.readable,
+    failed: () => state.failed,
+    playing: () => state.playing,
+    audioHeld: () => state.playing || state.paused,
+    online: () => state.online,
+    now: () => state.now,
+  });
+  return { checker, state };
+}
+
+test("DATA_CHECK: 앱을 열 때는 늘 비교하고, 바뀐 것이 없거나 비교가 실패해도 오프라인 저장을 이어서 받는다", async () => {
+  const { checker, state } = makeDataChecker();
+  state.playing = true;
+  state.readable = false;
+  await checker.start();
+  assert.deepEqual([state.syncs, state.resumes], [1, 1]);
+  assert.equal(state.audioBusy?.(), true, "play pressed while the manifests are on their way keeps its mp3");
+  state.playing = false;
+  assert.equal(state.audioBusy?.(), false);
+  state.paused = true;
+  assert.equal(state.audioBusy?.(), false, "a launch compares the audio put off for a paused chapter");
+  state.syncImpl = () => Promise.reject(new Error("no idb"));
+  await checker.start();
+  assert.deepEqual([state.syncs, state.resumes], [2, 2]);
+});
+
+test("DATA_CHECK: 열어 둔 동안에는 최소 간격이 지나야 비교하고, 바뀐 때만 오프라인 저장을 다시 받는다", async () => {
+  const { checker, state } = makeDataChecker();
+  await checker.start();
+  state.now += DATA_CHECK_MIN_GAP_MS - 1;
+  await checker.look();
+  assert.equal(state.syncs, 1, "too soon");
+  state.now += 1;
+  await checker.look();
+  assert.deepEqual([state.syncs, state.resumes], [2, 1], "compared, nothing changed");
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  state.changed = true;
+  await checker.look();
+  assert.deepEqual([state.syncs, state.resumes], [3, 2]);
+});
+
+test("DATA_CHECK: 최소 간격은 새 버전을 찾는 간격보다 짧다 — 10분마다의 확인을 건너뛰지 않는다", () => {
+  assert.ok(DATA_CHECK_MIN_GAP_MS < UPDATE_CHECK_INTERVAL_MS);
+});
+
+test("DATA_CHECK: 소리가 나는 동안에는 미루고, 멈춘 뒤 첫 확인에서 바로 비교한다", async () => {
+  const { checker, state } = makeDataChecker();
+  await checker.start();
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  state.playing = true;
+  await checker.look();
+  assert.equal(state.syncs, 1);
+  state.playing = false;
+  await checker.look();
+  assert.equal(state.syncs, 2);
+  state.playing = true;   // pressed while the manifests are on their way
+  assert.equal(state.audioBusy?.(), true, "the comparison can ask again before it evicts mp3s");
+});
+
+test("DATA_CHECK: 장 중간에 멈춘 오디오가 있으면 비교하되 오디오만 미루게 한다", async () => {
+  const { checker, state } = makeDataChecker();
+  await checker.start();
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  state.paused = true;
+  await checker.look();
+  assert.equal(state.syncs, 2, "the text is compared");
+  assert.equal(state.audioBusy?.(), true);
+  state.paused = false;
+  assert.equal(state.audioBusy?.(), false);
+});
+
+test("DATA_CHECK: 오프라인 저장이 실패해 멈췄으면 바뀐 것이 없어도 다음 확인에서 다시 받는다", async () => {
+  const { checker, state } = makeDataChecker();
+  await checker.start();
+  state.failed = true;
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  await checker.look();
+  assert.deepEqual([state.syncs, state.resumes], [2, 2]);
+  state.readable = false;   // the server still answers with errors
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  await checker.look();
+  assert.deepEqual([state.syncs, state.resumes], [2, 2]);
+  state.readable = true;
+  state.failed = false;
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  await checker.look();
+  assert.deepEqual([state.syncs, state.resumes], [3, 2], "saved: nothing to fetch");
+});
+
+test("DATA_CHECK: 이 앱이 읽지 못하는 형식의 데이터면 저장된 파일을 지우지 않는다", async () => {
+  const { checker, state } = makeDataChecker();
+  await checker.start();
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  state.readable = false;
+  await checker.look();
+  assert.equal(state.syncs, 1);
+});
+
+test("DATA_CHECK: 잇달아 불러도 한 번만 비교한다", async () => {
+  const { checker, state } = makeDataChecker();
+  await checker.start();
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  await Promise.all([checker.look(), checker.look()]);
+  assert.equal(state.syncs, 2);
+});
+
+test("DATA_CHECK: 끝나지 않는 비교가 있어도 최소 간격 뒤에는 다시 비교한다", async () => {
+  const { checker, state } = makeDataChecker();
+  state.syncImpl = () => new Promise(() => {});
+  void checker.start();
+  state.syncImpl = null;
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  await checker.look();
+  assert.deepEqual([state.syncs, state.resumes], [2, 1], "the launch never resumed the offline save, so this one does");
+  state.now += DATA_CHECK_MIN_GAP_MS;
+  await checker.look();
+  assert.deepEqual([state.syncs, state.resumes], [3, 1], "once");
+});
+
+test("DATA_CHECK: 인터넷 없이 앱을 열었으면 연결된 뒤 첫 확인에서 바로 비교한다", async () => {
+  const { checker, state } = makeDataChecker();
+  state.online = false;
+  await checker.start();
+  assert.equal(state.audioBusy?.(), true, "an mp3 put off earlier is not deleted with nothing to replace it");
+  state.online = true;
+  state.now += 1000;
+  await checker.look();
+  assert.equal(state.syncs, 2);
+  await checker.look();
+  assert.equal(state.syncs, 2, "this one counts");
+});
+
+test("DATA_CHECK: 기기의 시계를 뒤로 돌려도 확인이 멈추지 않는다", async () => {
+  const { checker, state } = makeDataChecker();
+  await checker.start();
+  state.now -= 24 * 60 * 60 * 1000;
+  await checker.look();
+  assert.equal(state.syncs, 2);
+});
+
 // ── 첫 방문에 서비스 워커가 화면을 맡을 때 (ADR-067 §4) ───────────────────────
 const firstCtx = vm.createContext({});
 vm.runInContext(`${extractBlock("FIRST_TAKEOVER")}\nglobalThis.__exports = { sameBuild, readBefore };`, firstCtx);

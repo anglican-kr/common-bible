@@ -3,7 +3,7 @@
 // Content-hash manifest sync. Replaces the prior DATA_CACHE / AUDIO_CACHE
 // rev-bump strategy with per-entry lazy invalidation (ADR-021).
 //
-// On boot, fetch /data/bible-manifest-v2.json + /data/audio-manifest-v2.json
+// On boot, and while the app stays open (js/app.js `createDataChecker`), fetch /data/bible-manifest-v2.json + /data/audio-manifest-v2.json
 // (sw.js routes both network-first; 16-hex hashes, ADR-021 §2 「해시의 길이」 —
 // the 64-hex pair at the old names is for older apps), diff against the previous snapshot
 // stored in IndexedDB, and delete Cache API entries whose hash changed
@@ -70,14 +70,20 @@ window.manifestSync = (() => {
     await idb.withStore(DB, STORE, "readwrite", (store) => idb.request(store.put(manifest, key)));
   }
 
+  // sw.js puts this header on the stored copy it answers with when the server cannot be reached.
+  const STORED_COPY_HEADER = "X-Stored-Copy";
+
   /**
+   * The manifest the server has now, or null. The service worker's stored copy counts as null: it can be newer than the
+   * snapshot (mp3s put off, a pass cut short), and evicting without the server leaves nothing to replace the files with.
+   * `navigator.onLine` does not tell this case: it stays true on a network that does not get through.
    * @param {string} url
    * @returns {Promise<Manifest | null>}
    */
   async function _fetchManifest(url) {
     try {
       const res = await fetch(url, { cache: "no-cache" });
-      if (!res.ok) return null;
+      if (!res.ok || res.headers?.get(STORED_COPY_HEADER)) return null;
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.entries) return null;
       return /** @type {Manifest} */ (data);
@@ -165,13 +171,14 @@ window.manifestSync = (() => {
   }
 
   /**
+   * Rejects when the cache cannot be opened or read, so the caller does not store the snapshot: the files not evicted
+   * here would otherwise never be compared again.
    * @param {string} cacheName
    * @param {Set<string>} staleKeys
    */
   async function _invalidateCache(cacheName, staleKeys) {
     if (!staleKeys.size) return 0;
-    let cache;
-    try { cache = await caches.open(cacheName); } catch { return 0; }
+    const cache = await caches.open(cacheName);
     const requests = await cache.keys();
     let evicted = 0;
     for (const req of requests) {
@@ -212,6 +219,20 @@ window.manifestSync = (() => {
     audio: { key: "audio-v2", legacy: "audio" },
   };
 
+  // The manifests already acted on whose snapshot could not be stored (no space left). Without them every later pass of
+  // this page would evict, and 「오프라인 저장」 fetch, the same files again.
+  /** @type {{ bible: Manifest | null, audio: Manifest | null }} */
+  const _unsaved = { bible: null, audio: null };
+
+  /** @param {"bible" | "audio"} kind @param {Manifest} manifest */
+  async function _remember(kind, manifest) {
+    _unsaved[kind] = manifest;
+    try {
+      await _putSnapshot(SNAPSHOT_KEYS[kind].key, manifest);
+      _unsaved[kind] = null;
+    } catch { /* kept in memory until a later pass stores it */ }
+  }
+
   /**
    * The previous manifest for `kind`: this app's snapshot, else the older app's.
    * Rejects when the snapshot DB cannot be read (an open that gave up waiting,
@@ -221,38 +242,53 @@ window.manifestSync = (() => {
    * @returns {Promise<Manifest | null>}
    */
   async function _previous(kind) {
+    const unsaved = _unsaved[kind];
+    if (unsaved) return unsaved;
     const { key, legacy } = SNAPSHOT_KEYS[kind];
     const own = await _getSnapshot(key);
     if (own) return own;
     return _getSnapshot(legacy);
   }
 
-  /** Run one sync pass. Safe to call repeatedly; cheap when no diff. */
-  async function syncManifests() {
+  /**
+   * Run one sync pass. Safe to call repeatedly; cheap when no diff.
+   * @param {() => boolean} [audioBusy]  asked once the manifests are in: true leaves the audio cache and its snapshot as
+   *   they are, so a later pass evicts the changed mp3s (the user pressed play while the manifests were on their way)
+   * @returns {Promise<boolean>} whether a file of the bible manifest changed, was added or was removed since the last
+   *   pass, so 「오프라인 저장」 has something to fetch (ADR-045 §4); false without an earlier snapshot
+   */
+  async function syncManifests(audioBusy) {
     const [bibleCurrent, audioCurrent] = await Promise.all([
       _fetchManifest(BIBLE_MANIFEST_URL),
       _fetchManifest(AUDIO_MANIFEST_URL),
     ]);
 
+    let changed = false;
     // A snapshot that cannot be read is skipped, not treated as absent: the
     // stored one stays for the next pass to compare against.
     if (bibleCurrent) {
       const prev = await _previous("bible").catch(() => undefined);
       if (prev !== undefined) {
         const stale = _staleKeys(bibleCurrent, prev);
+        changed = stale.size > 0 || (!!prev && Object.keys(bibleCurrent.entries).some((key) => !(key in prev.entries)));
         await _invalidateCache(DATA_CACHE, stale);
-        await _putSnapshot(SNAPSHOT_KEYS.bible.key, bibleCurrent).catch(() => {});
+        await _remember("bible", bibleCurrent);
       }
     }
 
     if (audioCurrent) {
       const prev = await _previous("audio").catch(() => undefined);
-      if (prev === undefined) return;
-      const stale = _staleKeys(audioCurrent, prev);
-      await _invalidateCache(AUDIO_CACHE, stale);
-      await _pruneAudioSidecar(stale);
-      await _putSnapshot(SNAPSHOT_KEYS.audio.key, audioCurrent).catch(() => {});
+      if (prev === undefined || audioBusy?.()) return changed;
+      // The bible snapshot is stored by now, so a failure here must not lose `changed`: no later pass would report it.
+      // The audio snapshot stays as it was, and the next pass evicts again.
+      try {
+        const stale = _staleKeys(audioCurrent, prev);
+        await _invalidateCache(AUDIO_CACHE, stale);
+        await _pruneAudioSidecar(stale);
+        await _remember("audio", audioCurrent);
+      } catch { /* best-effort */ }
     }
+    return changed;
   }
 
   return {

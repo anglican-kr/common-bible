@@ -100,9 +100,9 @@ function loadDataFetching() {
   const ctx = {
     Promise, Object, Array, Set, Map, JSON, console, Error,
     window: windowStub,
-    fetch: async (url) => {
+    fetch: async (url, init) => {
       fetchCalls.push(url);
-      return fetchImpl(url);
+      return fetchImpl(url, init);
     },
   };
   vm.createContext(ctx);
@@ -553,6 +553,98 @@ test("loadVersion: data this app reads, or no data-version.json, does not ask fo
   assert.equal(await formatCheckCalls({ version: "2.2.11", data_formats: [1] }, { commit: "c03e052" }), 0);
   assert.equal(await formatCheckCalls({ version: "2.2.11", data_formats: [1] }, { format: "2", commit: "c03e052" }), 0);
   assert.equal(await formatCheckCalls({ version: "2.2.11", data_formats: [1] }, { format: 0 }), 0);
+});
+
+test("readsServerData: compares the format the server has now with this app's list, without asking for the new app", async () => {
+  const h = loadDataFetching();
+  let calls = 0;
+  h.windowStub.requireAppUpdate = () => { calls += 1; };
+  /** @type {object | null} */
+  let dataInfo = { format: 1 };
+  h.setFetch(async (url) => (url === "/data/data-version.json"
+    ? { ok: !!dataInfo, status: dataInfo ? 200 : 404, json: async () => dataInfo }
+    : { ok: true, json: async () => ({ version: "3.0.0", data_formats: [1] }) }));
+  await h.loadVersion();
+  assert.equal(await h.ctx.readsServerData(), true);
+  dataInfo = { format: 2 };  // the data was deployed while the app stayed open
+  assert.equal(await h.ctx.readsServerData(), false);
+  assert.equal(calls, 0);
+  dataInfo = null;
+  assert.equal(await h.ctx.readsServerData(), true, "no format number: nothing to compare");
+});
+
+test("readsServerData: false while this app's own formats are unknown (version.json failed)", async () => {
+  const h = loadDataFetching();
+  h.setFetch(async (url) => {
+    if (url === "/version.json") throw new Error("offline");
+    return { ok: true, json: async () => ({ format: 1 }) };
+  });
+  assert.equal(await h.ctx.readsServerData(), false);
+});
+
+test("readsServerData: after version.json failed at the start, a later check does not ask for the new app either", async () => {
+  const h = loadDataFetching();
+  let calls = 0;
+  let started = false;
+  h.windowStub.requireAppUpdate = () => { calls += 1; };
+  h.setFetch(async (url) => {
+    if (url === "/data/data-version.json") return { ok: true, json: async () => ({ format: 2 }) };
+    if (!started) throw new Error("offline");
+    return { ok: true, json: async () => ({ version: "3.0.0", data_formats: [1] }) };
+  });
+  await h.loadVersion();
+  started = true;
+  assert.equal(await h.ctx.readsServerData(), false);
+  assert.equal(calls, 0, "no reload in the middle of reading");
+});
+
+test("readsServerData: false when the server's format could not be asked (a server error, no connection)", async () => {
+  const h = loadDataFetching();
+  /** @type {() => object} */
+  let answer = () => ({ ok: false, status: 502 });
+  /** @type {any} */
+  let init;
+  h.setFetch(async (url, opts) => {
+    if (url !== "/data/data-version.json") return { ok: true, json: async () => ({ version: "3.0.0", data_formats: [1] }) };
+    init = opts;
+    return answer();
+  });
+  await h.loadVersion();
+  assert.equal(await h.ctx.readsServerData(), false);
+  assert.equal(init?.headers?.["X-Offline-Save"], "1", "past the service worker, whose stored copy would answer without a connection");
+  answer = () => ({ ok: false, status: 403 });
+  assert.equal(await h.ctx.readsServerData(), false, "refused, not missing");
+  answer = () => { throw new TypeError("offline"); };
+  assert.equal(await h.ctx.readsServerData(), false);
+  answer = () => ({ ok: false, status: 404 });
+  assert.equal(await h.ctx.readsServerData(), true, "no such file: nothing to compare");
+});
+
+test("readsServerData: a good answer replaces the copy sw.js keeps for a launch without a connection", async () => {
+  const h = loadDataFetching();
+  /** @type {any[]} */
+  const kept = [];
+  /** @type {any} */ (h.ctx).caches = { open: async (name) => ({ put: async (url, res) => { kept.push([name, url, await res.json()]); } }) };
+  let ok = true;
+  h.setFetch(async (url) => (url === "/version.json" ? Response.json({ version: "3.0.0", data_formats: [1] })
+    : ok ? Response.json({ format: 1, version: "2026.12.30" }) : new Response("", { status: 502 })));
+  await h.loadVersion();
+  assert.equal(await h.ctx.readsServerData(), true);
+  ok = false;
+  assert.equal(await h.ctx.readsServerData(), false);
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(JSON.parse(JSON.stringify(kept)), [["data", "/data/data-version.json", { format: 1, version: "2026.12.30" }]]);
+});
+
+test("readsServerData: a format this app cannot read is not kept, so a launch without a connection does not ask for a new app", async () => {
+  const h = loadDataFetching();
+  let puts = 0;
+  /** @type {any} */ (h.ctx).caches = { open: async () => ({ put: async () => { puts += 1; } }) };
+  h.setFetch(async (url) => Response.json(url === "/version.json" ? { version: "3.0.0", data_formats: [1] } : { format: 2 }));
+  await h.loadVersion();
+  assert.equal(await h.ctx.readsServerData(), false);
+  await new Promise((r) => setTimeout(r));
+  assert.equal(puts, 0);
 });
 
 test("loadVersion: calls made while the first fetch is in flight share it (one request, one result)", async () => {

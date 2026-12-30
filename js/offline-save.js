@@ -7,7 +7,7 @@
 // Flow: the switch calls enable() → run() lists the files not yet in DATA_CACHE, checks the free space,
 // then fetches them CONCURRENCY at a time and awaits each cache.put, so a quota failure surfaces here
 // (the service worker's own put is fire-and-forget). While the switch is on, resume() runs the same pass
-// at boot after manifest-sync has evicted changed files (ADR-045 §4), and the `online` event resumes a
+// after manifest-sync has evicted changed files, at boot and while the app stays open (ADR-045 §4), and the `online` event resumes a
 // pass the network cut short. disable() aborts the pass and deletes DATA_CACHE (ADR-045 §6).
 //
 // The switch state lives in localStorage on this device only and is not synced (ADR-045 §7).
@@ -86,7 +86,8 @@ window.offlineSave = (() => {
   let sizesPromise = null;
 
   /**
-   * The size list, fetched once per session. A failed fetch is not remembered, so the next call retries.
+   * The size list, fetched once and again at each enable() and resume(). A failed fetch is not remembered, so the next
+   * call retries.
    * @returns {Promise<SizeList | null>}
    */
   function loadSizes() {
@@ -100,7 +101,8 @@ window.offlineSave = (() => {
           return null;
         }
       })();
-      sizesPromise.then((list) => { if (!list) sizesPromise = null; });
+      const asked = sizesPromise;
+      asked.then((list) => { if (!list && sizesPromise === asked) sizesPromise = null; });
     }
     return sizesPromise;
   }
@@ -143,15 +145,15 @@ window.offlineSave = (() => {
   }
 
   /**
-   * @param {Cache} cache @param {string} key
+   * @param {Cache} cache @param {string} key @param {AbortSignal} signal
    * @returns {Promise<"ok" | "offline" | "failed" | "no-space">}
    */
-  async function fetchAndStore(cache, key) {
+  async function fetchAndStore(cache, key, signal) {
     const url = `/data/${key}`;
     /** @type {Response} */
     let res;
     try {
-      res = await fetch(url, { cache: "no-cache", headers: { [BYPASS_HEADER]: "1" } });
+      res = await fetch(url, { cache: "no-cache", headers: { [BYPASS_HEADER]: "1" }, signal });
     } catch {
       return navigator.onLine === false ? "offline" : "failed";
     }
@@ -196,10 +198,16 @@ window.offlineSave = (() => {
 
   // Bumped by every new pass and by disable(); a pass whose number is stale stops at its next step.
   let generation = 0;
+  // Stops the requests of the pass a new one replaces: an answer from before a data deploy, stored after manifest-sync
+  // evicted that file, would stay until the file changes again.
+  let passCtl = new AbortController();
 
   async function run() {
     if (!isEnabled()) return;
     const gen = ++generation;
+    passCtl.abort();
+    passCtl = new AbortController();
+    const { signal } = passCtl;
     const list = await loadSizes();
     if (gen !== generation) return;
     if (!list) {
@@ -238,7 +246,7 @@ window.offlineSave = (() => {
     const worker = async () => {
       while (queue.length && !outcome && gen === generation) {
         const key = /** @type {string} */ (queue.shift());
-        const result = await fetchAndStore(cache, key);
+        const result = await fetchAndStore(cache, key, signal);
         if (gen !== generation) return;
         if (result === "ok") {
           saved += /** @type {number} */ (list.files.get(key));
@@ -250,6 +258,9 @@ window.offlineSave = (() => {
     };
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));
     if (gen !== generation) return;
+    // Back online before the last request gave up: the `online` event came while the status was still "saving" and did
+    // nothing, and no other one comes.
+    if (outcome === "offline" && navigator.onLine) return run();
     if (outcome === "no-space") stopForSpace(saved, total);
     else update({ status: outcome ?? "done", saved, total });
   }
@@ -270,25 +281,34 @@ window.offlineSave = (() => {
     // 오래 보관해 달라는 요청(ADR-045 §5). Firefox는 허락을 묻는 창을 띄우고, Safari와 Chrome은 스스로 정한다.
     try { navigator.storage?.persist?.().catch(() => {}); } catch { /* not supported */ }
     update({ status: "checking" });
+    // The settings may have read the list days ago, before a data deploy (resume() does nothing while the switch is off).
+    sizesPromise = null;
     run();
   }
 
   /** Turn the switch off: stop the pass and delete the saved files (ADR-045 §6). */
   async function disable() {
     generation++;
+    passCtl.abort();
     setEnabled(false);
     try { await caches.delete(DATA_CACHE); } catch { /* nothing to delete */ }
     update({ status: "off", saved: 0 });
   }
 
-  /** At boot, after manifest-sync: fetch what is missing or changed while the switch is on (ADR-045 §4). */
+  /**
+   * After manifest-sync, at boot and when the data changed while the app stayed open: fetch what is missing or changed
+   * while the switch is on (ADR-045 §4). The size list is fetched again, since it names the files to save.
+   */
   function resume() {
-    if (isEnabled()) run();
+    if (!isEnabled()) return;
+    sizesPromise = null;
+    run();
   }
 
   /** 「캐시 초기화」 is about to delete every cache: the switch goes off with it (ADR-045 §6). */
   function forget() {
     generation++;
+    passCtl.abort();
     setEnabled(false);
   }
 

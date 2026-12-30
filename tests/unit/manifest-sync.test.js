@@ -644,3 +644,116 @@ test("old app → new app with one chapter changed in between: only that chapter
   assert.deepEqual(dataKeys(d.fakeCaches), ["bible/gen-2.json"]);
   assert.equal(d.fakeCaches._store.get("audio").size, 1);
 });
+
+// ── 바뀐 데이터가 있었는지(ADR-045 §4: 바뀐 때만 오프라인 저장을 다시 받는다) ──
+
+test("syncManifests: tells whether the data files changed since the last pass (changed, added, removed)", async () => {
+  let bible = manifest({ "bible/gen-1.json": "sha256:a" });
+  let audio = manifest({ "audio/gen-1.mp3": "sha256:x" });
+  const { ms } = load({
+    fetchStub: async (url) => ({ ok: true, json: async () => (url.includes("audio") ? audio : bible) }),
+  });
+  assert.equal(await ms.syncManifests(), false, "no snapshot to compare with");
+  assert.equal(await ms.syncManifests(), false, "unchanged");
+  bible = manifest({ "bible/gen-1.json": "sha256:b" });
+  assert.equal(await ms.syncManifests(), true, "changed");
+  bible = manifest({ "bible/gen-1.json": "sha256:b", "bible/gen-2.json": "sha256:c" });
+  assert.equal(await ms.syncManifests(), true, "added");
+  bible = manifest({ "bible/gen-2.json": "sha256:c" });
+  assert.equal(await ms.syncManifests(), true, "removed");
+  audio = manifest({ "audio/gen-1.mp3": "sha256:y" });
+  assert.equal(await ms.syncManifests(), false, "the offline save holds no audio");
+});
+
+test("syncManifests: audio that started while the manifests were on their way keeps its mp3 until a later pass", async () => {
+  let bible = manifest({ "bible/gen-1.json": "sha256:a" });
+  let audio = manifest({ "audio/gen-1.mp3": "sha256:x" });
+  const { ms, fakeCaches, fakeIDB } = load({
+    fetchStub: async (url) => ({ ok: true, json: async () => (url.includes("audio") ? audio : bible) }),
+  });
+  await ms.syncManifests();
+  await (await fakeCaches.open("audio")).put({ url: "https://example.test/data/audio/gen-1.mp3" });
+  bible = manifest({ "bible/gen-1.json": "sha256:b" });
+  audio = manifest({ "audio/gen-1.mp3": "sha256:y" });
+  assert.equal(await ms.syncManifests(() => true), true, "the text is still compared");
+  assert.equal(fakeCaches._store.get("audio").size, 1);
+  assert.equal((await readSnapshot(fakeIDB, "audio-v2")).entries["audio/gen-1.mp3"], "sha256:x");
+  await ms.syncManifests(() => false);
+  assert.equal(fakeCaches._store.get("audio").size, 0);
+});
+
+test("syncManifests: a failure in the audio cache still tells that the data files changed", async () => {
+  let bible = manifest({ "bible/gen-1.json": "sha256:a" });
+  let audio = manifest({ "audio/gen-1.mp3": "sha256:x" });
+  const { ms, fakeCaches, fakeIDB } = load({
+    fetchStub: async (url) => ({ ok: true, json: async () => (url.includes("audio") ? audio : bible) }),
+  });
+  await ms.syncManifests();
+  bible = manifest({ "bible/gen-1.json": "sha256:b" });
+  audio = manifest({ "audio/gen-1.mp3": "sha256:y" });
+  const open = fakeCaches.open;
+  fakeCaches.open = async (name) => (name === "audio" ? { keys: async () => { throw new Error("cache error"); } } : open(name));
+  assert.equal(await ms.syncManifests(), true);
+  assert.equal((await readSnapshot(fakeIDB, "audio-v2")).entries["audio/gen-1.mp3"], "sha256:x", "the next pass evicts the mp3");
+});
+
+test("syncManifests: with no space to store the snapshot, later passes do not evict the same files again", async () => {
+  let current = manifest({ "bible/gen-1.json": "sha256:a" });
+  const { ms, fakeCaches, fakeIDB, ctx } = load({
+    fetchStub: async (url) => ({ ok: true, json: async () => (url.includes("audio") ? manifest({}) : current) }),
+  });
+  await ms.syncManifests();
+  current = manifest({ "bible/gen-1.json": "sha256:b" });
+  const idb = ctx.bibleIdb;
+  ctx.bibleIdb = {
+    ...idb,
+    withStore: (spec, store, mode, fn) => (mode === "readwrite"
+      ? Promise.reject(new DOMException("no space", "QuotaExceededError")) : idb.withStore(spec, store, mode, fn)),
+  };
+  assert.equal(await ms.syncManifests(), true);
+  const dataCache = await fakeCaches.open("data");
+  await dataCache.put({ url: "https://example.test/data/bible/gen-1.json" });   // fetched again
+  assert.equal(await ms.syncManifests(), false);
+  assert.equal(fakeCaches._store.get("data").size, 1);
+
+  ctx.bibleIdb = idb;
+  await ms.syncManifests();
+  assert.equal((await readSnapshot(fakeIDB, "bible-v2")).entries["bible/gen-1.json"], "sha256:b", "stored once there is room");
+});
+
+test("syncManifests: a cache that cannot be opened keeps the snapshot, so the next pass still evicts the changed file", async () => {
+  let current = manifest({ "bible/gen-1.json": "sha256:a" });
+  const { ms, fakeCaches, fakeIDB } = load({
+    fetchStub: async (url) => ({ ok: true, json: async () => (url.includes("audio") ? manifest({}) : current) }),
+  });
+  await ms.syncManifests();
+  await (await fakeCaches.open("data")).put({ url: "https://example.test/data/bible/gen-1.json" });
+  current = manifest({ "bible/gen-1.json": "sha256:b" });
+  const open = fakeCaches.open;
+  fakeCaches.open = async () => { throw new Error("cache error"); };
+  await ms.syncManifests().catch(() => {});
+  assert.equal((await readSnapshot(fakeIDB, "bible-v2")).entries["bible/gen-1.json"], "sha256:a");
+  fakeCaches.open = open;
+  assert.equal(await ms.syncManifests(), true);
+  assert.equal(fakeCaches._store.get("data").size, 0);
+});
+
+test("syncManifests: the service worker's stored copies are not compared, so nothing is evicted while the server cannot be reached", async () => {
+  let entries = "a";
+  let copy = false;
+  const { ms, fakeCaches, fakeIDB } = load({
+    fetchStub: async (url) => ({ ok: true, headers: new Headers(copy ? { "X-Stored-Copy": "1" } : {}),
+      json: async () => manifest({ [url.includes("audio") ? "audio/gen-1.mp3" : "bible/gen-1.json"]: `sha256:${entries}` }) }),
+  });
+  await ms.syncManifests();
+  await (await fakeCaches.open("data")).put({ url: "https://example.test/data/bible/gen-1.json" });
+  await (await fakeCaches.open("audio")).put({ url: "https://example.test/data/audio/gen-1.mp3" });
+  entries = "b";   // the worker stored the new manifests, and the page stopped before it compared them
+  copy = true;
+  assert.equal(await ms.syncManifests(), false);
+  assert.deepEqual([fakeCaches._store.get("data").size, fakeCaches._store.get("audio").size], [1, 1]);
+  assert.equal((await readSnapshot(fakeIDB, "audio-v2")).entries["audio/gen-1.mp3"], "sha256:a", "left for the next pass");
+  copy = false;
+  assert.equal(await ms.syncManifests(), true);
+  assert.deepEqual([fakeCaches._store.get("data").size, fakeCaches._store.get("audio").size], [0, 0]);
+});

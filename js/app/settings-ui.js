@@ -885,7 +885,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       case "saving": return `저장 중${of}`;
       case "done": return total != null ? `${formatMB(total)} 모두 저장됨` : "모두 저장됨";
       case "offline": return `인터넷에 연결되면 이어서 저장합니다.${of}`;
-      case "failed": return `일부 자료를 받지 못했습니다. 앱을 다시 열면 이어서 저장합니다.${of}`;
+      case "failed": return `일부 자료를 받지 못했습니다. 잠시 뒤 이어서 저장합니다.${of}`;
       case "no-space": return "기기의 저장 공간이 모자라 저장하지 못했습니다. 공간을 비운 뒤 다시 켜 주세요.";
       // 꺼져 있을 때는 받을 크기만이다(사용자 결정 2026-12-23, #1048). 무엇을 받는지는 ⓘ 설명이 말한다
       default: return total != null ? formatMB(total) : "";
