@@ -485,6 +485,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   /** The page behind the launch screen takes over: its background, and the browser UI's color with it. */
   function launchDone() {
     document.documentElement.classList.add("launch-done");
+    performance.mark("app-launch-done");   // 진단 정보의 시작 시간(diagnostics.js `startupTimes`)
     updateThemeMetaColor();
   }
 
@@ -1654,7 +1655,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       standalone: matchMedia("(display-mode: standalone)").matches || /** @type {any} */ (navigator).standalone === true,
       play: window.audioLog?.report() ?? "",
       sync: window.syncDebugLog?.dump() ?? "",
-      screen: viewportDiag?.report?.() ?? "",
+      screen: [diagModule.startupTimes(performance, !!navigator.serviceWorker?.controller), viewportDiag?.report?.() ?? ""].join("\n"),
       drive: driveCheck.report,
     });
     diagFile = diagModule.reportFileName(now);
