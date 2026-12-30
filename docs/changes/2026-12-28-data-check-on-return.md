@@ -1,5 +1,6 @@
 ---
 date: 2026-12-28
+pr: 1349
 branch: fix/data-check-on-return
 title: "fix: 앱을 열어 둔 동안에도 데이터 변경 확인"
 ---
