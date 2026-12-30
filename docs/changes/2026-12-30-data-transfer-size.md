@@ -1,6 +1,7 @@
 ---
 date: 2026-12-30
 branch: chore/data-transfer-size
+pr: 1354
 title: "chore: 데이터의 전송량과 저장 크기 줄이기"
 ---
 
