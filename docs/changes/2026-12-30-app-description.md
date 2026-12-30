@@ -17,7 +17,8 @@ title: "chore: 앱 이름과 소개 문구를 비아 메디아에 맞게 변경"
 - **앱의 이름과 번역의 이름을 나눴다.** 복사한 본문의 출처, 잠금 화면의 장 이름 아래 줄, 저작권 줄, 장과 절의 링크 미리보기 설명은 번역의 이름이라 「공동번역성서」 그대로다(ADR-090 §9, ADR-100 §8, ADR-115 §3).
 - **전례시편과 송가의 설명은 「대한성공회 기도서」다**(구현하며 정함). 두 책은 기도서의 번역인데 화면의 설명 태그가 「공동번역성서」라고 했다. 서버가 넣는 링크 미리보기의 설명(ADR-115 §3)과 같아졌다.
 - **진단 정보의 첫 줄과 파일 이름도 바꿨다**(ADR-077 §4). help@anglican.kr에서 이 둘로 메일을 나누는 규칙을 두었으면 새 이름을 더해야 한다. 3.0.4까지와 2.4.x는 옛 이름으로 보낸다.
-- **바꾸지 않은 것.** 개인정보처리방침이 Google Drive의 「앱 관리」에서 찾으라고 하는 이름은 Google에 등록한 이름이라, 그 등록을 바꾼 뒤에 고친다. `LICENSE`의 저작권자 이름도 그대로다.
+- **바꾸지 않은 것.** 개인정보처리방침이 Google Drive의 「앱 관리」에서 찾으라고 하는 이름은 Google에 등록한 이름이라, 그 등록을 바꾼 뒤에 고친다. 애널리틱스의 스트림 이름도 등록된 이름이다. 날짜를 적은 측정 기록, 대체된 ADR(052, 063)의 옛 버전 줄, 머지된 원장과 `docs/archive/`는 그때의 기록이라 그대로 둔다.
+- **저장소에서 앱을 「공동번역성서」로 서술한 문장도 바꿨다**(사용자 지시 2026-12-30). `LICENSE`의 저작권자 이름도 「비아 메디아(Via Media) 프로젝트」다. 「공동번역성서 읽기」처럼 번역을 가리키는 말은 그대로다.
 
 ## 검증
 
@@ -29,5 +30,7 @@ title: "chore: 앱 이름과 소개 문구를 비아 메디아에 맞게 변경"
 
 - `docs/decisions/077-debug-switch-and-diagnostics.md` §4: 진단 정보의 첫 줄과 파일 이름.
 - `docs/decisions/090-home-tab-and-navigation.md` §9: 앱의 이름을 쓰는 곳.
-- `docs/topics/cache-release.md`, `docs/topics/design-system.md`: 진단 정보의 이름.
+- `docs/decisions/070-build-numbers.md` §2, §4: 버전 줄의 이름과 예.
+- `docs/decisions/007`, `008`, `009`, `024`, `docs/topics/search.md`, `docs/topics/platform.md`, `docs/pending-decisions.md`: 앱의 이름과 문서 제목.
+- `docs/topics/cache-release.md`, `docs/topics/design-system.md`: 버전 줄과 진단 정보의 이름.
 - `README.md`, `CLAUDE.md`, `DESIGN.md`, `docs/architecture.md`: 앱의 이름과 소개.

@@ -743,7 +743,7 @@ test("setTitle: simple text — clears $title, appends text node, calls announce
 
 test("setTitle: a plain title is no chapter screen — it hides the ribbon (ADR-096 §1)", () => {
   const h = loadTitle();
-  h.setTitle("공동번역성서");
+  h.setTitle("설정");
   assert.deepEqual(h.ribbonCalls, [null]);
 });
 

@@ -1,4 +1,4 @@
-// ── Common Bible PWA — Sync Layer Types ──────────────────────────────────────
+// ── Via Media PWA — Sync Layer Types ─────────────────────────────────────────
 // Type definitions for js/sync/* and js/drive-sync.js. Domain types are
 // exported (importable via JSDoc `@typedef {import("../types.js").Foo} Foo`),
 // while runtime singletons attached to `window.*` are augmented onto the
