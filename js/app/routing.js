@@ -78,6 +78,8 @@ let _scrollTrackCleanup = null;
 let _scrollTrackFlush = null;
 /** Whether `<html>` carries `home-view` (setHomeView). */
 let _homeShown = false;
+/** Whether the first screen's time is noted (the end of route()). */
+let _firstScreenNoted = false;
 
 /**
  * 홈의 모습(`<html class="home-view">`, ADR-090 §5)을 켜고 끈다. 바뀔 때만 `theme-color`를 다시 맞춘다.
@@ -1223,6 +1225,11 @@ async function route(opts) {
     // ADR-031: 이 호출이 여전히 최신 라우트일 때만 새 경로 기록 + 스크롤 복원.
     // 내부 navigate()(리다이렉트)가 _routeSeq 를 올렸으면 낡은 바깥 호출이라 건너뛴다.
     if (routeSeq === _routeSeq) {
+      // 앱을 열고 처음 그린 화면의 때: 진단 정보의 시작 시간(diagnostics.js `startupTimes`). 그리기 전에 다른 화면으로 옮긴 호출은 세지 않는다
+      if (!_firstScreenNoted) {
+        _firstScreenNoted = true;
+        performance.mark("app-first-screen");
+      }
       window.tabHistory?.onRouteEnd();
       // The close at the start came too early for a tooltip opened on the old screen while this route still waited to
       // replace it (books.json not yet in when leaving the lectionary for a chapter): its anchor left with the old screen,

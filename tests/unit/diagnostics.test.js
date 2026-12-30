@@ -15,7 +15,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-const { buildReport, scrubReport, reportFileName, reportTime, sendReport, REPORT_TITLE, SHARE_TEXT, HELP_ADDRESS } =
+const { buildReport, startupTimes, scrubReport, reportFileName, reportTime, sendReport, REPORT_TITLE, SHARE_TEXT, HELP_ADDRESS } =
   await import("../../js/app/diagnostics.js");
 
 // Local components, so the cases read the same in any time zone.
@@ -153,4 +153,28 @@ test("sendReport: 파일을 공유할 수 없거나 공유가 거절되면 복�
 test("sendReport: 복사도 거절되면 manual", async () => {
   const f = fakeNavigator({ canShare: false, writeText: async () => { throw new Error("denied"); } });
   assert.equal(await sendReport("본문", "a.txt", { navigator: f.navigator, File: FakeFile }), "manual");
+});
+
+/** @param {Record<string, number>} marks @param {Array<[string, number]>} resources @param {string} [type] */
+function perfStub(marks, resources, type) {
+  return {
+    getEntriesByName: (name) => (name in marks ? [{ name, startTime: marks[name] }] : []),
+    getEntriesByType: (kind) => (kind === "navigation" ? (type ? [{ type }] : [])
+      : resources.map(([name, startTime]) => ({ name, startTime }))),
+  };
+}
+
+test("startupTimes: 첫 페인트, 첫 화면, 시작 화면 끝과, 첫 화면까지 받은 앱의 JS 파일 수를 한 줄에 적는다", () => {
+  const perf = perfStub({ "first-contentful-paint": 180.4, "app-first-screen": 862.6, "app-launch-done": 901 }, [
+    ["https://viamedia.anglican.kr/js/app.js", 30], ["https://viamedia.anglican.kr/js/app/home.js?v=1", 40],
+    ["https://viamedia.anglican.kr/css/style.css", 20], ["https://www.googletagmanager.com/gtag/js?id=G-1", 25],
+    ["https://viamedia.anglican.kr/js/app/diagnostics.js", 5000],
+  ], "navigate");
+  assert.equal(startupTimes(perf, true),
+    "시작: 첫 페인트 180ms, 첫 화면 863ms, 시작 화면 끝 901ms, JS 파일 2개, navigate, 서비스 워커 있음");
+});
+
+test("startupTimes: 브라우저가 알려 주지 않는 값은 「?」이고, 읽던 주소는 담지 않는다", () => {
+  const line = startupTimes(perfStub({}, [["https://viamedia.anglican.kr/data/bible/ps-119.json", 10], ["blob:x", 11]]), false);
+  assert.equal(line, "시작: 첫 페인트 ?, 첫 화면 ?, 시작 화면 끝 ?, JS 파일 0개, ?, 서비스 워커 없음");
 });
