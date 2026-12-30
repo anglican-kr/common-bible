@@ -1027,7 +1027,7 @@ def test_책_선택이_열린_동안_왼쪽_플레이어는_오른쪽에_서고_
     _open_book_choice(page)
     expect(page.locator(SHEET)).to_have_attribute("data-side", "right")
     assert page.evaluate("() => document.documentElement.dataset.dockLeft || ''") == "", "the list button follows the player right"
-    assert _box(page, _LIST_BTN)["left"] > 1250   # 공유 단추의 바로 안쪽(ADR-116 §5)
+    assert _box(page, _LIST_BTN)["left"] > 1300
     page.click(_LIST_BTN)
     page.wait_for_selector(f"{_DRAWER}:not([hidden])")
     page.wait_for_timeout(600)
@@ -1079,16 +1079,16 @@ def test_창의_폭이_바뀌면_북마크가_플레이어_쪽과_기억한_쪽�
 
 
 def _title_row(page):
-    """The title row's buttons by their left edge: the headphone, the list, the 글자 button, the title in the middle."""
+    """The title row's buttons by their left edge: the headphone, the list, the share and the 글자 buttons, the title in the middle."""
     return page.evaluate("""() => { const q = (s) => document.querySelector('#page-title ' + s)?.getBoundingClientRect();
       const b = (r) => r && r.width ? Math.round(r.left) : null;
-      return { headphone: b(q('.title-audio-btn')), list: b(q('> .title-bookmark-btn')), type: b(q('.title-type-btn')),
+      return { headphone: b(q('.title-audio-btn')), list: b(q('> .title-bookmark-btn')), share: b(q('> .title-share-btn')), type: b(q('.title-type-btn')),
         title: q('.title-picker-btn') && [Math.round(q('.title-picker-btn').left), Math.round(q('.title-picker-btn').right)] }; }""")
 
 
 def test_헤드폰_단추는_오른쪽에_붙인_플레이어를_따라간다(browser):
     """사용자 결정 2026-12-24(#1158, ADR-104 §5): 헤드폰 단추는 붙인 플레이어의 쪽에 선다. 같은 쪽에서 둘 다 쪽만 기억했으면 헤드폰이 바깥,
-    목록 단추가 한 칸 안, 글자 단추가 그 안이다(ADR-106 §7, 설계 §15.6: 쪽만 기억한 둘은 플레이어가 위 칸). 숨겨도 그 쪽에 남고, 떠 있으면
+    목록 단추가 한 칸 안, 공유 단추와 글자 단추가 그 안이다(ADR-106 §7, 설계 §15.6: 쪽만 기억한 둘은 플레이어가 위 칸). 숨겨도 그 쪽에 남고, 떠 있으면
     왼쪽 끝이다."""
     ctx, page = _open(browser, viewport={"width": 1920, "height": 900})
     before = _title_row(page)
@@ -1096,15 +1096,15 @@ def test_헤드폰_단추는_오른쪽에_붙인_플레이어를_따라간다(br
     _dock(page, "right")
     page.wait_for_timeout(400)
     row = _title_row(page)
-    assert row["headphone"] > row["list"] > row["type"] > 1700, ("right end: headphone, list, 글자 from the edge", row)
-    assert row["headphone"] - row["list"] == row["list"] - row["type"] == 44, row
+    assert row["headphone"] > row["list"] > row["share"] > row["type"] > 1700, ("right end: headphone, list, share, 글자 from the edge", row)
+    assert row["headphone"] - row["list"] == row["list"] - row["share"] == row["share"] - row["type"] == 44, row
     assert page.evaluate("() => document.documentElement.dataset.dockFirst") == "player"
     assert row["title"][1] < row["type"] - 8, ("the title stays clear of the right end", row)
     # The row measures the headphone button at its right end (views.js `titleEndSelector`): the title keeps its full name
     # and its place at the window's centre.
     assert row["title"] == before["title"] and not page.evaluate("() => document.getElementById('page-title').classList.contains('compact')"), (row, before)
     side = page.evaluate("() => parseFloat(getComputedStyle(document.getElementById('page-title')).getPropertyValue('--title-side'))")
-    assert side >= 3 * 44, ("the middle is kept clear of all three buttons at the right end", side)
+    assert side >= 4 * 44, ("the middle is kept clear of all four buttons at the right end", side)
     # Hidden, it stays where the player will come back (ADR-104 §5: the same place opens and closes).
     page.locator(HEADPHONE).click()
     page.wait_for_timeout(500)
@@ -1129,7 +1129,7 @@ def test_북마크가_왼쪽이고_플레이어가_오른쪽이면_헤드폰이_
     page.wait_for_timeout(400)
     row = _title_row(page)
     assert row["list"] < 100, row
-    assert row["headphone"] > row["type"] and row["headphone"] - row["type"] == 44 and row["headphone"] > 1800, row
+    assert row["headphone"] - row["share"] == row["share"] - row["type"] == 44 and row["headphone"] > 1800, row
     # The row measures the headphone button with the right end (views.js `titleEndSelector`), not as a left-end button
     # spanning the row: the title keeps its full name.
     side = page.evaluate("() => parseFloat(getComputedStyle(document.getElementById('page-title')).getPropertyValue('--title-side'))")
