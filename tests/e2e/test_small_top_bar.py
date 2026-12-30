@@ -196,7 +196,7 @@ def test_steps_stay_put_from_date_to_date(browser, width, dates):
 
 # 전례독서의 줄에는 글자 단추와 공유 단추가 있어(ADR-101 §6, ADR-116 §1) 캘린더보다 먼저 줄어든다. 연도를 먼저, 그다음 월을 숨긴다(ADR-062 §4)
 @pytest.mark.parametrize("width, path, ready, shown", [
-    (440, "/lectionary/2027-01-02", ".lect-day", "27년 1월 2일"),
+    (430, "/lectionary/2027-01-02", ".lect-day", "27년 1월 2일"),
     (402, "/lectionary/2027-01-02", ".lect-day", "1월 2일"),
     (390, "/lectionary/2027-01-02", ".lect-day", "1월 2일"),
     (320, "/lectionary/2027-01-02", ".lect-day", "2일"),
@@ -296,13 +296,13 @@ def test_open_calendar_puts_its_head_in_the_bar(browser, width, path, ready, tit
     assert all(not a.is_visible() for a in page.locator("#page-title a.lect-datenav-btn").all())
     steps = page.locator("#page-title > .lect-bar-title > .cal-picker-step")
     assert steps.count() == 2
-    # 달력의 ‹ ›는 머리 제목과 8px 겹쳐 그 바로 오른쪽이다. 「오늘」과 월간 달력 단추는 그대로다
+    # 달력의 ‹ ›는 머리 제목과 8px 겹쳐 그 바로 오른쪽이다. 「오늘」, 월간 달력, 공유 단추는 그대로이고 글자 단추는 숨는다(ADR-116 §1)
     assert abs(_box(page, "#page-title > .lect-bar-title > .cal-picker-step")["left"] - (_box(page, HEAD)["right"] - 8)) <= 0.5
     opened = page.evaluate(
         """() => [...document.querySelectorAll('#page-title > .lect-bar-end > *')].filter((e) => e.getClientRects().length)
             .map((e) => Math.round(e.getBoundingClientRect().left * 10) / 10)"""
     )
-    assert opened == [c["left"] for c in before[2:]]
+    assert opened == [c["left"] for c in before[2:] if c["kind"] != "type"]
     assert not page.locator(".cal-picker .cal-picker-head").is_visible()
     # 달력의 머리 줄이 없어 요일 머리가 달력의 맨 위다
     assert _box(page, ".cal-picker-days thead")["top"] - _box(page, ".cal-picker")["top"] < 16
@@ -828,8 +828,8 @@ def test_bar_buttons_keep_the_round_hover_where_the_pointer_can_hover(browser):
 @pytest.mark.parametrize("font", [None, "16", "22", "24"])
 def test_the_lectionary_bar_fits_its_buttons_at_every_width(browser, font):
     """⑦ 전례독서의 줄은 어느 폭과 글자 크기에서도 공유 단추가 보이고 단추가 겹치지 않는다(‹와 날짜의 8px은 빼고, ADR-085 §2). 달력을 열었다 닫으면
-    앞의 줄로 돌아온다(ADR-116 §1). 달력이 열린 동안에는 해와 달의 두 단추가 넓어 「오늘」과 글자 단추가 차례로 숨을 수 있다.
-    연 자리를 다시 누르면 닫히게 월간 달력 단추는 움직이지 않는다(공유 단추가 남는다)."""
+    앞의 줄로 돌아온다(ADR-116 §1). 달력이 열린 동안에는 해와 달의 두 단추가 넓어 글자 단추가 숨고,
+    좁으면 「오늘」도 숨는다. 연 자리를 다시 누르면 닫히게 월간 달력 단추는 움직이지 않는다."""
     ctx = _context(browser, width=430, font=font)
     page = ctx.new_page()
     row = """() => [...document.querySelectorAll('#page-title :is(.lect-date, .cal-picker-chip, .lect-datenav-btn, .cal-picker-step), #page-title > .lect-bar-end > *')]
@@ -853,4 +853,30 @@ def test_the_lectionary_bar_fits_its_buttons_at_every_width(browser, font):
         press_center(page, "#page-title .cal-picker-trigger")
         page.wait_for_selector(".cal-picker", state="hidden")
         assert page.evaluate(row) == closed, width
+    ctx.close()
+
+
+def test_the_open_calendar_hides_the_type_button_and_the_sheet_still_returns_focus(browser):
+    """⑦ 달력을 내린 동안 글자 단추는 숨어 달력과 글자 시트가 겹쳐 열리지 않고, 390px에서도 「오늘」이 남는다(ADR-116 §1). 키보드로 시트를 연 채 달력을
+    내렸으면, 시트를 닫을 때 포커스가 사라지지 않고 옆의 월간 달력 단추로 간다."""
+    ctx = _context(browser, width=390)
+    page = ctx.new_page()
+    _open(page, "/lectionary/2027-12-28", ".lect-day")
+    press_center(page, "#page-title .cal-picker-trigger")
+    page.wait_for_selector("#page-title > .lect-bar-title > .cal-picker-step")
+    assert page.locator("#page-title .title-type-btn").is_hidden()
+    assert page.locator("#page-title a.lect-today").is_visible()
+    press_center(page, "#page-title .cal-picker-trigger")
+    page.wait_for_selector(".cal-picker", state="hidden")
+    page.locator("#page-title .title-type-btn").focus()
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#type-sheet:not([hidden])")
+    page.locator("#page-title .cal-picker-trigger").focus()
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#page-title .title-type-btn", state="hidden")
+    if page.locator("#type-sheet").is_visible():
+        page.locator("#type-sheet-close").focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#type-sheet", state="hidden")
+        assert page.evaluate("() => document.activeElement.matches('#page-title .cal-picker-trigger')")
     ctx.close()

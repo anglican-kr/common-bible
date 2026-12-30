@@ -1009,8 +1009,8 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   /**
-   * The small layout's calendar button at the right end of the top bar (ADR-058 §3): it drops the month calendar down from under the
-   * bar. It stands where the large layout has the view link, so it takes that link's look, and it shares the title button's focus key.
+   * The small layout's calendar button at the right of the top bar (ADR-058 §3; the lectionary has the share button after it, ADR-116 §1):
+   * it drops the month calendar down from under the bar. It stands where the large layout has the view link, so it takes that link's look, and it shares the title button's focus key.
    * @param {string} label  its accessible name (「2026년 11월, 날짜 고르기」)
    * @returns {HTMLButtonElement}
    */

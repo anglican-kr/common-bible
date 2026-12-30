@@ -371,8 +371,8 @@
   - 제목은 전례일 이름이다. 그 아래에 전례색과 해(「● 녹색 짝수해」), 회색 작은 글씨의 설명 줄(옮겨 지킨다는 안내, 기리는 성인과 기념일)이 온다.
   - 제목 위에는 헤더와 사이에 제목 한 줄 높이만큼의 여백이 있고(기본 글자 크기에서 33.6px), 글자 크기 설정을 따라 늘어난다. 16px로 두면 제목이 헤더에 붙어 보인다.
   - 「모든 별세자의 날 독서」 같은 본문 제목 줄과 공통 독서, 공통 본기도의 분류 라벨(「선교사 공통 독서」)은 없다. 제목이 어느 전례일의 독서인지 보이기 때문이다.
-- **제목 표시줄의 오른쪽 끝에 공유 단추가 있다**(ADR-116 §1, `lectionary-share.js`의 `buildLectionaryShareButton`, 단추와 공유 창은 `share.js`). 다섯 탭이 같고 장 화면과 같은 자리다. `commitDateBar`의 `share`가 오른쪽 칸의 맨 끝에 붙인다. 달력을 내려 자리가 모자라면 「오늘」(`title-no-today`), 글자 단추(`title-no-type`), 공유 단추(`title-no-share`)의 차례로 숨긴다(views.js `fitDateCell`). 공유 단추를 숨기기 전에 해와 달 단추의 안쪽 여백을 줄여, 폭 320px까지는 공유 단추가 남고 월간 달력 단추가 움직이지 않는다.
-  - 누를 때 `lectionary.js`의 `eucharistShareOf`나 `officeShareOf`가 날짜와 제목을 정하고, `shareUrl`이 지금 주소의 쿼리로 링크를 만든다. 화면을 그린 뒤 주소를 고쳐 쓰므로 그릴 때 만들지 않는다.
+- **제목 표시줄의 오른쪽 끝에 공유 단추가 있다**(ADR-116 §1, `lectionary-share.js`의 `buildLectionaryShareButton`, 단추와 공유 창은 `share.js`). 다섯 탭이 같고 장 화면과 같은 자리다. `commitDateBar`의 `share`가 오른쪽 칸의 맨 끝에 붙인다. 달력을 내린 동안에는 CSS가 글자 단추를 숨기고, 자리가 더 모자라면 「오늘」(`title-no-today`), 공유 단추(`title-no-share`)의 차례로 숨긴다(views.js `fitDateCell`).
+  - 누를 때 `lectionary.js`의 `eucharistShareOf`나 `officeShareOf`가 날짜와 제목을 정하고, `shareUrl`이 그 화면의 쿼리로 링크를 만든다. 화면을 그린 뒤 주소를 고쳐 쓰므로 그릴 때 만들지 않는다. 다른 날이나 탭을 받는 동안에는 주소가 이미 새 화면의 것이라, 적어 둔 앞 화면의 쿼리를 쓴다(`drawnSearch`).
   - 링크에 담는 값은 `SHARE_KEYS`에 있는 이름뿐이다. `parsePath`가 읽는 값을 더하면 여기에도 더한다(`lectionary-share.test.js`가 잡는다).
   - 소속교회의 축성일이나 세례명 줄(`privateSelection`)이면 `PICK_KEYS`를 모두 빼고, 누구에게나 먼저 열리는 전례일(`publicInitial`)이거나 성무일과 탭이면 `obs`만 뺀다.
   - `navigator.share`가 없거나 거절하면 링크를 복사하고 스낵바로 알린다. 공유 창을 닫은 것은 알리지 않는다.

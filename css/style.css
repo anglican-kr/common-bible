@@ -9515,7 +9515,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   #page-title:has(> .title-actions) { padding-inline-end: calc(var(--icon-btn-touch) * 2 + var(--space-1) - var(--bar-icon-shift-sm)); }
 
   /* 캘린더와 전례독서(ADR-085 §1): 글자 칸이 남는 폭을 다 쓰고 그 안에 달이나 날짜와 ‹ ›가 왼쪽부터 선다. 그 뒤는 비고, 단추 칸(「오늘」, 월간
-     달력 단추)은 늘 오른쪽 끝이다. */
+     달력 단추. 전례독서는 앞에 글자, 맨 끝에 공유 단추)은 늘 오른쪽 끝이다. */
   /* 오늘의 전례독서에서 숨긴 「오늘」의 폭(`.lect-today`의 폭, 이 칸에는 단추 사이 간격이 없다)만큼 글자 칸 뒤를 비워, 글자 칸의 폭이 다른 날과
      같다. 글자 단추는 오른쪽으로 붙고, 날짜의 표기와 ‹ ›의 자리는 날마다 같다(ADR-084 §1). 「오늘」을 숨기는 가장 좁은 줄(ADR-101 §6)은 어느
      날이든 「오늘」이 없어 비우지 않는다. */
@@ -9567,9 +9567,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
   }
   /* 상단 바의 두 단추는 제목 글자 크기를 따르고, 높이는 상단 바의 줄에 맞춘다 */
   .lect-bar-title > .cal-picker-ym .cal-picker-chip { min-height: 2rem; padding: 0 0.5rem; }
-  /* 전례독서에서 「오늘」과 글자 단추를 숨기고 가장 작은 글씨로도 모자라면 두 단추의 안쪽 여백을 줄인다. 공유 단추를 숨기면 월간 달력 단추가 오른쪽으로
+  /* 전례독서에서 글자 단추와 「오늘」을 숨기고 가장 작은 글씨로도 모자라면 두 단추의 안쪽 여백을 줄인다. 공유 단추를 숨기면 월간 달력 단추가 오른쪽으로
      옮겨 가, 달력을 연 자리를 다시 누를 때 달력의 ›가 눌린다(폭 320px에 글자 22px, ADR-116 §1) */
-  #page-title.title-no-type.title-shrink-2 > .lect-bar-title > .cal-picker-ym .cal-picker-chip { padding: 0 0.15rem; }
+  #page-title.title-no-today.title-shrink-2 > .lect-bar-title > .cal-picker-ym .cal-picker-chip { padding: 0 0.15rem; }
   /* ‹의 누르는 영역이 머리와 8px 겹친다(ADR-085 §2). 그 몫을 달 단추 밖의 여백으로 두어 단추를 누르는 자리가 가려지지 않게 한다 */
   .lect-bar-title > .cal-picker-ym { padding-inline-end: 8px; }
   .lect-bar-title > .cal-picker-title[hidden] { display: none; }
@@ -9820,8 +9820,10 @@ body.cites-shown .note-anchor--variant:focus-visible {
   margin-block: calc((var(--font-lg) * var(--leading-snug) - var(--touch-target)) / 2);
 }
 /* 휴대폰의 전례독서에서 가장 짧은 날짜를 가장 작은 글씨로도 들이지 못하면 「오늘」을 숨긴다(views.js `fitDateCell`, ADR-101 §6) */
-#page-title.title-no-today > .lect-bar-end > .lect-today,
-#page-title.title-no-type > .lect-bar-end > .title-type-btn { display: none; }
+#page-title.title-no-today > .lect-bar-end > .lect-today { display: none; }
+/* 달력을 내린 동안 그 머리(해와 달의 두 단추)가 날짜보다 넓어 글자 단추가 자리를 내준다(ADR-116 §1). 월간 달력 단추의 왼쪽이라 달력 단추는 움직이지
+   않고, 달력과 글자 시트가 겹쳐 열리지 않는다 */
+#page-title:has(> .lect-bar-title > .cal-picker-title) > .lect-bar-end > .title-type-btn { display: none; }
 /* 두 글자를 한 기준선에 세우고, 그 묶음을 단추의 가운데에 둔다 */
 .title-type-glyph { display: inline-flex; align-items: baseline; gap: 0.05rem; }
 .title-type-small { font-size: 0.72rem; }
