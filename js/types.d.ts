@@ -2639,6 +2639,12 @@ declare global {
     // A service worker took the page before app.js ran (js/pre-fetch.js). app.js reloads at once
     // (`reloadOnControllerChange`, ADR-067 §4).
     swSwitchedBeforeApp?: boolean;
+    // The version.json of the build this page runs, read by js/pre-fetch.js on a page no service worker controls (a first
+    // visit). app.js compares it with the first worker's build (ADR-067 §4); null when it could not be read.
+    pageBuildPromise?: Promise<{ version?: string, app_commit?: string, build?: unknown } | null>;
+    // The data files the search worker reads, once it has started (js/app/search.js); app.js has the first service worker
+    // keep them with the page's own (ADR-067 §4).
+    searchDataUrls?: () => string[];
 
     // App-layer module facades (ADR-018, see docs/archive/design/app-modularization.md).
     appHelpers: AppHelpers;

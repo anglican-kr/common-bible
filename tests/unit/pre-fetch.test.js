@@ -136,6 +136,17 @@ test("pre-fetch: app.js가 실행되기 전에 서비스 워커가 바뀌면 적
   assert.strictEqual(window.swSwitchedBeforeApp, true);
 });
 
+// ADR-067 §4: 첫 방문의 화면은 자기 빌드를 곧바로 읽어 둔다. 첫 라우트 뒤에 읽으면 그사이 배포된 새 빌드를 자기 빌드로 알게 된다.
+test("pre-fetch: 서비스 워커가 맡지 않은 페이지만 version.json을 읽어 둔다", () => {
+  const container = { addEventListener: () => {} };
+  const first = run({ serviceWorker: () => ({ ...container, controller: null }) });
+  assert.deepStrictEqual(first.fetched, ["/data/books.json", "/version.json"]);
+  assert.strictEqual(typeof first.window.pageBuildPromise?.then, "function");
+  const later = run({ serviceWorker: () => ({ ...container, controller: {} }) });
+  assert.deepStrictEqual(later.fetched, ["/data/books.json"]);
+  assert.strictEqual(later.window.pageBuildPromise, undefined);
+});
+
 test("pre-fetch: 서비스 워커를 읽으면 예외가 나는 문서에서도 나머지를 마친다", () => {
   const { window, props } = run({ standalone: true, serviceWorker: () => { throw new Error("SecurityError"); } });
   assert.strictEqual(window.swSwitchedBeforeApp, undefined);

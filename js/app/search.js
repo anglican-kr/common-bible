@@ -91,6 +91,17 @@ function failPendingSearch() {
   for (const wake of waiters) wake(null);
 }
 
+const SEARCH_CHUNKS = [
+  { name: "nt", url: `${DATA_DIR}/search-nt.json` },
+  { name: "dc", url: `${DATA_DIR}/search-dc.json` },
+  { name: "ot", url: `${DATA_DIR}/search-ot.json` },
+  // 성시(전례시편과 송가, ADR-046). 워커가 이 이름으로 성서 본문과 따로 센다
+  { name: "lit", url: `${DATA_DIR}/search-lit.json` },
+];
+const SEARCH_LECTIONARY_URL = `${DATA_DIR}/lectionary/search-lectionary.json`;
+// 지역 축일(ADR-044 §3)을 찾는 본당 표. 전례독서 색인과 함께 받는다
+const SEARCH_LOCAL_URL = `${DATA_DIR}/lectionary/local-observances.json`;
+
 function ensureSearchWorker() {
   if (searchWorker) return searchWorker;
   const worker = new Worker("/js/search-worker.js");
@@ -140,19 +151,20 @@ function ensureSearchWorker() {
   worker.postMessage({
     type: "init",
     metaUrl: `${DATA_DIR}/search-meta.json`,
-    chunks: [
-      { name: "nt", url: `${DATA_DIR}/search-nt.json` },
-      { name: "dc", url: `${DATA_DIR}/search-dc.json` },
-      { name: "ot", url: `${DATA_DIR}/search-ot.json` },
-      // 성시(전례시편과 송가, ADR-046). 워커가 이 이름으로 성서 본문과 따로 센다
-      { name: "lit", url: `${DATA_DIR}/search-lit.json` },
-    ],
-    lectionaryUrl: `${DATA_DIR}/lectionary/search-lectionary.json`,
-    // 지역 축일(ADR-044 §3)을 찾는 본당 표. 전례독서 색인과 함께 받는다
-    localUrl: `${DATA_DIR}/lectionary/local-observances.json`,
+    chunks: SEARCH_CHUNKS,
+    lectionaryUrl: SEARCH_LECTIONARY_URL,
+    localUrl: SEARCH_LOCAL_URL,
   });
   if (lectNamesMsg) worker.postMessage(lectNamesMsg);
   return worker;
+}
+
+/**
+ * The data files the search worker reads, empty before it starts. The page's own resource timings do not list them.
+ * @returns {string[]}
+ */
+function searchDataUrls() {
+  return searchWorker ? [...SEARCH_CHUNKS.map((c) => c.url), SEARCH_LECTIONARY_URL, SEARCH_LOCAL_URL] : [];
 }
 
 /**
@@ -4623,6 +4635,8 @@ window.syncSearchFields = syncSearchFields;
 // scope (ADR-033 개정 B, Bugbot).
 window.navigateSearch = navigateSearch;
 window.isMobile = isMobile;
+// app.js has the first service worker keep these with the page's own (`keepWhatWasRead`, ADR-067 §4).
+window.searchDataUrls = searchDataUrls;
 window.highlightTextNodes = highlightTextNodes;
 window.consumeSearchAutoNavigate = consumeSearchAutoNavigate;
 

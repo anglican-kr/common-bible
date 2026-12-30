@@ -10,7 +10,7 @@ import time
 import pytest
 from playwright.sync_api import expect
 
-from .conftest import CLEAR_APP_STORAGE, FONT_CDN_URL, IPHONE_UA, MOBILE_VIEWPORT, TODAY, wait_app_ready
+from .conftest import CLEAR_APP_STORAGE, FONT_CDN_URL, IPHONE_UA, MOBILE_VIEWPORT, TODAY, wait_app_ready, wait_until_async
 
 
 # 고정한 날짜를 「오늘이 아닌 날」로 여는 시험이 있어 브라우저의 오늘을 고정한다(conftest.py `frozen_today`, 이슈 #1063)
@@ -547,13 +547,14 @@ def test_오프라인에서는_굵기를_모두_받아_둔_파일_글꼴만_쓴�
     page = ctx.new_page()
     page.goto(f"{BASE}/gen/1")
     wait_app_ready(page)
-    # 처음 방문에서 워커가 설치를 마치고 화면을 넘겨받는다(앱이 그때 화면을 다시 불러올 수 있다)
+    # 처음 방문에서 워커가 설치를 마치고 화면을 넘겨받는다. 그 전에 받은 글꼴을 캐시에 두는 것은 test_first_visit.py가 본다. 여기서는 고정한 시계가
+    # `performance`의 요청 기록을 비워(conftest.py `frozen_today`) 앱이 무엇을 받았는지 모르므로, 온라인으로 한 번 더 연다
     page.wait_for_function("() => !!navigator.serviceWorker.controller", timeout=20_000)
-    page.wait_for_timeout(1500)
+    page.reload()
     wait_app_ready(page)
     # 온라인으로 시작하면 고른 파일 글꼴의 굵기를 모두 받아 글꼴 캐시에 둔다
-    page.wait_for_function("""async () => { const c = await caches.open('fonts');
-      return (await c.keys()).filter((r) => r.url.includes('pretendard')).length === 4; }""", polling=200)
+    wait_until_async(page, """async () => { const c = await caches.open('fonts');
+      return (await c.keys()).filter((r) => r.url.includes('pretendard')).length === 4; }""")
     ctx.set_offline(True)
     net["offline"] = True
     page.reload()

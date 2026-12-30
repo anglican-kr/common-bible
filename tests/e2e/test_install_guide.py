@@ -335,9 +335,10 @@ def test_옮겨_온_사용자에게는_첫_방문에도_뜨고_주소에_표시�
 
 
 def test_옮겨_온_첫_방문에_서비스_워커가_화면을_다시_불러와도_안내가_다시_열린다(browser):
-    """첫 방문에는 서비스 워커가 설치를 마치고 페이지를 맡을 때 앱이 화면을 다시 불러온다(ADR-067 §4). 망이 느리면 안내가 열린 뒤이고, 표시는
-    이미 주소에 없다. 등록을 3초 늦춰 그 차례를 만든다."""
+    """첫 방문에 화면을 받는 사이 새 빌드가 배포됐으면, 서비스 워커가 설치를 마치고 페이지를 맡을 때 앱이 화면을 다시 불러온다(ADR-067 §4).
+    망이 느리면 안내가 열린 뒤이고, 표시는 이미 주소에 없다. 등록을 3초 늦춰 그 차례를 만들고, 화면이 받는 버전을 바꿔 다른 빌드로 만든다."""
     ctx = browser.new_context(user_agent=_IOS_SAFARI_UA, service_workers="allow")
+    ctx.route("**/version.json", lambda route: route.fulfill(json={"version": "0.0.1", "data_formats": [1]}))
     ctx.add_init_script("""
         const register = ServiceWorkerContainer.prototype.register;
         ServiceWorkerContainer.prototype.register = function (...args) {
