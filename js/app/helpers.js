@@ -147,9 +147,18 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     return node;
   }
 
-  /** @param {Node} node */
+  /** `<html>` carries this while the calendar's list or month table is in #app: CSS scroll padding under the week labels. */
+  const CAL_SCROLL_CLASS = "cal-scroll-view";
+
+  /**
+   * Remove every child. Every screen empties #app through here before it draws, so this is also where the calendar's
+   * class comes off `<html>`: in the same step as the list itself, as a `:has(.cal-list)` rule would, without that
+   * rule's cost (pitfalls §47).
+   * @param {Node} node
+   */
   function clearNode(node) {
     while (node.firstChild) node.removeChild(node.firstChild);
+    if (/** @type {Partial<Element>} */ (node).id === "app") document.documentElement.classList.remove(CAL_SCROLL_CLASS);
   }
 
   /**
@@ -1455,7 +1464,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   return {
-    _$, chUnit, chUnitNoun, chapterTitle, chapterSource, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, hangingQuoteClass, quoteRuns, quoteRunPlan, wrapQuoteRuns, missingQuotes, verseRuns, fillMissingQuotes, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, icon, headerIcon,
+    _$, chUnit, chUnitNoun, chapterTitle, chapterSource, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, CAL_SCROLL_CLASS, hangingQuoteClass, quoteRuns, quoteRunPlan, wrapQuoteRuns, missingQuotes, verseRuns, fillMissingQuotes, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, icon, headerIcon,
     ICON_PATHS, HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, revealScrollLeft, revealTopTab, SCROLL_ANCHORING,
     isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TWO_COLUMN_QUERY, isTwoColumn, roomBesidePanels, buildSidePanel, TOUCH_INPUT_QUERY, isTouchInput, dragClickGuard,
     SHEET_INERT_SELECTORS, APP_NAME,

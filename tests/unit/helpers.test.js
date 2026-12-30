@@ -277,6 +277,18 @@ test("clearNode: only removes direct children (not deeper)", () => {
   assert.equal(child._children[0], grandchild);
 });
 
+test("clearNode: #app을 비울 때만 <html>에서 캘린더 스크롤 여백의 클래스를 뗀다(pitfalls §47)", () => {
+  const h = loadHelpers();
+  /** @type {string[]} */
+  const removed = [];
+  h.dom.document.documentElement = { classList: { remove: (name) => removed.push(name) } };
+  // 시험용 DOM은 `id` 속성을 `node.id`로 비추지 않는다
+  h.helpers.clearNode(Object.assign(h.helpers.el("div"), { id: "lect-tabs-slot" }));
+  assert.deepEqual(removed, []);
+  h.helpers.clearNode(Object.assign(h.helpers.el("main", null, h.helpers.el("div")), { id: "app" }));
+  assert.deepEqual(removed, [h.helpers.CAL_SCROLL_CLASS]);
+});
+
 // ── hangingQuoteClass ───────────────────────────────────────────────────────
 
 test("hangingQuoteClass: straight double quote hangs with the wide offset", () => {
