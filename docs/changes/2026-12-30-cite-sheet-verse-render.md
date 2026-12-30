@@ -1,6 +1,7 @@
 ---
 date: 2026-12-30
 branch: refactor/cite-sheet-verse-render
+pr: 1358
 title: "refactor: 인용 시트의 본문을 장 화면과 같은 함수로 그리기"
 ---
 
