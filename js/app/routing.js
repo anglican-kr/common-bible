@@ -788,13 +788,18 @@ function redrawIfSyncedSettingsChanged() {
   });
 }
 
+/** 본문의 출처. 전례시편과 송가는 기도서의 번역이다(ADR-115 §3의 설명과 같다). @param {string} division @returns {string} */
+function textSource(division) {
+  return division === "liturgical" ? "대한성공회 기도서" : "공동번역성서";
+}
+
 /**
  * 성서 목록의 문서 제목과 설명. 대표 주소(`/bible`)는 화면의 제목 「성서 & 성시」이고, 구분 주소는 그 구분의 이름이다(ADR-090 §2).
  * @param {string | null} division
  */
 function bookListMeta(division) {
   const title = division === null ? BOOK_LIST_TITLE : listTabLabel(division) ?? division;
-  return { title, description: `공동번역성서 ${title} 목록` };
+  return { title, description: division === null ? "공동번역성서와 전례시편, 송가 목록" : `${textSource(division)} ${title} 목록` };
 }
 
 /**
@@ -921,7 +926,7 @@ async function route(opts) {
         // 쪽 번호를 문서 제목에 넣는다(설계서 §9, GOV.UK 쪽 나누기 요소). 전례일 묶음은 쪽이 없다
         updatePageMeta({
           title: `"${parsed.query}" 검색${parsed.page > 1 && parsed.group !== "lectionary" ? `, ${parsed.page}쪽` : ""}`,
-          description: `공동번역성서에서 "${parsed.query}" 검색 결과`,
+          description: `${APP_NAME}에서 "${parsed.query}" 검색 결과`,
         });
       } else if (isMobile() || parsed.filterBooks.length) {
         // Empty-query /search: recent searches + the book-filter bar (ADR-033).
@@ -934,7 +939,7 @@ async function route(opts) {
         // 그 사이 다른 뷰로 이동했으면 "검색" 제목·분석을 덮어쓰지 않는다 (ADR-033, Bugbot).
         if (isStale()) return;
         dismissLaunchScreen();
-        updatePageMeta({ title: "검색", description: "공동번역성서 검색" });
+        updatePageMeta({ title: "검색", description: `${APP_NAME} 검색` });
       } else {
         const books = await loadBooks();
         if (isStale()) return;
@@ -1014,7 +1019,7 @@ async function route(opts) {
       if (isMobile()) {
         window.renderProfileView?.();
         dismissLaunchScreen();
-        updatePageMeta({ title: "프로필 편집", description: "공동번역성서 프로필 편집" });
+        updatePageMeta({ title: "프로필 편집", description: `${APP_NAME} 프로필 편집` });
         trackPageView(pageView);
         return;
       }
@@ -1022,7 +1027,7 @@ async function route(opts) {
       if (isStale()) return;
       renderBookList(books, divisionOrder()[0]);
       dismissLaunchScreen();
-      updatePageMeta({ title: "프로필 편집", description: "공동번역성서 프로필 편집" });
+      updatePageMeta({ title: "프로필 편집", description: `${APP_NAME} 프로필 편집` });
       window.openProfileEdit?.();
       trackPageView(pageView);
       return;
@@ -1032,7 +1037,7 @@ async function route(opts) {
     if (view === "stats") {
       renderStats();
       dismissLaunchScreen();
-      updatePageMeta({ title: "독서 여정", description: "공동번역성서 독서 여정" });
+      updatePageMeta({ title: "독서 여정", description: `${APP_NAME} 독서 여정` });
       trackPageView(pageView);
       return;
     }
@@ -1058,7 +1063,7 @@ async function route(opts) {
       if (isMobile()) {
         window.renderSettingsView();
         dismissLaunchScreen();
-        updatePageMeta({ title: "설정", description: "공동번역성서 설정" });
+        updatePageMeta({ title: "설정", description: `${APP_NAME} 설정` });
         trackPageView(pageView);
         return;
       }
@@ -1068,7 +1073,7 @@ async function route(opts) {
       if (isStale()) return;
       renderBookList(books, divisionOrder()[0]);
       dismissLaunchScreen();
-      updatePageMeta({ title: "설정", description: "공동번역성서 설정" });
+      updatePageMeta({ title: "설정", description: `${APP_NAME} 설정` });
       window.openSettings?.();
       trackPageView(pageView);
       return;
@@ -1108,7 +1113,7 @@ async function route(opts) {
       renderChapterList(book, books);
       updatePageMeta({
         title: book.name_ko,
-        description: `${book.name_ko} — 공동번역성서 전문 읽기`,
+        description: `${book.name_ko} — ${textSource(book.division)} 전문 읽기`,
       });
       trackPageView(pageView);
       return;
@@ -1200,7 +1205,7 @@ async function route(opts) {
       if (nextCh !== undefined) prefetchBodySlices(() => loadChapter(bookId, nextCh));
       // 송가는 송가 이름이다(「이사야 셋째 송가」, ADR-047 §2)
       const label = chapterLabel(book, chapter);
-      updatePageMeta({ title: label, description: `${label} — 공동번역성서` });
+      updatePageMeta({ title: label, description: `${label} — ${textSource(book.division)}` });
       trackPageView(pageView);
     }
   } catch (err) {

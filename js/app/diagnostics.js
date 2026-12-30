@@ -9,7 +9,7 @@
 export const HELP_ADDRESS = "help@anglican.kr";
 
 /** 보고서의 첫 줄과 공유 글의 첫머리. 받는 쪽은 이것과 파일 이름으로 진단 메일을 나눈다(ADR-077 §7). */
-export const REPORT_TITLE = "공동번역성서 진단 정보";
+export const REPORT_TITLE = "Via Media 진단 정보";
 
 /** 공유 창에 파일과 함께 넘기는 글. 메일 앱은 본문에 넣는다. */
 export const SHARE_TEXT = `${REPORT_TITLE}입니다. ${HELP_ADDRESS}로 보내 주세요.`;
@@ -26,11 +26,11 @@ export function reportTime(d) {
 }
 
 /**
- * 파일 이름에는 앱 이름과 만든 때만 쓴다(ADR-077 §4). 「공동번역성서-진단-20261211-1805.txt」
+ * 파일 이름에는 앱 이름과 만든 때만 쓴다(ADR-077 §4). 「Via-Media-진단-20261211-1805.txt」
  * @param {Date} d
  */
 export function reportFileName(d) {
-  return `공동번역성서-진단-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.txt`;
+  return `Via-Media-진단-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.txt`;
 }
 
 // Text the app did not choose can reach a log: an error's message, a server's reply. Before the report leaves the device,

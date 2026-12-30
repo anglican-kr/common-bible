@@ -10,7 +10,7 @@
 // pre-#205 verse ranges to today's form (LEGACY — at startup, on import
 // and on a sync merge), and the one save every bookmark screen goes through (COMMIT —
 // a refused save is said through window._showSyncSnackbar). bookmark.js (UI) and
-// bookmark-modals.js import these via ESM. Deps: appHelpers (chUnit, chapterTitle, verseRefLabel), appStorage,
+// bookmark-modals.js import these via ESM. Deps: appHelpers (chUnit, chapterTitle, verseRefLabel, APP_NAME), appStorage,
 // localStorage, verse-spec.js, window.getBooksCache.
 
 /** @typedef {import("../types.js").BookmarkTreeNode} BookmarkTreeNode */
@@ -19,7 +19,7 @@
 
 import { wholeVerseSpec } from "./verse-spec.js";
 
-const { chUnit, chapterTitle, verseRefLabel } = window.appHelpers;
+const { chUnit, chapterTitle, verseRefLabel, APP_NAME } = window.appHelpers;
 const { loadBookmarks, saveBookmarks, rewriteBookmarks } = window.appStorage;
 
 // Guidance copy for "how bookmarks are created" — the empty list's placeholder (bookmark-tree.js). A DOM-free content
@@ -268,13 +268,13 @@ const SITE_BASE = "https://viamedia.anglican.kr";
 function _buildSharePayload(bookmarks) {
   if (bookmarks.length === 1) {
     const bm = bookmarks[0];
-    return { title: bm.label ?? "공동번역성서", url: SITE_BASE + _bookmarkPath(bm) };
+    return { title: bm.label ?? APP_NAME, url: SITE_BASE + _bookmarkPath(bm) };
   }
   // The verse it was being read at stays out of a shared link: it means nothing to whoever receives it (ADR-096 §2).
   const text = bookmarks
     .map((bm) => `${bm.label ?? ""}\n${SITE_BASE}${_bookmarkPath(bm)}`.trim())
     .join("\n\n");
-  return { title: "공동번역성서 북마크", text };
+  return { title: `${APP_NAME} 북마크`, text };
 }
 // ── END BOOKMARK_HREF ──
 
