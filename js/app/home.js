@@ -747,13 +747,14 @@ function renderHome(books, deps) {
 }
 
 /**
- * 홈을 보는 동안 1분마다, 그리고 앱을 다시 볼 때 기도 단추를 지금 시각으로 고친다(ADR-090 §6). 날이 바뀌었으면 홈을 다시 그린다. 홈이 화면에서
- * 내려가면 멈춘다.
+ * 홈을 보는 동안 1분마다, 그리고 앱을 다시 볼 때 기도 단추를 지금 시각으로 고친다(ADR-090 §6). 날이 바뀌었으면 홈을 다시 그리고, 뒤를
+ * 막는 창이 열려 있으면 닫힌 뒤에 그린다. 홈이 화면에서 내려가면 멈춘다.
  * @param {string} day  그린 날 "YYYY-MM-DD"
  */
 function watchPrayers(day) {
   if (_prayerTimer !== null) clearInterval(_prayerTimer);
   const tick = () => {
+    if (_onShown !== onShown) return;   // 창이 닫히기를 기다리는 사이 홈을 새로 그렸다
     const box = /** @type {HTMLElement | null} */ ($app.querySelector(".home-prayers"));
     if (!box) {
       if (_prayerTimer !== null) clearInterval(_prayerTimer);
@@ -763,7 +764,8 @@ function watchPrayers(day) {
     }
     const now = new Date();
     if (toKey(now.getFullYear(), now.getMonth() + 1, now.getDate()) !== day) {
-      window.route?.({ pageView: false, keepNonBlocking: true });
+      // 창이 닫히기를 기다리는 동안 홈은 통째로 어제의 것이다. 히어로와 기도 단추의 날이 어긋나지 않게 단추만 먼저 고치지 않는다
+      window.redrawHere?.({ whenBlocked: tick, beforeEvent: false, pageView: false });
       return;
     }
     fillPrayers(box, now);

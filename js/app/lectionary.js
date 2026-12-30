@@ -2928,7 +2928,7 @@ async function switchRite(spec, on) {
   resumeOnNextDraw = { y: window.scrollY, seq: next };
   infoOpenOnNextDraw = { open: document.getElementById(spec.info.id)?.hidden === false, seq: next };
   // 같은 화면을 다시 그린다. 방문으로 세지 않는다(주소를 바꿔 써도 방문이 늘지 않는 것과 같다, ADR-038 §2)
-  await window.route?.({ pageView: false, keepNonBlocking: true });
+  await window.redrawHere?.({ whenBlocked: "close", beforeEvent: false, pageView: false });
   if (next !== null && window.routeSeq?.() !== next) return;
   const active = document.activeElement;
   if (active && active !== document.body && active !== document.documentElement) return;

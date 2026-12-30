@@ -2795,6 +2795,9 @@ declare global {
     // routing.js: redraws the open view when a synced setting changed what it shows; state-machine.js calls it,
     // and so does settings-ui.js when the settings popover closes.
     redrawIfSyncedSettingsChanged?: () => Promise<void> | undefined;
+    // routing.js: draws the current address again. Every caller says what it does about a blocking window, the event and
+    // the visit; undefined while it waits for the windows to close.
+    redrawHere?: (how: { whenBlocked: "close" | (() => void), beforeEvent: boolean, pageView: boolean }) => Promise<void> | undefined;
     // Runs a chapter scroll-stop still waiting on its timer, before a panel fixes the body (routing.js, ADR-079 §1).
     flushReadingScroll?: () => void;
     // routing.js: draws a path in place of the current address (history.replaceState, no new entry) and sends no page
@@ -2902,7 +2905,7 @@ declare global {
   function clearAllCaches(): Promise<void>;
   // routing.js — the view-discriminated route descriptor (`Route` above).
   function parsePath(): Route;
-  function route(opts?: { pageView?: boolean, keepNonBlocking?: boolean, followsAudio?: boolean }): Promise<void>;
+  function route(opts?: { pageView?: boolean, redraw?: boolean, followsAudio?: boolean }): Promise<void>;
   function navigate(path: string): void;
   function setTitle(text: string): void;
   // views.js — fit the title row again (audio-player.js, after the headphone button joins or leaves its left end, ADR-100 §2).

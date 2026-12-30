@@ -684,13 +684,14 @@ async function openLazyView(view, load, parsed, isStale) {
 }
 
 // 지금 화면을 그릴 때 읽은 설정. 동기화로 받은 값이 화면을 바꾸는지 redrawIfSyncedSettingsChanged가 이 값과 견준다.
+const shownSettings = () => ({
+  altShow: loadLectionaryAltShow(), parish: loadParish(), saint: loadBaptismalSaint(), bookOrder: loadBookOrder(), officeBody: loadOfficeBody(),
+  officeCanticles: loadOfficeCanticles(),
+});
 // The reading record is kept as the object (loadReading parses a fresh copy) and compared with sameReading, which
 // ignores key order: a merge rebuilds the record's keys in its own order. Only the part the book list's links depend
 // on is kept (placeRecord): 읽은 시각과 걸린 시간만 바뀐 기록으로는 성서 목록을 다시 그리지 않는다(ADR-069 §2).
-const drawnSettings = () => ({
-  altShow: loadLectionaryAltShow(), parish: loadParish(), saint: loadBaptismalSaint(), bookOrder: loadBookOrder(), officeBody: loadOfficeBody(),
-  officeCanticles: loadOfficeCanticles(), reading: placeRecord(window.syncStoreV2?.loadReading() ?? {}),
-});
+const drawnSettings = () => ({ ...shownSettings(), reading: placeRecord(window.syncStoreV2?.loadReading() ?? {}) });
 /**
  * 지금 기록으로 그릴 이번 주 줄의 키(ADR-103 §5). 홈에 그려진 줄의 키(`data-week`)와 다르면 동기화로 받은 기록이 이번 주의 점을 바꾼 것이다.
  * 그린 때의 값이 아니라 그려진 줄과 비교한다. 홈의 1분 틱이 줄만 다시 그린 뒤에도 맞는다.
@@ -707,6 +708,72 @@ function weekLineStale() {
   return drawn !== undefined && drawn !== drawnWeek();
 }
 
+// ── BEGIN REDRAW_CHECK ──
+/** @typedef {ReturnType<typeof shownSettings>} ShownSettings */
+/**
+ * 그린 뒤에 바뀐 값이 그 화면의 내용을 바꾸는가(ADR-041 §8). 순수 함수. `screen`의 두 함수는 읽기 기록을 읽으므로 그 값을 쓰는 화면에서만
+ * 호출한다.
+ * @param {Route} here
+ * @param {ShownSettings} drawn  화면을 그릴 때 읽은 설정
+ * @param {ShownSettings} now  지금 설정
+ * @param {{ bookList: boolean, weekStale: () => boolean, placesMoved: () => boolean }} screen  성서 목록이 화면에 있는가, 홈의 이번 주 줄이
+ *   기록과 다른가, 성서 목록의 링크가 따르는 읽던 위치가 바뀌었는가
+ * @returns {boolean}
+ */
+function screenIsStale(here, drawn, now, screen) {
+  /** @param {(keyof ShownSettings)[]} keys */
+  const changed = (...keys) => keys.some((k) => now[k] !== drawn[k]);
+  if (here.view === "lectionary") {
+    // 설정 「전례/예식문 보기」와 요일별 송가는 전례독서 화면의 탭 링크와 날짜 이동, 설정을 따라 연 탭(감사성찬례와 성무일과)이 쓴다
+    // (ADR-059 §1, ADR-086 §1). 요일별 송가는 예식문 전체일 때만 쓴다
+    return changed("altShow", "parish", "saint", "officeBody") || (now.officeBody === "rite" && changed("officeCanticles"));
+  }
+  // 목록 줄도 전례독서 목록의 글을 싣는다
+  if (here.view === "calendar" && here.mode === "list") return changed("altShow", "parish", "saint");
+  // 홈은 세례명(인사말), 설정 「전례/예식문 보기」(기도 단추), 읽기 기록의 이번 주 줄을 쓴다(ADR-090 §5, §6, ADR-103 §5). 읽던 위치와
+  // 최근 북마크는 동기화가 이보다 먼저 부르는 목록의 다시 그리기가 그 묶음만 바꾼다(home.js `refreshHomeLists`, #1223)
+  if (here.view === "home") return changed("saint", "officeBody", "officeCanticles") || screen.weekStale();
+  // 검색 결과는 소속교회의 축성일과 교구 설립일을 찾는다(ADR-044 §3)
+  // 전례일 줄의 날짜 링크는 설정 「전례/예식문 보기」의 형식을 싣는다(ADR-086 §1)
+  if (here.view === "search" && here.query !== "" && changed("parish", "officeBody")) return true;
+  // 책마다 읽던 장과 절의 링크가 읽기 기록을 따른다(ADR-069 §4)
+  return screen.bookList && (changed("bookOrder") || screen.placesMoved());
+}
+// ── END REDRAW_CHECK ──
+
+/** 뒤를 막는 창이 닫히기를 기다리는 함수(`redrawHere`). 기다리는 동안 다시 호출해도 한 번만 기다린다. @type {Set<() => void>} */
+const _waitingRedraws = new Set();
+
+/**
+ * 지금 주소의 화면을 다시 그린다. 뒤를 막지 않는 패널과 같은 주소를 다시 그려도 닫히지 않는 창(`staysOnNavigate`)은 열린 채로 남는다. 세 가지를
+ * 호출하는 쪽이 모두 정한다.
+ * @param {object} how
+ * @param {"close" | (() => void)} how.whenBlocked  뒤를 막는 창이 열려 있을 때. `"close"`면 바로 그려 그 창을 닫는다. 함수면 그리지 않고, 창이
+ *   모두 닫힌 뒤 그 함수를 호출해 처음부터 다시 판단하게 한다. 사용자가 누르지 않았는데 그리는 쪽은 창에 쓰던 글이 사라지지 않게 함수를
+ *   준다(ADR-041 §8)
+ * @param {boolean} how.beforeEvent  그리기 전에 `route:before-redraw`를 보내는가. 캘린더 목록이 맨 위 줄을 주소에 적는다. `route()`가 순번을
+ *   올리면 낡은 화면이라 적지 못한다(ADR-038 §2)
+ * @param {boolean} how.pageView  방문 기록을 보내는가(known-issues §77)
+ * @returns {Promise<void> | undefined} 다 그린 때를 알리는 약속. 창이 닫히기를 기다리면 undefined
+ */
+function redrawHere({ whenBlocked, beforeEvent, pageView }) {
+  const { anyOverlayOpen, whenNoOverlayOpen } = window.appOverlay;
+  // A blocking window the redraw keeps open (the large layout's settings popover) is no reason to wait.
+  const opts = { exceptStaying: true };
+  if (whenBlocked !== "close" && anyOverlayOpen(opts)) {
+    if (_waitingRedraws.has(whenBlocked)) return undefined;
+    _waitingRedraws.add(whenBlocked);
+    // Asked again after the timeout: another window waiting for this one to close (the 완독 congratulation, the update
+    // dialog) opens at that same moment, and the redraw would close it.
+    whenNoOverlayOpen(() => {
+      setTimeout(() => whenNoOverlayOpen(() => { _waitingRedraws.delete(whenBlocked); whenBlocked(); }, opts), 0);
+    }, opts);
+    return undefined;
+  }
+  if (beforeEvent) window.dispatchEvent(new Event("route:before-redraw"));
+  return route({ redraw: true, pageView });
+}
+
 /**
  * 동기화로 받은 값이나 설정 팝오버에서 바꾼 값이 열려 있는 화면의 내용을 바꾸면 다시 그린다(ADR-041 §8). 병합 결과를 저장할 때마다,
  * 그리고 설정 팝오버가 닫힐 때 호출되지만, 값이 그대로이거나 그 값을 쓰지 않는 화면이면 다시 그리지 않아 읽던 위치와 열린 창이 그대로 남는다.
@@ -721,45 +788,21 @@ function redrawIfSyncedSettingsChanged() {
     _drawnWith = { ..._drawnWith, bookOrder: loadBookOrder() };
     window.refreshChapterSteps?.();
   }
-  const parishChanged = loadParish() !== _drawnWith.parish;
-  const changed = here.view === "lectionary" || (here.view === "calendar" && here.mode === "list")   // 목록 줄도 전례독서 목록의 글을 싣는다
-    ? loadLectionaryAltShow() !== _drawnWith.altShow || parishChanged || loadBaptismalSaint() !== _drawnWith.saint
-      // 설정 「전례/예식문 보기」와 요일별 송가는 전례독서 화면의 탭 링크와 날짜 이동, 설정을 따라 연 탭(감사성찬례와 성무일과)이 쓴다
-      // (ADR-059 §1, ADR-086 §1). 요일별 송가는 예식문 전체일 때만 쓴다
-      || (here.view === "lectionary" && (loadOfficeBody() !== _drawnWith.officeBody
-        || (loadOfficeBody() === "rite" && loadOfficeCanticles() !== _drawnWith.officeCanticles)))
-    // 검색 결과는 소속교회의 축성일과 교구 설립일을 찾는다(ADR-044 §3)
-    // 전례일 줄의 날짜 링크는 설정 「전례/예식문 보기」의 형식을 싣는다(ADR-086 §1)
-    // 홈은 세례명(인사말), 설정 「전례/예식문 보기」(기도 단추), 읽기 기록의 이번 주 줄을 쓴다(ADR-090 §5, §6, ADR-103 §5). 읽던 위치와
-    // 최근 북마크는 동기화가 이보다 먼저 부르는 목록의 다시 그리기가 그 묶음만 바꾼다(home.js `refreshHomeLists`, #1223)
-    : here.view === "home" ? loadBaptismalSaint() !== _drawnWith.saint || loadOfficeBody() !== _drawnWith.officeBody
-      || loadOfficeCanticles() !== _drawnWith.officeCanticles || weekLineStale()
-    : (here.view === "search" && here.query !== "" && (parishChanged || loadOfficeBody() !== _drawnWith.officeBody))
-      || ($app.querySelector(".book-list") !== null && (loadBookOrder() !== _drawnWith.bookOrder
-        // 책마다 읽던 장과 절의 링크가 읽기 기록을 따른다(ADR-069 §4)
-        || !(window.syncStoreV2?.sameReading({ reading: placeRecord(window.syncStoreV2.loadReading()) }, _drawnWith) ?? true)));
-  if (!changed) return undefined;
-  // route()가 열린 창을 닫아, 쓰던 북마크 이름이 창과 함께 사라졌다. 뒤를 막는 창이 모두 닫힌 뒤에 그린다(ADR-041 §8). 뒤를 막지 않는
-  // 패널(큰 화면의 옆 패널, 작은 화면의 달력)과 같은 주소를 다시 그려도 닫히지 않는 창(큰 화면의 설정 팝오버)은 아래에서 연 채로 다시 그린다. 그때 값을 다시 견주므로 받은 횟수와 상관없이 한 번 그린다.
-  // Asked again after the timeout: another window waiting for this one to close (the 완독 congratulation, the update
-  // dialog) opens at that same moment, and the redraw would close it.
-  // A blocking window the redraw keeps open (the large layout's settings popover, its `staysOnNavigate`) is no reason to wait.
-  const { anyOverlayOpen, whenNoOverlayOpen } = window.appOverlay;
-  const opts = { exceptStaying: true };
-  if (anyOverlayOpen(opts)) {
-    whenNoOverlayOpen(() => { setTimeout(() => whenNoOverlayOpen(() => { void redrawIfSyncedSettingsChanged(); }, opts), 0); }, opts);
-    return undefined;
-  }
+  const stale = screenIsStale(here, _drawnWith, shownSettings(), {
+    bookList: $app.querySelector(".book-list") !== null,
+    weekStale: weekLineStale,
+    placesMoved: () => !(window.syncStoreV2?.sameReading({ reading: placeRecord(window.syncStoreV2.loadReading()) }, _drawnWith) ?? true),
+  });
+  if (!stale) return undefined;
   // Emptying the list shortens the page, which drops the scroll to the top. 읽던 위치를 받을 때마다 다시 그리므로 보던 자리로 돌려놓는다.
   const listTop = $app.querySelector(".book-list") !== null ? window.scrollY : null;
-  // 캘린더 목록은 맨 위 줄을 스크롤이 멈출 때 주소에 남긴다. route()가 순번을 올리면 낡은 화면이라 남기지 못하므로 그 전에 알린다(ADR-038 §2).
-  window.dispatchEvent(new Event("route:before-redraw"));
   const { pathname } = location;
   const inPageField = () => /** @type {HTMLInputElement | null} */ (document.getElementById("search-inpage-input"));
   const oldField = inPageField();
   const typing = oldField !== null && document.activeElement === oldField;
-  // 같은 주소를 다시 그리므로 작은 화면의 달력처럼 뒤를 막지 않는 패널은 열어 둔다(ADR-058 §3, 코드 리뷰 2026-11-28)
-  const drawing = route({ keepNonBlocking: true });
+  // 북마크 이름을 쓰는 창이 열려 있으면 닫힌 뒤에 값을 다시 비교하므로, 받은 횟수와 상관없이 한 번 그린다(ADR-041 §8)
+  const drawing = redrawHere({ whenBlocked: redrawIfSyncedSettingsChanged, beforeEvent: true, pageView: true });
+  if (!drawing) return undefined;
   const seq = _routeSeq;
   // 작은 화면의 검색 결과는 입력창까지 새로 그린다. 쓰던 검색어와 포커스를 새 입력창으로 옮긴다.
   // As soon as the new bar is in the page, not after `drawing`: the results may take seconds, and what the user types
@@ -806,9 +849,9 @@ function bookListMeta(division) {
 
 /**
  * 주소의 화면을 그린다.
- * @param {{ pageView?: boolean, keepNonBlocking?: boolean, followsAudio?: boolean }} [opts]  `pageView: false`면 방문(page_view)을 보내지 않는다. 읽는 분이 화면을 연 것이
+ * @param {{ pageView?: boolean, redraw?: boolean, followsAudio?: boolean }} [opts]  `pageView: false`면 방문(page_view)을 보내지 않는다. 읽는 분이 화면을 연 것이
  *   아니라 창 크기가 바뀌어 다시 그릴 때 쓴다(calendar.js `redrawForLayout`). 주소를 바꿔도 방문이 늘지 않는 것과 같은 원칙이다(ADR-038 §2, 사용자 결정
- *   2026-11-23). `keepNonBlocking: true`면 뒤를 막지 않고 열린 패널(작은 화면의 달력)을 닫지 않는다. 같은 주소를 다시 그릴 때 쓴다(overlay.js `closeAllOverlays`).
+ *   2026-11-23). `redraw: true`면 같은 주소를 다시 그리는 것이다(`redrawHere`가 준다). 뒤를 막지 않고 열린 패널(작은 화면의 달력)을 닫지 않고(overlay.js `closeAllOverlays`), 홈과 성당 찾기는 보던 자리에 둔다.
  *   상단 바의 검색 입력창에 쓰던 글도 지우지 않는다.
  *   `followsAudio: true`면 `followsAudio` 시트(플레이어 시트)를 닫지 않는다. 재생 모듈이 소리를 따라 화면을 옮길 때(`replaceRoute`)만 쓴다(ADR-073 §3).
  */
@@ -866,8 +909,10 @@ async function route(opts) {
   // 다시 높아진다. 새 화면이 탭을 다시 그리고, 실패 화면은 비운다(views.js `commitLiturgicalTitle`)
   if (target.view !== "lectionary") clearNode($lectTabsSlot);
   if (readingContext.verseSelectMode) exitVerseSelectMode();
-  // The list's select mode ends with the list, which the overlay sweep below closes (self-guards when not in it).
-  window.exitBookmarkSelectMode?.();
+  // The list's select mode ends with the list, which the overlay sweep below closes (self-guards when not in it). A redraw
+  // of the same address leaves the large layout's list open, so its picks stay; a list it does close ends the mode itself
+  // (bookmark.js `onClose`).
+  if (opts?.redraw !== true) window.exitBookmarkSelectMode?.();
   // 리본은 장 화면에만 있다(ADR-096 §1). 다른 장으로 가는 동안은 그 장을 그릴 때 바꾸므로 깜박이지 않게 그대로 둔다
   if (target.view !== "chapter") window.setRibbonChapter?.(null);
   // Route changes dismiss every open overlay through its controller (ADR-034
@@ -879,7 +924,7 @@ async function route(opts) {
   // hardcodes each overlay's id + close fn (was 12 closeIfOpen calls + the
   // settings / chapter popovers). Closing the chapter picker / settings popover
   // on nav also makes the /settings desktop fallback's gear.click() always OPEN.
-  window.appOverlay.closeAllOverlays(opts?.followsAudio === true ? { keepFollowsAudio: true } : { keepNonBlocking: opts?.keepNonBlocking === true });
+  window.appOverlay.closeAllOverlays(opts?.followsAudio === true ? { keepFollowsAudio: true } : { keepNonBlocking: opts?.redraw === true });
   // The note tooltip is not an overlay (no scrim, focus trap or focus restore), so it closes here on its own. Without
   // this a route its outside-click close did not see — back · forward, a redraw of the same address, a tab bar icon
   // (an SVG target, which that close skips) — left it open over the new screen, its anchor gone, under the header, and
@@ -893,7 +938,7 @@ async function route(opts) {
   // Sync the desktop header search input with the current route. On mobile the
   // header bar is hidden and /search renders its own in-page input, so skip it.
   // A redraw of the same address leaves it: it already shows this address's query, or what the user is typing.
-  if (opts?.keepNonBlocking !== true) {
+  if (opts?.redraw !== true) {
     const query = view === "search" && !isMobile() ? parsed.query ?? "" : "";
     $searchInput.value = query;
     $searchClear.hidden = !query;
@@ -1047,7 +1092,7 @@ async function route(opts) {
     // 가까운 성당 찾기(ADR-111 §8, §9): 휴대폰과 큰 화면 모두 화면이다. 성당 화면도 방문 기록의 제목이 「가까운 성당 찾기」다
     // (주소는 masked-address.js `pageViewAddress`가 `/churches`로 줄인다)
     if (parsed.view === "churches") {
-      const drawn = renderChurches(parsed.churchId, opts?.keepNonBlocking === true);
+      const drawn = renderChurches(parsed.churchId, opts?.redraw === true);
       dismissLaunchScreen();
       updatePageMeta({ title: FINDER_TITLE, description: "가까운 성공회 교회 찾기" });
       // A page an update reloaded has the list only once its data is in: the scroll is put back after that (`onRouteEnd`).
@@ -1087,7 +1132,7 @@ async function route(opts) {
     // 홈(ADR-090 §5). 앱을 새로 열면 늘 이 화면이다. 전례일의 이름은 교회력 모듈을 받은 뒤 채운다
     if (view === "home") {
       dismissLaunchScreen();
-      renderHome(books, { loadCalendar: loadCalendarModule, keepScroll: opts?.keepNonBlocking === true });
+      renderHome(books, { loadCalendar: loadCalendarModule, keepScroll: opts?.redraw === true });
       updatePageMeta();
       trackPageView(pageView);
       return;
@@ -1187,7 +1232,7 @@ async function route(opts) {
         resumeVerse,
         keepScroll: restoring,
         // 받은 설정으로 같은 주소를 다시 그린다(ADR-041 §8). 마지막으로 읽은 때는 처음 연 때의 기록을 지킨다(ADR-099 §4)
-        redraw: opts?.keepNonBlocking === true,
+        redraw: opts?.redraw === true,
       });
       // Any other chapter opened without a verse to keep or resume starts at its top, so the verse is cleared. A restored
       // scroll (back, tab switch) saves its verse with the scroll event that follows. A verse the chapter lacks
@@ -1332,6 +1377,7 @@ window.navigate = navigate;
 // The audio engine reaches it through window: importing routing.js would close an import cycle (routing → views →
 // audio-player → audio-engine).
 window.replaceRoute = replaceRoute;
+window.redrawHere = redrawHere;
 window.redrawIfSyncedSettingsChanged = redrawIfSyncedSettingsChanged;
 // 본문을 고정하는 창(북마크 패널, 설치 안내)은 고정하기 전에 이것을 호출한다. 고정한 동안에는 스크롤 위치가 0으로 읽혀, 기다리던
 // 위치 저장과 맨 아래 판단이 틀린 값을 본다(ADR-079 §1, PR #929 Copilot 리뷰).
