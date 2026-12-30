@@ -773,10 +773,6 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   // lives in the overlay controller (ADR-032), created in initCiteSheet.
   /** @type {ReturnType<typeof createOverlay> | null} */
   let _citeSheetOverlay = null;
-  /** @type {ReturnType<typeof setTimeout> | null} */
-  let _citeSheetCloseTimer = null;
-  /** The pending close's end handler, taken off when a reopen cancels that exit. @type {(() => void) | null} */
-  let _citeSheetCloseDone = null;
   // Monotonic render token: a slow fetch from an older cite-sheet context must
   // not append into the body after the user opened another citation.
   let _sheetRenderSeq = 0;
@@ -1552,8 +1548,8 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
   }
 
   // Lifecycle (hidden toggle, rootClass remove, focus-trap cleanup, focus
-  // restore) is owned by the controller; its onClose resets the drag-resize
-  // inline styles (so the next open starts from the CSS default) + clears state.
+  // restore, the inline size a drag left) is owned by the controller; its
+  // onClose clears the state here.
   function closeCiteSheet() {
     _citeSheetOverlay?.close();
   }
@@ -1563,11 +1559,7 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
     const sheet = /** @type {HTMLElement | null} */ (document.getElementById("cite-sheet"));
     if (sheet) {
       // No scrim (body stays interactive); closeOnEsc off — the custom 2-step
-      // Escape below steps expanded→list before closing (ADR-032). closeTransition
-      // gives the sheet the same animated slide-out as the drawer: cleanup is
-      // immediate, the panel hides after `.cite-sheet-closing` plays (500ms
-      // fallback), and the drag-resized inline size resets *after* the slide so
-      // the exit animates from wherever the user left it.
+      // Escape below steps expanded→list before closing (ADR-032).
       _citeSheetOverlay = createOverlay({
         panel: sheet,
         rootClass: "cite-sheet-open",
@@ -1582,31 +1574,12 @@ window.appCitations = (/** @returns {AppCitations} */ () => {
           dock: { id: "citations", get name() { return _sheetTitle; }, head: () => document.getElementById("cite-sheet-header") },
         },
         initialFocus: () => document.getElementById("cite-sheet-close"),
-        onOpen: () => {
-          if (_citeSheetCloseTimer) { clearTimeout(_citeSheetCloseTimer); _citeSheetCloseTimer = null; }
-          // A cancelled exit sends no animationend: its listener would otherwise fire at the end of a later animation and
-          // undo this open's place (#1169) or swallow the next close's end.
-          if (_citeSheetCloseDone) { sheet.removeEventListener("animationend", _citeSheetCloseDone); _citeSheetCloseDone = null; }
-          sheet.classList.remove("cite-sheet-closing"); // cancel any in-flight close anim
-        },
         onClose: () => { _sheetState = null; _sheetRenderSeq++; },
-        closeTransition: (panel, finalizeHide) => {
-          panel.classList.add("cite-sheet-closing");
-          if (_citeSheetCloseDone) panel.removeEventListener("animationend", _citeSheetCloseDone);
-          const done = () => {
-            if (_citeSheetCloseTimer) { clearTimeout(_citeSheetCloseTimer); _citeSheetCloseTimer = null; }
-            panel.removeEventListener("animationend", done);
-            if (_citeSheetCloseDone === done) _citeSheetCloseDone = null;
-            finalizeHide(); // no-op if reopened (seq guard)
-            panel.classList.remove("cite-sheet-closing", "cite-sheet-dragging");
-            panel.style.height = "";
-            panel.style.width = "";
-            panel.style.translate = "";
-            delete panel.dataset.at;   // the next open places the floating panel by its chip again (#1169)
-          };
-          _citeSheetCloseDone = done;
-          panel.addEventListener("animationend", done, { once: true });
-          _citeSheetCloseTimer = setTimeout(done, 500); // fallback, past the large layout's 0.4s slide
+        exitClass: "cite-sheet-closing",
+        onExited: () => {
+          sheet.classList.remove("cite-sheet-dragging");
+          sheet.style.translate = "";
+          delete sheet.dataset.at;   // the next open places the floating panel by its chip again (#1169)
         },
       });
     }

@@ -41,14 +41,19 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    *   that blocks nothing: a press outside it closes it as one outside the right panel shown as a popover does (`attachOutside`,
    *   ADR-097 §7, §9), and opening it closes such a popover that is open, as popovers close each other. The large layout's
    *   chapter picker, under the title button (ADR-099 §3, issue #1142).
-   * @property {HTMLElement} [trapContainer]  Focus-trap root; defaults to `panel`.
    * @property {(() => (HTMLElement | null)) | HTMLElement | string | null} [initialFocus]  Focused after open (next frame).
    * @property {boolean | HTMLElement} [returnFocus]  Restore focus on close. `true` (default) = element focused just before open; or an explicit element.
    * @property {string | null} [ariaExpanded]  Selector of trigger(s) whose `aria-expanded` mirrors the open state.
    * @property {(() => void) | null} [onOpen]
    * @property {(() => void) | null} [onClose]  Runs before focus restore, so it can tear down child state first.
+   * @property {string | null} [exitClass]  The class whose CSS animation the sheet goes out with. close() runs the logical
+   *   close immediately and adds it; when the panel's own animation ends (`awaitExit`) the panel hides, and the class and
+   *   the inline height and width a drag left go. A re-open before then clears the same and stops the old exit, so the
+   *   sheet starts afresh. A right panel without one slides out with `side-panel-closing`.
+   * @property {(() => void) | null} [onExited]  Runs after that clearing, once for each exit, for what else the caller put on
+   *   the panel. On a re-open during the exit it runs before `onOpen`, with the panel shown.
    * @property {((panel: HTMLElement, finalizeHide: () => void) => void) | null} [closeTransition]
-   *   Animated/async dismiss. When set, close() runs the logical close
+   *   An exit the caller runs itself, instead of `exitClass`. When set, close() runs the logical close
    *   immediately (scrim hide, inert off, trap/listener teardown, onClose, focus
    *   restore) but DEFERS `panel.hidden = true` to `finalizeHide` — call it when
    *   the exit animation ends. A re-open before then cancels the pending hide
@@ -130,7 +135,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   // Close every currently-open overlay (route() calls this on navigation).
   // controller.close() runs the full unwind (scrim / inert / focus trap /
   // onClose / focus restore). The force-hide is keyed off panel VISIBILITY, not
-  // isOpen: animated-dismiss overlays (closeTransition — cite sheet, drawer) set
+  // isOpen: animated-dismiss overlays (exitClass, closeTransition — cite sheet, drawer) set
   // isOpen=false immediately but keep the panel visible until the exit animation
   // ends, so a navigation mid-dismiss must still force the panel hidden now or it
   // lingers over the incoming view (matches the old closeIfOpen `!node.hidden`
@@ -897,8 +902,6 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       sides()[id] = /** @type {import("../types.js").PanelPlace} */ (place);
       window.appStorage?.savePanelSide?.(id, /** @type {import("../types.js").PanelPlace} */ (place));
       updateDockRoot();
-      // The bookmark popover hangs from the list button where it now stands.
-      entry?.relayout?.({ animate: true });
       return null;
     }
     const r = arrangeNow({ type: "move", id: id === "player" ? "player" : /** @type {NonNullable<typeof entry>} */ (entry).key, to: place });
@@ -1113,8 +1116,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   /**
    * The side menu's rows for a registered panel or the docked player (ADR-107 §2, `dockMoveRows`): a side it would stand
    * alone on is one row, a side it would share is that side's two cells. A row that would change nothing seen, or cannot be
-   * done now, is dimmed. A panel shown as the tablet's popover stands in no column: its rows move its side (and its
-   * button), the row of the side it is on dimmed (ADR-104 §4).
+   * done now, is dimmed. What stands in no column gets a row a side, the one of the side it is on dimmed (ADR-104 §4); a
+   * panel shown as a popover has no handle to open the menu (ADR-105 §5).
    * @param {string} id  `dock.id`, or "player" @param {string} name  for the announcement @param {() => void} [before]
    * @returns {import("../types.js").SideMenuRow[]}
    */
@@ -1425,12 +1428,13 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       closeOnOutside = false,
       outsideIgnore = null,
       popover = null,
-      trapContainer = undefined,
       initialFocus = null,
       returnFocus = true,
       ariaExpanded = null,
       onOpen = null,
       onClose = null,
+      exitClass = null,
+      onExited = null,
       closeTransition = null,
       onNavigateAway = null,
       followsAudio = false,
@@ -1445,8 +1449,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     /** @type {SidePanelMode | null} */
     let _sideMode = null;
     const dock = sidePanel?.dock ?? null;
-    /** The side it stands on while it has a mode (ADR-104 §2): "left" only docked, or as a popover of a panel placed left
-     * (then the side its button is on; the bookmark popover shows only below two columns, where every panel is right). @type {"left" | "right"} */
+    /** The side it stands on while it has a mode (ADR-104 §2): "left" only docked (below two columns every panel, the
+     * popovers with it, is right). @type {"left" | "right"} */
     let _side = "right";
     /** When it was opened, against the other panels: where two no longer fit, the one opened first closes (ADR-104 §2). */
     let _openSeq = 0;
@@ -1458,10 +1462,10 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     let _cell = null;
     /** The side `arrangeDock` gave it. @type {DockSide | null} */
     let _assignedSide = null;
-    /** The side the panel stands on for its mode now (ADR-104 §5, ADR-106): in a column where it was arranged; as the
-     * tablet's popover where its button is. */
-    const sideNow = () => (takesColumn(_sideMode) && _cell && _assignedSide ? _assignedSide
-      : dock && _sideMode === "popover" ? sideOf(dock.id) : "right");
+    /** The side the panel stands on in a mode (ADR-104 §5, ADR-106): in a column where it was arranged. @param {SidePanelMode | null} mode */
+    const sideIn = (mode) => (takesColumn(mode) && _cell && _assignedSide ? _assignedSide : "right");
+    /** Whether it blocks the screen in a mode: a right panel only covering, else as `modal` says. @param {SidePanelMode | null} mode */
+    const blocksIn = (mode) => (mode ? mode === "cover" : typeof modal === "function" ? modal() : modal);
 
     // A swipe on the scrim never scrolls the page behind it (_containTouchScroll).
     if (scrim) _containTouchScroll(scrim);
@@ -1487,8 +1491,10 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     let _downHandler = null;
     /** Whether that press began inside the popover, or while a blocking layer was over it (a dialog opened from it). */
     let _downIgnored = false;
-    /** Stops the exit of a right panel that slides out on its own (`side-panel-closing`). @type {(() => void) | null} */
-    let _cancelLeave = null;
+    /** The class its exit plays with (`exitClass`, or a right panel's `side-panel-closing`) while it goes out. @type {string | null} */
+    let _exiting = null;
+    /** Stops waiting for that exit's end. @type {(() => void) | null} */
+    let _stopExit = null;
 
     /** @param {"true" | "false"} val */
     function setAriaExpanded(val) {
@@ -1520,7 +1526,6 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       const clear = () => {
         panel.style.removeProperty("--popover-top");
         panel.style.removeProperty("--popover-right");
-        panel.style.removeProperty("--popover-left");
       };
       if (_sideMode !== "popover") { clear(); return; }
       const anchor = sidePanel?.anchor?.() ?? null;
@@ -1540,16 +1545,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       top = Math.max(barH, top);
       const vw = document.documentElement.clientWidth || window.innerWidth;
       panel.style.setProperty("--popover-top", `${Math.round(top)}px`);
-      // A panel placed left hangs from the left end of its button there (ADR-104 §5), the right one from the right end.
-      if (_side === "left") {
-        // An anchor far right (the home's 「모두 보기」) would push it past the window: at most its width from the right edge.
-        const width = columnMetrics()?.panelW ?? panel.offsetWidth;
-        panel.style.removeProperty("--popover-right");
-        panel.style.setProperty("--popover-left", `${Math.max(POPOVER_EDGE, Math.round(Math.min(r.left, vw - POPOVER_EDGE - width)))}px`);
-      } else {
-        panel.style.removeProperty("--popover-left");
-        panel.style.setProperty("--popover-right", `${Math.max(POPOVER_EDGE, Math.round(vw - r.right))}px`);
-      }
+      panel.style.setProperty("--popover-right", `${Math.max(POPOVER_EDGE, Math.round(vw - r.right))}px`);
     }
 
     /** The background a blocking open makes inert: the caller's, or for a covering right panel the sheets' list. */
@@ -1562,7 +1558,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       if (shade) shade.hidden = !on;
       const inert = blockSelectors();
       if (inert) setInert(on, inert);
-      if (on && !_trapCleanup) _trapCleanup = trapFocus(trapContainer || panel);
+      if (on && !_trapCleanup) _trapCleanup = trapFocus(panel);
       if (!on && _trapCleanup) { _trapCleanup(); _trapCleanup = null; }
     }
 
@@ -1577,9 +1573,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       if (_sideMode) {
         panel.dataset.sideMode = _sideMode;
         panel.dataset.sideAt = _side;
-        // Its cell (ADR-106 §1): CSS gives it the column, or the top or the bottom of it.
-        if (_cell && (_sideMode === "dock" || _sideMode === "float")) panel.dataset.dockCell = _cell;
-        else delete panel.dataset.dockCell;
+        markCell();
         if (_sideMode === "cover") {
           panel.setAttribute("role", "dialog");
           panel.setAttribute("aria-modal", "true");
@@ -1600,7 +1594,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
 
     /**
      * The handle in the head (ADR-104 §4): made at the first open, shown where the panel can stand on either side or in
-     * either cell — two columns, docked or the bookmark popover. Under the PC's docked player on a window of one column it
+     * either cell — docked, on two columns. Under the PC's docked player on a window of one column it
      * shows too: the cells can still be chosen (ADR-106 §6).
      */
     function syncHandle() {
@@ -1611,7 +1605,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
         _handle = makeDockHandle(dock);
         head.prepend(_handle);
       }
-      const can = _open && (_sideMode === "dock" || _sideMode === "popover") && isTwoColumn();
+      const can = _open && _sideMode === "dock" && isTwoColumn();
       _handle.hidden = !can;
       if (!can && _drag?.element === panel) cancelDockDrag();
       if (!can && _menuFor?.handle === _handle) {
@@ -1664,19 +1658,19 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       if (_open) return;
       _open = true;
       _seq++; // cancel any pending deferred hide from a prior animated close
-      // A right panel reopened while it slides out takes presses again, and its own exit (below in close) stops.
-      if (_cancelLeave) { _cancelLeave(); _cancelLeave = null; }
+      // Reopened while it goes out: that exit stops, and a right panel takes presses again.
+      endExit();
       if (sidePanel) {
-        panel.classList?.remove(SIDE_CLOSING, SIDE_INSTANT);
+        panel.classList?.remove(SIDE_INSTANT);
         panel.inert = false;
         unpinPlace();
       }
       _sideMode = sidePanel ? sidePanelMode(sidePanel) : null;
       _cell = null;
       _assignedSide = null;
-      _side = sideNow();
+      _side = sideIn(_sideMode);
       _openSeq = ++_openCounter;
-      _modal = _sideMode ? _sideMode === "cover" : typeof modal === "function" ? modal() : modal;
+      _modal = blocksIn(_sideMode);
       _asPopover = !sidePanel && !_modal && !!popover?.();
 
       // One right panel at a time (ADR-097 §3): opening one closes another that is open, a docked one too. The large
@@ -1712,12 +1706,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
         if (column) {
           // Where it stands among the panels already open, and which of them closes (ADR-106 §4, §5). A panel this one
           // replaces leaves focus where it is: this one takes it next frame.
-          const r = arrangeNow({ type: "open", id: key });
-          const mine = r.items.find((it) => it.id === key);
-          _cell = mine?.cell ?? "full";
-          _assignedSide = mine?.side ?? "right";
+          const r = takeCell();
           // Its side before the others are arranged: it comes in from that side, not moved there from the right.
-          _side = sideNow();
+          _side = sideIn(_sideMode);
           applyArrange(r, { animate: true, opening: key });
           // The split of its column changes with it, also under two columns where the columns are not placed (ADR-106 §3).
           updateDockRoot();
@@ -1864,15 +1855,12 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       // hook then decides whether it stays as the sheet, closes or becomes a screen.
       // A panel placed left changes its side alone when the window comes to hold both sides or no longer does, or the player
       // docks or leaves (ADR-104 §8), or the reader picks the other side (`animate`, its menu, §4).
-      // Coming into a column (the tablet's popover pinned, the small layout grown large) it is arranged as an open is; going
-      // out of one (unpinned, the window shrunk to the small layout) the others are arranged as for a close (ADR-106 §4).
+      // Coming into a column (a popover or the small layout's sheet in a window grown wide) it is arranged as an open is; going
+      // out of one (the window narrowed) the others are arranged as for a close (ADR-106 §4).
       if (takesColumn(next) && !_cell) {
         const was = _sideMode;
         _sideMode = next;
-        const r = arrangeNow({ type: "open", id: key });
-        const mine = r.items.find((it) => it.id === key);
-        _cell = mine?.cell ?? "full";
-        _assignedSide = mine?.side ?? "right";
+        const r = takeCell();
         applyArrange(r, { animate, opening: key });
         _sideMode = was;
       } else if (!takesColumn(next) && _cell) {
@@ -1882,7 +1870,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
         applyArrange(arrangeNow({ type: "close", id: key }), { animate });
         _sideMode = was;
       }
-      const nextSide = takesColumn(next) && _cell && _assignedSide ? _assignedSide : dock && next === "popover" ? sideOf(dock.id) : "right";
+      const nextSide = sideIn(next);
       if (next === _sideMode && nextSide === _side) { markCell(); placePopover(); syncHandle(); return; }
       const sideOnly = next === _sideMode;
       const wasModal = _modal;
@@ -1890,23 +1878,21 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       // `animation-name`, which a resize must not show (ADR-097 §11). Cleared by the next open or close.
       if (!animate && (_sideMode === "popover" || next === "popover")) panel.classList?.add(SIDE_INSTANT);
       else if (animate) panel.classList?.remove(SIDE_INSTANT);
-      // A popover asked to become the panel moves from its place to the panel's instead of sliding in from the window's edge
-      // as another window would (ADR-097 §11; no caller asks since the bookmark pin went, 2026-12-24).
-      // Moved to the other side from its menu, it goes from where it stood to its new place the same way (ADR-104 §11).
-      const pinnedFrom = animate && ((_sideMode === "popover" && (next === "dock" || next === "float")) || (sideOnly && next === "dock"))
-        && !reducedMotion() && typeof panel.animate === "function" ? panel.getBoundingClientRect() : null;
+      // Moved to the other side from its menu, it goes from where it stood to its new place instead of sliding in from the
+      // window's edge as another window would (ADR-104 §11).
+      const movedFrom = animate && sideOnly && next === "dock" && !reducedMotion() && typeof panel.animate === "function" ? panel.getBoundingClientRect() : null;
       // Free what the old mode blocked before the mode (and with it the inert list) changes.
       if (wasModal) setBlocking(false);
       _sideMode = next;
       _side = nextSide;
-      _modal = next ? next === "cover" : typeof modal === "function" ? modal() : modal;
+      _modal = blocksIn(next);
       markSideMode(animate);
       placePopover();
-      if (pinnedFrom) {
+      if (movedFrom) {
         panel.classList?.add(SIDE_INSTANT);
         const to = panel.getBoundingClientRect();
         const { duration, easing } = sideMotion("in");
-        panel.animate([{ transform: `translate(${pinnedFrom.left - to.left}px, ${pinnedFrom.top - to.top}px)` }, { transform: "none" }],
+        panel.animate([{ transform: `translate(${movedFrom.left - to.left}px, ${movedFrom.top - to.top}px)` }, { transform: "none" }],
           { duration, easing });
       }
       if (_modal) setBlocking(true);
@@ -1977,23 +1963,20 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       if (leavingSide) panel.inert = true;
 
       // Hide the panel: synchronously by default, or deferred to the exit
-      // animation when closeTransition is set. The seq guard drops the hide if
-      // the overlay was reopened in the meantime. A right panel without one of its own (the settings, the profile editor)
-      // slides out with `side-panel-closing`, as the others do with theirs.
+      // animation when `exitClass` or closeTransition is set, or for a right panel. The seq guard drops the hide if
+      // the overlay was reopened in the meantime.
       const finalizeHide = () => {
         if (mySeq !== _seq) return;
         panel.hidden = true;
         if (sidePanel) { panel.inert = false; unpinPlace(); }
       };
+      const exit = exitClass ?? (leavingSide ? SIDE_CLOSING : null);
       if (closeTransition) {
         closeTransition(panel, finalizeHide);
-      } else if (leavingSide) {
-        panel.classList?.add(SIDE_CLOSING);
-        _cancelLeave = awaitExit(panel, SIDE_EXIT, () => {
-          _cancelLeave = null;
-          panel.classList?.remove(SIDE_CLOSING);
-          finalizeHide();
-        });
+      } else if (exit) {
+        _exiting = exit;
+        panel.classList?.add(exit);
+        _stopExit = awaitExit(panel, () => { finalizeHide(); endExit(); });
       } else {
         panel.hidden = true;
       }
@@ -2003,7 +1986,30 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       if (_fitPending) Promise.resolve().then(retryFit);
     }
 
-    /** Write its cell on the panel again (ADR-106 §1). */
+    /**
+     * The exit is over, or a reopen cut it short: take off its class and the size a drag left. A listener or a timer left
+     * waiting would end a later exit early or undo what the reopened sheet was given (#1169).
+     */
+    function endExit() {
+      if (!_exiting) return;
+      _stopExit?.();
+      panel.classList?.remove(_exiting);
+      _exiting = null;
+      panel.style.height = "";
+      panel.style.width = "";
+      onExited?.();
+    }
+
+    /** Arrange it as an open into the columns (ADR-106 §4) and take the side and the cell it gets; the caller carries the rest out. */
+    function takeCell() {
+      const r = arrangeNow({ type: "open", id: key });
+      const mine = r.items.find((it) => it.id === key);
+      _cell = mine?.cell ?? "full";
+      _assignedSide = mine?.side ?? "right";
+      return r;
+    }
+
+    /** Write its cell on the panel (ADR-106 §1): CSS gives it the column, or the top or the bottom of it. */
     function markCell() {
       if (!sidePanel || !_open) return;
       if (_cell && (_sideMode === "dock" || _sideMode === "float")) panel.dataset.dockCell = _cell;
@@ -2269,9 +2275,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   }
 
   // ── The exit of an overlay that plays an animation before it hides (ADR-097 §11) ──
-  /** The class a right panel without an exit of its own slides out with, and the animation it starts (css/style.css). */
+  /** The class a right panel without an `exitClass` slides out with (css/style.css). */
   const SIDE_CLOSING = "side-panel-closing";
-  const SIDE_EXIT = "side-panel-out";
   /** Set while a resize switched a right panel to or from its popover: neither mode's entry plays (ADR-097 §11). */
   const SIDE_INSTANT = "side-panel-instant";
   /** The popover hangs this far under its anchor, and stays this far from the window's right edge (ADR-097 §7). */
@@ -2281,13 +2286,13 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   const POPOVER_MIN_H = 320;
 
   /**
-   * Call `done` when the panel's own exit animation `name` (just started by a class) ends: at once when none runs, else at
+   * Call `done` when the panel's own exit animation (just started by a class) ends: at once when none runs, else at
    * its `animationend` or `animationcancel` (hidden by a route change), at the latest after the fallback, since an
    * animation that never runs to its end sends no event. The entry it replaced, cut short by a close during it, sends an
    * `animationcancel` of its own name, which is not the end of the exit. Returns what stops the wait.
-   * @param {HTMLElement} panel @param {string} name @param {() => void} done @returns {() => void}
+   * @param {HTMLElement} panel @param {() => void} done @returns {() => void}
    */
-  function awaitExit(panel, name, done) {
+  function awaitExit(panel, done) {
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timer;
     const stop = () => {
@@ -2298,13 +2303,15 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     /** @param {AnimationEvent} [e] */
     function finish(e) {
       // An animation inside the panel bubbles up too. The fallback timer passes no event.
-      if (e && (e.target !== panel || e.animationName !== name)) return;
+      if (e && (e.target !== panel || !names.includes(e.animationName))) return;
       stop();
       done();
     }
-    // A browser without the call shows no exit to wait for either.
-    const running = typeof panel.getAnimations === "function" && panel.getAnimations().some((a) => a.playState === "running");
-    if (!running) { done(); return () => {}; }
+    // By the names running now: a sheet's exit differs by layout (css/style.css). A browser without the call shows no exit to
+    // wait for either.
+    const names = (panel.getAnimations?.() ?? []).filter((a) => a.playState === "running")
+      .map((a) => /** @type {CSSAnimation} */ (a).animationName).filter(Boolean);
+    if (!names.length) { done(); return () => {}; }
     panel.addEventListener("animationend", finish);
     panel.addEventListener("animationcancel", finish);
     timer = setTimeout(finish, sideMotion("out").duration + 100);

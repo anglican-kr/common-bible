@@ -613,37 +613,6 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     return row;
   }
 
-  // ── Segment row component ──
-  /**
-   * Build a settings row: a label on the left, a .btn-group of values on the right.
-   * Picking one updates state in place — no rebuild — so focus stays on the button
-   * (same reason as makeToggleRow). The group takes the label as its name, since a
-   * button alone says 「성서」 without saying what it sets.
-   * @param {Object} opts
-   * @param {string} opts.labelText
-   * @param {string} opts.value
-   * @param {[string, string][]} opts.options  [value, visible text]
-   * @param {(value: string) => void} opts.onChange
-   * @returns {HTMLDivElement}
-   */
-  function makeSegmentRow({ labelText, value, options, onChange }) {
-    const row = el("div", { className: "settings-row" });
-    const labelId = `settings-segment-${++_toggleIdSeq}`;
-    row.appendChild(el("span", { className: "settings-label", id: labelId }, labelText));
-    const group = el("div", { className: "btn-group", role: "group", "aria-labelledby": labelId });
-    for (const [optValue, text] of options) {
-      const btn = el("button", { className: "toolbar-btn", "aria-pressed": String(optValue === value) }, text);
-      btn.addEventListener("click", () => {
-        if (btn.getAttribute("aria-pressed") === "true") return;
-        for (const other of group.children) other.setAttribute("aria-pressed", String(other === btn));
-        onChange(optValue);
-      });
-      group.appendChild(btn);
-    }
-    row.appendChild(group);
-    return row;
-  }
-
   // ── Select row component ──
   /** @typedef {[string, string] | { label: string, options: [string, string][] }} SelectOption [value, visible text], or a labelled group of them */
 

@@ -1283,12 +1283,12 @@ test("setPlayerDocked: the PC's docked player takes the second column only while
 
 // ── The right panel's exit (ADR-097 §11, issue #1045) ──
 
-/** A stub panel that runs an exit animation once a class is on it, as CSS does. */
-function animatedPanel(env) {
+/** A stub panel that runs the exit animation `name` once the class `closing` is on it, as CSS does. */
+function animatedPanel(env, closing = "side-panel-closing", name = "side-panel-out") {
   const panel = new env.StubEl();
   const cls = new Set();
   panel.classList = { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c) };
-  panel.getAnimations = () => (cls.has("side-panel-closing") ? [{ playState: "running" }] : []);
+  panel.getAnimations = () => (cls.has(closing) ? [{ playState: "running", animationName: name }] : []);
   return { panel, cls };
 }
 
@@ -1377,6 +1377,122 @@ test("sidePanel exit: a panel with its own closeTransition keeps it, and is iner
   ov2.open();
   ov2.close();
   assert.notEqual(sheet.inert, true);
+});
+
+// ── exitClass: the sheets' exit, played by the controller (ADR-032 「구현」 4) ──
+
+/** A sheet with an exit class, on the small layout; `log` records what `onExited` saw. */
+function exitSheet(env) {
+  const { panel, cls } = animatedPanel(env, "sheet-closing", "drawer-out");
+  const log = [];
+  const ov = env.createOverlay({
+    panel, modal: false, exitClass: "sheet-closing",
+    onOpen: () => log.push("open"),
+    onClose: () => log.push("close"),
+    onExited: () => log.push(`exited hidden=${panel.hidden} closing=${cls.has("sheet-closing")} height=${panel.style.height}`),
+  });
+  const end = (target = panel, animationName = "drawer-out") => panel._dispatch("animationend", { target, animationName });
+  return { panel, cls, log, ov, end };
+}
+
+test("exitClass: the class plays the exit, then the panel hides, the class and the dragged size go, and onExited runs last", () => {
+  const { panel, cls, log, ov, end } = exitSheet(makeEnv());
+  ov.open();
+  panel.style.height = "300px";
+  panel.style.width = "500px";
+  ov.close();
+  assert.equal(panel.hidden, false);
+  assert.ok(cls.has("sheet-closing"));
+  assert.equal(panel.style.height, "300px", "it slides out at the size the drag left");
+  end();
+  assert.equal(panel.hidden, true);
+  assert.ok(!cls.has("sheet-closing"));
+  assert.equal(panel.style.width, "");
+  assert.deepEqual(log, ["open", "close", "exited hidden=true closing=false height="]);
+  assert.equal(panel._listeners.get("animationend").size, 0);
+});
+
+test("exitClass: an animation inside the sheet, or the cut entry's cancel, does not end the exit", () => {
+  const env = makeEnv();
+  const { panel, ov, end } = exitSheet(env);
+  ov.open();
+  ov.close();
+  end(new env.StubEl());                                   // a child's animation of any name bubbles up
+  assert.equal(panel.hidden, false);
+  panel._dispatch("animationcancel", { target: panel, animationName: "drawer-in" });
+  assert.equal(panel.hidden, false);
+  end();
+  assert.equal(panel.hidden, true);
+});
+
+test("exitClass: reopened during the exit it starts afresh — size and class cleared before onOpen — and the old exit touches nothing after", async () => {
+  const { panel, cls, log, ov, end } = exitSheet(makeEnv());
+  ov.open();
+  panel.style.height = "80px";   // dragged down to close
+  ov.close();
+  ov.open();
+  assert.deepEqual(log.slice(2), ["exited hidden=false closing=false height=", "open"]);
+  assert.ok(!cls.has("sheet-closing"));
+  assert.equal(panel._listeners.get("animationend").size, 0, "no listener of the old exit is left");
+  panel.style.height = "420px";   // dragged after the reopen
+  end();
+  end(panel, "drawer-in");
+  await new Promise((r) => setTimeout(r, 400));   // past the old exit's fallback (250 + 100ms in the stub)
+  assert.equal(panel.hidden, false);
+  assert.equal(panel.style.height, "420px");
+  assert.equal(log.length, 4);
+
+  ov.close();   // the next close waits for its own end
+  assert.equal(panel.hidden, false);
+  end();
+  assert.equal(panel.hidden, true);
+});
+
+test("exitClass: a route change during the exit hides the sheet at once, and the size still goes", () => {
+  const env = makeEnv();
+  const { panel, cls, log, ov } = exitSheet(env);
+  ov.open();
+  panel.style.height = "300px";
+  ov.close();
+  env.closeAllOverlays();
+  assert.equal(panel.hidden, true);
+  panel._dispatch("animationcancel", { target: panel, animationName: "drawer-out" });   // `display: none` cancels it
+  assert.ok(!cls.has("sheet-closing"));
+  assert.equal(panel.style.height, "");
+  assert.equal(log.filter((l) => l.startsWith("exited")).length, 1);
+});
+
+test("exitClass: with no animation running (reduced motion) the sheet hides at once; an end that never comes falls back", async () => {
+  const env = makeEnv();
+  const still = exitSheet(env);
+  still.panel.getAnimations = () => [];
+  still.ov.open();
+  still.ov.close();
+  assert.equal(still.panel.hidden, true);
+  assert.ok(!still.cls.has("sheet-closing"));
+  assert.equal(still.log.length, 3);
+
+  const lost = exitSheet(env);
+  lost.ov.open();
+  lost.ov.close();
+  assert.equal(lost.panel.hidden, false);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(lost.panel.hidden, true);
+  assert.equal(lost.log.length, 3);
+});
+
+test("exitClass: a right panel plays its own class, not the shared one, and is inert until it hides", () => {
+  const env = makeEnv();
+  env.setViewport(1280, 800);
+  const { panel, cls } = animatedPanel(env, "sheet-closing");
+  const ov = env.createOverlay({ panel, sidePanel: { cover: false }, exitClass: "sheet-closing" });
+  ov.open();
+  ov.close();
+  assert.ok(cls.has("sheet-closing") && !cls.has("side-panel-closing"));
+  assert.equal(panel.inert, true);
+  panel._dispatch("animationend", { target: panel, animationName: "side-panel-out" });
+  assert.equal(panel.hidden, true);
+  assert.equal(panel.inert, false);
 });
 
 // ── The bookmark popover: a right panel shown under its button below two columns (ADR-097 §7, ADR-105 §5) ──
@@ -1561,26 +1677,28 @@ test("sidePanel popover: a low anchor lifts it to leave room, never over the top
   assert.equal(props["--popover-right"], undefined);
 });
 
-test("sidePanel popover: an asked relayout turns the popover into the panel and back; a resize switches without an entry", () => {
+test("sidePanel popover: a wider window turns the popover into the panel and a narrower one back, without an entry", () => {
   const env = makeEnv();
-  env.setViewport(1180, 820);
+  env.setViewport(1133, 820);
   const { panel, cls } = popoverPanel(env);
-  let asPanel = false;
-  const ov = env.createOverlay({ panel, sidePanel: { cover: false, popover: () => !asPanel } });
+  let narrow = true;
+  const ov = env.createOverlay({ panel, sidePanel: { cover: false, popover: () => narrow } });
   ov.open();
   env.flushRaf();
   assert.equal(ov.sideMode, "popover");
 
-  asPanel = true;
-  ov.relayout({ animate: true });   // asked by the reader
+  narrow = false;
+  env.setViewport(1180, 820);
+  env.fireMedia();
   assert.equal(ov.sideMode, "dock");
   assert.ok(env.classes.has("side-docked"));
-  assert.ok(!cls.has("side-panel-instant"), "the panel comes in as on an open");
+  assert.ok(cls.has("side-panel-instant"), "no entry plays on a resize");
   assert.equal(env.document._listenerCount("pointerup"), 0, "the panel stays on a press beside it");
   assert.equal(env.document._listenerCount("pointerdown"), 0);
 
-  asPanel = false;
-  env.fireMedia();   // a resize that turns it back (the window under 1092px, here asked again)
+  narrow = true;
+  env.setViewport(1133, 820);
+  env.fireMedia();
   assert.equal(ov.sideMode, "popover");
   assert.ok(!env.classes.has("side-docked"));
   assert.ok(cls.has("side-panel-instant"), "no entry plays on a resize");

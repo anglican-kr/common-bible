@@ -5393,7 +5393,7 @@ a.search-tab:active { opacity: 0.7; }
   animation: bm-drawer-in-up var(--duration-base) cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
 }
 
-/* Slide-out: the overlay controller's closeTransition adds .book-filter-closing until the animation ends, then
+/* Slide-out: the overlay controller adds .book-filter-closing (its `exitClass`) until the animation ends, then
    hides the panel. */
 .book-filter-sheet.book-filter-closing {
   animation: bm-drawer-out-down var(--duration-base) ease-in both;
@@ -5629,7 +5629,8 @@ a.search-tab:active { opacity: 0.7; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .book-filter-sheet:not([hidden]) { animation: none; }
+  .book-filter-sheet:not([hidden]):not(.book-filter-closing),
+  .book-filter-sheet.book-filter-closing { animation: none; }
 }
 
 /* ── Install guide modal ── */
@@ -7931,7 +7932,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
 }
 
 /* Slide in and out (ADR-032) with the bookmark drawer's keyframes (bm-drawer-*). The overlay controller's
-   closeTransition adds `.cite-sheet-closing` (`.audio-sheet-closing`) until the exit animation ends. */
+   `exitClass` adds `.cite-sheet-closing` (audio-sheet.js its own `.audio-sheet-closing`) until the exit animation ends. */
 #cite-sheet:not([hidden]):not(.cite-sheet-closing),
 #audio-sheet:not([hidden]):not(.audio-sheet-closing),
 #propers-sheet:not([hidden]):not(.propers-sheet-closing),
@@ -8643,11 +8644,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
 
 @media (min-width: 700px) and (min-height: 600px) {
   #tab-dock { display: none; }
-}
-
-/* 모바일에서는 홈(성서 목록으로) 버튼이 탭 바에 있어 제목 줄에서 숨긴다. */
-@media not all and (min-width: 700px) and (min-height: 600px) {
-  .title-home-btn { display: none; }
 }
 
 /* 탭 바 하단 공존 (ADR-029) */
@@ -10157,53 +10153,6 @@ body.bm-select-active .bm-select-allbtn { display: inline-flex; }
 
 @media (prefers-reduced-motion: reduce) {
   .title-action-menu { animation: none; }
-}
-
-/* 🛈 "북마크 추가 방법" 안내 팝오버. ⋯ 메뉴와 달리 HIG 권고대로 트리거를 덮지 않고
-   그 아래에 뜬다. */
-.title-action-popover {
-  position: absolute;
-  top: calc(100% + var(--space-2));
-  right: 0;
-  z-index: 30;
-  width: 17rem;
-  max-width: calc(100vw - var(--space-4));
-  padding: var(--space-4);
-  background: var(--glass-sheen), var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-4), var(--glass-inset);
-  transform-origin: top right;
-  animation: title-action-menu-in var(--duration-fast) var(--ease-standard);
-}
-
-.title-action-popover[hidden] {
-  display: none;
-}
-
-.title-action-popover-title {
-  margin: 0 0 var(--space-2);
-  font-size: var(--font-md);
-  font-weight: 600;
-  line-height: var(--leading-snug);
-  color: var(--text);
-}
-
-.title-action-popover-text {
-  margin: 0;
-  font-size: var(--font-sm);
-  /* Resets the bold inherited from the #page-title <h1>. */
-  font-weight: 400;
-  line-height: var(--leading-normal);
-  color: var(--text-secondary);
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .title-action-popover { background: var(--bg-card); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .title-action-popover { animation: none; }
 }
 
 /* ── Verse selection mode ── */
@@ -12259,8 +12208,8 @@ html[data-dock-split-right="bottom-content"] { --dock-top-h-right: calc(var(--do
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode]:not([hidden]) {
   animation: side-panel-in var(--side-panel-in-duration) var(--side-panel-in-ease) both;
 }
-/* Sliding out it takes no press (overlay.js makes it inert too). The settings and the profile editor slide out with
-   overlay.js's `side-panel-closing`, the other five with their sheets' closing classes. */
+/* Sliding out it takes no press (overlay.js makes it inert too). Each goes out with its
+   sheet's closing class (`exitClass`), a panel without one with overlay.js's `side-panel-closing`. */
 :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode]:is(.side-panel-closing, .drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .type-sheet-closing, .book-filter-closing) {
   animation: side-panel-out var(--side-panel-out-duration) var(--side-panel-out-ease) both;
   pointer-events: none;
@@ -12273,8 +12222,7 @@ html[data-dock-split-right="bottom-content"] { --dock-top-h-right: calc(var(--do
   from { transform: translateX(0); }
   to   { transform: translateX(calc(var(--side-panel-dir, 1) * (100% + var(--side-panel-off, var(--side-panel-gap))))); }
 }
-/* Reduced motion: no slide either way. The exit still ends at once: the sheets' closing waits for `animationend` (an
-   `animation: none` would leave the panel standing still until their fallback timer), so it runs for a millisecond. */
+/* Reduced motion: no slide either way. The exit runs for a millisecond and ends at once. */
 @media (prefers-reduced-motion: reduce) {
   :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode]:not([hidden]) { animation: none; }
   :is(#bookmark-drawer, #cite-sheet, #propers-sheet, #type-sheet, #book-filter-sheet).side-panel[data-side-mode]:is(.side-panel-closing, .drawer-closing, .cite-sheet-closing, .propers-sheet-closing, .type-sheet-closing, .book-filter-closing) {
@@ -12302,12 +12250,6 @@ html[data-dock-split-right="bottom-content"] { --dock-top-h-right: calc(var(--do
    (`player-dock-right`, audio-sheet.js), its content height and the gap (ADR-106 §3). */
 html.player-docked.player-dock-right #bookmark-drawer.side-panel[data-side-mode="popover"] {
   --popover-at: max(var(--popover-top, 0px), calc(var(--top-bar-h, 0px) + 2 * var(--side-panel-gap) + var(--player-dock-h, 0px)));
-}
-/* Placed left, it hangs from the left end of its button (ADR-104 §5) and grows from that corner. */
-#bookmark-drawer.side-panel[data-side-mode="popover"][data-side-at="left"] {
-  left: var(--popover-left, calc(var(--side-panel-gap) + env(safe-area-inset-left)));
-  right: auto;
-  transform-origin: top left;
 }
 #bookmark-drawer.side-panel[data-side-mode="popover"] > #bookmark-drawer-body {
   border-radius: 0 0 var(--radius-modal) var(--radius-modal);
@@ -12536,7 +12478,7 @@ html.side-docked #chapter-ribbon {
 }
 @media (min-width: 700px) and (min-height: 600px) {
   @media (prefers-reduced-motion: no-preference) {
-    :is(#profile-menu, #settings-panel, #profile-edit-panel, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
+    :is(#profile-menu, #settings-panel, #profile-edit-panel, .title-action-menu, .profile-photo-menu, #search-panel, .cal-picker,
       #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
       #bm-save-modal, #bm-new-folder-modal, #install-modal, #church-consent-modal, .profile-crop) {
       transition-property: opacity, scale, display;
@@ -12544,12 +12486,12 @@ html.side-docked #chapter-ribbon {
       transition-timing-function: var(--popover-out-ease);
       transition-behavior: allow-discrete;
     }
-    :is(#profile-menu, #settings-panel, #profile-edit-panel, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
+    :is(#profile-menu, #settings-panel, #profile-edit-panel, .title-action-menu, .profile-photo-menu, #search-panel, .cal-picker,
       #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
       #bm-save-modal, #bm-new-folder-modal, #install-modal, #church-consent-modal, .profile-crop):not([hidden]) {
       animation: popover-in var(--popover-in-duration) var(--popover-in-ease) backwards;
     }
-    :is(#profile-menu, #settings-panel, #profile-edit-panel, .title-action-menu, .title-action-popover, .profile-photo-menu, #search-panel, .cal-picker,
+    :is(#profile-menu, #settings-panel, #profile-edit-panel, .title-action-menu, .profile-photo-menu, #search-panel, .cal-picker,
       #drive-disconnect-modal, #bm-confirm-modal, #bm-merge-modal, #bm-import-modal, #update-modal, #diag-modal, #bm-move-modal,
       #bm-save-modal, #bm-new-folder-modal, #install-modal, #church-consent-modal, .profile-crop)[hidden] {
       opacity: 0;
@@ -12566,8 +12508,8 @@ html.side-docked #chapter-ribbon {
       animation: popover-in var(--dialog-in-duration) var(--popover-in-ease) backwards;
     }
     /* Menus opened from a button are quicker than the popovers and dialogs. */
-    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu) { transition-duration: var(--menu-out-duration); }
-    :is(#profile-menu, .title-action-menu, .title-action-popover, .profile-photo-menu):not([hidden]) {
+    :is(#profile-menu, .title-action-menu, .profile-photo-menu) { transition-duration: var(--menu-out-duration); }
+    :is(#profile-menu, .title-action-menu, .profile-photo-menu):not([hidden]) {
       animation: popover-in var(--menu-in-duration) var(--popover-in-ease) backwards;
     }
     /* The search helper grows from the field above it. The date popover is centred on its button with a transform of
