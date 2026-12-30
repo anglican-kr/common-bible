@@ -1,4 +1,4 @@
-"""E2E: 전례독서 머리의 공유 단추(ADR-116).
+"""E2E: 전례독서의 제목 표시줄에 있는 공유 단추(ADR-116).
 
 공유 창(Web Share API)은 헤드리스 브라우저에 없어 `navigator.share`를 가짜로 둔다. 주소를 만드는 규칙은 유닛
 (tests/unit/lectionary-share.test.js)이 보고, 여기서는 단추의 자리와 배선, 공유 창이 없을 때의 복사를 본다.
@@ -22,11 +22,11 @@ OK = "Promise.resolve()"
 
 def _open(page, path):
     page.goto(f"{BASE}/{path}")
-    page.wait_for_selector(".lectionary .lect-share-btn", timeout=20_000)
+    page.wait_for_selector("#page-title .title-share-btn", timeout=20_000)
 
 
 def _share(page):
-    page.locator(".lect-share-btn").click()
+    page.locator("#page-title .title-share-btn").click()
     page.wait_for_function("() => window.__shared.length > 0")
     return page.evaluate("() => window.__shared.pop()")
 
@@ -108,6 +108,36 @@ def test_my_parish_is_not_shared(mobile_context):
     assert _share(page) == plain
 
 
+def test_sharing_while_the_next_screen_loads_shares_the_one_shown(browser):
+    """다른 탭을 누르고 받는 동안 제목 표시줄은 앞 화면의 것이다. 그때 공유하면 제목도 링크도 앞 화면의 것이고, 새 주소의 쿼리가 섞이지 않는다.
+    그동안 창이 큰 화면이 되어 줄을 다시 그려도 같다. 다 그리면 새 화면의 것이다."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, user_agent=IPHONE_UA, service_workers="block")
+    ctx.add_init_script(CLEAR_APP_STORAGE + SHARES % OK)
+    try:
+        page = ctx.new_page()
+        _open(page, "lectionary/2027-02-10?set=2")
+        before = _share(page)
+        assert before["url"] == f"{SITE}/2027-02-10?set=2"
+        page.wait_for_load_state("networkidle")
+        held, holding = [], [True]
+        page.route("**/data/**", lambda route: held.append(route) if holding[0] else route.continue_())
+        page.locator(".lect-tab", has_text="저녁기도").click()
+        page.wait_for_selector("#app > .loading")
+        assert "office=evening" in page.url
+        assert _share(page) == before
+        page.set_viewport_size({"width": 1280, "height": 800})
+        page.wait_for_selector("#page-title > .lect-bar-mid")
+        assert _share(page) == before
+        assert held
+        holding[0] = False
+        for route in held:
+            route.continue_()
+        page.wait_for_selector(".lect-day")
+        assert _share(page)["url"] == f"{SITE}/2027-02-10?office=evening"
+    finally:
+        ctx.close()
+
+
 def test_without_a_share_sheet_the_link_is_copied(browser):
     """공유 창이 없거나 거절하는 브라우저에서는 링크를 복사하고 알린다. 공유 창을 그냥 닫으면 아무 일도 없다."""
     refuse = "Promise.reject(new DOMException('x', '%s'))"
@@ -119,7 +149,7 @@ def test_without_a_share_sheet_the_link_is_copied(browser):
             page = ctx.new_page()
             _open(page, "lectionary/2026-12-30")
             page.evaluate("() => navigator.clipboard.writeText('before')")
-            page.locator(".lect-share-btn").click()
+            page.locator("#page-title .title-share-btn").click()
             if copied:
                 page.wait_for_selector(".snackbar:has-text('링크를 복사했습니다.')")
             else:
@@ -130,29 +160,46 @@ def test_without_a_share_sheet_the_link_is_copied(browser):
             ctx.close()
 
 
-@pytest.mark.parametrize("font", [None, "16", "24"])
-@pytest.mark.parametrize("width,height", [(320, 640), (390, 844), (1280, 800)])
-def test_the_button_sits_at_the_end_of_the_colour_line(browser, width, height, font):
-    """전례색 줄의 오른쪽 끝이고 누르는 자리는 44px이다. 스위치, ⓘ와 겹치지 않고 화면이 옆으로 넘치지 않는다. 이름이 짧은 날과 긴 날,
-    전례색 줄이 가장 긴 날(대재일), 감사성찬례가 여럿인 날, 밤기도를 본다. 가장 작은 글자(16)에서는 줄이 낮아져 스위치와 가장 가깝다."""
+GLYPH_RIGHT = """(sel) => Math.max(...[...document.querySelectorAll(sel)].map((n) => n.getBoundingClientRect().right))"""
+
+
+@pytest.mark.parametrize("width,height", [(390, 844), (430, 932), (820, 1180), (1280, 800)])
+def test_the_button_stands_where_the_chapter_screen_has_it(browser, width, height):
+    """제목 표시줄의 오른쪽 끝이고 장 화면의 공유 단추와 자리가 같다(ADR-116 §1). 오늘과 다른 날, 다섯 탭에서 같고 누르는 자리는 44px이다. 전례색
+    줄에는 단추가 없다."""
     ctx = browser.new_context(viewport={"width": width, "height": height}, **({"user_agent": IPHONE_UA} if width < 700 else {}))
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    try:
+        page = ctx.new_page()
+        page.goto(f"{BASE}/ps/1")
+        page.wait_for_selector("#page-title .title-share-btn")
+        icon = "#page-title .title-share-btn svg"
+        want = page.evaluate(GLYPH_RIGHT, icon)
+        for path in ["", "/2026-12-25", "/2026-12-30?office=morning", "/2026-12-30?office=compline&rite=1"]:
+            _open(page, f"lectionary{path}")
+            page.wait_for_selector(".lect-day")
+            assert abs(page.evaluate(GLYPH_RIGHT, icon) - want) <= 1.5, (path, want)
+            box = page.locator("#page-title .title-share-btn").bounding_box()
+            assert box["width"] >= 44 and box["height"] >= 44, box
+            assert page.locator(".lect-head [aria-label='공유']").count() == 0
+            assert page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth") == 0
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("font", [None, "24"])
+def test_a_narrow_large_layout_shortens_the_date_for_the_button(browser, font):
+    """큰 화면의 가장 좁은 창(700px)에서도 공유 단추가 보이고, 가운데의 날짜가 연도와 월을 차례로 숨겨 오른쪽 단추와 겹치지 않는다(ADR-062 §4)."""
+    ctx = browser.new_context(viewport={"width": 700, "height": 900})
     ctx.add_init_script(CLEAR_APP_STORAGE + (f"localStorage.setItem('bible-font-size', '{font}');" if font else ""))
     try:
         page = ctx.new_page()
-        for path in ["2026-12-30", "2026-12-29", "2027-02-10", "2026-12-25", "2026-12-30?office=compline"]:
-            _open(page, f"lectionary/{path}")
-            m = page.evaluate("""() => {
-              const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
-              const others = [...document.querySelectorAll('.lect-head a, .lect-head button, .lect-rite-switch')].filter((e) => !e.matches('.lect-share-btn') && e.offsetWidth);
-              return { btn: r(document.querySelector('.lect-share-btn')), icon: r(document.querySelector('.lect-share-btn svg')),
-                meta: r(document.querySelector('.lect-meta')), row: r(document.querySelector('.lect-meta-row')), others: others.map(r),
-                over: document.documentElement.scrollWidth - document.documentElement.clientWidth };
-            }""")
-            b = m["btn"]
-            assert m["over"] == 0 and b["w"] >= 44 and b["h"] >= 44, (width, path, m)
-            assert abs((b["t"] + b["b"]) / 2 - (m["row"]["t"] + m["row"]["b"]) / 2) < 2, (width, path, m)
-            assert m["icon"]["l"] >= m["meta"]["r"] - 1 and abs(m["icon"]["r"] - m["row"]["r"]) < 3, (width, path, m)
-            for o in m["others"]:
-                assert b["l"] >= o["r"] - 0.5 or b["r"] <= o["l"] + 0.5 or b["t"] >= o["b"] - 0.5 or b["b"] <= o["t"] + 0.5, (width, path, b, o)
+        for width in (700, 768):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.goto(f"{BASE}/lectionary/2026-12-25")
+            page.wait_for_selector(".lect-day")
+            assert page.locator("#page-title .title-share-btn").is_visible(), width
+            gap = page.evaluate("() => document.querySelector('.lect-bar-end').getBoundingClientRect().left - document.querySelector('.lect-bar-mid').getBoundingClientRect().right")
+            assert gap >= 0, (width, gap)
     finally:
         ctx.close()

@@ -69,8 +69,8 @@ import {
   riteAvailable, buildEucharistRite, preloadEucharistRite, eucharistDayPropers, eucharistPropersLink, eucharistPropersSheet, eucharistPropersPartAt, eucharistPropersLine,
 } from "./eucharist-rite.js";
 import { eveningStartOf, officeTabAt } from "./sunset.js";
-import { buildTypeButton } from "./type-panel.js";
-import { buildLectionaryShareButton } from "./lectionary-share.js";
+import { buildTypeButton, closeTypePanel } from "./type-panel.js";
+import { buildLectionaryShareButton, drawnSearch } from "./lectionary-share.js";
 import { settleBodyFont } from "./fonts.js";
 import { noteLectionaryDrawn } from "./reading-progress.js";
 import { officeDayOf } from "./office-log.js";
@@ -402,14 +402,15 @@ function dateLabel(/** @type {string} */ dateStr) {
 }
 
 /**
- * 상단 바의 날짜와 달의 표기 셋(ADR-062 §4) — 기본, 두 자리 연도, 연도 없음. 날을 주면 전례독서의 날짜(「2027년 1월 2일」, 「27년 1월 2일」,
- * 「1월 2일」), 주지 않으면 캘린더의 달(「2027년 1월」, 「27년 1월」, 「1월」)이다. 달과 날 앞에는 0을 붙이지 않고 두 자리 연도는 붙인다(「07년」).
+ * 상단 바의 날짜와 달의 표기(ADR-062 §4) — 기본, 두 자리 연도, 연도 없음, 날짜는 월도 없음. 날을 주면 전례독서의 날짜(「2027년 1월 2일」,
+ * 「27년 1월 2일」, 「1월 2일」, 「2일」), 주지 않으면 캘린더의 달(「2027년 1월」, 「27년 1월」, 「1월」)이다. 달과 날 앞에는 0을 붙이지 않고 두 자리
+ * 연도는 붙인다(「07년」).
  * @param {number} y @param {number} m @param {number} [d]
- * @returns {[string, string, string]}
+ * @returns {string[]}
  */
 function titleDateLengths(y, m, d) {
   const tail = d === undefined ? `${m}월` : `${m}월 ${d}일`;
-  return [`${y}년 ${tail}`, `${String(y % 100).padStart(2, "0")}년 ${tail}`, tail];
+  return [`${y}년 ${tail}`, `${String(y % 100).padStart(2, "0")}년 ${tail}`, tail, ...(d === undefined ? [] : [`${d}일`])];
 }
 
 /**
@@ -2409,20 +2410,21 @@ document.addEventListener("visibilitychange", () => {
  * 캘린더와 전례독서의 머리(DESIGN.md §6 「날짜 이동 줄」). 화면마다 다른 것은 글자(날짜 `<time>` · 달)와 라벨, 단추가 가는 곳뿐이다. 모두 문장 안
  * 요소(`<a>` · `<span>` · `<button>`)라 머리의 `<h1>` 안에 넣을 수 있다. 「오늘」의 `data-focus-key`는 `today` — 앞뒤 단추가 자리만 남는 범위
  * 끝에서 포커스가 돌아갈 대체 자리다.
- * - 작은 화면(ADR-062 §2, ADR-085 §1): 왼쪽 칸(`.lect-bar-title`)에 글자와 ‹ ›, 오른쪽 칸(`.lect-bar-end`)에 「오늘」 월간 달력 단추. 왼쪽 칸이
+ * - 작은 화면(ADR-062 §2, ADR-085 §1): 왼쪽 칸(`.lect-bar-title`)에 글자와 ‹ ›, 오른쪽 칸(`.lect-bar-end`)에 「오늘」 월간 달력 단추(전례독서는 앞에 글자, 맨 끝에 공유 단추). 왼쪽 칸이
  *   남는 폭을 다 쓰고 그 안의 글자와 ‹ ›는 왼쪽에 붙어, 그 사이가 비어 보인다. 글자 묶음의 폭은 고른 표기의 가장 긴 글에 맞춰(views.js
  *   `fitDateCell`, ADR-085 §2) 날을 옮겨도 ‹ ›가 움직이지 않는다. 내려오는 달력이 열리면 calendar.js `mountPickerHead`가 달력의 머리를 왼쪽 칸에 넣는다.
- * - 큰 화면(ADR-097 §2, ADR-093 §7): ‹ 글자 ›는 제목 줄의 가운데, 「오늘」과 보기 단추(월간, 목록)는 제목 줄의 오른쪽 끝(`.lect-bar-end`)이다.
+ * - 큰 화면(ADR-097 §2, ADR-093 §7): ‹ 글자 ›는 제목 줄의 가운데, 「오늘」과 보기 단추(월간, 목록)는 제목 줄의 오른쪽 끝(`.lect-bar-end`)이다. 전례독서의 글자와 공유 단추는 작은 화면과 같다.
  *   지금 보는 보기의 단추는 두지 않아, 월간 표는 목록, 목록은 월간, 전례독서는 둘 다다. 성서 목록으로 가는 길은 상단 바의 「성서」 탭이다(ADR-043 §3).
  * 레이아웃이 바뀌면 다시 그린다(캘린더는 화면을, 전례독서는 이 줄을, 아래 `LARGE_LAYOUT_QUERY` 처리).
  * @param {{ title: HTMLElement, todayHref: string, shownDate?: string,
  *   prev: { href: string | null, label: string }, next: { href: string | null, label: string },
  *   view?: { href: string, label: string, icon: string } | { trigger: HTMLElement } | Array<{ href: string, label: string, icon: string }>,
- *   typeButton?: boolean, endFrom?: DateBarEndSpot | null }} o
+ *   typeButton?: boolean, share?: HTMLElement, endFrom?: DateBarEndSpot | null }} o
  *   `view`가 여럿이면 그 차례로 둔다(전례독서의 월간과 목록). 같은 `data-focus-key`(view)라, 다른 보기로 가면 그 화면에 남은 보기 단추가 포커스를 받는다
  *   `shownDate`는 전례독서가 그린 날이다. 오늘이면 「오늘」을 숨겨 그 왼쪽의 단추가 오른쪽으로 붙는다(ADR-084 §1, `buildTodaySlot`).
  *   `endFrom`은 전례독서의 줄을 다시 그리기 전의 오른쪽 칸이다. 「오늘」이 나타나거나 사라지면 단추가 그 자리에서 옮겨 간다(`moveDateBarEnd`)
- *   `typeButton`이면 오른쪽 칸의 맨 앞에 글자 단추를 둔다(전례독서, ADR-101 §6). 「오늘」과 보기 단추는 캘린더와 같은 자리에 남는다(ADR-085 §1)
+ *   `typeButton`이면 오른쪽 칸의 맨 앞에 글자 단추를 둔다(전례독서, ADR-101 §6).
+ *   `share`는 오른쪽 칸의 맨 끝에 두는 공유 단추다(전례독서, ADR-116 §1). 장 화면의 공유 단추와 같은 자리다
  */
 function commitDateBar(o) {
   const small = !isLargeLayout();
@@ -2444,6 +2446,7 @@ function commitDateBar(o) {
   clearNode($title);
   if (o.typeButton) end.appendChild(buildTypeButton());
   end.append(today, ...views);
+  if (o.share) end.appendChild(o.share);
   if (small) $title.append(el("span", { className: "lect-bar-title" }, date, prev, next), end);
   else $title.append(el("span", { className: "lect-bar-mid" }, prev, date, next), end);
   applyTitleCompactness();   // 글자 칸에 들어가는 표기를 고르고(ADR-062 §4), 데스크톱에서는 상단 바에 이 줄이 들어가는지 다시 잰다(views.js fitTopBar)
@@ -2459,7 +2462,7 @@ if (typeof window.matchMedia === "function") {
       const key = active instanceof HTMLElement && $title.contains(active) ? active.dataset.focusKey : null;
       // 누르거나 탭한 단추에는 포커스 테두리가 없었으므로 새 단추에도 그리지 않는다
       const ring = active instanceof HTMLElement && active.matches(":focus-visible");
-      commitTitleDateNav(titleModel);
+      commitTitleDateNav(titleModel.nav, titleModel.shareOf, null, titleModel.searchOf);
       // 작은 화면에는 보기 전환 단추가 없어 날짜 고르기 단추가 포커스를 넘겨받는다
       const twin = key ? $title.querySelector(`[data-focus-key="${key}"]`) ?? $title.querySelector(".cal-picker-trigger") : null;
       if (twin instanceof HTMLElement) twin.focus(ring ? { preventScroll: true } : { preventScroll: true, focusVisible: false });
@@ -2467,25 +2470,30 @@ if (typeof window.matchMedia === "function") {
   });
 }
 
-/** 날짜 이동 줄에 그린 전례독서. 레이아웃이 바뀌면 같은 줄을 다시 그린다. @type {DateNavModel | null} */
+/**
+ * 날짜 이동 줄에 그린 전례독서와 그 화면에서 공유할 것. 레이아웃이 바뀌면 같은 줄을 다시 그린다.
+ * @type {{ nav: DateNavModel, shareOf: () => import("./lectionary-share.js").LectionaryShare, searchOf: () => string } | null}
+ */
 let titleModel = null;
 
 /**
  * 전례독서의 머리 — 제목 자리에 날짜 이동 줄을 그린다(사용자 결정 2026-11-03: 스크롤해도 날짜와 「오늘」이 보이고 하루씩 옮길
  * 수 있게. 그전엔 본문 맨 위 줄이었고, 머리에는 「전례독서」가 있었다). 「전례독서」는 문서 제목(setTitle)에 남는다. 날짜는 「2027년 1월 2일」이고
- * 폭이 모자라면 「27년 1월 2일」, 「1월 2일」로 줄인다(ADR-062 §4, `titleDateLengths`). 스크린 리더는 늘 요일까지 전체 날짜를 읽는다(작은 화면은
+ * 폭이 모자라면 「27년 1월 2일」, 「1월 2일」, 「2일」로 줄인다(ADR-062 §4, `titleDateLengths`). 스크린 리더는 늘 요일까지 전체 날짜를 읽는다(작은 화면은
  * 숨긴 글, 큰 화면은 날짜 단추의 이름). 큰 화면의 월간과 목록 단추는 각각 그 날짜가 있는 달과 그 날짜의 줄로 간다(ADR-093 §7).
  * 큰 화면의 날짜는 날짜 고르기 패널을 여는 단추다(ADR-038 §2 「날짜 고르기」, 사용자 결정 2026-11-18). 캘린더의 달 제목과 같은 단추이고 펼침 표시는 없다.
  * 세 탭의 줄이 같다(ADR-060 §1). 성무일과 탭에서는 ‹ ›가 같은 탭으로 가고, 「오늘」은 어느 탭에서나 시각으로 고르는 주소로 간다(모델의 `hrefs`,
  * ADR-084 §2). 그린 날이 오늘이면 「오늘」을 숨긴다(ADR-084 §1).
- * @param {DateNavModel} m @param {DateBarEndSpot | null} [endFrom]  다시 그리기 전의 오른쪽 칸(`dateBarEndSpot`). 없으면 움직이지 않고 그린다
+ * @param {DateNavModel} m @param {() => import("./lectionary-share.js").LectionaryShare} shareOf  공유 단추를 누를 때 부른다(ADR-116 §2)
+ * @param {DateBarEndSpot | null} [endFrom]  다시 그리기 전의 오른쪽 칸(`dateBarEndSpot`). 없으면 움직이지 않고 그린다
+ * @param {() => string} [searchOf]  공유할 쿼리(`drawnSearch`). 레이아웃이 바뀌어 줄만 다시 그릴 때는 앞에 그린 화면의 것을 넘긴다
  */
-function commitTitleDateNav(m, endFrom = null) {
+function commitTitleDateNav(m, shareOf, endFrom = null, searchOf = drawnSearch()) {
   const p = /** @type {{ y: number, m: number, d: number }} */ (parseDate(m.date));
   const full = dateLabel(m.date);
   const label = el("time", { className: "lect-date-label", datetime: m.date },
     buildFitText(titleDateLengths(p.y, p.m, p.d), titleDateProbes(p.y, true)));
-  titleModel = m;
+  titleModel = { nav: m, shareOf, searchOf };
   if (!isLargeLayout()) {
     // 작은 화면의 날짜는 글자이고, 오른쪽 단추가 월간 달력을 내린다(ADR-058 §3). 스크린 리더는 날짜 글자 뒤에 숨긴 전체 날짜를 읽는다
     const drop = calendarDropTrigger(`${full}, 날짜 고르기`);
@@ -2501,13 +2509,14 @@ function commitTitleDateNav(m, endFrom = null) {
       next: { href: m.hrefs.next, label: "다음날" },
       view: { trigger: drop },
       typeButton: true,
+      share: buildLectionaryShareButton(shareOf, searchOf),
     });
     // 달력이 열린 채 같은 화면을 다시 그리면(다른 기기에서 받은 설정) 새 단추가 패널의 단추다(calendar.js `adoptPickerTrigger`)
     window.adoptCalendarPickerTrigger?.(drop, "lectionary");
     return;
   }
   // 캘린더의 달 제목과 같은 단추다(helpers.js `datePickerTrigger`). 패널에서 날을 고르면 새 화면의 이 단추로 포커스가 돌아온다. 단추의 이름은
-  // 전체 날짜로 시작해, 보이는 표기(「2027년 1월 2일」, 「27년 1월 2일」, 「1월 2일」)가 모두 그 안에 있다. 음성으로 조작하는 사용자가 보이는 글을
+  // 전체 날짜로 시작해, 보이는 표기(「2027년 1월 2일」, 「27년 1월 2일」, 「1월 2일」, 「2일」)가 모두 그 안에 있다. 음성으로 조작하는 사용자가 보이는 글을
   // 말해도 누를 수 있어야 한다(WCAG 2.5.3, 코드 리뷰 2026-11-18). 스크린 리더는 이 이름으로 전체 날짜를 읽는다
   const trigger = datePickerTrigger(label, `${full}, 날짜 고르기`);
   trigger.dataset.date = m.date;
@@ -2525,6 +2534,7 @@ function commitTitleDateNav(m, endFrom = null) {
       { href: `/calendar/list/${m.date}`, label: "목록으로 보기", icon: HEADER_ICON_PATHS.viewList },
     ],
     typeButton: true,
+    share: buildLectionaryShareButton(shareOf, searchOf),
   });
 }
 
@@ -2544,7 +2554,11 @@ async function openDatePicker(trigger, pointer) {
   try {
     const mod = await import("./calendar.js");
     // 불러오는 사이에 다른 화면으로 갔거나 다른 창(설정 등)을 열었으면 열지 않는다. 패널이 그 위에 겹치면 막는 범위와 Esc의 차례가 꼬인다(코드 리뷰 2026-11-18)
-    if (trigger.isConnected && !window.appOverlay.anyOverlayOpen()) mod.openCalendarPicker(trigger, "lectionary", pointer);
+    if (trigger.isConnected && !window.appOverlay.anyOverlayOpen()) {
+      // 휴대폰의 글자 시트는 뒤를 막지 않아 연 채로 이 단추를 누를 수 있다. 달력이 시트의 「닫기」를 덮고 글자 단추도 숨으므로 먼저 닫는다(ADR-116 §1)
+      if (!isLargeLayout()) closeTypePanel();
+      mod.openCalendarPicker(trigger, "lectionary", pointer);
+    }
   } catch (err) {
     // 단추를 눌렀는데 아무 일도 없으면 고장 난 것처럼 보인다. 알림은 라이브 영역에도 들어간다(drive-sync.js `_showSyncSnackbar`, 코드 리뷰 2026-11-18).
     // 브라우저는 불러오지 못한 모듈을 그 페이지가 열린 동안 기억해(HTML 표준의 module map) 다시 눌러도 실패하므로, 앱을 다시 열라고 안내한다
@@ -2722,7 +2736,7 @@ function buildOfficeHeader(o, marks = false, infoOpen = false) {
   const meta = el("p", { className: "lect-meta" });
   meta.appendChild(buildColors(o));
   if (o.cycle) meta.appendChild(el("span", { className: "lect-meta-item" }, o.cycle));
-  head.appendChild(el("div", { className: "lect-meta-row" }, meta, buildLectionaryShareButton(() => officeShareOf(o))));
+  head.appendChild(meta);
   if (o.eveName) head.appendChild(el("p", { className: "lect-day-note" }, o.eveName));
   head.appendChild(info.panel);
   return head;
@@ -2809,7 +2823,6 @@ function buildTabInfo(info, rite = false, open = false, always = false) {
 /**
  * 감사성찬례 탭의 머리. 예식문이 있는 날(`eu`)은 제목 줄의 오른쪽 끝에 「예식문」 라벨, ⓘ, 그날의 스위치를 둔다(ADR-086 §2, 사용자 결정
  * 2026-12-16). ⓘ 안내는 전례색 줄 아래, 전례독서 목록 위에 열린다.
- * 전례색 줄의 오른쪽 끝은 공유 단추다(ADR-116 §1).
  * @param {LectionaryModel} m @param {EucharistSwitch | null} [eu]
  */
 function buildHeader(m, eu = null) {
@@ -2838,7 +2851,7 @@ function buildHeader(m, eu = null) {
   for (const item of lines.meta) {
     meta.appendChild(el("span", { className: item.kind === "cycle" ? "lect-meta-item" : `lect-meta-item lect-${item.kind}` }, item.text));
   }
-  head.appendChild(el("div", { className: "lect-meta-row" }, meta, buildLectionaryShareButton(() => eucharistShareOf(m))));
+  head.appendChild(meta);
   const feast = feastEucharistsOf(m);
   if (feast) head.appendChild(buildFeastEucharists(feast));
 
@@ -4454,7 +4467,7 @@ function commitOffice(o, tabs, chapters, rite) {
   const rowScroll = $tabs.querySelector(".lect-tabs")?.scrollLeft ?? 0;
   const endFrom = dateBarEndSpot();   // 머리를 비우기 전에. 「오늘」이 나타나거나 사라지면 옆 단추가 이 자리에서 옮겨 간다(ADR-084 §1)
   commitLiturgicalTitle("lectionary");
-  commitTitleDateNav(o, endFrom);
+  commitTitleDateNav(o, () => officeShareOf(o), endFrom);
   commitTabs(tabs, underlineFrom, rowScroll);
   clearNode($app);
   const scrollTop = scrollAfterDraw(startsFromTop(o.date, o.tab, o.rite));
@@ -4530,7 +4543,7 @@ function commit(m, tabs, chapters, rite = null, switchable = false, note = null)
   const rowScroll = $tabs.querySelector(".lect-tabs")?.scrollLeft ?? 0;
   const endFrom = dateBarEndSpot();   // 머리를 비우기 전에(위 `commitOffice`와 같다)
   commitLiturgicalTitle("lectionary");
-  commitTitleDateNav(m, endFrom);
+  commitTitleDateNav(m, () => eucharistShareOf(m), endFrom);
   commitTabs(tabs, underlineFrom, rowScroll);
   clearNode($app);
   const scrollTop = scrollAfterDraw(startsFromTop(m.date, "eucharist", !!rite));

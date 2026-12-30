@@ -77,7 +77,7 @@ const PAGE_TITLE = LITURGICAL_VIEWS.calendar.title;
 /**
  * 월간 화면의 상단 바 — 순수 함수 `monthBarOf`의 반환.
  * @typedef {{
- *   year: number, month: number, title: string, lengths: [string, string, string],
+ *   year: number, month: number, title: string, lengths: string[],
  *   hrefs: { prev: string | null, next: string | null, today: string, view: string },
  * }} CalendarMonth
  */
@@ -93,7 +93,7 @@ const PAGE_TITLE = LITURGICAL_VIEWS.calendar.title;
 /**
  * 목록의 상단 바가 보이는 달 — 순수 함수 `listMonthOf` 의 반환.
  * @typedef {{
- *   year: number, month: number, title: string, lengths: [string, string, string],
+ *   year: number, month: number, title: string, lengths: string[],
  *   hrefs: { prev: string | null, next: string | null, today: string, view: string },
  * }} ListMonth
  */
