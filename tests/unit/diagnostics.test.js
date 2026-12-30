@@ -23,7 +23,7 @@ const NOW = new Date(2026, 11, 11, 18, 5, 42);
 
 const PARTS = {
   now: NOW,
-  build: "공동번역성서 2.3.18.6 · 데이터 2026.12.09.1",
+  build: "Via Media 2.3.18.6 · 데이터 2026.12.09.1",
   device: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X)",
   standalone: true,
   play: "재생 기록 …\n17:42:15.004 [a1b2] 장 넣기 mat-2 | 0.0/412.3 멈춤 | 보임\n",
@@ -34,8 +34,8 @@ const PARTS = {
 test("buildReport: 첫 줄은 받는 쪽이 나누는 제목이고, 머리 다음에 세 기록이 차례로 온다", () => {
   const lines = buildReport(PARTS).split("\n");
   assert.equal(lines[0], REPORT_TITLE);
-  assert.equal(lines[0], "공동번역성서 진단 정보");
-  assert.equal(lines[1], "빌드 공동번역성서 2.3.18.6 · 데이터 2026.12.09.1");
+  assert.equal(lines[0], "Via Media 진단 정보");
+  assert.equal(lines[1], "빌드 Via Media 2.3.18.6 · 데이터 2026.12.09.1");
   assert.equal(lines[2], "만든 때 2026-12-11 18:05");
   assert.equal(lines[3], "기기 Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X), 홈 화면 앱");
   const at = (h) => lines.indexOf(h);
@@ -85,7 +85,7 @@ test("scrubReport: 기록의 다른 글은 그대로 둔다", () => {
 });
 
 test("reportFileName, reportTime: 앱 이름과 기기 시각의 만든 때만 쓴다", () => {
-  assert.equal(reportFileName(NOW), "공동번역성서-진단-20261211-1805.txt");
+  assert.equal(reportFileName(NOW), "Via-Media-진단-20261211-1805.txt");
   assert.equal(reportTime(new Date(2027, 0, 2, 3, 4)), "2027-01-02 03:04");
 });
 
@@ -118,11 +118,11 @@ function fakeNavigator({ canShare = true, share = async () => {}, writeText = as
 
 test("sendReport: 공유 창에 파일과 글을 넘기고 보냈으면 shared", async () => {
   const f = fakeNavigator();
-  const result = await sendReport("본문", "공동번역성서-진단-20261211-1805.txt", { navigator: f.navigator, File: FakeFile });
+  const result = await sendReport("본문", "Via-Media-진단-20261211-1805.txt", { navigator: f.navigator, File: FakeFile });
   assert.equal(result, "shared");
   assert.equal(f.calls.shared.length, 1);
   const data = f.calls.shared[0];
-  assert.equal(data.files[0].name, "공동번역성서-진단-20261211-1805.txt");
+  assert.equal(data.files[0].name, "Via-Media-진단-20261211-1805.txt");
   assert.equal(data.files[0].type, "text/plain");
   assert.deepEqual(data.files[0].parts, ["본문"]);
   assert.equal(data.text, SHARE_TEXT);

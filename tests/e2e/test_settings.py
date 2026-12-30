@@ -2350,7 +2350,7 @@ def test_debug_send_asks_consent_then_shares_one_file_and_turns_debug_off(browse
         text = box.input_value()
         assert box.get_attribute("readonly") is not None
         lines = text.splitlines()
-        assert lines[0] == "공동번역성서 진단 정보"
+        assert lines[0] == "Via Media 진단 정보"
         assert lines[1].startswith("빌드 Via Media ") and lines[2].startswith("만든 때 ") and lines[3].startswith("기기 Mozilla/5.0 (iPhone")
         assert lines.index("== 재생 기록 ==") < lines.index("== 동기화 기록 ==") < lines.index("== 화면 진단 정보 ==")
         assert "00:00:00.000 앞 페이지의 줄" in lines and "=== Sync Debug Log ===" in lines
@@ -2360,10 +2360,10 @@ def test_debug_send_asks_consent_then_shares_one_file_and_turns_debug_off(browse
         page.wait_for_selector("#diag-modal", state="hidden")
         shared = page.evaluate("() => window.__shared")
         assert len(shared) == 1
-        assert re.fullmatch(r"공동번역성서-진단-\d{8}-\d{4}\.txt", shared[0]["name"]), shared[0]["name"]
+        assert re.fullmatch(r"Via-Media-진단-\d{8}-\d{4}\.txt", shared[0]["name"]), shared[0]["name"]
         assert shared[0]["type"] == "text/plain"
         assert shared[0]["body"] == text
-        assert shared[0]["text"] == "공동번역성서 진단 정보입니다. help@anglican.kr로 보내 주세요."
+        assert shared[0]["text"] == "Via Media 진단 정보입니다. help@anglican.kr로 보내 주세요."
         assert not _debug_switch(page).is_checked()
         assert page.evaluate("() => document.activeElement.dataset.setting") == "debug", "숨은 「보내기」 대신 꺼진 스위치에 포커스"
         assert _ls(page, "bible-debug") == "0"
@@ -2424,7 +2424,7 @@ def test_debug_send_leaves_the_text_to_select_when_copying_is_refused(browser):
         page.get_by_role("status").filter(has_text="복사하지 못했어요. 글을 길게 눌러 복사해 주세요.").wait_for()
         box = page.get_by_role("textbox", name="보낼 내용")
         assert box.is_visible()
-        assert box.input_value().startswith("공동번역성서 진단 정보\n")
+        assert box.input_value().startswith("Via Media 진단 정보\n")
         assert page.evaluate("() => { const b = document.getElementById('diag-modal-preview'); return b.selectionStart === 0 && b.selectionEnd === b.value.length; }")
         assert _debug_input(page).is_checked(), "보내지 못했으므로 끄지 않는다"
     finally:

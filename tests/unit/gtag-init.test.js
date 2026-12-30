@@ -74,7 +74,7 @@ test("gtag-init: 스스로는 방문을 보내지 않고, 앱이 호출하는 gt
   // `set`은 방문 기록이 아니라 태그가 스스로 보내는 기록에 실을 주소를 정해 둘 뿐이다(ADR-041 §8)
   assert.deepEqual(queue().map((a) => a[0]), ["js", "set", "config"]);
   assert.equal(typeof gtag, "function");
-  gtag("event", "page_view", { page_title: "창세기 1장 — 공동번역성서" });
+  gtag("event", "page_view", { page_title: "창세기 1장 — Via Media" });
   const last = queue().at(-1);
   assert.equal(last?.[0], "event");
   assert.equal(last?.[1], "page_view");
