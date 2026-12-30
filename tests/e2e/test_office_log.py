@@ -258,7 +258,7 @@ def test_자정_직전에_연_화면이_자정_뒤에_저절로_다시_그려져
     assert page.evaluate("() => new Date().getDate()") == 25
     # 동기화로 받은 설정처럼 같은 화면을 곧바로 다시 그린다(사용자가 하지 않은 다시 그리기)
     first = page.evaluate("() => window.readingProgress.lectionaryVisit().id")
-    page.evaluate("() => window.route({ keepNonBlocking: true })")
+    page.evaluate("() => window.route({ redraw: true })")
     page.wait_for_function("(id) => (window.readingProgress.lectionaryVisit()?.id ?? id) !== id", arg=first)
     _wait_tracked(page)
     assert page.evaluate("() => window.readingProgress.lectionaryVisit().openedDay") == "2026-12-24"

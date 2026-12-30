@@ -734,3 +734,73 @@ test("atPageBottom: 화면보다 긴 페이지가 맨 아래에서 8px 안이면
   assert.strictEqual(atPageBottom(NaN, 800, 2000), false);
   assert.strictEqual(atPageBottom(0, 800, Infinity), false);
 });
+
+// ── REDRAW_CHECK ─────────────────────────────────────────────────────────────
+// Whether a value received by sync (or changed in the settings popover) changes what the open screen shows (ADR-041 §8).
+
+function loadRedrawCheck() {
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(
+    extractBlock("REDRAW_CHECK", ROUTING_SOURCE, "routing.js") + "\nthis.screenIsStale = screenIsStale;",
+    ctx,
+    { filename: "routing.js" },
+  );
+  return ctx.screenIsStale;
+}
+
+const DRAWN = { altShow: false, parish: null, saint: null, bookOrder: "canonical", officeBody: "rite", officeCanticles: "printed" };
+const LECT = { view: "lectionary" };
+const LIST = { view: "calendar", mode: "list" };
+const MONTH = { view: "calendar", mode: "month" };
+const HOME = { view: "home" };
+const FOUND = { view: "search", query: "사랑" };
+const EMPTY_SEARCH = { view: "search", query: "" };
+const CHAPTER = { view: "chapter" };
+const DIVISION = { view: "division" };
+
+/** Every value a screen may read, changed one at a time. */
+const CHANGES = {
+  altShow: { altShow: true }, parish: { parish: "p" }, saint: { saint: "s" }, bookOrder: { bookOrder: "vulgate" },
+  officeBody: { officeBody: "readings" }, officeCanticles: { officeCanticles: "weekly" },
+};
+
+for (const [name, route, bookList, redraws] of [
+  ["전례독서", LECT, false, ["altShow", "parish", "saint", "officeBody", "officeCanticles"]],
+  ["캘린더 목록", LIST, false, ["altShow", "parish", "saint"]],
+  ["캘린더 월간", MONTH, false, []],
+  ["홈", HOME, false, ["saint", "officeBody", "officeCanticles"]],
+  ["검색 결과", FOUND, false, ["parish", "officeBody"]],
+  ["빈 검색(성서 목록 없음)", EMPTY_SEARCH, false, []],
+  ["빈 검색(성서 목록 있음)", EMPTY_SEARCH, true, ["bookOrder"]],
+  ["성서 목록", DIVISION, true, ["bookOrder"]],
+  ["장", CHAPTER, false, []],
+]) {
+  test(`screenIsStale: ${name}은 자기가 쓰는 설정이 바뀔 때만 다시 그린다`, () => {
+    const screenIsStale = loadRedrawCheck();
+    const screen = { bookList, weekStale: () => false, placesMoved: () => false };
+    assert.strictEqual(screenIsStale(route, DRAWN, { ...DRAWN }, screen), false, "바뀐 것 없음");
+    const got = Object.keys(CHANGES).filter((k) => screenIsStale(route, DRAWN, { ...DRAWN, ...CHANGES[k] }, screen));
+    assert.deepStrictEqual(got, redraws);
+  });
+}
+
+test("screenIsStale: 전례독서의 요일별 송가는 예식문 전체일 때만 본다", () => {
+  const screenIsStale = loadRedrawCheck();
+  const readings = { ...DRAWN, officeBody: "readings" };
+  const screen = { bookList: false, weekStale: () => false, placesMoved: () => false };
+  assert.strictEqual(screenIsStale(LECT, readings, { ...readings, officeCanticles: "weekly" }, screen), false);
+});
+
+test("screenIsStale: 이번 주 줄은 홈에서만, 읽던 위치는 성서 목록이 있을 때만 본다", () => {
+  const screenIsStale = loadRedrawCheck();
+  const never = () => { throw new Error("보지 않는 값을 읽었다"); };
+  const ask = (route, screen) => screenIsStale(route, DRAWN, { ...DRAWN }, { bookList: false, weekStale: never, placesMoved: never, ...screen });
+  assert.strictEqual(ask(HOME, { weekStale: () => true }), true);
+  assert.strictEqual(ask(HOME, { weekStale: () => false }), false);
+  assert.strictEqual(ask(DIVISION, { bookList: true, placesMoved: () => true }), true);
+  assert.strictEqual(ask(DIVISION, { bookList: true, placesMoved: () => false }), false);
+  // 장을 받는 동안 앞 화면의 목록이 아직 보이는 경우
+  assert.strictEqual(ask(CHAPTER, { bookList: true, placesMoved: () => true }), true);
+  for (const route of [LECT, LIST, MONTH, FOUND, EMPTY_SEARCH, CHAPTER]) assert.strictEqual(ask(route, {}), false, route.view);
+});

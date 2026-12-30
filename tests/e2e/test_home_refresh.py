@@ -8,10 +8,14 @@ Covers:
   - 동기화로 받은 값: 동기화가 부르는 목록의 다시 그리기(`rerenderActiveBookmarkTree`)가 홈의 두 묶음도 고친다
   - 큰 화면: 두 열의 패널(1280×800)에서 지우면 옆의 홈이 따라온다. 팝오버(1133×820)는 「모두 보기」 아래에 그대로 남는다
   - 포커스: 지워진 줄에 있던 포커스는 그 자리의 줄로, 「모두 보기」의 포커스는 그대로다. 옆으로 넘긴 읽던 위치의 줄은 넘긴 자리 그대로다
+  - 날이 바뀔 때 뒤를 막는 창이 열려 있으면 그 창과 쓰던 글이 남고, 창이 모두 닫힌 뒤에 홈을 한 번 다시 그린다. 큰 화면의 북마크
+    목록에서 고른 항목도 그대로다
 """
 
 import datetime
 import json
+
+import pytest
 
 from .conftest import BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, wait_app_ready
 
@@ -254,5 +258,132 @@ def test_the_sideways_row_of_places_keeps_its_scroll(browser):
         }""")
         page.wait_for_function("() => document.querySelector('#app .home-place-list a').getAttribute('href').startsWith('/gen/3')")
         assert page.evaluate("() => document.querySelector('#app .home-place-list').scrollLeft") == left
+    finally:
+        ctx.close()
+
+
+# ── 날이 바뀌는 때 열려 있는 창 ──
+
+HOME_DATE = "() => document.querySelector('#app .home-date').textContent"
+# 홈을 새로 그릴 때마다 그날의 날짜를 적는다
+COUNT_DRAWS = """() => {
+  window.__draws = [];
+  new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) {
+      if (n instanceof HTMLElement && n.classList.contains('home')) window.__draws.push(n.querySelector('.home-date').textContent);
+    }
+  }).observe(document.getElementById('app'), { childList: true });
+}"""
+
+
+def _edit_before_midnight(page):
+    """12월 20일 23시 59분의 홈에서 북마크 목록을 열고 편집 창에 이름을 쓴다."""
+    page.clock.install(time=datetime.datetime(2026, 12, 20, 23, 59, 10, tzinfo=KST))
+    page.goto(f"{BASE_URL}/")
+    wait_app_ready(page)
+    page.wait_for_selector("#app > .home .home-prayer")
+    page.clock.run_for(3000)
+    page.evaluate(COUNT_DRAWS)
+    _open_list(page)
+    page.locator("li.bm-bookmark[data-id='bm-4'] .bm-edit-btn").dispatch_event("click")
+    page.wait_for_selector("#bm-save-modal:not([hidden])")
+    page.fill("#bm-label-input", "쓰는 중인 이름")
+
+
+def _return_on(page, day):
+    page.clock.set_system_time(datetime.datetime(2026, 12, day, 7, 0, 0, tzinfo=KST))
+    page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+    page.clock.run_for(1000)
+
+
+def _assert_still_editing(page):
+    assert page.locator("#bm-save-modal").is_visible()
+    assert page.input_value("#bm-label-input") == "쓰는 중인 이름"
+    assert page.evaluate("() => window.__draws") == []
+
+
+def _close_all(page):
+    page.locator("#bm-save-cancel").click()
+    page.clock.run_for(1000)
+    # 목록이 아직 열려 있다
+    assert page.locator("#bookmark-drawer").is_visible()
+    assert page.evaluate("() => window.__draws") == []
+    page.evaluate("() => window.closeBookmarkDrawer()")
+    page.clock.run_for(1000)
+
+
+@pytest.mark.parametrize("how", ["minute", "return", "two days"])
+def test_a_new_day_waits_for_the_open_windows(browser, how):
+    """편집 창에 글을 쓰는 동안 날이 바뀌어도 창과 글이 남고, 창이 모두 닫힌 뒤 새 날의 홈을 한 번 그린다."""
+    ctx = _context(browser, script=_seed(BOOKMARKS))
+    try:
+        page = ctx.new_page()
+        _edit_before_midnight(page)
+        old = page.evaluate(HOME_DATE)
+        prayers = page.inner_html("#app .home-prayers")
+        if how == "minute":
+            page.evaluate("""() => { const { whenNoOverlayOpen } = window.appOverlay; window.__waits = 0;
+              window.appOverlay.whenNoOverlayOpen = (...args) => { window.__waits++; whenNoOverlayOpen(...args); }; }""")
+            page.clock.run_for(5 * 60_000)
+            assert page.evaluate("() => window.__waits") == 1   # 1분마다 기다림을 쌓지 않는다
+        else:
+            _return_on(page, 21)
+            if how == "two days":
+                _return_on(page, 22)
+                # 동기화도 이번 주 줄이 옛것이라고 보고 함께 기다린다
+                page.evaluate("() => { window.redrawIfSyncedSettingsChanged(); window.redrawIfSyncedSettingsChanged(); }")
+        _assert_still_editing(page)
+        # 기다리는 동안 홈은 통째로 어제의 것이다. 어제의 히어로에 오늘의 기도 단추를 섞지 않는다
+        assert page.evaluate(HOME_DATE) == old
+        assert page.inner_html("#app .home-prayers") == prayers
+        _close_all(page)
+        draws = page.evaluate("() => window.__draws")
+        assert len(draws) == 1
+        assert ("22일" if how == "two days" else "21일") in draws[0]
+        # 새로 그린 홈의 1분 틱은 같은 날에 다시 그리지 않는다
+        page.clock.run_for(3 * 60_000)
+        assert len(page.evaluate("() => window.__draws")) == 1
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("path, draws", [("/gen/1", 0), ("/", 1)])
+def test_a_route_taken_while_a_new_day_waits_is_not_drawn_twice(browser, path, draws):
+    """기다리는 동안 다른 화면으로 가거나 홈을 새로 그리면, 창이 닫힌 뒤 기다리던 다시 그리기는 하지 않는다."""
+    ctx = _context(browser, script=_seed(BOOKMARKS))
+    try:
+        page = ctx.new_page()
+        _edit_before_midnight(page)
+        page.clock.run_for(2 * 60_000)
+        _assert_still_editing(page)
+        before = page.evaluate("(path) => { const n = window.routeSeq(); window.navigate(path); return n; }", path)
+        page.clock.run_for(2 * 60_000)
+        assert page.evaluate("() => window.routeSeq()") == before + 1
+        assert len(page.evaluate("() => window.__draws")) == draws
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("size", [{"width": 1280, "height": 800}, {"width": 1133, "height": 820}])
+def test_a_new_day_keeps_the_items_selected_in_the_open_list(browser, size):
+    """큰 화면의 북마크 목록은 뒤를 막지 않아 새 날의 홈을 바로 그린다. 열린 채 남는 목록의 선택 모드와 고른 항목도 그대로다."""
+    ctx = _context(browser, size=size, touch=False, script=_seed(BOOKMARKS))
+    try:
+        page = ctx.new_page()
+        page.clock.install(time=datetime.datetime(2026, 12, 20, 23, 59, 10, tzinfo=KST))
+        page.goto(f"{BASE_URL}/")
+        wait_app_ready(page)
+        page.wait_for_selector("#app > .home .home-prayer")
+        page.clock.run_for(3000)
+        page.evaluate(COUNT_DRAWS)
+        _open_list(page)
+        page.evaluate("() => window.enterBookmarkSelectMode()")
+        page.locator("li.bm-bookmark[data-id='bm-4'] .bm-bookmark-row").click()
+        picked = page.locator("li.bm-bookmark[data-id='bm-4'] .bm-select-circle.is-selected")
+        assert picked.count() == 1
+        page.clock.run_for(2 * 60_000)
+        assert len(page.evaluate("() => window.__draws")) == 1
+        assert page.locator("#bm-select-bar").is_visible()
+        assert picked.count() == 1
     finally:
         ctx.close()

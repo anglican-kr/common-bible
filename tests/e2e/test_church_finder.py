@@ -584,7 +584,7 @@ def test_redraw_for_a_setting_keeps_the_scroll(browser):
     page.evaluate("window.scrollTo({ top: 150, behavior: 'instant' })")
     before = page.evaluate("window.scrollY")
     assert before > 0
-    page.evaluate("window.route({ keepNonBlocking: true })")
+    page.evaluate("window.route({ redraw: true })")
     page.wait_for_timeout(200)
     assert page.evaluate("window.scrollY") == before
     ctx.close()

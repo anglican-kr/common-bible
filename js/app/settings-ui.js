@@ -1864,7 +1864,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     if (keepPlace) window.dispatchEvent(new Event("settings:before-redraw"));
     // The same address is drawn again: a window that does not block the screen it changes stays open over it, and so
     // does the large layout's settings popover (its `staysOnNavigate`, ADR-092 §3). Other blocking windows close.
-    const drawing = route({ keepNonBlocking: true });
+    const drawing = window.redrawHere?.({ whenBlocked: "close", beforeEvent: false, pageView: true });
     const seq = window.routeSeq?.();
     await drawing;
     if (window.routeSeq?.() === seq) announce(msg);

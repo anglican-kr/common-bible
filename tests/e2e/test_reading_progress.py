@@ -458,7 +458,7 @@ def test_같은_장을_다시_그려도_적은_단위는_다시_세지_않는다
     _open(page, "/matt/5")
     page.evaluate(ITEM_TO_TOP, page.evaluate(LINE_UNITS, verses).index(20))
     page.clock.run_for(12_000)
-    page.evaluate("() => route({ keepNonBlocking: true })")   # 동기화가 받은 설정으로 같은 주소를 다시 그린다
+    page.evaluate("() => route({ redraw: true })")   # 동기화가 받은 설정으로 같은 주소를 다시 그린다
     page.wait_for_selector("#app .verse[data-vkey]")
     device = page.evaluate("() => window.syncStoreV2.getDeviceId()")
     first = _reading(page)["verses"][device]["matt"]["5"]

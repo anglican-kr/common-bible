@@ -140,11 +140,11 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   // whether the route found it open or already mid-dismiss. Detached panels
   // (per-open-rebuilt overlays whose element was replaced, e.g. chapter picker) are
   // pruned so the list stays bounded.
-  // `keepNonBlocking`: the same address is being redrawn (synced settings changed what the screen shows), so an open
+  // `keepNonBlocking`: the same address is being redrawn (routing.js `redrawHere`), so an open
   // overlay that does not block the app (the small layout's drop-down calendar) stays open over the redrawn screen.
   // 다른 기기에서 받은 설정으로 다시 그릴 때 열어 둔 달력이 접혔다(코드 리뷰 2026-11-28, ADR-058 §3).
-  // A blocking one mid-dismiss finishes its exit animation too: the redraw waits for the last window to close, so it always
-  // lands during that animation (routing.js `redrawIfSyncedSettingsChanged`, ADR-041 §8).
+  // A blocking one mid-dismiss finishes its exit animation too: a redraw that waits for the last window to close (`redrawHere`'s
+  // `whenBlocked`) always lands during that animation (ADR-041 §8).
   // `keepFollowsAudio`: the audio engine is moving the screen to the next chapter, so a `followsAudio` sheet (the player
   // sheet) stays open over it. 재생 모듈이 소리를 따라 화면을 옮길 때 플레이어 시트가 닫히지 않게 한다(ADR-073 §3).
   /** @param {{ keepNonBlocking?: boolean, keepFollowsAudio?: boolean }} [opts] */
