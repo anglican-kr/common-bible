@@ -2636,8 +2636,8 @@ declare global {
     // Pre-fetched data/books.json promise (js/pre-fetch.js). app.js's
     // loadBooks() awaits this when present rather than re-issuing the fetch.
     booksPromise?: Promise<BooksData>;
-    // A service worker took the page before app.js ran (js/pre-fetch.js). app.js reloads at once
-    // (`reloadOnControllerChange`, ADR-067 §4).
+    // A service worker took the page before app.js ran (js/pre-fetch.js). app.js then reloads, or
+    // compares the builds when no worker controlled the page before (`reloadOnControllerChange`, ADR-067 §4).
     swSwitchedBeforeApp?: boolean;
     // The version.json of the build this page runs, read by js/pre-fetch.js on a page no service worker controls (a first
     // visit). app.js compares it with the first worker's build (ADR-067 §4); null when it could not be read.

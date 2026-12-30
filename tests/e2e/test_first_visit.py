@@ -14,6 +14,12 @@ CONTROLLED = "() => !!navigator.serviceWorker.controller"
 # 이 화면을 불러온 횟수. 다시 불러왔는지 본다
 COUNT_LOADS = "sessionStorage.setItem('__loads', String(+(sessionStorage.getItem('__loads') || 0) + 1));"
 LOADS = "() => Number(sessionStorage.getItem('__loads'))"
+# 서비스 워커의 등록을 붙잡아 둔다. `window.__register()`가 놓는다
+HOLD_REGISTER = """
+const register = ServiceWorkerContainer.prototype.register;
+ServiceWorkerContainer.prototype.register = function (...args) {
+  return new Promise((resolve) => { window.__register = () => resolve(register.apply(this, args)); });
+};"""
 IN_DATA_CACHE = "async (path) => !!(await (await caches.open('data')).match(path))"
 
 
@@ -64,6 +70,27 @@ def test_the_search_index_read_on_the_first_visit_is_kept(browser):
         ctx.close()
 
 
+def test_a_page_read_after_many_requests_is_kept(browser):
+    """느린 네트워크에서 서비스 워커가 늦게 맡으면 그사이 받은 파일이 많다. 브라우저의 요청 기록은 기본 250개에서 멈추므로, 한도를 늘리지 않으면
+    그 뒤에 본 장이 캐시에서 빠진다. 등록을 붙잡아 두고 요청을 250개 넘게 보낸 뒤 장을 받는다."""
+    ctx = _first_visit(browser)
+    ctx.add_init_script(HOLD_REGISTER)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/john/3")
+        page.wait_for_function("() => typeof window.__register === 'function'")
+        page.evaluate("""async () => {
+          for (let i = 0; i < 260; i++) await (await fetch('/version.json?n=' + i)).text();
+          await (await fetch('/data/bible/gen-7.json')).text();
+          window.__register();
+        }""")
+        page.wait_for_function(CONTROLLED, timeout=30_000)
+        wait_until_async(page, IN_DATA_CACHE, "/data/bible/gen-7.json")
+        assert page.evaluate(LOADS) == 1
+    finally:
+        ctx.close()
+
+
 @needs_font_file
 def test_the_font_files_read_on_the_first_visit_are_kept(browser):
     """「캐시 초기화」 뒤처럼 고른 글꼴이 남은 채 서비스 워커 없이 열면, 그때 받은 파일 글꼴도 캐시에 둔다. 오프라인에서는 굵기를 모두 받아 둔
@@ -109,5 +136,52 @@ def test_a_switch_after_the_first_takeover_is_an_update(browser):
             page.evaluate("() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
         page.wait_for_selector("article.chapter-text .verse")
         assert page.evaluate("() => window.tabHistory.reopenedForUpdate()") is True
+    finally:
+        ctx.close()
+
+
+def test_a_page_taken_before_the_app_runs_is_not_reloaded(browser):
+    """서비스 워커가 설치되는 동안 연 다른 탭(이나 새로 고친 화면)은 app.js가 실행되기 전에 첫 서비스 워커가 맡을 수 있다. 그때도 같은 빌드면
+    다시 불러오지 않는다."""
+    ctx = _first_visit(browser)
+    ctx.add_init_script(HOLD_REGISTER)
+    first, second = ctx.new_page(), ctx.new_page()
+    held = []
+    try:
+        first.goto(f"{BASE}/john/3")
+        first.wait_for_function("() => typeof window.__register === 'function'")
+        second.route("**/js/app.js", lambda route: held.append(route))
+        second.goto(f"{BASE}/john/4", wait_until="commit")
+        for _ in range(100):
+            if held:
+                break
+            second.wait_for_timeout(50)
+        assert held, "app.js를 요청하지 않았다"
+        first.evaluate("() => window.__register()")
+        second.wait_for_function("() => window.swSwitchedBeforeApp === true", timeout=30_000)
+        held[0].continue_()
+        second.wait_for_selector("article.chapter-text .verse")
+        wait_until_async(second, IN_DATA_CACHE, "/data/bible/john-4.json")
+        second.wait_for_timeout(2_000)
+        assert second.evaluate(LOADS) == 1
+    finally:
+        ctx.close()
+
+
+def test_the_startup_report_tells_a_first_visit(browser):
+    """진단 정보의 시작 시간은 서비스 워커가 있었는지와 함께 읽는다. 첫 방문은 나중에 서비스 워커가 맡아도 「없음」이고, 다시 열면 「있음」이다."""
+    ctx = _first_visit(browser)
+    page = ctx.new_page()
+
+    def start_line():
+        page.wait_for_function(CONTROLLED, timeout=30_000)
+        page.get_by_role("button", name="진단 정보 보내기", exact=True).click()
+        page.wait_for_selector("#diag-modal:not([hidden])")
+        return next(line for line in page.locator("#diag-modal-preview").input_value().splitlines() if line.startswith("시작: "))
+    try:
+        page.goto(f"{BASE}/settings")
+        assert start_line().endswith(", 서비스 워커 없음")
+        page.goto(f"{BASE}/settings")
+        assert start_line().endswith(", 서비스 워커 있음")
     finally:
         ctx.close()

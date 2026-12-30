@@ -422,6 +422,7 @@ test("셸 데이터 갱신: 운영에서만 쓰고, dev 호스트는 다른 셸 
   assert.ok(refresh < handler.indexOf("const targetCache = cacheNameFor(pathname);"),
     "the refresh must come before the cache-first branch, which would otherwise serve the stale copy");
 });
+
 // ── 첫 방문에 페이지가 먼저 받은 파일 (ADR-067 §4) ──────────────────────────
 // 서비스 워커가 화면을 다시 불러오지 않고 맡으므로, 그 전에 페이지가 받은 파일을 페이지가 알려 주면(KEEP_LOADED) 캐시에 둔다. 어느 캐시인지는
 // fetch 처리기와 같아야 한다. `// ── BEGIN/END KEEP_LOADED ──` 블록을 vm으로 실행한다(표시는 지우지 않는다).

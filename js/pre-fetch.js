@@ -234,16 +234,21 @@ try {
 // ── A service worker switch before app.js runs (ADR-067 §4) ──
 // app.js listens for `controllerchange` once its module runs, after the modules before it are fetched. Another tab can
 // switch to a new version meanwhile (the update dialog's button, data the app cannot read), and this page would run on
-// under the new worker without reloading. This is the page's first script: it notes the switch, and app.js reloads at
-// once when it finds the note (`reloadOnControllerChange`).
+// under the new worker without reloading. This is the page's first script: it notes the switch, and app.js handles it
+// at once when it finds the note (`reloadOnControllerChange`).
 //
 // On a first visit no worker controls the page. The build this page runs is read now, next to the files it is made of, so
 // that app.js can compare it with the first worker's when that takes the page (`reloadOnControllerChange`): a build
-// deployed while the page loads must not pass for the page's own.
+// deployed while the page loads must not pass for the page's own. That page also tells the worker what it read before
+// (`keepWhatWasRead`), from the browser's resource timings: they stop at 250 by default, and a slow install leaves time to
+// read more (the start alone is about 80), so the limit is raised past the offline save's whole set.
 try {
   if ("serviceWorker" in navigator) {
     const container = navigator.serviceWorker;
     container.addEventListener("controllerchange", () => { window.swSwitchedBeforeApp = true; }, { once: true });
-    if (!container.controller) window.pageBuildPromise = fetch("/version.json").then((res) => (res.ok ? res.json() : null)).catch(() => null);
+    if (!container.controller) {
+      window.pageBuildPromise = fetch("/version.json").then((res) => (res.ok ? res.json() : null)).catch(() => null);
+      window.performance?.setResourceTimingBufferSize?.(3000);
+    }
   }
 } catch { /* reading navigator.serviceWorker throws in a sandboxed document: no worker to switch */ }

@@ -60,7 +60,7 @@ export function scrubReport(text) {
  *   그린 때도 적고, 홈의 전례일 이름처럼 그 뒤에 채우는 글은 기다리지 않는다. 시작 화면 끝: 런치 스크린이 옅어지기 시작하고
  *   50ms 뒤(settings-ui.js `launchDone`)
  * @param {Pick<Performance, "getEntriesByName" | "getEntriesByType">} perf
- * @param {boolean} controlled  서비스 워커가 이 페이지를 맡고 있는가
+ * @param {boolean} controlled  서비스 워커가 이 페이지를 열 때부터 맡았는가(첫 방문에 나중에 맡은 것은 아니다)
  * @returns {string}
  */
 export function startupTimes(perf, controlled) {

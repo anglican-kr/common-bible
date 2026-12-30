@@ -13,7 +13,7 @@ const SOURCE = fs.readFileSync(path.join(__dirname, "..", "..", "js", "pre-fetch
 
 /**
  * Run pre-fetch.js against a stubbed page and return what it left behind.
- * @param {{ storage?: Record<string, string>, osDark?: boolean, today?: string, standalone?: boolean, innerWidth?: number, innerHeight?: number, screenWidth?: number, screenHeight?: number, serviceWorker?: () => unknown, onLine?: boolean, measure?: (font: string, text: string) => number }} page
+ * @param {{ storage?: Record<string, string>, osDark?: boolean, today?: string, standalone?: boolean, innerWidth?: number, innerHeight?: number, screenWidth?: number, screenHeight?: number, serviceWorker?: () => unknown, onLine?: boolean, performance?: { setResourceTimingBufferSize: (size: number) => void }, measure?: (font: string, text: string) => number }} page
  *   `serviceWorker` is the getter of `navigator.serviceWorker`; left out, the page has none. `measure` is a canvas's
  *   `measureText` width; left out, the page has no canvas.
  */
@@ -73,7 +73,7 @@ function run(page) {
     ctx.localStorage = { getItem: (/** @type {string} */ k) => stored[k] ?? null };
   }
   Object.assign(ctx.window, { matchMedia: () => ({ matches: page.osDark === true }) });
-  Object.assign(ctx.window, { navigator: ctx.navigator, document: ctx.document, fetch: ctx.fetch });
+  Object.assign(ctx.window, { navigator: ctx.navigator, document: ctx.document, fetch: ctx.fetch, performance: page.performance });
   vm.createContext(ctx);
   vm.runInContext(SOURCE, ctx, { filename: "pre-fetch.js" });
   const links = head.map(({ setAttribute: _s, addEventListener: _a, ...l }) => l);
@@ -145,6 +145,18 @@ test("pre-fetch: 서비스 워커가 맡지 않은 페이지만 version.json을 
   const later = run({ serviceWorker: () => ({ ...container, controller: {} }) });
   assert.deepStrictEqual(later.fetched, ["/data/books.json"]);
   assert.strictEqual(later.window.pageBuildPromise, undefined);
+});
+
+// 첫 방문의 화면은 서비스 워커가 맡기 전에 받은 파일을 브라우저의 요청 기록에서 읽는다. 기록은 기본 250개에서 멈춘다.
+test("pre-fetch: 서비스 워커가 맡지 않은 페이지만 요청 기록의 한도를 늘린다", () => {
+  const sizeFor = (/** @type {unknown} */ controller) => {
+    /** @type {number[]} */
+    const sizes = [];
+    run({ serviceWorker: () => ({ addEventListener: () => {}, controller }), performance: { setResourceTimingBufferSize: (n) => { sizes.push(n); } } });
+    return sizes;
+  };
+  assert.deepStrictEqual(sizeFor(null), [3000]);
+  assert.deepStrictEqual(sizeFor({}), []);
 });
 
 test("pre-fetch: 서비스 워커를 읽으면 예외가 나는 문서에서도 나머지를 마친다", () => {

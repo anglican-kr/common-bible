@@ -572,10 +572,11 @@ function keepWhatWasRead(worker, takenAt) {
  * can switch while this one is still drawing its first screen (the update dialog's button, data the app cannot read), and the
  * page would otherwise run on under the new worker, which serves the new build's files to this old app. A switch before
  * this module ran (while the modules before it were fetched) is noted by pre-fetch.js, the page's first script, and
- * reloads at once (`swSwitchedBeforeApp`). The rest of the update code waits for the first route (`registerServiceWorker`).
+ * handled at once (`swSwitchedBeforeApp`). The rest of the update code waits for the first route (`registerServiceWorker`).
  *
  * The first worker of a first visit is no switch: when it is the build this page runs, the page goes on under it. A
- * reload would only show the launch screen a second time to someone who has just opened the app (ADR-067 §4).
+ * reload would only show the launch screen a second time to someone who has just opened the app (ADR-067 §4). It can take
+ * the page before this module ran too: a page opened or refreshed while the worker was still installing.
  */
 function reloadOnControllerChange() {
   if (!("serviceWorker" in navigator)) return;
@@ -616,11 +617,7 @@ function reloadOnControllerChange() {
     window.audioLog?.note("업데이트로 다시 불러옴", document.visibilityState);
     window.location.reload();
   };
-  container.addEventListener("controllerchange", () => {
-    if (controlled) {
-      reload();
-      return;
-    }
+  const firstTakeover = () => {
     controlled = true;   // the next worker is an update
     const takenAt = performance.now();
     const worker = container.controller;
@@ -634,8 +631,15 @@ function reloadOnControllerChange() {
       if (sameBuild(/** @type {{ version?: string } | null | undefined} */ (page), reply)) keepWhatWasRead(worker, takenAt);
       else reload(true);
     });
+  };
+  container.addEventListener("controllerchange", () => {
+    if (controlled) reload();
+    else firstTakeover();
   });
-  if (window.swSwitchedBeforeApp) reload();
+  if (!window.swSwitchedBeforeApp) return;
+  // pre-fetch.js read the page's build only when no worker controlled it: the switch was a first takeover
+  if (window.pageBuildPromise) firstTakeover();
+  else reload();
 }
 
 function registerServiceWorker() {
