@@ -518,9 +518,9 @@ function updatePageMeta(opts = {}) {
   const { title, description } = opts;
   const fullTitle = fullTitleOf(title);
   document.title = fullTitle;
-  document.querySelector('meta[name="description"]')?.setAttribute("content", description ?? "대한성공회 공동번역성서. 구약·신약 73권 전문을 오프라인에서도 읽을 수 있는 웹 앱.");
+  document.querySelector('meta[name="description"]')?.setAttribute("content", description ?? "비아 메디아. 대한성공회 교우들을 위한 앱. 공동번역성서와 성무일과를 제공합니다.");
   document.querySelector('meta[property="og:title"]')?.setAttribute("content", fullTitle);
-  document.querySelector('meta[property="og:description"]')?.setAttribute("content", description ?? "대한성공회 공동번역성서. 구약·신약 73권 전문을 오프라인에서도 읽을 수 있는 웹 앱.");
+  document.querySelector('meta[property="og:description"]')?.setAttribute("content", description ?? "비아 메디아. 대한성공회 교우들을 위한 앱. 공동번역성서와 성무일과를 제공합니다.");
   document.querySelector('meta[property="og:url"]')?.setAttribute("content", `https://viamedia.anglican.kr${location.pathname}`);
   document.querySelector('link[rel="canonical"]')?.setAttribute("href", `https://viamedia.anglican.kr${location.pathname}`);
 }

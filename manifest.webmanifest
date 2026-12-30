@@ -1,7 +1,7 @@
 {
   "name": "Via Media",
   "short_name": "비아 메디아",
-  "description": "대한성공회 공동번역성서 웹 앱",
+  "description": "비아 메디아. 대한성공회 교우들을 위한 앱. 공동번역성서와 성무일과를 제공합니다.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#1a1a2e",
