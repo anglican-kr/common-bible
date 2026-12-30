@@ -30,6 +30,7 @@ title: "refactor: 시트를 닫는 애니메이션의 코드를 하나로"
 - `docs/decisions/032-component-view-layer.md`: 「구현」 4에 `exitClass`
 - `docs/topics/routing.md`: 컴포넌트와 뷰 층 모듈화에 닫는 애니메이션
 - `docs/topics/design-system.md`: 오른쪽 패널의 움직임에서 닫는 클래스
+- `docs/roadmap.md`: 끝난 「3.0 코드의 리팩토링」을 지움
 - `DESIGN.md`: 움직임을 줄인 설정, 메뉴 목록에서 없어진 안내
 
 ## 리뷰 반영
