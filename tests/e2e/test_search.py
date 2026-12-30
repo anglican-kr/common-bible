@@ -56,6 +56,22 @@ def test_book_filter_sheet_closes_with_its_close_button(ctx_name, request):
     assert page.evaluate("document.activeElement.classList.contains('search-pick-btn')")
 
 
+def test_book_filter_sheet_has_no_slide_with_reduced_motion(browser):
+    """「동작 줄이기」에서 휴대폰의 책 선택 시트는 미끄러지지 않고 바로 나타나고, 「닫기」를 누르자마자 숨는다(다른 시트와 같다, DESIGN.md 「움직임」)."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT, is_mobile=True, has_touch=True, reduced_motion="reduce")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE_URL}/search?q={quote('사랑')}")
+        page.locator(".search-pick-btn:visible").first.click(timeout=20_000)
+        page.wait_for_selector("#book-filter-sheet:not([hidden])")
+        assert page.evaluate("getComputedStyle(document.getElementById('book-filter-sheet')).animationName") == "none"
+        assert page.evaluate("() => { document.querySelector('.book-filter-close').click();"
+                             " return document.getElementById('book-filter-sheet').hidden; }")
+    finally:
+        ctx.close()
+
+
 def _sheet_tabs(page):
     """책 선택 시트의 탭마다 글(스크린 리더가 읽는 이름), 고른 탭인지, 그 탭의 칩이 보이는지를 돌려준다."""
     return page.evaluate("""() => [...document.querySelectorAll('#book-filter-sheet [role=tab]')].map((t) => ({

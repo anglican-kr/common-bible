@@ -59,7 +59,7 @@ function fakeDoc(present = {}) {
 }
 
 const BLOCKING_PARTS = [
-  ".verse-selected", ".title-action-menu:not([hidden])", ".title-action-popover:not([hidden])", ".settings-drive-info-row:not([hidden])",
+  ".verse-selected", ".title-action-menu:not([hidden])", ".settings-drive-info-row:not([hidden])",
   "#note-tooltip:not([hidden])", "body.bm-select-active", "body.file-picker-open",
 ];
 

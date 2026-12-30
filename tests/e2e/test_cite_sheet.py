@@ -87,10 +87,26 @@ def test_cite_sheet_escape_closes(browser):
         ctx.close()
 
 
+def test_the_phone_sheet_hides_at_once_with_reduced_motion(browser):
+    """「동작 줄이기」에서 휴대폰의 시트는 닫는 움직임이 없으므로 누르자마자 숨는다. 한도 시간(500ms) 동안 멈춰 서 있지 않는다(ADR-032 「구현」 4)."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_COACHMARK_SEEN)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/matt/16")
+        page.locator(".cite-chip").first.click()
+        page.wait_for_selector("#cite-sheet:not([hidden])", timeout=8_000)
+        assert page.evaluate("() => { document.getElementById('cite-sheet-close').click();"
+                             " return document.getElementById('cite-sheet').hidden; }")
+    finally:
+        ctx.close()
+
+
 def test_cite_sheet_dismissed_instantly_on_navigation(browser):
     """내비게이션(route) 시 인용 시트는 슬라이드 잔류 없이 즉시 사라진다.
 
-    closeTransition 의 지연 hide(애니메이션 끝까지 panel.hidden 보류)가 다음
+    컨트롤러(`exitClass`)가 닫는 애니메이션의 끝까지 미루는 hide가 다음
     화면 위에 남지 않도록, route() 가 동기적으로 hidden 을 강제하는지 검증한다
     (ADR-032; Cursor Bugbot "Cite sheet survives route mid-close").
     """

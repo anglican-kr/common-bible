@@ -21,8 +21,6 @@ function typePopoverAnchor() {
 
 /** @type {ReturnType<import("../types.js").AppOverlay["createOverlay"]> | null} */
 let typeOverlay = null;
-/** @type {ReturnType<typeof setTimeout> | null} */
-let typeCloseTimer = null;
 
 /** 시트의 틀을 처음 열 때 한 번 잇는다. 시트(`index.html`의 `#type-sheet`)가 없으면 null. */
 function typeSheetOverlay() {
@@ -45,25 +43,13 @@ function typeSheetOverlay() {
     // The title row was drawn again while the panel stayed open (the lectionary's row on a layout change): the new button
     returnFocusFallback: () => typePopoverAnchor(),
     onOpen: () => {
-      if (typeCloseTimer) { clearTimeout(typeCloseTimer); typeCloseTimer = null; }
-      sheet.classList.remove("type-sheet-closing");
       watchTitleRow(true);
     },
     onClose: () => {
       watchTitleRow(false);
       typeAnchor = null;
     },
-    closeTransition: (panel, finalizeHide) => {
-      panel.classList.add("type-sheet-closing");
-      const done = () => {
-        if (typeCloseTimer) { clearTimeout(typeCloseTimer); typeCloseTimer = null; }
-        finalizeHide();
-        panel.classList.remove("type-sheet-closing");
-        panel.style.height = "";
-      };
-      panel.addEventListener("animationend", done, { once: true });
-      typeCloseTimer = setTimeout(done, 500);   // fallback, past the popover's 0.4s fade-out
-    },
+    exitClass: "type-sheet-closing",
   });
   typeOverlay = overlay;
   document.getElementById("type-sheet-close")?.addEventListener("click", () => overlay.close());

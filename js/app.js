@@ -293,11 +293,11 @@ function retryRequiredUpdateLater(reg) {
 // 켠 동안에는 설정의 「지금 확인」으로 직접 찾은 새 버전만 알린다(§3, `updateNoticeAsked`).
 
 // ── BEGIN AUTO_UPDATE ── (tests/unit/app.test.js 가 슬라이스해 검증)
-// Things in progress the overlay controller does not track: the bookmark list's 「⋯」 menu and add-help popover
+// Things in progress the overlay controller does not track: the bookmark list's 「⋯」 menu
 // (bookmark-menu.js), a settings row's ⓘ description (settings-ui.js `makeInfoRow`), the note tooltip (citations.js),
 // selected verses (views.js), the bookmark list's select mode (bookmark-select.js) and the OS file picker of the bookmark
 // import (bookmark-modals.js).
-const UPDATE_BLOCKING_SELECTOR = ".verse-selected, .title-action-menu:not([hidden]), .title-action-popover:not([hidden]), "
+const UPDATE_BLOCKING_SELECTOR = ".verse-selected, .title-action-menu:not([hidden]), "
   + ".settings-drive-info-row:not([hidden]), #note-tooltip:not([hidden]), body.bm-select-active, body.file-picker-open";
 // The header search field (large layout) and the search screen's own field (small layout).
 const UPDATE_SEARCH_FIELD_SELECTOR = "#search-input, #search-inpage-input";

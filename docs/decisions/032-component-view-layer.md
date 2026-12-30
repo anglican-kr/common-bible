@@ -104,6 +104,7 @@ ctl.open(); ctl.close(); ctl.isOpen;
 2. **Escape를 한 곳으로**: 팝오버는 app.js의 중앙 조정자가 `window.close{Settings,ChapterPopover}`에 맡기고(직접 hidden으로 바꾸지 않는다), 모달은 모듈마다의 쌓인 라우터가 컨트롤러의 close를 호출한다.
 3. **sheet 팩토리**: `attachSheetDrag`/`attachSheetResize`(드래그와 리사이즈 pointer 배관에 `dragReleaseAction`을 묶음). 드로어와 인용 시트가 함께 쓴다(겹치던 약 105줄을 지웠다).
 4. **비동기(애니메이션) 닫기 — 처음 안보다 넓혔다**. 처음에는 드로어의 수명 관리를 「비동기로 숨기므로 따로 둔다」고 하려 했다. 사용자가 부드러운 전환을 선호해 방향을 바꿨다. `createOverlay`에 `closeTransition(panel, finalizeHide)`와 다시 열기 순서 검사를 더해 **드로어를 완전히 받아들였고**, **인용 시트에도 같은 슬라이드 in/out**을 적용했다. 이제 애니메이션 시트가 한 방식을 함께 쓴다(노트, 캘린더 같은 뒤의 기능도 다시 쓴다).
+   - 2026-12-30부터 시트 다섯(북마크, 인용, 「절기에 맞는 다른 글」, 글자, 책 선택)의 닫는 애니메이션은 컨트롤러가 실행한다. 시트는 애니메이션을 정한 클래스(`exitClass`)와, 필요하면 끝난 뒤에 할 일(`onExited`)만 넘긴다. 시트마다 `closeTransition`에 같은 코드를 두고 있었고, 도중에 다시 열 때 앞의 닫기를 멈추는 처리(#1169)가 인용 시트에만 있었다. `closeTransition`은 닫는 순서가 따로 있는 플레이어 시트와 상단 바 아래로 내려오는 패널 둘(캘린더, 장 고르기)이 쓴다.
 5. **화면 조각 빌더 — 일부만 채택했다**. `emptyState({icon,title,subtitle,tag,role})`(helpers.js)로 북마크와 검색의 빈 상태를 하나의 `.empty-state` 컴포넌트로 맞췄다(DESIGN.md §6). **button/iconButton은 미뤘다.** gear/home/back/bookmark 버튼이 저마다 글리프, 클래스, 동작이 달라, `el()` 위의 빌더가 실제 중복을 줄이지 못하고 지나친 추상화가 되었다(§3 평가 결과). 목록 행 빌더도 같은 이유로 미뤘다.
 
 검증: 유닛 644 통과(overlay 23과 emptyState 3 등 신규 포함, 그때 수), `tsc` 0 error(두 설정 모두), e2e는 오버레이, 시트, 팝오버, 빈 상태 흐름이 통과했다(신규 `tests/e2e/test_cite_sheet.py` 포함).

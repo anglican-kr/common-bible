@@ -102,13 +102,9 @@ import {
 // `readingContext` at the top of this file. Only bookmark-UI-specific
 // state remains here pending Phase 6b extraction to bookmark.js.
 // All overlay lifecycle (focus-trap, last-focus, background inert, scrim) now
-// lives inside the overlay controllers (ADR-032) — modals, drawer, etc. The
-// drawer's only remaining per-flow state is the animated-dismiss fallback timer
-// (its closeTransition; cleared on reopen). The new-folder modal's continuation
+// lives inside the overlay controllers (ADR-032) — modals, drawer, etc. The new-folder modal's continuation
 // state (_bmNewFolderCallback / _bmNewFolderParentCombo) moved with it to
 // bookmark-modals.js (PR5b).
-/** @type {ReturnType<typeof setTimeout> | null} */
-let _bookmarkDrawerCloseTimer = null;
 // Drag/swipe state (_dragState, _swipedRow) + the pointer handler that owns it
 // moved to bookmark-gestures.js (ADR-034 후속). The select bar (#bm-select-bar) is inside the sheet (ADR-096 §5).
 // The phone's tab dock is in SHEET_INERT_SELECTORS: behind the list it must take neither a tap nor focus (ADR-096 §5).
@@ -229,13 +225,7 @@ function refreshBookmarkHeaderBtn() {
 }
 
 // The drawer's overlay lifecycle now runs through the shared controller
-// (ADR-032). Its one bespoke trait — an animated slide-out dismiss — is carried
-// by closeTransition: the logical close (scrim, inert, trap, focus restore)
-// happens immediately while `drawer-closing` plays, then finalizeHide hides the
-// panel on animationend (500ms fallback: the large layout's panel slides out in 0.4s). The controller's seq guard cancels a
-// pending hide if the drawer is reopened mid-animation; we still clear the
-// fallback timer + the drawer-closing class on (re)open so the in-animation
-// can take over and a stale timer never resets a freshly dragged height.
+// (ADR-032), its slide-out dismiss too (`exitClass`).
 // closeOnEsc stays off — bookmark.js's stacked Escape router closes the drawer
 // (lowest priority). Background scroll-lock (iOS position:fixed) is drawer-
 // specific, handled via onOpen/onClose like the install modal.
@@ -334,8 +324,6 @@ const drawerOverlay = createOverlay({
     syncListClasses();
     // The list is open, in any of its forms (bookmark-select.js gives focus back into it when the select mode ends).
     document.body.classList.add("bm-list-shown");
-    if (_bookmarkDrawerCloseTimer) { clearTimeout(_bookmarkDrawerCloseTimer); _bookmarkDrawerCloseTimer = null; }
-    $bookmarkDrawer.classList.remove("drawer-closing"); // cancel any in-flight close anim
     if (!drawerOverlay.sideMode) lockPage();
   },
   onClose: () => {
@@ -345,18 +333,7 @@ const drawerOverlay = createOverlay({
     exitBookmarkSelectMode();
     unlockPage();
   },
-  closeTransition: (panel, finalizeHide) => {
-    panel.classList.add("drawer-closing");
-    const done = () => {
-      if (_bookmarkDrawerCloseTimer) { clearTimeout(_bookmarkDrawerCloseTimer); _bookmarkDrawerCloseTimer = null; }
-      finalizeHide(); // no-op if reopened in the meantime (seq guard)
-      panel.classList.remove("drawer-closing");
-      panel.style.height = "";
-      panel.style.width = "";
-    };
-    panel.addEventListener("animationend", done, { once: true });
-    _bookmarkDrawerCloseTimer = setTimeout(done, 500); // fallback, past the large layout's 0.4s slide
-  },
+  exitClass: "drawer-closing",
 });
 
 /**
@@ -468,12 +445,10 @@ document.addEventListener("keydown", (e) => {
 // facade entries below.
 
 // Drag (mobile) + width-resize (desktop) plumbing is shared with the cite sheet
-// via the overlay factory (ADR-032 §2). The drawer's animated dismiss stays in
-// closeBookmarkDrawer; onClose also clears the dragged inline height so the
-// close animation starts from the CSS default. maxRatio 0.92 is the drawer's
-// (slightly taller than the cite sheet's default 0.9).
+// via the overlay factory (ADR-032 §2). maxRatio 0.92 is the
+// drawer's (slightly taller than the cite sheet's default 0.9).
 function initBookmarkSheetDrag() {
-  // onClose just dismisses; the drawer's closeTransition resets the inline
+  // onClose just dismisses; the overlay controller resets the inline
   // height after the slide-out, so the exit animates from the dragged height
   // (no jump to the rest size first).
   attachSheetDrag(_$("bookmark-drawer-handle"), _$("bookmark-drawer"), {

@@ -1873,13 +1873,17 @@ export interface OverlayOptions {
   outsideIgnore?: string | null;
   // 참이면(열 때마다 묻는다) 뒤를 막지 않는 팝오버다. 밖을 누르면 닫고, 열면 열린 다른 팝오버를 닫는다(큰 화면의 장 고르기, ADR-099 §3, 이슈 #1142).
   popover?: (() => boolean) | null;
-  trapContainer?: HTMLElement;
   initialFocus?: (() => HTMLElement | null) | HTMLElement | string | null;
   returnFocus?: boolean | HTMLElement;
   ariaExpanded?: string | null;
   onOpen?: (() => void) | null;
   onClose?: (() => void) | null;
-  // Animated/async dismiss: close() defers panel.hidden=true to finalizeHide
+  // The class the sheet's exit animation plays with. The controller adds it on close, hides the panel when the animation ends
+  // (at once when none runs), then takes off the class and the inline size a drag left; a re-open during it does the same
+  // clearing. `onExited` runs after that, for what else the caller put on the panel (the citations' place).
+  exitClass?: string | null;
+  onExited?: (() => void) | null;
+  // An exit the caller runs itself: close() defers panel.hidden=true to finalizeHide
   // (call on animation end); a re-open before then cancels it (seq-guarded).
   closeTransition?: ((panel: HTMLElement, finalizeHide: () => void) => void) | null;
   // A route change calls this instead of hiding the still-visible panel at once (open or mid-dismiss), and the exit

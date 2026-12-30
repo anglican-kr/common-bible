@@ -3220,9 +3220,6 @@ let _bookSheet = null;
 // openBookFilterSheet.
 /** @type {SearchField | null} */
 let _bookSheetReturnField = null;
-// Fallback timer for the animated close (cleared on animationend / reopen).
-/** @type {ReturnType<typeof setTimeout> | null} */
-let _bookSheetCloseTimer = null;
 // What the next render of the search view must focus. The redraw drops the old view, so focus handed to its 「책 선택」 or
 // input fell to <body> (WCAG 2.4.3). Set by the book sheet's 「적용」 (ADR-091 §9: the results' 「책 선택」 button after a
 // search, the input when the query was empty) and the bar's ⊗ (the 「책 선택」 row, ADR-091 §9). Matched against the
@@ -3546,27 +3543,8 @@ function ensureBookSheet() {
       syncAtOnce();
       return atOnce() ? tabs.find((t) => t.tab.getAttribute("aria-selected") === "true")?.tab ?? closeBtn : applyBtn;
     },
-    onOpen: () => {
-      syncAtOnce();
-      if (_bookSheetCloseTimer) { clearTimeout(_bookSheetCloseTimer); _bookSheetCloseTimer = null; }
-      panel.classList.remove("book-filter-closing"); // cancel any in-flight close anim
-    },
-    // Animated slide-out (down on mobile, right on the desktop side panel),
-    // matching the cite-sheet / drawer pattern. Cleanup is immediate; the panel
-    // hides after `.book-filter-closing` plays (500ms fallback, past the large layout's 0.4s slide), then any
-    // drag-resized inline size resets so the next open starts from the default.
-    closeTransition: (p, finalizeHide) => {
-      p.classList.add("book-filter-closing");
-      const done = () => {
-        if (_bookSheetCloseTimer) { clearTimeout(_bookSheetCloseTimer); _bookSheetCloseTimer = null; }
-        finalizeHide(); // no-op if reopened (seq guard)
-        p.classList.remove("book-filter-closing");
-        p.style.height = "";
-        p.style.width = "";
-      };
-      p.addEventListener("animationend", done, { once: true });
-      _bookSheetCloseTimer = setTimeout(done, 500);
-    },
+    onOpen: syncAtOnce,
+    exitClass: "book-filter-closing",
   });
   // 끌어내려도 칩 두 줄이 보이는 높이에서 멈춘다(사용자 결정 2026-11-19, ADR-033 「책 선택 시트의 구분 탭」). 구분 탭 줄이 생겨
   // 화면 높이의 30%로는 칩이 하나도 보이지 않았다. 높이는 놓을 때마다 잰다: 글자 크기를 바꾸면 칩과 머리의 높이가 바뀐다.

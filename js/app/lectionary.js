@@ -3963,8 +3963,6 @@ let propersOverlay = null;
 let propersShown = null;
 /** 닫을 때 포커스가 돌아갈 곳. `onClose`가 정하고 `returnFocusTo`가 가져간다. @type {HTMLElement | null} */
 let propersReturn = null;
-/** @type {ReturnType<typeof setTimeout> | null} */
-let propersCloseTimer = null;
 
 /** 시트의 틀을 처음 열 때 한 번 잇는다. 시트(`index.html`의 `#propers-sheet`)가 없으면 null. */
 function propersSheetOverlay() {
@@ -3990,22 +3988,7 @@ function propersSheetOverlay() {
       stopPropersFollow();
       markPropersLinks();
     },
-    onOpen: () => {
-      if (propersCloseTimer) { clearTimeout(propersCloseTimer); propersCloseTimer = null; }
-      sheet.classList.remove("propers-sheet-closing");
-    },
-    closeTransition: (panel, finalizeHide) => {
-      panel.classList.add("propers-sheet-closing");
-      const done = () => {
-        if (propersCloseTimer) { clearTimeout(propersCloseTimer); propersCloseTimer = null; }
-        finalizeHide();
-        panel.classList.remove("propers-sheet-closing");
-        panel.style.height = "";
-        panel.style.width = "";
-      };
-      panel.addEventListener("animationend", done, { once: true });
-      propersCloseTimer = setTimeout(done, 500);   // fallback, past the large layout's 0.4s slide
-    },
+    exitClass: "propers-sheet-closing",
   });
   propersOverlay = overlay;
   document.getElementById("propers-sheet-close")?.addEventListener("click", () => overlay.close());
