@@ -91,7 +91,8 @@ def leave(page):
 
 def scenarios(base):
     desktop = [
-        ("성서 목록 · 구글 태그", goto(base, "/", ".book-list", 6000)),
+        ("홈 · 구글 태그", goto(base, "/", ".home-hero", 6000)),
+        ("성서 목록", goto(base, "/bible", ".book-list")),
         ("장", goto(base, "/john/3", "article.chapter-text .verse")),
         ("오디오 재생", click(".audio-play-btn", None, 2500, optional=True)),
         ("인용이 있는 장", goto(base, "/heb/1", "article.chapter-text .verse")),
@@ -110,7 +111,8 @@ def scenarios(base):
         ("떠나기", leave),
     ]
     mobile = [
-        ("홈", goto(base, "/", ".book-list", 2000)),
+        ("홈", goto(base, "/", ".home-hero", 2000)),
+        ("성서 목록", goto(base, "/bible", ".book-list")),
         ("설정", goto(base, "/settings", "main", 2000)),
         ("북마크", goto(base, "/bookmarks", "main", 1500)),
         ("검색 탭", goto(base, "/search", "main", 1500)),
