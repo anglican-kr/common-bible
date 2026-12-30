@@ -179,7 +179,8 @@ def test_the_button_stands_where_the_chapter_screen_has_it(browser, width, heigh
             _open(page, f"lectionary{path}")
             page.wait_for_selector(".lect-day")
             box, before = (page.locator(f"#page-title {s}").bounding_box() for s in (".title-share-btn", ".title-type-btn"))
-            assert abs(before["x"] + before["width"] - box["x"]) <= 0.5, (path, before, box)
+            gap = page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('#page-title .lect-bar-end')).columnGap) || 0")
+            assert abs(before["x"] + before["width"] + gap - box["x"]) <= 0.5, (path, before, box)
             if width < 700 and not page.locator("#page-title a.lect-today").count():
                 assert abs(page.evaluate(GLYPH_RIGHT, icon) - want) <= 4, (path, want)   # 맨 끝 그림의 여백이 달력과 북마크 목록이 달라 2-3px 다르다
             assert box["width"] >= 44 and box["height"] >= 44, box
