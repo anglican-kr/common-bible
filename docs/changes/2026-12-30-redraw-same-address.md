@@ -1,6 +1,7 @@
 ---
 date: 2026-12-30
 branch: refactor/redraw-same-address
+pr: 1359
 title: "fix: 홈에서 날이 바뀔 때 쓰던 창이 닫히지 않게"
 ---
 
