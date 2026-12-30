@@ -1147,8 +1147,9 @@ test("반절 경계 표 — 전례독서 · 성인 공통의 반절 참조마다
     // 인용이 든 절을 반절로 자르게 되면 그 칩 처리를 먼저 더한다. 주석은 아래에서 따로 본다.
     assert.ok(!(v.segments || []).some((/** @type {any} */ s) => s.cite), `${k} — 인용이 든 절을 반절로 자르면 칩이 남는다`);
     // appendVerses 의 줄 — segments 를 줄바꿈으로 나누고 빈 줄(연 구분)은 빼며, 줄 머리의 ¶ 는 표지로 떼어 그린다
-    const lines = (v.segments || [{ text: v.text || "" }]).flatMap((/** @type {any} */ s) => s.text.split("\n"))
-      .filter((/** @type {string} */ l) => l !== "").map((/** @type {string} */ l) => l.replace(/^¶\s*/, ""));
+    const rawLines = (v.segments || [{ text: v.text || "" }]).flatMap((/** @type {any} */ s) => s.text.split("\n"))
+      .filter((/** @type {string} */ l) => l !== "");
+    const lines = rawLines.map((/** @type {string} */ l) => l.replace(/^¶\s*/, ""));
     const keep = ctx.halfVerseLines(lines.length, e);
     if (e.whole) { assert.strictEqual(keep, null, k); continue; }
     assert.ok(keep, `${k} — 경계가 절을 나누지 않는다`);
@@ -1158,6 +1159,14 @@ test("반절 경계 표 — 전례독서 · 성인 공통의 반절 참조마다
     // 「베델」은 남는 쪽)에는 둘 다 없다.
     for (const note of v.notes || []) {
       assert.ok((note.anchor || "").trim(), `${k} — 반절로 자르는 절에 어절 없는 주석(※)이 있다. 자른 절에서 ※를 어디에 둘지 먼저 정해 lectionary.js trimHalfVerses에 더한다`);
+      // ¶에 단 주석(ADR-022 §6)은 하로 자르면 ¶과 함께 사라진다. ¶은 줄 머리의 표지라 `lines`에 없으므로 자르기 전의 줄에서 찾는다.
+      if (note.anchor.trim() === "¶") {
+        const pilcrows = rawLines.flatMap((/** @type {string} */ l, /** @type {number} */ li) => (l.startsWith("¶") ? [li] : []));
+        const li = pilcrows[(note.anchor_occurrence || 1) - 1];
+        assert.ok(e.half === "a" || li > keep.first || (li === keep.first && keep.text === null),
+          `${k} — 하로 자르는 절의 ¶에 주석이 있다. ¶과 함께 사라지는 주석을 어디에 둘지 먼저 정해 lectionary.js trimHalfVerses에 더한다`);
+        continue;
+      }
       // 그 어절의 n번째(anchor_occurrence, 기본 1) — citations.js _wrapAnchor 처럼 줄마다 앞에서부터 겹치지 않게 센다
       /** @type {{ line: number, start: number, end: number } | null} */
       let at = null;
@@ -1191,10 +1200,11 @@ test("아가의 화자 줄 — 화자 줄에 붙는 주석(절 마지막 줄이 
   for (const f of fs.readdirSync(dir).filter((x) => /^song-\d+\.json$/.test(x))) {
     const data = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
     for (const v of data.verses) {
-      // `appendVerses`가 그리는 줄이다. `segments`를 줄바꿈으로 나누고 빈 줄(연 구분)은 빼며, 줄 머리의 ¶는 표지로 떼어 그린다
+      // `appendVerses`가 그리는 줄이다. `segments`를 줄바꿈으로 나누고 빈 줄(연 구분)은 뺀다. 줄 머리의 ¶는 표지로 떼어 그리므로
+      // 화자 줄인지 볼 때만 뺀다. 주석은 ¶에도 달 수 있어(ADR-022 §6) 주석의 자리는 ¶이 있는 줄에서 찾는다.
       const lines = (v.segments || [{ text: v.text || "" }]).flatMap((/** @type {any} */ s) => s.text.split("\n"))
-        .filter((/** @type {string} */ l) => l !== "").map((/** @type {string} */ l) => l.replace(/^¶\s*/, "").trim());
-      const speaker = lines.map((/** @type {string} */ l) => SPEAKER_LINE.test(l));
+        .filter((/** @type {string} */ l) => l !== "").map((/** @type {string} */ l) => l.trim());
+      const speaker = lines.map((/** @type {string} */ l) => SPEAKER_LINE.test(l.replace(/^¶\s*/, "")));
       if (!speaker.some(Boolean)) continue;
       speakerVerses++;
       for (const note of v.notes || []) {

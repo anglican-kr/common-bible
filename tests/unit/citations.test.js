@@ -332,8 +332,9 @@ test("buildCiteChip: aria-label includes display text", () => {
 // it is not an invisible keyboard stop; on, a button named 「<어절> 주석 보기」. settings-ui.js applyCiteShow calls this
 // on the anchors already drawn (구현하며 정함 2026-11-08).
 
-/** A drawn word anchor: `<span class="note-anchor" data-note-anchor="…">`, attributes in a Map. */
-function fakeWordAnchor(word, attrs = {}) {
+/** A drawn word anchor: `<span class="note-anchor" data-note-anchor="…">`, attributes in a Map. `mark` is the paragraph
+ *  mark (`.pilcrow`) it stands in, if any. */
+function fakeWordAnchor(word, attrs = {}, mark = null) {
   const map = new Map(Object.entries({ "data-note-anchor": word, ...attrs }));
   return {
     textContent: word,
@@ -341,6 +342,7 @@ function fakeWordAnchor(word, attrs = {}) {
     getAttribute: (k) => (map.has(k) ? map.get(k) : null),
     setAttribute: (k, v) => { map.set(k, String(v)); },
     removeAttribute: (k) => { map.delete(k); },
+    closest: (sel) => (sel === ".pilcrow" ? mark : null),
   };
 }
 
@@ -367,6 +369,17 @@ test("setNoteAnchorsActive: on → a plain word anchor becomes a button named �
   assert.equal(a.getAttribute("role"), "button");
   assert.equal(a.getAttribute("tabindex"), "0");
   assert.equal(a.getAttribute("aria-label"), "베델 주석 보기");
+});
+
+test("setNoteAnchorsActive: a note on the paragraph mark (¶) → the mark is aria-hidden only while the setting is off", () => {
+  const c = loadCitations();
+  const mark = fakeWordAnchor("¶", { "aria-hidden": "true" });
+  const a = fakeWordAnchor("¶", {}, mark);
+  c.setNoteAnchorsActive(true, fakeRoot([a]));
+  assert.equal(a.getAttribute("aria-label"), "¶ 주석 보기");
+  assert.equal(mark.getAttribute("aria-hidden"), null);   // a hidden parent would keep the button from a screen reader
+  c.setNoteAnchorsActive(false, fakeRoot([a]));
+  assert.equal(mark.getAttribute("aria-hidden"), "true");
 });
 
 test("setNoteAnchorsActive: looks at word anchors only — the ※ variant marker is a <button> CSS hides", () => {

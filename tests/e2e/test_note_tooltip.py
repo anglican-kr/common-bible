@@ -218,6 +218,45 @@ def test_note_anchor_is_plain_text_while_setting_off(browser):
         ctx.close()
 
 
+def _note_on_pilcrow(route):
+    """민수 30장 2절의 주석을 단락 기호 ¶에 단 장으로 만든다. 원본의 `<note>¶</note>[^30-1]`이 만드는 데이터와 같다."""
+    resp = route.fetch()
+    body = resp.json()
+    for verse in body["verses"]:
+        if verse["number"] == 2:
+            for note in verse.get("notes", []):
+                note["anchor"] = "¶"
+    route.fulfill(response=resp, json=body)
+
+
+def test_note_on_the_paragraph_mark_reaches_a_screen_reader(browser):
+    """¶에 단 주석은 접근성 트리에 단추로 있고 누르면 툴팁이 열린다. ¶은 `aria-hidden`으로 그려지므로, 주석이 단추인 동안만
+    그 속성을 뺀다. 설정을 끄면 다시 붙고, 주석이 없는 ¶(1절)은 늘 그대로다."""
+    ctx = browser.new_context(viewport=MOBILE_VIEWPORT)
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    ctx.add_init_script(_COACHMARK_SEEN)
+    ctx.route("**/data/bible/num-30.json*", _note_on_pilcrow)
+    page = ctx.new_page()
+    hidden = "() => [...document.querySelectorAll('.pilcrow')].slice(0, 2).map((e) => e.getAttribute('aria-hidden'))"
+    try:
+        page.goto(f"{BASE}/num/30")
+        page.wait_for_selector(".pilcrow .note-anchor", timeout=10_000)
+        button = page.get_by_role("button", name="¶ 주석 보기")
+        assert button.count() == 1
+        assert page.evaluate(hidden) == ["true", None]
+        button.click()
+        page.wait_for_function(NOTE_TOOLTIP_OPEN)
+
+        page.evaluate("() => window.applyCiteShow(false)")
+        assert button.count() == 0
+        assert page.evaluate(hidden) == ["true", "true"]
+        page.evaluate("() => window.applyCiteShow(true)")
+        assert button.count() == 1
+        assert page.evaluate(hidden) == ["true", None]
+    finally:
+        ctx.close()
+
+
 # 지금 포커스가 놓인 요소 — 절이면 그 절의 줄 번호(`data-vref`)와 임시 `tabindex`, 아니면 태그 이름
 _FOCUS = """() => {
   const a = document.activeElement;
