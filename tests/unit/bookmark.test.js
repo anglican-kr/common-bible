@@ -1261,7 +1261,7 @@ test('_resolveSwipeRelease: reversing from the opposite panel cannot commit at t
 // ── BOOKMARK_HREF loader ─────────────────────────────────────────────────────
 
 function loadBookmarkHref() {
-  const ctx = { Object, Array, String, Number, console, Error };
+  const ctx = { Object, Array, String, Number, console, Error, APP_NAME: "Via Media" };
   vm.createContext(ctx);
   vm.runInContext(extractBlock("BOOKMARK_HREF", BOOKMARK_CORE_SOURCE), ctx, { filename: "bookmark-core.js" });
   return { _bookmarkHref: ctx._bookmarkHref, _bookmarkPath: ctx._bookmarkPath, _buildSharePayload: ctx._buildSharePayload };
@@ -1427,6 +1427,7 @@ test("_buildSharePayload: multiple → {title, text} list of label + absolute ur
     { label: "요한 3장", bookId: "john", chapter: 3, verseSpec: "16" },
   ]);
   assert.equal(p.url, undefined);
+  assert.equal(p.title, "Via Media 북마크");
   assert.equal(
     p.text,
     "창세기 1장\nhttps://viamedia.anglican.kr/gen/1\n\n요한 3장\nhttps://viamedia.anglican.kr/john/3/16",
