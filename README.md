@@ -218,6 +218,7 @@ tests/
   e2e/                  ← 브라우저 E2E 테스트 (로컬. CI는 파일 넷만 실행, ADR-076)
 tools/
   booklet/              ← 개발자용 — 「전례독서」 책자 PDF ↔ 교회력 엔진 대조 (앱이 쓰지 않는다)
+  perf/                 ← 개발자용 — 앱을 여는 시간 측정
 .claude/
   hooks/                ← Claude Code 훅 — 편집 뒤 타입 검사 · 끝낼 때 유닛 · PR의 변경 원장 게이트
 .github/
