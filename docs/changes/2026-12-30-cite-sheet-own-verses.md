@@ -1,6 +1,7 @@
 ---
 date: 2026-12-30
 branch: fix/cite-sheet-own-verses
+pr: 1357
 title: "fix: 인용 시트에 다른 장의 절이 붙거나 가운데 장이 빠지지 않게"
 ---
 
