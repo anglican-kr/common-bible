@@ -1451,21 +1451,25 @@ def test_list_opens_at_the_row_of_the_address(mobile_context):
     assert _row(page, "2026-12-01").is_visible()
 
 
-@pytest.mark.only_browser("chromium")
-def test_scroll_padding_goes_with_the_calendar(mobile_context):
+def test_scroll_padding_goes_with_the_calendar(mobile_context, desktop_context):
     """목록과 월간 표에만 위쪽 스크롤 여백이 있고, 다른 화면으로 가면 없어진다. 여백은 `<html>`의 클래스로 고른다(pitfalls §47)."""
-    page = mobile_context.new_page()
     padding = "() => getComputedStyle(document.documentElement).scrollPaddingTop"
-    _open_list(page, "calendar/list/2026-12-15")
-    assert page.evaluate(padding) != "auto"
-    page.click('#tab-bar [data-tab="home"]')
-    page.wait_for_selector("#app .home", timeout=20_000)
-    assert page.evaluate(padding) == "auto"
-    page.go_back()
-    page.wait_for_selector(".cal-list .cal-row", timeout=20_000)
-    assert page.evaluate(padding) != "auto"
+    phone = mobile_context.new_page()
+    _open_list(phone, "calendar/list/2026-12-15")
+    large = desktop_context.new_page()
+    _open(large, "calendar/2026-12")
+    for page, view, home in ((phone, ".cal-list .cal-row", '#tab-bar [data-tab="home"]'), (large, ".cal-weeks .cal-cell", "#header-home")):
+        page.wait_for_selector(view, timeout=20_000)
+        assert page.evaluate(padding) != "auto", view
+        page.click(home)
+        page.wait_for_selector("#app .home", timeout=20_000)
+        assert page.evaluate(padding) == "auto", view
+        page.go_back()
+        page.wait_for_selector(view, timeout=20_000)
+        assert page.evaluate(padding) != "auto", view
 
 
+@pytest.mark.only_browser("chromium")
 def test_list_row_and_scroll_padding_follow_the_status_bar_height(mobile_context):
     """상태 표시줄 높이(`env(safe-area-inset-top)`)가 62px이어도 주소의 줄이 상단 바 바로 아래에 온다. 스크롤 여백(`scroll-padding-top`)은
     잰 상단 바 높이에 고정된 주간 라벨의 높이와 맨 위 줄로 치지 않는 8px을 더한 값이고, 기본 글자 크기의 휴대폰에서 상단 바는 60px에 상태 표시줄 높이를 더한 값이다(2026-11-07,

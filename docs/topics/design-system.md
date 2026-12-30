@@ -28,7 +28,7 @@
   - 상단 바 묶음(`#sticky-group`)의 높이는 글자 크기(16px에서 약 57px, 24px에서 약 70px), 상태 표시줄 높이, 구분 탭에 따라 바뀐다. 이어 읽기 배너는 2026-12-23에 없앴다(ADR-090 §7). 데스크톱의 윗줄 접힘은 2026-11-14에 없어졌다(ADR-043).
   - 상단 바를 재고 지켜보는 코드는 `bars.js` 한 모듈에 있다(2026-12-07, 로드맵 2). iOS가 보이는 영역만 옮긴 동안 막대를 보이는 화면에 붙잡는 보정도 2026-12-11부터 이 모듈에 있다(`topics/routing.md` 「지금 동작」). 상단 바의 아래쪽과 크기 변화가 필요한 코드는 `#sticky-group`을 직접 재지 않고 이 모듈(`window.appBars`)을 쓴다. 전에는 `helpers.js`에 다른 헬퍼와 섞여 있었다.
   - 스크립트는 상단 바의 아래쪽을 쓸 때마다 잰다(`bars.js`의 `barBottom`). 읽던 절 저장(`routing.js`), 검색 결과 한 쪽의 개수(`search.js`), 다시 그린 뒤 포커스 복원의 「화면 밖」 판정(`helpers.js`의 `restoreFocusSpot`)이 이 값을 쓴다. 대상을 상단 바 바로 아래에 두는 스크롤(`scrollUnderBar`)도 이 값을 쓰고, 캘린더 목록의 주소 줄과 이어 읽기의 절이 그 스크롤을 쓴다.
-  - CSS는 `:root`의 변수 `--top-bar-h`를 쓴다. 앱이 시작할 때부터 `ResizeObserver`(요소의 크기가 바뀌면 알려 주는 브라우저 기능)가 상단 바를 지켜보며 높이를 넣는다(`bars.js`의 `watchBar`). 지금은 캘린더의 스크롤 여백(`scroll-padding-top`, `<html>`의 `.cal-scroll-view`)만 쓴다.
+  - CSS는 `:root`의 변수 `--top-bar-h`를 쓴다. 앱이 시작할 때부터 `ResizeObserver`(요소의 크기가 바뀌면 알려 주는 브라우저 기능)가 상단 바를 지켜보며 높이를 넣는다(`bars.js`의 `watchBar`). 캘린더의 스크롤 여백(`scroll-padding-top`, `<html>`의 `.cal-scroll-view`)과 고정된 주간 라벨, 홈의 인사말, 큰 화면의 패널과 플레이어의 자리가 쓴다.
   - 상단 바를 지켜보는 관찰은 앱에 하나뿐이다(2026-12-07). 창 크기는 그대로이고 상단 바의 크기만 바뀔 때(구분 탭, 글자 크기, 상태 표시줄의 높이, 늦게 들어온 글꼴) 따라가야 하는 것은 상단 바를 따로 지켜보지 않고 그 관찰의 알림을 받는다(`bars.js`의 `onBarResize`). 내려오는 패널(작은 화면의 달력과 장 고르기 패널)은 `drop-panel.js`의 `track`이 받아 패널이 열린 동안 자리를 다시 잡고, 캘린더 목록의 고정된 주간 라벨과 주석 툴팁은 직접 받는다. 전에는 다섯 곳이 따로 지켜보았고, 새 패널이 이 처리를 빠뜨려 같은 고침을 되풀이했다(known-issues §83, §98).
   - 테스트: 유닛 +9(`bars.test.js`의 `barBottom`, `watchBar`, `onBarResize`, `drop-panel.test.js`의 `track`), e2e +4(`test_search.py` 1, `test_calendar_view.py` 3). 읽던 절과 포커스 복원의 시험은 `topics/routing.md`에 있다.
 - **화면 아래 막대의 자리는 토큰 둘과 막대 목록 하나로 정한다** (2026-12-07, `DESIGN.md` §4 「레이아웃」, 원장 `docs/changes/2026-12-07-bottom-bars.md`).
@@ -335,7 +335,7 @@ HTML 요소에 `hidden` 속성을 붙이면(`<button hidden>`) 화면에서 숨�
 - 2026-12-30: 캘린더 목록의 스크롤 여백을 `html:has(:is(.cal-list, .cal-weeks))`로 골랐다. 전례독서의 날짜 줄은 표기마다 글자를 넣어 폭을 재는데(`views.js`의 `fitProbeWidth`), 잴 때마다 캘린더와 상관없는 전례독서 화면 전체의 스타일을 다시 계산했다. 뿌리의 `:has()`를 없애니 다시 열 때의 스타일 계산이 전례독서는 581ms에서 200ms로, 캘린더 목록은 1,056ms에서 299ms로 줄었다(폭 390px의 Chromium, CPU를 4배 늦춤, 5회의 중앙값).
 
 **규칙:**
-- `<html>`과 `<body>`에 `:has()`를 바로 붙이지 않는다. `style.test.js`가 막는다. 클래스나 속성이 앞에 있는 선택자(`html.drop-push:has(…)`)는 그 상태인 동안에만 다시 계산하므로 써도 된다.
+- `<html>`과 `<body>`에 `:has()`를 바로 붙이지 않는다. `style.test.js`가 막는다. 상태를 나타내는 클래스가 앞에 있는 선택자(`html.drop-push:has(…)`)는 그 상태인 동안에만 다시 계산하므로 써도 된다. `<html>`의 속성(`lang`, `data-theme`, `data-season`, `data-display-mode`)과 클래스 `os-*`, `launch-done`은 어느 화면에서나 있어, 앞에 두어도 바로 붙인 것과 같다.
 - `<html>`에 둬야 하는 값(`scroll-padding`)은 화면을 그리는 코드가 `<html>`에 클래스를 붙여 고른다. 떼는 일은 화면을 비우는 코드와 같은 단계에서 한다. `.cal-scroll-view`는 `calendar.js`가 붙이고 `clearNode`가 `#app`을 비우며 뗀다.
 - 한 부모 아래의 요소끼리면 받는 요소에 형제 선택자를 쓴다(`#app:has(~ #audio-sheet:not([hidden]))`). 바꿀 때는 명시도를 같게 둔다. 앞의 `html`은 그대로 두고, 더해지는 id는 `:where()`로 감싼다.
 
