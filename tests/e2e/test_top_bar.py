@@ -161,7 +161,7 @@ def test_today_follows_the_next_step_on_mobile(mobile_context):
 @pytest.mark.parametrize("width, compact", [(700, True), (900, True), (1060, False)])
 def test_narrow_large_window_keeps_icons_and_the_full_title(browser, width, compact):
     """⑥ 폭 700px, 900px, 1060px, 글자 24px — 탭은 아이콘만 남되 이름은 그대로이고, 가로로 넘치지 않는다. 긴 장 제목은 ‹ ›와 함께 제목 줄에
-    들어간다. 가운데의 장 제목은 양옆에 앞뒤 단추(ADR-099 §1)와 오른쪽 끝의 세 단추(글자, 북마크 목록, 공유, ADR-101 §6, ADR-116 §5)의
+    들어간다. 가운데의 장 제목은 양옆에 앞뒤 단추(ADR-099 §1)와 오른쪽 끝의 세 단추(글자, 공유, 북마크 목록, ADR-101 §6, ADR-116 §5)의
     폭을 비워 두므로, 긴 장 제목이 1000px까지는 짧은 형식이고 1020px부터 짧은 형식 없이 들어간다(2026-12-29에 잼). 700px에서는 짧은 형식도 세 단추
     옆에 들어가지 않아 공유 단추를 숨긴다."""
     ctx = _sized(browser, width, 24)

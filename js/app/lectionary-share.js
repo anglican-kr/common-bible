@@ -49,7 +49,7 @@ function drawnSearch() {
 }
 
 /**
- * 제목 표시줄의 오른쪽 끝에 놓는 공유 단추(ADR-116 §1). 장 화면의 것과 같은 단추다.
+ * 제목 표시줄의 글자 단추 바로 오른쪽에 놓는 공유 단추(ADR-116 §1). 장 화면의 것과 같은 단추다.
  * @param {() => LectionaryShare} shareOf  누를 때 부른다 @param {() => string} searchOf  그 화면의 쿼리(`drawnSearch`)
  */
 function buildLectionaryShareButton(shareOf, searchOf) {

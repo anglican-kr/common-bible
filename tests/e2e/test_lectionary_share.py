@@ -165,8 +165,8 @@ GLYPH_RIGHT = """(sel) => Math.max(...[...document.querySelectorAll(sel)].map((n
 
 @pytest.mark.parametrize("width,height", [(390, 844), (430, 932), (820, 1180), (1280, 800)])
 def test_the_button_stands_where_the_chapter_screen_has_it(browser, width, height):
-    """제목 표시줄의 오른쪽 끝이고 장 화면의 공유 단추와 자리가 같다(ADR-116 §1). 오늘과 다른 날, 다섯 탭에서 같고 누르는 자리는 44px이다. 전례색
-    줄에는 단추가 없다."""
+    """장 화면처럼 글자 단추의 바로 오른쪽이다(ADR-116 §1). 휴대폰에서 오늘을 보면 장 화면과 자리도 같다. 누르는 자리는 44px이고 전례색 줄에는
+    단추가 없다."""
     ctx = browser.new_context(viewport={"width": width, "height": height}, **({"user_agent": IPHONE_UA} if width < 700 else {}))
     ctx.add_init_script(CLEAR_APP_STORAGE)
     try:
@@ -178,8 +178,11 @@ def test_the_button_stands_where_the_chapter_screen_has_it(browser, width, heigh
         for path in ["", "/2026-12-25", "/2026-12-30?office=morning", "/2026-12-30?office=compline&rite=1"]:
             _open(page, f"lectionary{path}")
             page.wait_for_selector(".lect-day")
-            assert abs(page.evaluate(GLYPH_RIGHT, icon) - want) <= 1.5, (path, want)
-            box = page.locator("#page-title .title-share-btn").bounding_box()
+            box, before = (page.locator(f"#page-title {s}").bounding_box() for s in (".title-share-btn", ".title-type-btn"))
+            gap = page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('#page-title .lect-bar-end')).columnGap) || 0")
+            assert abs(before["x"] + before["width"] + gap - box["x"]) <= 0.5, (path, before, box)
+            if width < 700 and not page.locator("#page-title a.lect-today").count():
+                assert abs(page.evaluate(GLYPH_RIGHT, icon) - want) <= 4, (path, want)   # 맨 끝 그림의 여백이 달력과 북마크 목록이 달라 2-3px 다르다
             assert box["width"] >= 44 and box["height"] >= 44, box
             assert page.locator(".lect-head [aria-label='공유']").count() == 0
             assert page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth") == 0

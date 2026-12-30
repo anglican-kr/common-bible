@@ -1058,8 +1058,8 @@ def _bar(page):
 
 
 def test_list_and_lectionary_share_the_head_row(mobile_context):
-    """작은 화면의 목록과 전례독서의 상단 바는 같은 줄(왼쪽에 글자와 ‹ ›, 오른쪽에 「오늘」 달력 단추, ADR-085 §1)이고, 전례독서의 「오늘」과
-    달력 단추는 맨 끝의 공유 단추(ADR-116 §1) 하나만큼 안쪽에 있다. ‹ ›는 달이나 날짜 바로 오른쪽이라 두 화면에서 자리가 다르다. 「캘린더」 글자와 표 위의 달 이동 줄은 없고, 「캘린더」는 문서 제목에
+    """작은 화면의 목록과 전례독서의 상단 바는 같은 줄(왼쪽에 글자와 ‹ ›, 오른쪽에 「오늘」 달력 단추, ADR-085 §1)이고 「오늘」과 달력 단추가 같은
+    자리에 있다. 전례독서의 글자 단추와 공유 단추는 그 앞이다(ADR-116 §1). ‹ ›는 달이나 날짜 바로 오른쪽이라 두 화면에서 자리가 다르다. 「캘린더」 글자와 표 위의 달 이동 줄은 없고, 「캘린더」는 문서 제목에
     남는다."""
     page = mobile_context.new_page()
     for width in (320, 390, 430):
@@ -1074,7 +1074,7 @@ def test_list_and_lectionary_share_the_head_row(mobile_context):
         page.wait_for_selector(".lect-day", timeout=20_000)
         day = _bar(page)
         for key in ("today", "view"):
-            assert abs(month[key]["left"] - day[key]["left"] - 44) <= 1.5, (width, key, month, day)   # 맨 끝 그림의 여백이 달라 1px쯤 다르다
+            assert abs(month[key]["left"] - day[key]["left"]) <= 1, (width, key, month, day)
         assert day["prev"]["right"] <= day["next"]["left"] + 0.5 and day["next"]["right"] <= day["today"]["left"] + 0.5, (width, day)
         assert day["today"]["right"] <= day["view"]["left"] + 0.5, (width, day)
         assert day["view"]["right"] - day["view"]["left"] >= 44, (width, day)

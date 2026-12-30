@@ -214,8 +214,7 @@ function buildBookmarkListBtn(bookId = null, chapter = null) {
     type: "button",
   }));
   // Phosphor bookmarks (two stacked bookmarks, ADR-108). Size comes from CSS (.title-bookmark-btn svg) in rem; the phone's
-  // ribbon stands at the right end of the row's last glyph: this one where no share button follows (style.css
-  // --bar-glyph-inset-list, ADR-096 §1, ADR-116 §5).
+  // ribbon stands at this glyph's right end (style.css --bar-glyph-inset-list, ADR-096 §1).
   btn.appendChild(icon(ICON_PATHS.bookmarks));
   btn.addEventListener("click", () => openBookmarkDrawer(bookId, chapter, btn));
   return btn;
