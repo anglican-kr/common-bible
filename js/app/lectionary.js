@@ -78,7 +78,7 @@ import { officeDayOf } from "./office-log.js";
 const {
   _$, el, clearNode, emptyState, isModifiedClick, icon, headerIcon, ICON_PATHS, HEADER_ICON_PATHS, isFormerNorthChurch,
   LARGE_LAYOUT_QUERY, isLargeLayout, datePickerTrigger, calendarDropTrigger, DATE_PICKER_FOCUS_KEY, chapterTitle, holdResponsoryMarks, wrapQuoteRuns,
-  tabUnderlineSpot, slideTabUnderline, revealTopTab, verseRuns, fillMissingQuotes,
+  tabUnderlineSpot, slideTabUnderline, revealTopTab, verseRuns, breakRank, breakBefore, fillMissingQuotes,
 } = window.appHelpers;
 const {
   loadLectionaryTrack, saveLectionaryTrack, loadLectionaryCardsFolded, saveLectionaryCardsFolded, loadLectionaryAltShow, loadParish, loadBaptismalSaint,
@@ -3341,36 +3341,17 @@ function breakAtExcerptGaps(drawn) {
     const pick = picks[runs[r][0]];
     const before = picks[runs[r - 1][runs[r - 1].length - 1]];
     const line = pick.lines[0];
-    const stanza = line.classList.contains("verse-poetry");
     if (pick.article !== before.article) {
+      const stanza = line.classList.contains("verse-poetry");
       if (pick.article.previousElementSibling === before.article) pick.article.classList.add("lect-gap-before", ...(stanza ? ["lect-gap-before--stanza"] : []));
       continue;
     }
-    // 줄글 절 앞의 병행 ※는 절 밖, 절 바로 앞에 있다(views.js appendVerses). 간격은 그 앞이다
-    /** @type {Element} */
-    let at = line;
-    while (at.previousElementSibling?.classList.contains("parallel-anchor")) at = at.previousElementSibling;
-    /** @type {Element[]} */
-    const marks = [];
-    for (let n = at.previousElementSibling; breakRank(n) >= 0; n = /** @type {Element} */ (n).previousElementSibling) marks.push(/** @type {Element} */ (n));
-    const want = stanza ? "stanza-break" : "paragraph-break";
-    if (marks.some((m) => breakRank(m) >= BREAK_RANK[want])) continue;
-    marks.forEach((m) => m.remove());
-    at.before(el("span", { className: want, role: "presentation" }));
+    breakBefore(line);
   }
 }
 
 // 아가의 화자 줄 — 데이터에서 시행 한 줄을 차지한다(「(신부)」 「(신랑)」 「(합창단)」 「(신부와 신랑)」).
 const SPEAKER_LINE = /^\([^()]+\)$/;
-// 줄 사이 구분 표지의 세기 — 화자 줄을 지운 자리에 둘이 맞닿으면 센 쪽을 남긴다.
-const BREAK_RANK = { "hemistich-break": 0, "paragraph-break": 1, "stanza-break": 2 };
-
-/** @param {Element | null} n @returns {number} 구분 표지가 아니면 -1 */
-function breakRank(n) {
-  if (!n) return -1;
-  for (const [cls, rank] of Object.entries(BREAK_RANK)) if (n.classList.contains(cls)) return rank;
-  return -1;
-}
 
 /**
  * 읽은 것을 세는 표지(ADR-078 §5, 설계 verse-reading-progress §8). 글에 책의 식별자(`data-book-id`)와 그 장 파일의 단위 수(`data-units`)를,

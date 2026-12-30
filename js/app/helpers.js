@@ -403,7 +403,37 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
     return runs;
   }
 
-  // What starts a line before its first letter (views.js appendVerses, citations.js _renderVerses): the verse number or
+  // The gaps drawn between lines (views.js appendVerses), by strength.
+  const BREAK_RANK = { "hemistich-break": 0, "paragraph-break": 1, "stanza-break": 2 };
+
+  /** @param {Element | null} n @returns {number} -1 when it is not a gap between lines */
+  function breakRank(n) {
+    if (!n) return -1;
+    for (const [cls, rank] of Object.entries(BREAK_RANK)) if (n.classList.contains(cls)) return rank;
+    return -1;
+  }
+
+  /**
+   * Start a verse after a skipped one on a new paragraph: the gap of a paragraph before a prose line, of a stanza before a line
+   * of poetry (ADR-038 §3 「독서 렌더」, ADR-022 §6 「기본 본문」). A gap as large that is there already stays, a smaller one
+   * (between the lines of a poem) is replaced. The lines themselves are not touched.
+   * @param {HTMLElement} line  the verse's first line
+   */
+  function breakBefore(line) {
+    // The parallel ※ of a prose verse stands outside the verse, right before it (views.js appendVerses): the gap goes before it.
+    /** @type {Element} */
+    let at = line;
+    while (at.previousElementSibling?.classList.contains("parallel-anchor")) at = at.previousElementSibling;
+    /** @type {Element[]} */
+    const marks = [];
+    for (let n = at.previousElementSibling; breakRank(n) >= 0; n = /** @type {Element} */ (n).previousElementSibling) marks.push(/** @type {Element} */ (n));
+    const want = line.classList.contains("verse-poetry") ? "stanza-break" : "paragraph-break";
+    if (marks.some((m) => breakRank(m) >= BREAK_RANK[want])) return;
+    marks.forEach((m) => m.remove());
+    at.before(el("span", { className: want, role: "presentation" }));
+  }
+
+  // What starts a line before its first letter (views.js appendVerses): the verse number or
   // the ¶ of a verse with no number, the parallel ※, and a ¶ that opens a paragraph. U+2060 is a text node of its own.
   const LINE_LEAD = ".verse-num, .versicle-mark, .parallel-anchor, .pilcrow";
   // Marks at a line's end that are not its letters.
@@ -1464,7 +1494,7 @@ window.appHelpers = (/** @returns {AppHelpers} */ () => {
   }
 
   return {
-    _$, chUnit, chUnitNoun, chapterTitle, chapterSource, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, CAL_SCROLL_CLASS, hangingQuoteClass, quoteRuns, quoteRunPlan, wrapQuoteRuns, missingQuotes, verseRuns, fillMissingQuotes, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, icon, headerIcon,
+    _$, chUnit, chUnitNoun, chapterTitle, chapterSource, chapterLabel, verseRefLabel, missingChapterText, hasBatchim, el, clearNode, CAL_SCROLL_CLASS, hangingQuoteClass, quoteRuns, quoteRunPlan, wrapQuoteRuns, missingQuotes, verseRuns, breakRank, breakBefore, fillMissingQuotes, holdStart, holdResponsoryMarks, setInert, trapFocus, dragReleaseAction, emptyState, icon, headerIcon,
     ICON_PATHS, HEADER_ICON_PATHS, isModifiedClick, focusSpotOf, restoreFocusSpot, tabUnderlineSpot, slideTabUnderline, revealScrollLeft, revealTopTab, SCROLL_ANCHORING,
     isFormerNorthChurch, churchName, parishGroups, LARGE_LAYOUT_QUERY, isLargeLayout, isSmallLayout, TWO_COLUMN_QUERY, isTwoColumn, roomBesidePanels, buildSidePanel, TOUCH_INPUT_QUERY, isTouchInput, dragClickGuard,
     SHEET_INERT_SELECTORS, APP_NAME,

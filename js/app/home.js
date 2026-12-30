@@ -24,6 +24,7 @@ import { hideAudioBar } from "./audio-player.js";
 import { makeProfileButton, enterScreen } from "./profile-menu.js";
 import { weekDays, weekLabel, weekMarksKey, officeDayOf } from "./office-log.js";
 import { currentGreetingName, onProfileChange } from "./profile.js";
+import { verseText } from "./views.js";
 
 const { _$, el, clearNode, chUnit, isModifiedClick, APP_NAME, icon, ICON_PATHS } = window.appHelpers;
 const { loadBaptismalSaint, loadReadingPosition, loadOfficeBody, loadOfficeCanticles, loadSunsetPlace, loadBookmarks, loadEucharistBodyOn } = window.appStorage;
@@ -215,8 +216,7 @@ function bookmarkSnippet(data, verseSpec) {
   if (!Number.isSafeInteger(first) || !Array.isArray(data?.verses)) return "";
   const verse = data.verses.find((v) => v && v.number === first);
   if (!verse || !Array.isArray(verse.segments)) return "";
-  return verse.segments.map((/** @type {any} */ s) => (s && typeof s.text === "string" ? s.text : "")).join(" ")
-    .replace(/¶/g, "").replace(/\s+/g, " ").trim();
+  return verseText(verse.segments);
 }
 /**
  * 읽던 위치의 카드가 보이는 값을 모은 열쇠. 홈을 보는 동안 다시 계산해 같으면 그 묶음을 건드리지 않는다(#1223).

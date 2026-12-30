@@ -1739,6 +1739,9 @@ export interface AppHelpers {
   wrapQuoteRuns: (root: ParentNode, lines?: string) => void;
   missingQuotes: (text: string) => { open: string; close: string };
   fillMissingQuotes: (groups: ReadonlyArray<ReadonlyArray<Element>>) => void;
+  /** Strength of a gap between lines (「hemistich-break」 0, 「paragraph-break」 1, 「stanza-break」 2), -1 for anything else. */
+  breakRank: (n: Element | null) => number;
+  breakBefore: (line: HTMLElement) => void;
   verseRuns: (picks: ReadonlyArray<{ chapter: number; verses: ReadonlyArray<BibleVerse>; verse: BibleVerse }>) => number[][];
   holdStart: (text: string) => number;
   holdResponsoryMarks: (root: ParentNode) => void;
@@ -2671,6 +2674,8 @@ declare global {
     // system-copy serializer). The other verse-spec facades are bare-global `function`
     // declarations below.
     serializeVerseRange: (firstNode: Node, lastNode: Node) => string;
+    // views.js: draws verses as the reading view does; the cite sheet's too (citations.js, which imports nothing).
+    appendVerses: typeof import("./app/views.js").appendVerses;
     verseInstanceKeys: (verses: ReadonlyArray<BibleVerse>) => string[];
 
     // Phase 7a constants (also declared as bare globals above for app.js's
