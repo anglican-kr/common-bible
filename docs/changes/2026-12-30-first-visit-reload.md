@@ -1,6 +1,7 @@
 ---
 date: 2026-12-30
 branch: fix/first-visit-reload
+pr: 1353
 title: "fix: 첫 방문에 화면을 다시 불러오지 않게"
 ---
 
