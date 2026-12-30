@@ -238,35 +238,38 @@ def test_date_length_is_chosen_by_the_longest_date(browser):
     ctx.close()
 
 
-# 시험의 본고딕(tests/e2e/fonts.conf)으로 2026-12-30에 잰 폭이다. 글자 24px의 「28일」은 342px까지 그대로 들어가고, 340-334px에서 한 단계,
-# 332-330px에서 두 단계를 줄인다. 328px부터는 「오늘」을 숨기고 처음 크기부터 다시 골라 298px까지 그대로, 296-290px은 한 단계, 288-286px은 두 단계다
-@pytest.mark.parametrize("width, step, today", [
-    (360, None, True), (336, "title-shrink-1", True), (331, "title-shrink-2", True),
-    (320, None, False), (293, "title-shrink-1", False), (287, "title-shrink-2", False),
-])
-def test_date_shrinks_its_font_when_even_the_shortest_length_does_not_fit(browser, width, step, today):
+# 보이는 날짜와 단계, 「오늘」과 공유 단추. 폭을 바꾸면 제목 줄은 몇 프레임 뒤에 다시 맞춰지므로, 날짜가 칸 안에 들어올 때까지는 null이다. 0.5px은 앱이 폭을
+# 견줄 때의 여유다(views.js `fitTextIn`)
+FITTED_DATE = """() => { const title = document.getElementById('page-title');
+  const e = [...title.querySelectorAll('.fit-len')].find((x) => x.getClientRects().length);
+  if (e.getBoundingClientRect().right > e.closest('.lect-date').getBoundingClientRect().right + 0.5) return null;
+  return { text: e.textContent, step: [...title.classList].find((c) => c.startsWith('title-shrink')) ?? null,
+    today: !title.classList.contains('title-no-today'), share: !title.classList.contains('title-no-share') }; }"""
+
+
+def test_date_shrinks_its_font_when_even_the_shortest_length_does_not_fit(browser):
     """③ 글자 24px에서 가장 짧은 「28일」도 들어가지 않으면 장 제목처럼 제목 글씨를 한 단계씩 줄인다. 그래도 들어가지 않으면 「오늘」을 숨기고
-    다시 고른다(ADR-101 §6, 사용자 결정 2026-12-23). 글자 단추, ‹ ›, 월간 달력 단추, 공유 단추는 남는다. 날짜는 잘리지 않는다."""
-    ctx = _context(browser, width=width, height=568, font=24)
+    처음 크기부터 다시 고른다(ADR-101 §6, 사용자 결정 2026-12-23). 글자 단추, ‹ ›, 월간 달력 단추, 공유 단추는 남는다. 날짜는 어느 폭에서도 잘리지
+    않는다. 단계가 바뀌는 폭은 글꼴에 따라 1-2px 달라 폭을 짚지 않고, 1px씩 좁히며 단계의 차례를 본다. 시험의 본고딕(tests/e2e/fonts.conf)으로는
+    339px, 331px, 327px, 294px, 287px에서 바뀐다(2026-12-30에 잼)."""
+    ctx = _context(browser, width=360, height=568, font=24)
     page = ctx.new_page()
     _open(page, "/lectionary/2027-12-28", ".lect-day")
-    assert page.evaluate(SHOWN_DATE) == "28일"
-    classes = page.evaluate("() => [...document.getElementById('page-title').classList]")
-    if step:
-        assert step in classes, classes
-    else:
-        assert not [c for c in classes if c.startswith("title-shrink")], classes
-    assert ("title-no-today" not in classes) == today, classes
-    assert page.locator("#page-title .lect-today").is_visible() == today
-    kinds = [c["kind"] for c in _bar_controls(page)]
-    assert kinds == ["prev", "next", "type", "share", *(["today"] if today else []), "calendar"], kinds
-    date = page.evaluate(
-        """() => { const e = [...document.querySelectorAll('#page-title .fit-len')].find((x) => x.getClientRects().length);
-            const cell = e.closest('.lect-date'); return { right: e.getBoundingClientRect().right, cell: cell.getBoundingClientRect().right,
-              overflow: cell.scrollWidth - cell.clientWidth }; }"""
-    )
-    assert date["overflow"] <= 0
-    assert date["right"] <= date["cell"] + 0.5
+    seen = []
+    for width in range(360, 275, -1):
+        page.set_viewport_size({"width": width, "height": 568})
+        state = page.wait_for_function(FITTED_DATE, timeout=3_000).json_value()   # 날짜가 잘린 채 남으면 시간 초과다
+        if not state["share"]:   # 그보다 좁으면 공유 단추까지 숨긴다(ADR-116 §1)
+            break
+        assert state["text"] == "28일", (width, state)
+        if (state["step"], state["today"]) in seen:
+            continue
+        seen.append((state["step"], state["today"]))
+        assert page.locator("#page-title .lect-today").is_visible() == state["today"], (width, state)
+        kinds = [c["kind"] for c in _bar_controls(page)]
+        assert kinds == ["prev", "next", "type", "share", *(["today"] if state["today"] else []), "calendar"], (width, kinds)
+    assert seen == [(None, True), ("title-shrink-1", True), ("title-shrink-2", True),
+                    (None, False), ("title-shrink-1", False), ("title-shrink-2", False)], seen
     ctx.close()
 
 
