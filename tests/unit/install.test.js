@@ -225,6 +225,7 @@ function loadNudge(opts = {}) {
     reopened = false,
     otherWindowOpen = false,
     moveNotice = false,
+    addressClosed = false,
     loadVersion = async () => "2.4.3",
   } = opts;
 
@@ -262,7 +263,7 @@ function loadNudge(opts = {}) {
       appOverlay: { anyOverlayOpen: () => otherWindowOpen },
       // The new address notice (ADR-113): on once loadVersion() has read the data build's data-version.json.
       loadVersion: async () => { try { return await loadVersion(); } finally { versionRead = true; } },
-      moveNotice: { active: () => versionRead && moveNotice },
+      moveNotice: { active: () => versionRead && moveNotice, closed: () => addressClosed },
     },
     setTimeout: (fn, ms) => {
       timers.push({ fn, ms });
@@ -969,6 +970,18 @@ test("showInAppGuide: neverShow, an open modal, or another platform → nothing"
   const safari = loadNudge({ platformReturn: "ios-safari" });
   safari.showInAppGuide();
   assert.equal(safari.openCalls.length, 0);
+});
+
+test("인앱브라우저의 안내: 옛 주소를 닫은 뒤에는 열지 않는다. 닫을 수 없는 새 주소 안내가 뜬다(ADR-113 §7)", async () => {
+  const failed = loadNudge({ platformReturn: "in-app", addressClosed: true });
+  failed.showInAppGuide();
+  assert.equal(failed.openCalls.length, 0);
+  for (const [addressClosed, opened] of [[true, 0], [false, 1]]) {
+    const h = loadNudge({ platformReturn: "in-app", addressClosed });
+    h.maybeShowInstallNudge();
+    await h.fireTimers();
+    assert.equal(h.openCalls.length, opened);
+  }
 });
 
 test("nudge: ios-safari + visits hits nextShow → opens modal after 1500ms", async () => {

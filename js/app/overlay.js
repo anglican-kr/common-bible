@@ -57,6 +57,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    *   the screen it pushed down back in place (ADR-058 §3).
    * @property {boolean} [followsAudio]  A sheet that stays open while the audio engine moves the screen along
    *   (`route({ followsAudio })`), and that `anyOverlayShown({ exceptFollowsAudio })` does not count (ADR-073 §3).
+   * @property {(() => boolean) | null} [stays]  While it returns true a route change (Android's back) does not close the
+   *   open panel, no other overlay opens, and `anyOverlayShown({ exceptStaying })` does not count it: the new address
+   *   notice once the old address is closed (ADR-113 §7).
    */
 
   // Registry of every createOverlay instance so closeAllOverlays() can dismiss
@@ -65,7 +68,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   /**
    * `blocking` says whether the overlay, while open, blocks the rest of the app (its `modal` at the last open).
    * `followsAudio` marks a sheet that stays open while the audio engine moves the screen along (ADR-073 §3).
-   * @type {{ panel: HTMLElement, controller: { close: () => void, readonly isOpen: boolean }, onNavigateAway: (() => void) | null, blocking: () => boolean, followsAudio: boolean }[]}
+   * @type {{ panel: HTMLElement, controller: { close: () => void, readonly isOpen: boolean }, onNavigateAway: (() => void) | null, blocking: () => boolean, followsAudio: boolean, stays: (() => boolean) | null }[]}
    */
   const _overlayRegistry = [];
 
@@ -92,8 +95,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   /** @param {{ keepNonBlocking?: boolean, keepFollowsAudio?: boolean }} [opts] */
   function closeAllOverlays({ keepNonBlocking = false, keepFollowsAudio = false } = {}) {
     for (let i = _overlayRegistry.length - 1; i >= 0; i--) {
-      const { panel, controller, onNavigateAway, blocking, followsAudio } = _overlayRegistry[i];
+      const { panel, controller, onNavigateAway, blocking, followsAudio, stays } = _overlayRegistry[i];
       if (!panel.isConnected) { _overlayRegistry.splice(i, 1); continue; }
+      if (controller.isOpen && stays?.()) continue;
       // Also when it is mid-dismiss: its own exit animation finishes and settles it. onNavigateAway would cut that short.
       if (keepFollowsAudio && followsAudio && (controller.isOpen || !panel.hidden)) continue;
       if (keepNonBlocking && (!blocking() || !controller.isOpen) && (controller.isOpen || !panel.hidden)) continue;
@@ -118,10 +122,13 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
   // `exceptFollowsAudio`: not counting the player sheet, which is open while the user just listens (`window.userBusy`, ADR-073 §3).
   // `exceptPanel`: not counting that one panel — the update dialog, which holds nothing to lose and must not hold back the
   // update it announces (app.js `idleForUpdate`, ADR-075 §2).
-  /** @param {{ exceptFollowsAudio?: boolean, exceptPanel?: HTMLElement | null }} [opts] */
-  function anyOverlayShown({ exceptFollowsAudio = false, exceptPanel = null } = {}) {
-    return _overlayRegistry.some(({ panel, controller, followsAudio }) =>
-      panel.isConnected && controller.isOpen && panel !== exceptPanel && !(exceptFollowsAudio && followsAudio));
+  // `exceptStaying`: not counting a window the user cannot close (`stays`). It would hold back every update, and a fix for
+  // that very window could never arrive (ADR-113 §7).
+  /** @param {{ exceptFollowsAudio?: boolean, exceptPanel?: HTMLElement | null, exceptStaying?: boolean }} [opts] */
+  function anyOverlayShown({ exceptFollowsAudio = false, exceptPanel = null, exceptStaying = false } = {}) {
+    return _overlayRegistry.some(({ panel, controller, followsAudio, stays }) =>
+      panel.isConnected && controller.isOpen && panel !== exceptPanel && !(exceptFollowsAudio && followsAudio)
+      && !(exceptStaying && stays?.()));
   }
 
   function flushWhenClear() {
@@ -166,6 +173,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
       closeTransition = null,
       onNavigateAway = null,
       followsAudio = false,
+      stays = null,
     } = opts;
 
     // A swipe on the scrim never scrolls the page behind it (_containTouchScroll).
@@ -209,6 +217,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
      */
     function open(explicitReturn) {
       if (_open) return;
+      // Nothing opens over a window the user cannot close (`stays`): on the large layout a route back to /bookmarks or
+      // /settings opens the drawer or the popover, whose close would also make the background usable again (ADR-113 §7).
+      if (_overlayRegistry.some((e) => e.controller !== controller && e.controller.isOpen && e.stays?.())) return;
       _open = true;
       _seq++; // cancel any pending deferred hide from a prior animated close
       _modal = typeof modal === "function" ? modal() : modal;
@@ -324,7 +335,7 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
     };
     // Per-open-rebuilt overlays push a fresh instance each time; closeAllOverlays
     // prunes detached panels (ADR-034 PR5b).
-    _overlayRegistry.push({ panel, controller, onNavigateAway, blocking: () => _modal, followsAudio });
+    _overlayRegistry.push({ panel, controller, onNavigateAway, blocking: () => _modal, followsAudio, stays });
     return controller;
   }
 

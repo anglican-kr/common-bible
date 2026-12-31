@@ -823,7 +823,8 @@ function maybeShowInstallNudge() {
   // Delay so the page content renders first
   setTimeout(async () => {
     // 앱의 새 주소를 알리는 동안에는 떠날 주소를 설치하라고 하지 않는다(ADR-113 §5). 켜졌는지는 데이터 버전 파일을 읽어야 안다.
-    // 인앱브라우저의 안내는 기기의 브라우저로 나가는 방법이라 그대로 연다.
+    // 인앱브라우저의 안내는 기기의 브라우저로 나가는 방법이라 기다리지 않고 연다. 옛 주소를 닫은 것을 이미 알면(§7) 열지 않는다. 닫을 수
+    // 없는 새 주소 안내가 뜬다.
     if (platform !== "in-app") {
       // No answer for another 1.5 s, or an error: unknown, so the guide opens as before.
       await Promise.race([
@@ -831,7 +832,7 @@ function maybeShowInstallNudge() {
         new Promise((resolve) => { setTimeout(() => resolve(undefined), 1500); }),
       ]);
       if (window.moveNotice?.active()) return;
-    }
+    } else if (window.moveNotice?.closed()) return;
     // Re-check in case the user just installed between page load and timeout
     if (install.detectPlatform() === "installed") return;
     // 다른 창(업데이트 모달, 시트, 대화상자)이 열려 있으면 이번에는 띄우지 않는다. 그 위나 밑에 겹쳐 열리면 포커스가 가려진 창에 갇히고
@@ -849,6 +850,8 @@ function maybeShowInstallNudge() {
 // guide now, whatever the visit count. It carries "브라우저에서 열기" and "주소 복사".
 function showInAppGuide() {
   if (install.detectPlatform() !== "in-app") return;
+  // The old address is closed (ADR-113 §7): the notice that cannot be closed leads to the new one.
+  if (window.moveNotice?.closed()) return;
   const state = _loadNudgeState();
   if (state.neverShow) return;
   if (installOverlay.isOpen) return;

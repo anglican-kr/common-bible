@@ -66,6 +66,7 @@ const NEW_ADDRESS = "https://viamedia.anglican.kr";
 /** @returns {Promise<string>} */
 async function fetchVersion() {
   window.appMovedTo = null;
+  window.appClosesAt = null;
   try {
     const [res, dataInfo] = await Promise.all([fetch("/version.json"), fetchDataInfo()]);
     const data = await res.json();
@@ -80,7 +81,7 @@ async function fetchVersion() {
       build: buildNumber(data.build) ?? 0,
       dataBuild: dataInfo?.build ?? 0,
     };
-    if (dataInfo?.movedTo && dataInfo.movedTo !== location.origin) window.appMovedTo = dataInfo.movedTo;
+    if (dataInfo) setMove(dataInfo);
     // 형식 확인(ADR-063 §5): 서버의 데이터를 이 앱이 읽지 못하면 새 앱으로 바꾼다(app.js).
     if (dataInfo?.format != null && !readsDataFormat(data.data_formats, dataInfo.format)) window.requireAppUpdate?.();
   } catch {
@@ -90,6 +91,24 @@ async function fetchVersion() {
   // Mirror to window so settings-ui.js can read it for the version footer.
   window.appVersion = appVersion;
   return appVersion ?? "";
+}
+
+/** @param {{ movedTo: string | null, closesAt: number | null }} info  the new address and the closing day (ADR-113 §1, §7) */
+function setMove({ movedTo, closesAt }) {
+  const on = !!movedTo && movedTo !== location.origin;
+  window.appMovedTo = on ? movedTo : null;
+  window.appClosesAt = on ? closesAt : null;
+}
+
+/**
+ * Read the new address and the closing day again: loadVersion() reads them once per page load, and a page can stay loaded
+ * for days or have started offline from a stored copy, while the day may be put off in the data (ADR-113 §7).
+ * @returns {Promise<boolean>} whether the data could be read
+ */
+async function rereadMove() {
+  const info = await fetchDataInfo();
+  if (info) setMove(info);
+  return !!info;
 }
 
 /**
@@ -102,6 +121,19 @@ function buildNumber(n) {
 }
 
 /**
+ * When the old address closes (ADR-113 §7): midnight in Korea at the start of `closes_on`, in ms. Null for anything but a
+ * real date written YYYY-MM-DD, so a slip in the data never locks anyone out.
+ * @param {unknown} day @returns {number | null}
+ */
+function closingTime(day) {
+  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const utc = Date.parse(`${day}T00:00:00Z`);
+  // Some engines roll 02-30 over to March: the date must come back as it was written.
+  if (Number.isNaN(utc) || new Date(utc).toISOString().slice(0, 10) !== day) return null;
+  return utc - 9 * 60 * 60 * 1000;
+}
+
+/**
  * The data build's ids from /data/data-version.json (ADR-061 §2, ADR-063 §2, ADR-070 §3): its format number, commit,
  * data version and build number. Null when the site has no such file (before the split, or a local server that
  * answers a missing file with index.html) or it cannot be read; a field the file lacks or holds in another shape is
@@ -109,7 +141,8 @@ function buildNumber(n) {
  * before ADR-070 no build; the version is a date, YYYY.MM.DD, and the build a positive integer). The service worker
  * fetches this file network first (ADR-063 §3), so it names the data the server has now.
  * @returns {Promise<{ format: number | null, commit: string | null, version: string | null, build: number | null,
- *   movedTo: string | null } | null>}  `movedTo`: the app's new address (ADR-113 §1), null for any other value
+ *   movedTo: string | null, closesAt: number | null } | null>}  `movedTo`: the app's new address (ADR-113 §1), null for any
+ *   other value. `closesAt`: `closingTime` of `closes_on`
  */
 async function fetchDataInfo() {
   try {
@@ -123,6 +156,7 @@ async function fetchDataInfo() {
       version: typeof info.version === "string" && /^\d{4}\.\d{2}\.\d{2}$/.test(info.version) ? info.version : null,
       build: buildNumber(info.build),
       movedTo: info.moved_to === NEW_ADDRESS ? NEW_ADDRESS : null,
+      closesAt: closingTime(info.closes_on),
     };
   } catch {
     return null;
@@ -171,6 +205,7 @@ function getBooksCache() { return booksCache; }
 // mirrors. window.booksPromise is owned by js/pre-fetch.js and only read here.
 window.loadBooks = loadBooks;
 window.loadVersion = loadVersion;
+window.rereadMove = rereadMove;   // move-notice.js
 window.loadChapter = loadChapter;
 window.loadPrologue = loadPrologue;
 window.getBooksCache = getBooksCache;

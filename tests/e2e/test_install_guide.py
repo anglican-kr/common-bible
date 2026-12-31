@@ -119,7 +119,7 @@ def test_in_app_hand_off_keeps_the_page_readable(browser):
     ctx = browser.new_context(user_agent=_KAKAOTALK_ANDROID_UA)
     page = ctx.new_page()
     page.goto(BASE + "/gen/1")
-    page.wait_for_function("sessionStorage.getItem('bible-inapp-left') === '1'", timeout=5000)
+    page.wait_for_function("() => sessionStorage.getItem('bible-inapp-left') === '1'", timeout=5000)
     assert "한처음에" in page.inner_text("main#app")
     ctx.close()
 
@@ -191,7 +191,7 @@ def test_marked_url_in_app_is_not_handed_off_again(browser):
     assert page.evaluate("sessionStorage.getItem('bible-inapp-left')") is None
     assert "openExternalBrowser" in page.url
     page.get_by_role("button", name="주소 복사").click()
-    page.wait_for_function("window.__copied !== undefined")
+    page.wait_for_function("() => window.__copied !== undefined")
     assert page.evaluate("window.__copied") == BASE + "/gen/1"
     assert "주소를 복사했습니다" in page.inner_text("#install-modal-body [role=status]")
     ctx.close()

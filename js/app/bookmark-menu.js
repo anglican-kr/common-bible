@@ -5,8 +5,9 @@
 // The "⋯" (더 보기) overflow menu (새 폴더·내보내기·가져오기·선택) + the 정렬 field /
 // 오름·내림 order radio groups + the "🛈" add-help popover + the 전체 선택 toggle, all
 // built into the #page-title row by renderBookmarksView. Plus exportBookmarks
-// (plain JSON download) — a leaf used by both this menu and the drawer's export
-// button, so it lives here and bookmark.js imports it back for that listener.
+// (plain JSON download) — a leaf used by this menu, the drawer's export button and
+// the new address notice (move-notice.js), so it lives here and bookmark.js imports
+// it back for that listener.
 //
 // The only orchestrator callback is the post-sort re-render, injected via
 // initBookmarkMenu() (의존성 주입, like the gesture/select rounds) so this module
@@ -435,7 +436,8 @@ function exportBookmarks() {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  // Not at once: iOS asks before it saves and may read the address only after the answer (not confirmed on a device).
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
   announce("북마크를 내보냈습니다.");
 }
 

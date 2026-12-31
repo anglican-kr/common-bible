@@ -95,7 +95,7 @@ function loadDataFetching({ origin = "https://bible.anglican.kr" } = {}) {
     ok: true,
     json: async () => ({}),
   });
-  const windowStub = { booksPromise: undefined, appVersion: null, appBuild: undefined, appMovedTo: undefined };
+  const windowStub = { booksPromise: undefined, appVersion: null, appBuild: undefined, appMovedTo: undefined, appClosesAt: undefined };
 
   const ctx = {
     Promise, Object, Array, Set, Map, JSON, console, Error,
@@ -125,6 +125,7 @@ function loadDataFetching({ origin = "https://bible.anglican.kr" } = {}) {
     setFetch: (fn) => { fetchImpl = fn; },
     loadBooks: ctx.loadBooks,
     loadVersion: ctx.loadVersion,
+    rereadMove: ctx.rereadMove,
     loadChapter: ctx.loadChapter,
     loadPrologue: ctx.loadPrologue,
     peekBooksCache: () => ctx._peekBooksCache(),
@@ -519,6 +520,40 @@ test("loadVersion: version.json that cannot be read leaves the move notice off (
   });
   await h.loadVersion();
   assert.strictEqual(h.windowStub.appMovedTo, null);
+});
+
+test("loadVersion: closes_on은 한국 시간으로 그날 0시이고, 안내가 꺼져 있거나 없는 날짜면 null이다 (ADR-113 §7)", async () => {
+  const at = async (closes_on, moved_to = "https://viamedia.anglican.kr") => {
+    const h = loadDataFetching();
+    h.setFetch(async (url) => (url === "/data/data-version.json"
+      ? { ok: true, json: async () => ({ format: 1, moved_to, closes_on }) }
+      : { ok: true, json: async () => ({ version: "2.4.4", data_formats: [1] }) }));
+    await h.loadVersion();
+    return h.windowStub.appClosesAt;
+  };
+  assert.strictEqual(await at("2027-01-25"), Date.parse("2027-01-24T15:00:00Z"));
+  assert.strictEqual(await at("2027-01-25", null), null, "알릴 새 주소가 없다");
+  for (const other of [undefined, null, "", "2027-1-25", "2027-02-30", "2027-13-01", "2027-01-25T00:00:00Z", 20270125, true, ["2027-01-25"]]) {
+    assert.strictEqual(await at(other), null, String(other));
+  }
+});
+
+test("rereadMove: 불러온 뒤에 바뀐 날짜를 다시 읽는다. 읽지 못하면 값을 그대로 둔다 (ADR-113 §7)", async () => {
+  const h = loadDataFetching();
+  let info = { format: 1, moved_to: "https://viamedia.anglican.kr", closes_on: "2027-01-25" };
+  h.setFetch(async (url) => (url === "/data/data-version.json"
+    ? { ok: !!info, json: async () => info }
+    : { ok: true, json: async () => ({ version: "2.4.4", data_formats: [1] }) }));
+  await h.loadVersion();
+  info = { ...info, closes_on: "2027-02-25" };
+  assert.strictEqual(await h.rereadMove(), true);
+  assert.strictEqual(h.windowStub.appClosesAt, Date.parse("2027-02-24T15:00:00Z"));
+  info = null;
+  assert.strictEqual(await h.rereadMove(), false);
+  assert.strictEqual(h.windowStub.appClosesAt, Date.parse("2027-02-24T15:00:00Z"));
+  info = { format: 1 };
+  assert.strictEqual(await h.rereadMove(), true);
+  assert.deepEqual([h.windowStub.appMovedTo, h.windowStub.appClosesAt], [null, null]);
 });
 
 test("loadVersion: mirrors the build numbers of version.json and data-version.json (ADR-070 §4)", async () => {
