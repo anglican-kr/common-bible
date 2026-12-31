@@ -133,6 +133,13 @@ async function serverAnswers() {
   }
 }
 
+/** Whether the server answers, asked twice: a network just waking up may fail once. @returns {Promise<boolean>} */
+async function serverAnswersSoon() {
+  if (await serverAnswers()) return true;
+  await new Promise((resolve) => { setTimeout(() => resolve(undefined), MOVE_NOTICE_DELAY_MS); });
+  return serverAnswers();
+}
+
 /**
  * The old address is closed: open the notice so that it cannot be closed (ADR-113 §7). Not without a connection, when
  * there is nowhere to go and the stored chapters still open, and not over something being heard or another window. The day
@@ -142,7 +149,7 @@ async function lock() {
   const away = () => document.visibilityState !== "visible" || window.getCurrentAudio?.()?.paused === false;
   if (away()) return;
   const asked = Date.now();
-  if (!(await serverAnswers()) || !(await window.rereadMove?.())) return;
+  if (!(await serverAnswersSoon()) || !(await window.rereadMove?.())) return;
   if (!closed(Date.now()) || Date.now() - asked > MOVE_NOTICE_ANSWER_MS || away()) return;
   // The start and a return may both have asked: queued behind the other's notice, this one would lock again right after
   // `unlockOnReturn` gave the chapters back.
@@ -219,50 +226,40 @@ let shownAgainAt = 0;
  * @param {boolean} isOpen  the notice is open already
  */
 async function remindOnReturn(isOpen) {
-  if (document.visibilityState === "visible") shownAgainAt = Date.now();
+  if (document.visibilityState !== "visible") return;
+  const asked = Date.now();
+  shownAgainAt = asked;
   /** @param {number | null | undefined} closesAt */
   const wanted = (closesAt) => {
     const now = Date.now();
     return document.visibilityState === "visible" && active() && !closed(now) && lastWeek(now, closesAt)
       && moveNoticeDue(now, lastClosed(), closesAt) && window.getCurrentAudio?.()?.paused !== false;
   };
-  const asked = Date.now();
-  // The read at the start failed (no connection, or iOS stopped the page in the middle of it), so whether the notice is on
-  // is not known: ask again, or this page would neither remind nor lock for as long as it stays loaded. The same when only
-  // the data's part of it failed or came from an old stored copy: the version is there and the notice looks off. A version
-  // still null is being read, which is maybeShow()'s.
-  if (document.visibilityState === "visible" && (window.appVersion === "" || (window.appVersion && !active()))) {
-    try { await (window.appVersion ? window.rereadMove?.() : window.loadVersion?.()); } catch { return; }
-    if (Date.now() - asked > MOVE_NOTICE_ANSWER_MS) return;
-    if (closed(Date.now())) {
-      await lock();
-      return;
-    }
-  }
+  try {
+    // Still being read since the start: maybeShow() judges it, unless that read fails (iOS stopped the page in the middle)
+    // or brings no day, which may be a stored copy's.
+    if (window.appVersion == null && await window.loadVersion?.() && typeof window.appClosesAt === "number") return;
+    // The read at the start failed, or only the data's part of it did or came from an old stored copy (the version is there
+    // and the notice looks off): ask again, or this page would neither remind nor lock for as long as it stays loaded.
+    const unknown = window.appVersion === "" || !active();
+    // Left open since before the day was set in the data: put the day in it below.
+    if (!unknown && (isOpen ? typeof window.appClosesAt === "number" : !wanted(window.appClosesAt ?? asked))) return;
+    // The server first, then the day. The other way round, the service worker's stored copy could stand in for the day: one
+    // without a day would end the reminder here, and one with it would open the notice on a network that lets nothing
+    // through, where closing it, with nowhere to go, uses up the day's reminder.
+    if (!(await serverAnswersSoon())) return;
+    if (window.appVersion === "") await window.loadVersion?.();
+    else if (!(await window.rereadMove?.())) return;
+  } catch { return; }
   if (isOpen) {
-    // Left open since before the day was set in the data: put the day in it, and lock once it is closed if the day has come.
-    if (document.visibilityState !== "visible" || !active() || typeof window.appClosesAt === "number") return;
-    if (!(await window.rereadMove?.())) return;
-    refresh();
-    if (closed(Date.now())) await lock();
-    return;
-  }
-  if (!wanted(window.appClosesAt ?? asked)) return;
-  if (!(await window.rereadMove?.()) || Date.now() - asked > MOVE_NOTICE_ANSWER_MS) return;
-  if (wanted(window.appClosesAt)) {
-    // The day may come from the service worker's stored copy, on a network that lets nothing through: closing the notice
-    // there, with nowhere to go, would use up the day's reminder. A network just waking up may fail once, so ask twice, and
-    // read the day again then: the first read had the stored copy.
-    if (!(await serverAnswers())) {
-      await new Promise((resolve) => { setTimeout(() => resolve(undefined), MOVE_NOTICE_DELAY_MS); });
-      if (!(await serverAnswers()) || !(await window.rereadMove?.())) return;
-    }
+    if (active()) refresh();
+  } else {
     if (Date.now() - asked > MOVE_NOTICE_ANSWER_MS) return;
-    await waitForSync();   // the return itself starts a sync (app.js `pollSync`)
+    if (wanted(window.appClosesAt)) await waitForSync();   // the return itself starts a sync (app.js `pollSync`)
   }
-  // The day just read may have come already.
+  // The day just read may have come already. Over a notice left open, lock() waits until that one is closed.
   if (closed(Date.now())) await lock();
-  else if (wanted(window.appClosesAt)) showIfDue();
+  else if (!isOpen && wanted(window.appClosesAt)) showIfDue();
 }
 
 /** Open the notice by itself, once per page load (ADR-113 §3). Called by the app.js bootstrap. */
@@ -420,11 +417,8 @@ _$("move-modal-export").addEventListener("click", () => {
   requestAnimationFrame(() => { _$("move-modal-exported").textContent = EXPORTED_TEXT; });
 });
 document.addEventListener("visibilitychange", () => {
-  if (overlay.isOpen && isLocked) void unlockOnReturn();
-  else {
-    void lockOnReturn();
-    void remindOnReturn(overlay.isOpen);
-  }
+  // The reminder last: the day may turn out to have been put off to one within the week, which the user has yet to be told.
+  void (overlay.isOpen && isLocked ? unlockOnReturn() : lockOnReturn()).then(() => remindOnReturn(overlay.isOpen));
 });
 
 window.moveNotice = { active, closed: () => closed(Date.now()), locked: () => overlay.isOpen && isLocked, open, close, refresh, maybeShow };

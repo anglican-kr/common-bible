@@ -706,6 +706,24 @@ def test_불러온_뒤에_날짜를_미루면_돌아와도_막지_않는다(brow
         ctx.close()
 
 
+def test_막힌_뒤에_날짜를_며칠_미루면_돌아왔을_때_새_날짜를_알린다(browser):
+    ctx = _ctx(browser, closes_on="2027-01-08", timezone_id="Asia/Seoul")
+    ctx.add_init_script(_VISIBILITY_STUB)
+    page = ctx.new_page()
+    page.clock.install(time=datetime.datetime.fromisoformat("2027-01-08T08:00+09:00"))
+    try:
+        page.goto(f"{BASE}/john/3")
+        page.wait_for_selector(DIALOG)
+        assert page.locator("#move-modal-close").is_hidden()
+        ctx.route("**/data/data-version.json", lambda r: r.fulfill(json={"format": 1, "moved_to": NEW, "closes_on": "2027-01-11"}))
+        _hide(page)
+        _show(page)
+        page.wait_for_selector("#move-modal-close", state="visible")
+        assert _lines(page)[0] == "1월 11일부터는 새 주소에서만 쓸 수 있습니다."
+    finally:
+        ctx.close()
+
+
 def test_막힌_뒤에_연결이_끊기면_돌아올_때_풀린다(browser):
     """집에서 막힌 앱을 연결이 없는 곳에서 다시 본다. 옮길 수 없는 때이므로 저장된 장을 읽게 둔다."""
     ctx = _ctx(browser, closes_on=CLOSED)

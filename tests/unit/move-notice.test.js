@@ -64,7 +64,7 @@ function load(opts = {}) {
   };
   // loadVersion() decides whether the notice is on.
   const real = ctx.window.loadVersion;
-  ctx.window.loadVersion = async () => { const v = await real(); ctx.window.appMovedTo = movedTo; ctx.window.appClosesAt = closesAt; return v; };
+  ctx.window.loadVersion = async () => { const v = await real(); Object.assign(ctx.window, { appVersion: v, appMovedTo: movedTo, appClosesAt: closesAt }); return v; };
   // What the server's data says now, which may differ from what the page read when it loaded.
   ctx.window.rereadMove = async () => { if (reread) ctx.window.appClosesAt = closesAtNow; return reread; };
   vm.createContext(ctx);
@@ -354,6 +354,58 @@ test("remindOnReturn: 날짜 없이 열어 둔 안내에는 돌아올 때 날짜
   assert.deepEqual(await back(CLOSES, { closesAt: CLOSES }), [0, 0, 0], "날짜가 이미 들어 있다");
   assert.deepEqual(await back(CLOSES, { reread: false }), [0, 0, 0]);
   assert.deepEqual(await back(CLOSES, { visibilityState: "hidden" }), [0, 0, 0]);
+});
+
+test("remindOnReturn: 막 깨어난 네트워크에서 저장된 사본에 날짜가 없어도 다시 물어 날짜를 읽는다", async () => {
+  const back = async ({ isOpen = false, version = "2.4.4", closesAtNow = CLOSES } = {}) => {
+    let up = false;
+    const h = load({ closesAt: null, windowOpen: isOpen, answers: () => { if (up) return true; up = true; return "throw"; } });
+    h.state.now = kst("2027-01-05T08:00");
+    h.state.waits = true;
+    Object.assign(h.ctx.window, { appVersion: version, appMovedTo: version && "https://viamedia.anglican.kr", appClosesAt: null });
+    const read = async () => {
+      if (!up && !version) return "";
+      Object.assign(h.ctx.window, { appVersion: "2.4.4", appMovedTo: "https://viamedia.anglican.kr", appClosesAt: up ? closesAtNow : null });
+      return "2.4.4";
+    };
+    h.ctx.window.loadVersion = read;
+    h.ctx.window.rereadMove = async () => !!(await read());
+    h.state.timers.push({ fn: () => h.remindOnReturn(isOpen), ms: 0 });
+    await h.tick();
+    return [h.state.opened, h.state.locked, h.state.refreshed];
+  };
+  assert.deepEqual(await back(), [1, 0, 0]);
+  assert.deepEqual(await back({ closesAtNow: kst("2027-01-05T00:00") }), [0, 1, 0], "이미 닫는 날이다");
+  assert.deepEqual(await back({ version: "" }), [1, 0, 0], "앱을 열 때 버전을 읽지 못했다");
+  assert.deepEqual(await back({ isOpen: true }), [0, 0, 1], "날짜 없이 열어 둔 안내");
+});
+
+test("remindOnReturn: 앱을 열 때 읽던 버전이 돌아온 뒤에 실패하면 다시 읽는다", async () => {
+  const h = load({ closesAt: CLOSES });
+  h.state.now = kst("2027-01-05T08:00");
+  const read = h.ctx.window.loadVersion;
+  let reads = 0;
+  h.ctx.window.loadVersion = async () => {
+    if (++reads > 1) return read();
+    h.ctx.window.appVersion = "";
+    return "";
+  };
+  await h.remindOnReturn(false);
+  assert.deepEqual([h.state.opened, reads], [1, 2]);
+  const old = load({ closesAt: null, closesAtNow: CLOSES });
+  old.state.now = kst("2027-01-05T08:00");
+  await old.remindOnReturn(false);
+  assert.equal(old.state.opened, 1, "버전은 읽었지만 데이터는 날짜 없는 사본이다");
+});
+
+test("lockOnReturn: 막 깨어난 네트워크가 한 번 실패해도 막는다", async () => {
+  let asks = 0;
+  const h = load({ ...CLOSED, answers: () => (++asks === 1 ? "throw" : true) });
+  h.state.waits = true;
+  await vm.runInContext("window.loadVersion()", h.ctx);
+  h.state.timers.push({ fn: () => h.lockOnReturn(), ms: 0 });
+  await h.tick();
+  assert.deepEqual([h.state.locked, asks], [1, 2]);
 });
 
 test("remindOnReturn: 돌아와 시작한 동기화가 끝나기를 잠깐 기다린다", async () => {
