@@ -279,6 +279,7 @@ test("remindOnReturn: 닫는 날 전 일주일에는 앱으로 돌아올 때도 
   assert.equal(await back({}, { busy: true }), 0, "하던 일이 있다");
   assert.equal(await back({ platform: "in-app" }), 0);
   assert.equal(await back({ onLine: false }), 0);
+  assert.equal(await back({ answers: "throw" }), 0, "날짜는 저장된 사본에서 읽었고 서버는 답하지 않는다");
   assert.equal(await back({ reread: false }), 0, "날짜를 다시 읽지 못했다");
   assert.equal(await back({ closesAtNow: kst("2027-02-08T00:00") }), 0, "그사이 날짜를 한 달 미뤘다");
   assert.equal(await back({ movedTo: null }), 0, "안내가 꺼져 있다");
@@ -300,6 +301,22 @@ test("remindOnReturn: 앱을 연 뒤에 데이터에 날짜가 생겼으면 돌�
   assert.deepEqual(await back(CLOSES, { [KEY]: String(kst("2027-01-05T07:00")) }), [0, 0], "오늘 이미 닫았다");
 });
 
+test("remindOnReturn: 앱을 열 때 버전을 읽지 못했으면 돌아올 때 다시 읽는다. 읽는 중이면 묻지 않는다", async () => {
+  const back = async ({ version = "", now = "2027-01-05T08:00", late = 0, ...opts } = {}) => {
+    const h = load({ closesAt: CLOSES, loadVersion: async () => { h.state.now += late; return "2.4.4"; }, ...opts });
+    h.state.now = kst(now);
+    h.ctx.window.appVersion = version;
+    await h.remindOnReturn(false);
+    return [h.state.opened, h.state.locked];
+  };
+  assert.deepEqual(await back(), [1, 0]);
+  assert.deepEqual(await back({ now: "2027-01-08T00:00" }), [0, 1], "이미 닫는 날이다");
+  assert.deepEqual(await back({ now: "2026-12-31T08:00" }), [0, 0], "일주일 전에는 앱을 열 때만 본다");
+  assert.deepEqual(await back({ late: 5001 }), [0, 0], "답이 늦어 읽는 도중이다");
+  assert.deepEqual(await back({ visibilityState: "hidden" }), [0, 0]);
+  assert.deepEqual(await back({ version: null }), [0, 0], "아직 읽는 중이면 maybeShow가 맡는다");
+});
+
 test("remindOnReturn: 돌아와 시작한 동기화가 끝나기를 잠깐 기다린다", async () => {
   const h = load({ closesAt: CLOSES, kinds: ["pending", "pending", "connected"] });
   h.state.now = kst("2027-01-05T08:00");
@@ -311,21 +328,22 @@ test("remindOnReturn: 돌아와 시작한 동기화가 끝나기를 잠깐 기�
   assert.equal(h.state.now - kst("2027-01-05T08:00"), 500, "끝나자마자 연다");
 });
 
-test("maybeShow: 업데이트로 다시 불러온 화면이 날짜를 읽기 전에 돌아왔으면 마지막 일주일에는 읽은 뒤에 연다", async () => {
-  const back = async ({ returns = true, now = "2027-01-05T08:00", away = 0 } = {}) => {
-    const h = load({ closesAt: CLOSES, reopened: true });
+test("maybeShow: 업데이트로 다시 불러온 화면도 마지막 일주일에는 연다 — iOS는 돌아온 뒤에 다시 불러온다", async () => {
+  const start = async ({ now = "2027-01-05T08:00", away = 0, ...opts } = {}) => {
+    const h = load({ closesAt: CLOSES, reopened: true, ...opts });
     h.state.now = kst(now) - away;
     h.maybeShow();
     h.state.now += away;
-    if (returns) await h.remindOnReturn(false);
+    if (away) await h.remindOnReturn(false);
     assert.equal(h.state.opened, 0, "아직 켜졌는지 모른다");
     await h.tick();
     return h.state.opened;
   };
-  assert.equal(await back(), 1);
-  assert.equal(await back({ away: 60 * 60 * 1000 }), 1, "가려진 동안 iOS가 화면을 멈춰 두었다");
-  assert.equal(await back({ returns: false }), 0, "돌아온 것이 아니다");
-  assert.equal(await back({ now: "2026-12-31T08:00" }), 0, "일주일 전에는 열지 않는다");
+  assert.equal(await start(), 1, "보이는 채로 다시 불러왔다");
+  assert.equal(await start({ away: 60 * 60 * 1000 }), 1, "가려진 동안 iOS가 화면을 멈춰 두었고, 날짜를 읽기 전에 돌아왔다");
+  assert.equal(await start({ visibilityState: "hidden" }), 0, "돌아올 때 연다");
+  assert.equal(await start({ stored: { [KEY]: String(kst("2027-01-05T07:00")) } }), 0, "오늘 이미 닫았다");
+  assert.equal(await start({ now: "2026-12-31T23:00" }), 0, "일주일 전에는 업데이트로 다시 불러온 화면에 열지 않는다");
 });
 
 test("maybeShow: 정한 날부터는 닫을 수 없는 안내를 연다. 서버가 답하는지 저장된 사본 없이 묻는다", async () => {
@@ -466,6 +484,6 @@ test("lockOnReturn: 그사이 다른 물음이 이미 막았으면 다시 볼 �
   const h = load({ ...CLOSED, windowOpen: true });
   h.ctx.window.moveNotice = { locked: () => true };
   await vm.runInContext("window.loadVersion()", h.ctx);
-  await h.lockOnReturn(false);
+  await h.lockOnReturn();
   assert.deepEqual([h.state.locked, h.state.whenClear.length], [0, 0]);
 });

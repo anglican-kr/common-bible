@@ -418,6 +418,23 @@ def test_닫는_날_전_일주일은_하루에_한_번_앱을_열거나_돌아�
         ctx.close()
 
 
+def test_닫는_날_전_일주일은_업데이트로_다시_불러온_화면에도_뜬다(browser):
+    """iOS는 사용자가 돌아온 뒤에 다시 불러온다. 그 화면은 처음부터 보이는 채라 돌아왔다는 신호가 없다."""
+    ctx = _ctx(browser, closes_on="2027-01-08", timezone_id="Asia/Seoul")
+    page = ctx.new_page()
+    page.clock.install(time=datetime.datetime.fromisoformat("2027-01-05T08:00+09:00"))
+    try:
+        page.goto(f"{BASE}/john/3")
+        page.wait_for_selector(DIALOG)
+        page.click("#move-modal-close")
+        page.clock.set_system_time(datetime.datetime.fromisoformat("2027-01-06T08:00+09:00"))
+        page.evaluate("() => { window.tabHistory.saveForUpdate(); location.reload(); }")
+        page.wait_for_function("() => window.tabHistory?.reopenedForUpdate()")
+        page.wait_for_selector(DIALOG)
+    finally:
+        ctx.close()
+
+
 def test_닫는_날_전에_열어_둔_안내는_그날_돌아와_닫으면_막힌다(browser):
     ctx = _ctx(browser, closes_on="2027-01-08", timezone_id="Asia/Seoul")
     ctx.add_init_script(_VISIBILITY_STUB)

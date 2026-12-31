@@ -227,9 +227,24 @@ async function remindOnReturn(isOpen) {
       && moveNoticeDue(now, lastClosed(), closesAt) && window.getCurrentAudio?.()?.paused !== false;
   };
   const asked = Date.now();
+  // The read at the start failed (no connection, or iOS stopped the page in the middle of it), so whether the notice is on
+  // is not known: ask again, or this page would neither remind nor lock for as long as it stays loaded.
+  if (document.visibilityState === "visible" && window.appVersion === "") {
+    try { await window.loadVersion?.(); } catch { return; }
+    if (Date.now() - asked > MOVE_NOTICE_ANSWER_MS) return;
+    if (closed(Date.now())) {
+      await lock();
+      return;
+    }
+  }
   if (isOpen || !wanted(window.appClosesAt ?? asked)) return;
   if (!(await window.rereadMove?.()) || Date.now() - asked > MOVE_NOTICE_ANSWER_MS) return;
-  if (wanted(window.appClosesAt)) await waitForSync();   // the return itself starts a sync (app.js `pollSync`)
+  if (wanted(window.appClosesAt)) {
+    // The day may come from the service worker's stored copy, on a network that lets nothing through: closing the notice
+    // there, with nowhere to go, would use up the day's reminder.
+    if (!(await serverAnswers()) || Date.now() - asked > MOVE_NOTICE_ANSWER_MS) return;
+    await waitForSync();   // the return itself starts a sync (app.js `pollSync`)
+  }
   // The day just read may have come already.
   if (closed(Date.now())) await lock();
   else if (wanted(window.appClosesAt)) showIfDue();
@@ -247,9 +262,9 @@ function maybeShow() {
       await lock();
       return;
     }
-    // An update's reload is not the user opening the app, but in the last week the return after it counts (ADR-113 §7).
-    // remindOnReturn() does nothing when the user is back before this page has read the closing day.
-    if (!window.tabHistory?.reopenedForUpdate() || (shownAgainAt && lastWeek(Date.now(), window.appClosesAt))) showIfDue();
+    // An update's reload is not the user opening the app, but in the last week it does not hold the notice back (ADR-113 §7):
+    // iOS reloads after the user is back, so the page is shown from the start and remindOnReturn() is never asked.
+    if (!window.tabHistory?.reopenedForUpdate() || lastWeek(Date.now(), window.appClosesAt)) showIfDue();
   }, MOVE_NOTICE_DELAY_MS);
 }
 // ── END MOVE_NOTICE ──
