@@ -768,6 +768,71 @@ document.addEventListener('DOMContentLoaded', () => { document.documentElement.s
         ctx.close()
 
 
+def test_church_picked_on_the_phone_opens_its_group_when_the_window_grows(browser):
+    """휴대폰에서 접어 둔 교무구의 교회를 지도에서 고른 뒤 화면이 넓어지면(태블릿을 돌림) 그 교회의 묶음이 펼쳐져 강조된 줄이 보인다."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    _open(page)
+    page.evaluate("""() => import('/js/app/churches.js').then((m) => m.setChurchMap((slot, options) => {
+      window.__pick = options.onPick; return { select: () => {}, showNearby: () => {}, destroy: () => {} }; }))""")
+    page.evaluate("window.route({ redraw: true })")
+    _wait_until(page, "!!window.__pick")
+    fold = page.get_by_role("button", name="부산교무구 2곳")
+    fold.click()
+    fold.click()
+    assert ("부산교무구 2곳", False) in _folds(page)
+    page.evaluate("window.__pick('tsthhh')")
+    page.wait_for_selector(".church-card--screen")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.wait_for_selector(".church-view--split .church-detail-col .church-card")
+    assert page.locator(".church-row.is-current").is_visible()
+    ctx.close()
+
+
+def test_position_arriving_on_the_church_screen_folds_the_list_again(browser):
+    """휴대폰에서 위치를 다시 기다리는 동안 교회를 보고 있어도, 위치가 오면 목록의 차례가 바뀐 것이라 돌아온 목록의 묶음은 처음 모습이다(ADR-111 §8)."""
+    ctx = _context(browser, script="""
+    (() => { const geo = navigator.geolocation; const orig = geo.getCurrentPosition.bind(geo);
+      geo.getCurrentPosition = (ok, fail, opts) => { window.__sendPosition = () => orig(ok, fail, opts); }; })();
+    """)
+    page = ctx.new_page()
+    _open(page)
+    page.click(".church-locate-btn")
+    page.click(f"{CONSENT} .confirm-btn--fill")
+    _wait_until(page, "!!window.__sendPosition")
+    page.evaluate("window.__sendPosition()")
+    page.wait_for_selector(".church-near")
+    page.get_by_role("button", name="거리를 알 수 없는 교회 1곳").click()
+    page.evaluate("window.__sendPosition = null")
+    page.click(".church-relocate")
+    _wait_until(page, "!!window.__sendPosition")
+    page.locator(".church-list > .church-rows .church-row").first.click()
+    page.wait_for_selector(".church-card")
+    assert page.evaluate("history.state.churchFolds.length") == 1
+    page.evaluate("window.__sendPosition()")
+    _wait_until(page, "!history.state.churchFolds")
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector(".church-near")
+    assert _folds(page) == [("거리를 알 수 없는 교회 1곳", False), ("주소가 없는 교회 1곳", False)]
+    ctx.close()
+
+
+def test_a_group_pressed_while_leaving_does_not_stay_for_the_next_visit(browser):
+    """다른 화면을 받는 동안 아직 보이는 목록에서 묶음을 눌러도, 찾기를 새로 열면 처음 모습이다."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    _open(page)
+    page.wait_for_selector(".church-group--h3")
+    at_first = _folds(page)
+    page.evaluate("""() => { const fold = document.querySelector('.church-fold'); window.navigate('/bible');
+      if (!fold.isConnected) throw new Error('the finder is gone already'); fold.click(); }""")
+    page.wait_for_selector(".church-list", state="detached")
+    page.evaluate("window.navigate('/churches')")
+    page.wait_for_selector(".church-group--h3", state="attached")
+    assert _folds(page) == at_first
+    ctx.close()
+
+
 @pytest.mark.parametrize("way", ["back", "update"])
 def test_the_groups_come_back_with_the_place_in_the_list(browser, way):
     """다른 화면에 갔다가 뒤로 가기로 돌아와도, 앱이 업데이트되어 화면을 다시 불러와도 펼치고 접은 묶음이 그대로라 보던 자리도 같다."""

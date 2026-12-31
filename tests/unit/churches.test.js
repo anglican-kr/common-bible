@@ -150,7 +150,7 @@ test("nearestFirst: 주소는 있는데 좌표가 없는 교회는 거리를 모
 });
 
 test("missingPointCount: 주소는 있는데 좌표가 없는 교회만 센다. 주소가 없는 교회는 위치를 등록할 수 없어 세지 않는다(그러지 않으면 안내가 끝까지 남는다)", () => {
-  const c = (id, extra) => ({ id, name: id, diocese: "", deanery: "", region: "", address: "", tel: "", web: "", ...extra });
+  const c = (id, extra) => ({ id, name: id, diocese: "", deanery: "", address: "", tel: "", web: "", ...extra });
   assert.equal(fns.missingPointCount([]), 0);
   assert.equal(fns.missingPointCount([c("a", { address: "가", lat: 37, lng: 127 }), c("b", { address: "나" }), c("c", { tel: "02-000-0000" })]), 1);
   assert.equal(fns.missingPointCount([c("a", { address: "가", lat: 37, lng: 127 }), c("c", { tel: "02-000-0000" })]), 0);

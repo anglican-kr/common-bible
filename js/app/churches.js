@@ -405,6 +405,11 @@ let _restores = 0;
 let _pages = 1;
 /** The groups the user folded or unfolded, by name: true is open. A group not here is as the list first draws it. @type {Map<string, boolean>} */
 const _folds = new Map();
+// Whether `_folds` is what the finder shows now, empty included. False until the finder is drawn and once it is left: the
+// history entry has the groups then (`bringBackFolds`).
+let _foldsLive = false;
+/** The church just picked, until a list has opened its groups: the phone's church screen has no list, so the large layout's does when the window grows. @type {string | null} */
+let _reveal = null;
 
 /** @returns {Record<string, unknown>} */
 function historyState() {
@@ -418,13 +423,17 @@ function historyState() {
 function keepFolds() {
   // The finder stays on screen while the next one loads, and the address is that one's by then
   if (!location.pathname.startsWith("/churches")) return;
-  const { churchFolds: _old, ...rest } = historyState();
+  const { churchFolds: old, ...rest } = historyState();
+  if (!_folds.size && old === undefined) return;
   history.replaceState(_folds.size ? { ...rest, churchFolds: [..._folds] } : rest, "");
 }
 
-/** The groups as this entry has them, unless the finder was not left since (`_folds`). An older version may have written them. */
+/** The groups as this entry has them, unless the finder was not left since (`_foldsLive`). An older version may have written them. */
 function bringBackFolds() {
-  if (_folds.size) { keepFolds(); return; }
+  if (_foldsLive) { keepFolds(); return; }
+  _foldsLive = true;
+  // The finder left stays on screen while the next one loads: a group pressed then is not this visit's
+  _folds.clear();
   const { churchFolds } = historyState();
   if (!Array.isArray(churchFolds)) return;
   for (const e of churchFolds) if (Array.isArray(e) && typeof e[0] === "string" && typeof e[1] === "boolean") _folds.set(e[0], e[1]);
@@ -446,6 +455,8 @@ function forgetChurchPosition() {
   // Not `foldList`: the finder's entry keeps its groups for when the user goes back to it
   _pages = 1;
   _folds.clear();
+  _foldsLive = false;
+  _reveal = null;
   if (!_here && !_mapCenter && !_locating && !_userView) return;
   _here = null;
   _mapCenter = null;
@@ -605,6 +616,7 @@ function draw(s) {
     s.detailBox.append(...(slot ? [slot] : []), el("div", { className: "church-detail-body" }));
     fillDetail(s);
   } else {
+    _reveal = null;
     s.listBox.append(...(slot ? [slot] : []), buildLocateCard(s), buildList(s), buildFoot());
   }
   if (slot) mountMap(s, slot);
@@ -612,9 +624,12 @@ function draw(s) {
 
 /**
  * The large layout's right column: the church picked, or the hint.
- * @param {FinderScreen} s @param {boolean} [picked]  the church was picked just now, not drawn again
+ * @param {FinderScreen} s
  */
-function fillDetail(s, picked = false) {
+function fillDetail(s) {
+  // Picked just now, or on the phone's church screen before the window grew; else the same church drawn again
+  const picked = _reveal !== null && _reveal === s.churchId;
+  _reveal = null;
   const body = s.detailBox?.querySelector(".church-detail-body");
   if (!body) return;
   clearNode(body);
@@ -1069,12 +1084,13 @@ function row(s, c, parish, distance) {
 function openChurch(s, id) {
   const path = `/churches/${encodeURIComponent(id)}`;
   ++_picks;
+  _reveal = id;
   if (!s.large && !s.churchId) { enterScreen(path, false); return; }
   if (location.pathname !== path) history.replaceState(history.state, "", path);
   s.churchId = id;
   const church = churchById(id);
   if (s.large) {
-    fillDetail(s, true);
+    fillDetail(s);
     // The column scrolls by itself in a short window: bring its map, which moves to this church, back into view
     if (s.detailBox) s.detailBox.scrollTop = 0;
   } else if (church) {
