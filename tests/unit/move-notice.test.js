@@ -284,6 +284,50 @@ test("remindOnReturn: 닫는 날 전 일주일에는 앱으로 돌아올 때도 
   assert.equal(await back({ movedTo: null }), 0, "안내가 꺼져 있다");
 });
 
+test("remindOnReturn: 앱을 연 뒤에 데이터에 날짜가 생겼으면 돌아올 때 알고 연다. 이미 닫는 날이면 막는다", async () => {
+  const back = async (closesAtNow, stored = {}) => {
+    const h = load({ closesAt: null, closesAtNow, stored });
+    h.state.now = kst("2027-01-05T08:00");
+    await vm.runInContext("window.loadVersion()", h.ctx);
+    await h.remindOnReturn(false);
+    return [h.state.opened, h.state.locked];
+  };
+  const yesterday = { [KEY]: String(kst("2027-01-04T21:00")) };
+  assert.deepEqual(await back(CLOSES, yesterday), [1, 0]);
+  assert.deepEqual(await back(kst("2027-01-05T00:00"), yesterday), [0, 1]);
+  assert.deepEqual(await back(null, yesterday), [0, 0], "아직 날짜가 없다");
+  assert.deepEqual(await back(kst("2027-02-08T00:00"), yesterday), [0, 0], "일주일보다 많이 남았다");
+  assert.deepEqual(await back(CLOSES, { [KEY]: String(kst("2027-01-05T07:00")) }), [0, 0], "오늘 이미 닫았다");
+});
+
+test("remindOnReturn: 돌아와 시작한 동기화가 끝나기를 잠깐 기다린다", async () => {
+  const h = load({ closesAt: CLOSES, kinds: ["pending", "pending", "connected"] });
+  h.state.now = kst("2027-01-05T08:00");
+  h.state.waits = true;
+  await vm.runInContext("window.loadVersion()", h.ctx);
+  h.state.timers.push({ fn: () => h.remindOnReturn(false), ms: 0 });
+  await h.tick();
+  assert.equal(h.state.opened, 1);
+  assert.equal(h.state.now - kst("2027-01-05T08:00"), 500, "끝나자마자 연다");
+});
+
+test("maybeShow: 업데이트로 다시 불러온 화면이 날짜를 읽기 전에 돌아왔으면 마지막 일주일에는 읽은 뒤에 연다", async () => {
+  const back = async ({ returns = true, now = "2027-01-05T08:00", away = 0 } = {}) => {
+    const h = load({ closesAt: CLOSES, reopened: true });
+    h.state.now = kst(now) - away;
+    h.maybeShow();
+    h.state.now += away;
+    if (returns) await h.remindOnReturn(false);
+    assert.equal(h.state.opened, 0, "아직 켜졌는지 모른다");
+    await h.tick();
+    return h.state.opened;
+  };
+  assert.equal(await back(), 1);
+  assert.equal(await back({ away: 60 * 60 * 1000 }), 1, "가려진 동안 iOS가 화면을 멈춰 두었다");
+  assert.equal(await back({ returns: false }), 0, "돌아온 것이 아니다");
+  assert.equal(await back({ now: "2026-12-31T08:00" }), 0, "일주일 전에는 열지 않는다");
+});
+
 test("maybeShow: 정한 날부터는 닫을 수 없는 안내를 연다. 서버가 답하는지 저장된 사본 없이 묻는다", async () => {
   const h = load(CLOSED);
   h.maybeShow();
@@ -358,17 +402,27 @@ test("maybeShow: 서버의 답을 기다리는 사이 화면이 가려지거나 
 });
 
 test("lockOnReturn: 앱으로 돌아왔을 때도 본다. 정한 날 전이거나 화면이 가려지는 때면 아무것도 하지 않는다", async () => {
-  const back = async (opts, isOpen = false) => {
+  const back = async (opts) => {
     const h = load(opts);
     await vm.runInContext("window.loadVersion()", h.ctx);
-    await h.lockOnReturn(isOpen);
+    await h.lockOnReturn();
     return [h.state.locked, h.state.asked.length];
   };
   assert.deepEqual(await back(CLOSED), [1, 1]);
   assert.deepEqual(await back({ ...CLOSED, closesAtNow: NOW + DAY }), [0, 1], "불러온 뒤에 날짜를 미뤘다");
   assert.deepEqual(await back({ closesAt: NOW + 1 }), [0, 0]);
   assert.deepEqual(await back({ ...CLOSED, visibilityState: "hidden" }), [0, 0]);
-  assert.deepEqual(await back(CLOSED, true), [0, 0], "이미 열려 있다");
+});
+
+test("lockOnReturn: 정한 날 전에 연 안내가 열린 채면 그것을 닫은 뒤에 막는다", async () => {
+  const h = load({ ...CLOSED, windowOpen: true });
+  await vm.runInContext("window.loadVersion()", h.ctx);
+  await h.lockOnReturn();
+  assert.deepEqual([h.state.locked, h.state.whenClear.length], [0, 1]);
+  h.state.windowOpen = false;
+  h.state.whenClear.splice(0)[0]();
+  await h.tick();
+  assert.equal(h.state.locked, 1);
 });
 
 test("unlockOnReturn: 막힌 채 돌아왔을 때 연결이 없거나 날짜를 미뤘으면 푼다. 서버에는 두 번까지 묻는다", async () => {

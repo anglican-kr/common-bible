@@ -418,6 +418,27 @@ def test_닫는_날_전_일주일은_하루에_한_번_앱을_열거나_돌아�
         ctx.close()
 
 
+def test_닫는_날_전에_열어_둔_안내는_그날_돌아와_닫으면_막힌다(browser):
+    ctx = _ctx(browser, closes_on="2027-01-08", timezone_id="Asia/Seoul")
+    ctx.add_init_script(_VISIBILITY_STUB)
+    page = ctx.new_page()
+    page.clock.install(time=datetime.datetime.fromisoformat("2027-01-07T21:00+09:00"))
+    try:
+        page.goto(f"{BASE}/john/3")
+        page.wait_for_selector(DIALOG)
+        _hide(page)
+        page.clock.set_system_time(datetime.datetime.fromisoformat("2027-01-08T07:00+09:00"))
+        _show(page)
+        page.wait_for_timeout(700)
+        page.click("#move-modal-close")
+        assert page.locator("#move-modal").is_hidden()
+        page.wait_for_selector(DIALOG)
+        assert page.locator("#move-modal-title").text_content() == CLOSED_TITLE
+        assert page.locator("#move-modal-close").is_hidden()
+    finally:
+        ctx.close()
+
+
 def test_정한_날부터는_어떤_방법으로도_닫히지_않는다(browser):
     ctx = _ctx(browser, closes_on=CLOSED)
     ctx.route(f"{NEW}/**", lambda r: r.fulfill(status=200, content_type="text/html", body="<title>새 주소</title>"))
