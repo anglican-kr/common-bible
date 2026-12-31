@@ -2,7 +2,8 @@
 // Run with: node --test tests/unit/move-notice.test.js
 //
 // The MOVE_NOTICE block: when the notice is due, which text it shows, and maybeShow — the one automatic show per page
-// load. The dialog itself (buttons, link, focus, sizes) is covered by tests/e2e/test_move_notice.py.
+// load, and the notice that cannot be closed (ADR-113 §7). The dialog itself (buttons, link, focus, sizes) is covered by
+// tests/e2e/test_move_notice.py.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -22,11 +23,12 @@ function load(opts = {}) {
   const {
     movedTo = "https://viamedia.anglican.kr", stored = {}, onLine = true, visibilityState = "visible", reopened = false,
     platform = "ios-safari", busy = false, playerSheet = false, searching = false, updateOpen = false, setThrows = false, kinds = ["connect"], loadVersion = async () => "2.4.3",
+    closesAt = null, answers = true, playing = false, windowOpen = false,
   } = opts;
   const items = { ...stored };
-  const state = { now: NOW, opened: 0, timers: [], whenClear: [], updateOpen, busy, items };
+  const state = { now: NOW, opened: 0, locked: 0, asked: [], timers: [], whenClear: [], updateOpen, busy, items, visibilityState, windowOpen, playing, answers };
   const ctx = {
-    Number, String, Date: { now: () => state.now }, Promise,
+    Number, String, Date: class extends Date { static now() { return state.now; } }, Promise, TypeError,
     navigator: { onLine },
     localStorage: {
       getItem: (k) => (k in items ? items[k] : null),
@@ -34,7 +36,7 @@ function load(opts = {}) {
       removeItem: (k) => { delete items[k]; },
     },
     document: {
-      visibilityState,
+      get visibilityState() { return state.visibilityState; },
       getElementById: (id) => (id === "update-modal" ? { hidden: !state.updateOpen } : null),
       querySelector: (sel) => (searching && sel === ".search-view-results > .loading" ? {} : null),
     },
@@ -43,20 +45,27 @@ function load(opts = {}) {
       tabHistory: { reopenedForUpdate: () => reopened },
       install: { detectPlatform: () => platform },
       userBusy: () => state.busy || state.updateOpen,
-      appOverlay: { whenNoOverlayOpen: (fn) => { state.whenClear.push(fn); }, anyOverlayShown: () => playerSheet },
+      appOverlay: { whenNoOverlayOpen: (fn) => { state.whenClear.push(fn); }, anyOverlayShown: () => playerSheet, anyOverlayOpen: () => state.windowOpen || state.updateOpen },
+      getCurrentAudio: () => ({ paused: !state.playing }),
+    },
+    fetch: async (url, init) => {
+      state.asked.push([url, init?.method, init?.cache]);
+      const answer = typeof state.answers === "function" ? await state.answers() : state.answers;
+      if (answer === "throw") throw new TypeError("network");
+      return { ok: answer };
     },
     setTimeout: (fn, ms) => { state.timers.push({ fn, ms }); },
-    open: () => { state.opened++; },
+    open: (lock) => { if (lock) state.locked++; else state.opened++; },
     // The kinds the sync goes through, one per look; the last one stays.
     currentKind: () => (kinds.length > 1 ? kinds.shift() : kinds[0]),
   };
   // loadVersion() decides whether the notice is on.
   const real = ctx.window.loadVersion;
-  ctx.window.loadVersion = async () => { const v = await real(); ctx.window.appMovedTo = movedTo; return v; };
+  ctx.window.loadVersion = async () => { const v = await real(); ctx.window.appMovedTo = movedTo; ctx.window.appClosesAt = closesAt; return v; };
   vm.createContext(ctx);
-  vm.runInContext(`${BLOCK}\nglobalThis.api = { moveNoticeDue, moveNoticeKind, newAddressUrl, maybeShow, active };`, ctx, { filename: "move-notice.js" });
+  vm.runInContext(`${BLOCK}\nglobalThis.api = { moveNoticeDue, moveNoticeKind, newAddressUrl, maybeShow, active, closed, closingLine, lockOnReturn };`, ctx, { filename: "move-notice.js" });
   return {
-    ...ctx.api, state,
+    ...ctx.api, state, ctx,
     /** Run the timers waiting now, and what they await. */
     async tick() {
       const running = state.timers.splice(0).map((t) => t.fn());
@@ -205,4 +214,110 @@ test("maybeShow: loadVersion이 실패하면 열지 않는다", async () => {
   h.maybeShow();
   await h.tick();
   assert.equal(h.state.opened, 0);
+});
+
+// ── 닫을 수 없는 안내(ADR-113 §7) ──
+
+const CLOSED = { closesAt: NOW };
+
+test("closed: 적은 때부터 닫힌 것으로 본다. 안내가 꺼져 있거나 날짜가 없으면 아니다", async () => {
+  for (const [opts, want] of [
+    [{ closesAt: NOW }, true], [{ closesAt: NOW - DAY }, true], [{ closesAt: NOW + 1 }, false], [{ closesAt: null }, false],
+    [{ closesAt: NOW, movedTo: null }, false],
+  ]) {
+    const h = load(opts);
+    await vm.runInContext("window.loadVersion()", h.ctx);
+    assert.equal(h.closed(NOW), want, JSON.stringify(opts));
+  }
+});
+
+test("closingLine: 정한 날 전에만 한국 날짜로 미리 알린다", () => {
+  const { closingLine } = load();
+  const at = Date.parse("2027-01-25T00:00:00+09:00");
+  assert.equal(closingLine(at - 1, at), "1월 25일부터는 새 주소에서만 쓸 수 있습니다.");
+  assert.equal(closingLine(at, at), "");
+  assert.equal(closingLine(at, null), "");
+});
+
+test("maybeShow: 정한 날부터는 닫을 수 없는 안내를 연다. 서버가 답하는지 저장된 사본 없이 묻는다", async () => {
+  const h = load(CLOSED);
+  h.maybeShow();
+  await h.tick();
+  assert.deepEqual([h.state.opened, h.state.locked], [0, 1]);
+  assert.deepEqual(h.state.asked, [["/version.json", "HEAD", "no-store"]]);
+});
+
+for (const [why, opts] of [
+  ["닫은 지 7일이 되지 않았다", { stored: { [KEY]: String(NOW - DAY) } }],
+  ["업데이트로 다시 불러온 화면이다", { reopened: true }],
+  ["인앱브라우저다", { platform: "in-app" }],
+  ["하던 일이 있다", { busy: true }],
+  ["닫은 때를 저장할 수 없다", { setThrows: true }],
+]) {
+  test(`maybeShow: 정한 날부터는 그래도 연다 — ${why}`, async () => {
+    const h = load({ ...CLOSED, ...opts });
+    h.maybeShow();
+    await h.tick();
+    assert.equal(h.state.locked, 1);
+  });
+}
+
+for (const [why, opts] of [
+  ["연결이 없다", { onLine: false }],
+  ["연결됐다고 하지만 서버가 답하지 않는다", { answers: "throw" }],
+  ["서버가 오류를 준다", { answers: false }],
+  ["화면이 가려졌다", { visibilityState: "hidden" }],
+  ["소리를 재생하고 있다", { playing: true }],
+]) {
+  test(`maybeShow: 정한 날이 지나도 막지 않는다 — ${why}`, async () => {
+    const h = load({ ...CLOSED, ...opts });
+    h.maybeShow();
+    await h.tick();
+    assert.deepEqual([h.state.opened, h.state.locked], [0, 0]);
+  });
+}
+
+test("maybeShow: 정한 날부터, 다른 창이 열려 있으면 닫힌 뒤에 다시 본다", async () => {
+  const h = load({ ...CLOSED, updateOpen: true });
+  h.maybeShow();
+  await h.tick();
+  assert.equal(h.state.locked, 0);
+  h.state.updateOpen = false;
+  h.state.whenClear.splice(0)[0]();
+  await h.tick();
+  assert.equal(h.state.locked, 1);
+});
+
+test("maybeShow: 서버의 답이 5초 넘게 걸리면 읽는 도중이므로 막지 않는다", async () => {
+  for (const [late, locked] of [[5000, 1], [5001, 0]]) {
+    const h = load({ ...CLOSED, answers: async () => { h.state.now += late; return true; } });
+    h.maybeShow();
+    await h.tick();
+    assert.equal(h.state.locked, locked, String(late));
+  }
+});
+
+test("maybeShow: 서버의 답을 기다리는 사이 화면이 가려지거나 창이 열리면 바로 막지 않는다", async () => {
+  const away = load({ ...CLOSED, answers: async () => { away.state.visibilityState = "hidden"; return true; } });
+  away.maybeShow();
+  await away.tick();
+  assert.equal(away.state.locked, 0);
+  const busy = load({ ...CLOSED, answers: async () => { busy.state.windowOpen = true; return true; } });
+  busy.maybeShow();
+  await busy.tick();
+  assert.equal(busy.state.locked, 0);
+  assert.equal(busy.state.whenClear.length, 1, "그 창이 닫힌 뒤에 다시 본다");
+});
+
+test("lockOnReturn: 앱으로 돌아왔을 때도 본다. 정한 날 전이거나 화면이 가려지는 때면 아무것도 하지 않는다", async () => {
+  const back = async (opts, isOpen = false) => {
+    const h = load(opts);
+    await vm.runInContext("window.loadVersion()", h.ctx);
+    await h.lockOnReturn(isOpen);
+    return [h.state.locked, h.state.asked.length];
+  };
+  assert.deepEqual(await back(CLOSED), [1, 1]);
+  assert.deepEqual(await back({ closesAt: NOW + 1 }), [0, 0]);
+  assert.deepEqual(await back({ ...CLOSED, visibilityState: "hidden" }), [0, 0]);
+  assert.deepEqual(await back(CLOSED, true), [0, 0], "이미 열려 있다");
 });

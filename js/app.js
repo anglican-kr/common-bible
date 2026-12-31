@@ -62,7 +62,8 @@ document.addEventListener("keydown", (e) => {
     if (isOpenSelect(e.target)) return;
     // The update dialog opens over everything else (ADR-075 §2), so it closes first.
     if (closeUpdateDialog()) return;
-    // The new address notice (ADR-113) opens only when no other window blocks the app, so nothing else is above it.
+    // The new address notice (ADR-113) opens only when no other window blocks the app, so nothing else is above it. Once
+    // the old address is closed it stays open and takes the key all the same (§7).
     if (window.moveNotice?.close()) return;
     // The 「진단 정보 보내기」 consent dialog (ADR-077 §4) opens after the settings popover closed, so nothing else is above it.
     if (window.closeDiagnosticsDialog?.()) return;
@@ -292,7 +293,7 @@ function updateBlocked(doc, audio, overlayShown, searchedQuery) {
 function idleForUpdate() {
   return document.visibilityState === "hidden"
     && !updateBlocked(document, window.getCurrentAudio?.() ?? null,
-      window.appOverlay?.anyOverlayShown({ exceptPanel: $updateModal }) ?? false, searchedQuery());
+      window.appOverlay?.anyOverlayShown({ exceptPanel: $updateModal, exceptStaying: true }) ?? false, searchedQuery());
 }
 
 /** @returns {string} the query the shown search screen searched; "" on any other screen (routing.js sets the fields so) */

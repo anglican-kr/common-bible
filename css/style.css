@@ -4249,6 +4249,9 @@ a.scope-pill-main:active,
 #move-modal-title {
   word-break: keep-all;
 }
+#move-modal-close[hidden] + #move-modal-title {
+  padding-right: 0;
+}
 #move-modal p {
   margin: 0;
   font-size: var(--font-sm);
@@ -4281,14 +4284,36 @@ a.scope-pill-main:active,
   display: none;
 }
 #move-modal[data-kind="connected"] #move-modal-open,
+#move-modal[data-kind="in-app"] #move-modal-open,
 #move-modal-connect {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--bg);
   font-weight: 600;
 }
+/* 닫을 수 없는 안내의 「북마크를 파일로 저장」(ADR-113 §7). 옮기는 단추보다 눈에 덜 띄는 글자 단추다. */
+#move-modal-export {
+  align-self: flex-end;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--font-sm);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  #move-modal-export:hover { color: var(--text); }
+}
+#move-modal > [hidden] {
+  display: none;
+}
 @media (hover: hover) {
   #move-modal[data-kind="connected"] #move-modal-open:hover,
+  #move-modal[data-kind="in-app"] #move-modal-open:hover,
   #move-modal-connect:hover {
     background: var(--accent-light);
     border-color: var(--accent-light);

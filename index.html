@@ -240,12 +240,15 @@
     <button id="move-modal-close" type="button" aria-label="닫기">&times;</button>
     <h2 id="move-modal-title" tabindex="-1">새 버전은 새 주소에서</h2>
     <a id="move-modal-link" href="https://viamedia.anglican.kr/?from=bible" target="_blank" rel="noopener noreferrer">viamedia.<wbr>anglican.kr</a>
+    <p id="move-modal-date" hidden></p>
     <p id="move-modal-data" role="status"></p>
     <div id="move-modal-actions">
       <button id="move-modal-later" type="button">나중에</button>
       <a id="move-modal-open" href="https://viamedia.anglican.kr/?from=bible" target="_blank" rel="noopener noreferrer" aria-label="새 주소로 이동">이동</a>
       <button id="move-modal-connect" type="button">동기화 연결</button>
     </div>
+    <button id="move-modal-export" type="button" hidden>북마크를 파일로 저장</button>
+    <p id="move-modal-exported" role="status" hidden></p>
   </div>
   <!-- 진단 정보 보내기 확인(ADR-077 §4): 설정 「디버그 모드」의 「보내기」가 연다(settings-ui.js). 받는 곳을 바꾸면 diagnostics.js,
        settings-ui.js, privacy.html도 고친다. -->
