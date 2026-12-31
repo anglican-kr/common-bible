@@ -29,9 +29,15 @@ title: "feat: 방문 기록에 앱을 연 방식 싣기"
 
 - `docs/topics/platform.md`: 방문 기록에 싣는 값과 읽는 곳.
 - `docs/decisions/041-settings-structure-and-lectionary-preferences.md`: §8의 방문 기록에 싣는 항목.
+- `tests/README.md`: `gtag-init.test.js`의 설명과 건수.
 
 ## 리뷰 반영
 
 1회차(`/code-review high`)
 
 - **반영.** important 하나(전체 화면으로 둔 보통 탭이 홈 화면 앱으로 세어지던 것). 처리방침 3의 제공 항목, 2.4.x의 기록에는 값이 없다는 설명, 값을 페이지를 열 때 한 번 정한다는 설명, ADR-041 §8.
+
+2회차(`/code-review high`)
+
+- important 없음. `tests/README.md`의 시험 목록을 맞췄다.
+- **넘긴 1건.** PC에 설치한 앱을 전체 화면으로 둔 채 다시 불러오면 `browser`로 세어진다. 보통 탭의 전체 화면과 구별할 방법이 없고, 휴대폰은 해당하지 않는다.
