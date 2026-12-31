@@ -538,6 +538,8 @@ function measure(t) {
   t.last = now;
   // 화면이 가려진 동안(다른 탭, 앱 전환)은 시간을 더하지 않는다(ADR-069 §1). 지난 시각만 옮겨 다시 보일 때 그 사이를 더하지 않는다
   if (document.visibilityState !== "visible") return;
+  // 닫을 수 없는 새 주소 안내가 가린 장은 읽는 것이 아니다. 세면 안내를 볼 때마다 기록이 늘고 새 앱까지 동기화된다(ADR-113 §7)
+  if (window.moveNotice?.locked()) return;
   // 보이는 자리는 상단 바 아래부터 화면 아래 막대(탭 독, 오디오 바, 선택 바와 카운트 칩, 이어 읽기 알약)의 위까지다. 선택 바와 알약에
   // 가린 절도 보인 것이 아니다(사용자 결정 2026-12-07)
   const viewTop = window.appBars?.barBottom() ?? 0;

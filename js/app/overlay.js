@@ -58,8 +58,8 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
    * @property {boolean} [followsAudio]  A sheet that stays open while the audio engine moves the screen along
    *   (`route({ followsAudio })`), and that `anyOverlayShown({ exceptFollowsAudio })` does not count (ADR-073 §3).
    * @property {(() => boolean) | null} [stays]  While it returns true a route change (Android's back) does not close the
-   *   open panel, and `anyOverlayShown({ exceptStaying })` does not count it: the new address notice once the old address
-   *   is closed (ADR-113 §7).
+   *   open panel, no other overlay opens, and `anyOverlayShown({ exceptStaying })` does not count it: the new address
+   *   notice once the old address is closed (ADR-113 §7).
    */
 
   // Registry of every createOverlay instance so closeAllOverlays() can dismiss
@@ -217,6 +217,9 @@ window.appOverlay = (/** @returns {AppOverlay} */ () => {
      */
     function open(explicitReturn) {
       if (_open) return;
+      // Nothing opens over a window the user cannot close (`stays`): on the large layout a route back to /bookmarks or
+      // /settings opens the drawer or the popover, whose close would also make the background usable again (ADR-113 §7).
+      if (_overlayRegistry.some((e) => e.controller !== controller && e.controller.isOpen && e.stays?.())) return;
       _open = true;
       _seq++; // cancel any pending deferred hide from a prior animated close
       _modal = typeof modal === "function" ? modal() : modal;

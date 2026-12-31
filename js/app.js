@@ -103,7 +103,7 @@ document.addEventListener("keydown", (e) => {
   const audio = window.getCurrentAudio?.();
   const target = e.target;
   if (e.key === " " && audio && target instanceof Element && !["INPUT", "BUTTON", "TEXTAREA", "SELECT"].includes(target.tagName)
-    && !target.closest("#update-modal, #move-modal, #diag-modal")) {
+    && !target.closest("#update-modal, #move-modal, #diag-modal") && !window.moveNotice?.locked()) {
     e.preventDefault();
     // The bar's play button: the press is announced and stops an advance still waiting (audio-engine.js `toggle`).
     window.toggleAudio?.();
@@ -291,9 +291,13 @@ function updateBlocked(doc, audio, overlayShown, searchedQuery) {
 
 /** @returns {boolean} the app is hidden and nothing is in progress, so it may reload now */
 function idleForUpdate() {
-  return document.visibilityState === "hidden"
-    && !updateBlocked(document, window.getCurrentAudio?.() ?? null,
-      window.appOverlay?.anyOverlayShown({ exceptPanel: $updateModal, exceptStaying: true }) ?? false, searchedQuery());
+  if (document.visibilityState !== "hidden") return false;
+  const audio = window.getCurrentAudio?.() ?? null;
+  const overlayShown = window.appOverlay?.anyOverlayShown({ exceptPanel: $updateModal, exceptStaying: true }) ?? false;
+  // Behind the notice that cannot be closed (ADR-113 §7), verses left selected or words left in the search field can no
+  // longer be cleared: they would hold back every update until the app is started again.
+  if (window.moveNotice?.locked()) return !overlayShown && audio?.paused !== false;
+  return !updateBlocked(document, audio, overlayShown, searchedQuery());
 }
 
 /** @returns {string} the query the shown search screen searched; "" on any other screen (routing.js sets the fields so) */

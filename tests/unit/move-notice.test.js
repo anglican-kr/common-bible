@@ -24,9 +24,10 @@ function load(opts = {}) {
     movedTo = "https://viamedia.anglican.kr", stored = {}, onLine = true, visibilityState = "visible", reopened = false,
     platform = "ios-safari", busy = false, playerSheet = false, searching = false, updateOpen = false, setThrows = false, kinds = ["connect"], loadVersion = async () => "2.4.3",
     closesAt = null, answers = true, playing = false, windowOpen = false,
+    reread = true, closesAtNow = closesAt,
   } = opts;
   const items = { ...stored };
-  const state = { now: NOW, opened: 0, locked: 0, asked: [], timers: [], whenClear: [], updateOpen, busy, items, visibilityState, windowOpen, playing, answers };
+  const state = { now: NOW, opened: 0, locked: 0, unlocked: 0, asked: [], timers: [], whenClear: [], updateOpen, busy, items, visibilityState, windowOpen, playing, answers };
   const ctx = {
     Number, String, Date: class extends Date { static now() { return state.now; } }, Promise, TypeError,
     navigator: { onLine },
@@ -55,6 +56,7 @@ function load(opts = {}) {
       return { ok: answer };
     },
     setTimeout: (fn, ms) => { state.timers.push({ fn, ms }); },
+    unlock: () => { state.unlocked++; },
     open: (lock) => { if (lock) state.locked++; else state.opened++; },
     // The kinds the sync goes through, one per look; the last one stays.
     currentKind: () => (kinds.length > 1 ? kinds.shift() : kinds[0]),
@@ -62,8 +64,10 @@ function load(opts = {}) {
   // loadVersion() decides whether the notice is on.
   const real = ctx.window.loadVersion;
   ctx.window.loadVersion = async () => { const v = await real(); ctx.window.appMovedTo = movedTo; ctx.window.appClosesAt = closesAt; return v; };
+  // What the server's data says now, which may differ from what the page read when it loaded.
+  ctx.window.rereadMove = async () => { if (reread) ctx.window.appClosesAt = closesAtNow; return reread; };
   vm.createContext(ctx);
-  vm.runInContext(`${BLOCK}\nglobalThis.api = { moveNoticeDue, moveNoticeKind, newAddressUrl, maybeShow, active, closed, closingLine, lockOnReturn };`, ctx, { filename: "move-notice.js" });
+  vm.runInContext(`${BLOCK}\nglobalThis.api = { moveNoticeDue, moveNoticeKind, newAddressUrl, maybeShow, active, closed, closingLine, lockOnReturn, unlockOnReturn };`, ctx, { filename: "move-notice.js" });
   return {
     ...ctx.api, state, ctx,
     /** Run the timers waiting now, and what they await. */
@@ -268,6 +272,9 @@ for (const [why, opts] of [
   ["서버가 오류를 준다", { answers: false }],
   ["화면이 가려졌다", { visibilityState: "hidden" }],
   ["소리를 재생하고 있다", { playing: true }],
+  ["그사이 데이터에서 날짜를 미뤘다", { closesAtNow: NOW + DAY }],
+  ["그사이 데이터에서 날짜를 뺐다", { closesAtNow: null }],
+  ["데이터를 다시 읽지 못했다", { reread: false }],
 ]) {
   test(`maybeShow: 정한 날이 지나도 막지 않는다 — ${why}`, async () => {
     const h = load({ ...CLOSED, ...opts });
@@ -317,7 +324,27 @@ test("lockOnReturn: 앱으로 돌아왔을 때도 본다. 정한 날 전이거�
     return [h.state.locked, h.state.asked.length];
   };
   assert.deepEqual(await back(CLOSED), [1, 1]);
+  assert.deepEqual(await back({ ...CLOSED, closesAtNow: NOW + DAY }), [0, 1], "불러온 뒤에 날짜를 미뤘다");
   assert.deepEqual(await back({ closesAt: NOW + 1 }), [0, 0]);
   assert.deepEqual(await back({ ...CLOSED, visibilityState: "hidden" }), [0, 0]);
   assert.deepEqual(await back(CLOSED, true), [0, 0], "이미 열려 있다");
+});
+
+test("unlockOnReturn: 막힌 채 돌아왔을 때 연결이 없거나 날짜를 미뤘으면 푼다. 서버에는 두 번까지 묻는다", async () => {
+  const back = async (opts) => {
+    const h = load({ ...CLOSED, ...opts });
+    await vm.runInContext("window.loadVersion()", h.ctx);
+    const done = h.unlockOnReturn();
+    for (let i = 0; i < 10; i++) await new Promise((resolve) => { setImmediate(resolve); });
+    h.state.timers.filter((t) => t.ms === 1500).forEach((t) => t.fn());   // the pause before the second question
+    await done;
+    return [h.state.unlocked, h.state.asked.length];
+  };
+  assert.deepEqual(await back({}), [0, 1]);
+  assert.deepEqual(await back({ onLine: false }), [1, 0]);
+  assert.deepEqual(await back({ answers: "throw" }), [1, 2]);
+  let asked = 0;
+  assert.deepEqual(await back({ answers: async () => (asked++ ? true : "throw") }), [0, 2], "막 깨어난 네트워크");
+  assert.deepEqual(await back({ closesAtNow: NOW + DAY }), [1, 1]);
+  assert.deepEqual(await back({ visibilityState: "hidden" }), [0, 0]);
 });

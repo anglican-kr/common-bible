@@ -3,7 +3,7 @@
 
 // 앱의 새 주소를 알리는 대화상자(ADR-113). 데이터의 `moved_to`가 켜고 끈다(data-fetch.js가 `window.appMovedTo`에 적는다).
 // 데이터의 `closes_on`에 적은 날부터는 닫을 수 없다(§7, `window.appClosesAt`).
-// 2.4.x에만 둔다. dev를 release/3.0에 합칠 때 이 파일과 부르는 곳(app.js, settings-ui.js, install.js, drive-sync.js),
+// 2.4.x에만 둔다. dev를 release/3.0에 합칠 때 이 파일과 부르는 곳(app.js, settings-ui.js, install.js, reading-progress.js, drive-sync.js),
 // 이 안내만 쓰는 동기화의 판단(drive-sync.js의 `hasSynced`와 `_changedAt`, sync/state-machine.js의 `uploadedAll`),
 // install.js의 `getIOSMajor` 내보내기, overlay.js의 `stays`와 `exceptStaying`, data-fetch.js의 `moved_to`와 `closes_on`, sw.js와 types.d.ts의 줄, index.html의 `#move-modal`과 `<script>`, CSS, 시험을 뺀다(ADR-113 §6).
 
@@ -124,13 +124,15 @@ async function serverAnswers() {
 
 /**
  * The old address is closed: open the notice so that it cannot be closed (ADR-113 §7). Not without a connection, when
- * there is nowhere to go and the stored chapters still open, and not over something being heard or another window.
+ * there is nowhere to go and the stored chapters still open, and not over something being heard or another window. The day
+ * is read again first: it may have been put off since this page loaded.
  */
 async function lock() {
   const away = () => document.visibilityState !== "visible" || window.getCurrentAudio?.()?.paused === false;
   if (away()) return;
   const asked = Date.now();
-  if (!(await serverAnswers()) || Date.now() - asked > MOVE_NOTICE_ANSWER_MS || away()) return;
+  if (!(await serverAnswers()) || !(await window.rereadMove?.())) return;
+  if (!closed(Date.now()) || Date.now() - asked > MOVE_NOTICE_ANSWER_MS || away()) return;
   // The update dialog among them: its 「업데이트」 brings the page back anew, and the notice with it.
   if (window.appOverlay.anyOverlayOpen()) {
     window.appOverlay.whenNoOverlayOpen(maybeShow);
@@ -146,6 +148,23 @@ async function lock() {
  */
 async function lockOnReturn(isOpen) {
   if (document.visibilityState === "visible" && !isOpen && closed(Date.now())) await lock();
+}
+
+/**
+ * The app is shown again with the notice that cannot be closed still open. Without a connection there is nowhere to go, so
+ * the stored chapters are given back (ADR-113 §7); the next return with a connection locks again. The same when the day was
+ * put off meanwhile. A network just waking up may fail once, so ask twice; no answer in time is no connection.
+ */
+async function unlockOnReturn() {
+  if (document.visibilityState !== "visible") return;
+  /** @param {number} ms @returns {Promise<boolean>} */
+  const wait = (ms) => new Promise((resolve) => { setTimeout(() => resolve(false), ms); });
+  const answers = () => Promise.race([serverAnswers(), wait(MOVE_NOTICE_ANSWER_MS)]);
+  if (navigator.onLine !== false && (await answers() || (await wait(MOVE_NOTICE_DELAY_MS), await answers()))) {
+    await window.rereadMove?.();
+    if (closed(Date.now())) return;
+  }
+  if (document.visibilityState === "visible") unlock();
 }
 
 /** Open the notice by itself, once per page load (ADR-113 §3). Called by the app.js bootstrap. */
@@ -248,7 +267,9 @@ function refresh() {
   // A status region: written only when it changes, or every sync would have a screen reader read it again.
   if ($data.textContent !== DATA_TEXT[kind]) $data.textContent = DATA_TEXT[kind];
   $data.hidden = !DATA_TEXT[kind];
-  _$("move-modal-title").textContent = isLocked ? TITLE.locked : TITLE.open;
+  // The same for the title, which has the focus and names the dialog.
+  const title = isLocked ? TITLE.locked : TITLE.open;
+  if (_$("move-modal-title").textContent !== title) _$("move-modal-title").textContent = title;
   const line = isLocked ? "" : closingLine(Date.now(), window.appClosesAt);
   _$("move-modal-date").textContent = line;
   _$("move-modal-date").hidden = !line;
@@ -271,13 +292,20 @@ function open(lock = false) {
   overlay.open();
 }
 
+/** Close the notice that could not be closed, without counting it as closed by the user. */
+function unlock() {
+  if (!overlay.isOpen || !isLocked) return;
+  isLocked = false;
+  connecting = true;   // onClose then writes no time; the next open resets it
+  overlay.close();
+}
+
 /** Close the notice, unless it cannot be closed. @returns {boolean} whether the notice was open */
 function close() {
   if (!overlay.isOpen) return false;
   if (!isLocked) overlay.close();
   return true;
 }
-
 
 for (const id of ["move-modal-link", "move-modal-open"]) {
   const link = /** @type {HTMLAnchorElement} */ (_$(id));
@@ -299,11 +327,15 @@ _$("move-modal-connect").addEventListener("click", () => {
 
 _$("move-modal-export").addEventListener("click", () => {
   exportBookmarks();
-  _$("move-modal-exported").textContent = EXPORTED_TEXT;
+  // Shown first and written on the next frame: a status region is read only when it changes while it is shown.
   _$("move-modal-exported").hidden = false;
+  requestAnimationFrame(() => { _$("move-modal-exported").textContent = EXPORTED_TEXT; });
 });
-document.addEventListener("visibilitychange", () => { void lockOnReturn(overlay.isOpen); });
+document.addEventListener("visibilitychange", () => {
+  if (overlay.isOpen && isLocked) void unlockOnReturn();
+  else void lockOnReturn(overlay.isOpen);
+});
 
-window.moveNotice = { active, closed: () => closed(Date.now()), open, close, refresh, maybeShow };
+window.moveNotice = { active, closed: () => closed(Date.now()), locked: () => overlay.isOpen && isLocked, open, close, refresh, maybeShow };
 
 export { active, open, close, refresh, maybeShow };

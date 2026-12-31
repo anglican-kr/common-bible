@@ -438,8 +438,21 @@ def test_정한_날부터_북마크를_파일로_저장할_수_있다(browser):
         with open(saved.value.path(), encoding="utf-8") as f:
             data = json.load(f)
         assert data["_version"] == 1 and [b["label"] for b in data["bookmarks"]] == ["요한 3:16"]
+        page.wait_for_function("() => document.getElementById('move-modal-exported').textContent")   # 다음 프레임에 쓴다
         assert _lines(page)[-1] == "저장한 파일은 새 앱의 북마크 목록에서 ‘가져오기’로 불러올 수 있습니다."
         assert page.locator("#move-modal").is_visible()
+    finally:
+        ctx.close()
+
+
+def test_안내의_모듈이_북마크_저장을_막지_않는다(browser):
+    """이 안내가 북마크 모듈을 불러온다. 스크립트의 순서가 틀리면 저장 창이 열리지 않는다."""
+    ctx = _ctx(browser, moved_to=None, viewport=MOBILE_VIEWPORT)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/john/3")
+        page.click(".title-bookmark-btn")
+        page.wait_for_selector("#bm-save-modal:not([hidden])", timeout=5000)
     finally:
         ctx.close()
 
@@ -521,6 +534,113 @@ def test_닫을_수_없는_동안에도_자동_업데이트는_새_버전으로_
         assert _ask_idle(page) == {"idle": False}
         _hide(page)
         assert _ask_idle(page) == {"idle": True}
+    finally:
+        ctx.close()
+
+
+def test_고른_절을_둔_채_막혀도_자동_업데이트를_미루지_않는다(browser):
+    """안내 뒤의 절 선택은 사용자가 풀 수 없다. 선택이 업데이트를 막으면 안내를 고친 앱도 받지 못한다. 스페이스 키도 뒤의 소리를 틀지 않는다."""
+    ctx = _ctx(browser, closes_on=CLOSED)
+    ctx.add_init_script(_VISIBILITY_STUB + _SW_WAITING_STUB + "window.__line = false; Object.defineProperty(navigator, 'onLine', { get: () => window.__line });")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/john/3")
+        page.wait_for_function("() => window.appVersion && document.querySelector('.verse')")
+        page.evaluate("() => document.querySelector('.verse').classList.add('verse-selected')")
+        _hide(page)
+        assert _ask_idle(page) == {"idle": False}
+        page.evaluate("() => { window.__line = true; }")
+        _show(page)
+        page.wait_for_selector(DIALOG)
+        page.evaluate("() => { window.__toggled = 0; window.toggleAudio = () => { window.__toggled++; }; window.getCurrentAudio = () => ({ paused: true }); }")
+        page.mouse.click(5, 5)
+        page.keyboard.press("Space")
+        assert page.evaluate("() => window.__toggled") == 0
+        _hide(page)
+        assert _ask_idle(page) == {"idle": True}
+    finally:
+        ctx.close()
+
+
+def test_불러온_뒤에_날짜를_미루면_돌아와도_막지_않는다(browser):
+    ctx = _ctx(browser, closes_on=CLOSED)
+    ctx.add_init_script(_VISIBILITY_STUB + "window.__line = false; Object.defineProperty(navigator, 'onLine', { get: () => window.__line });")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/john/3")
+        page.wait_for_function("() => window.appVersion")
+        page.wait_for_timeout(2000)
+        assert page.evaluate("() => window.moveNotice.closed()")
+        ctx.route("**/data/data-version.json", lambda r: r.fulfill(json={"format": 1, "moved_to": NEW, "closes_on": "2099-01-25"}))
+        page.evaluate("() => { window.__line = true; }")
+        _hide(page)
+        _show(page)
+        page.wait_for_function("() => !window.moveNotice.closed()")
+        page.wait_for_timeout(300)
+        assert page.locator("#move-modal").is_hidden()
+    finally:
+        ctx.close()
+
+
+def test_막힌_뒤에_연결이_끊기면_돌아올_때_풀린다(browser):
+    """집에서 막힌 앱을 연결이 없는 곳에서 다시 본다. 옮길 수 없는 때이므로 저장된 장을 읽게 둔다."""
+    ctx = _ctx(browser, closes_on=CLOSED)
+    ctx.add_init_script(_VISIBILITY_STUB + "window.__line = true; Object.defineProperty(navigator, 'onLine', { get: () => window.__line });")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/john/3")
+        page.wait_for_selector(DIALOG)
+        _hide(page)
+        _show(page)
+        page.wait_for_timeout(700)
+        assert page.locator("#move-modal").is_visible(), "연결이 있으면 그대로 막는다"
+        page.evaluate("() => { window.__line = false; }")
+        _hide(page)
+        _show(page)
+        page.wait_for_selector("#move-modal", state="hidden", timeout=5000)
+        assert not page.evaluate("() => document.querySelector('main#app').inert")
+        page.evaluate("() => { window.__line = true; }")
+        _hide(page)
+        _show(page)
+        page.wait_for_selector(DIALOG)
+        assert page.locator("#move-modal-title").text_content() == CLOSED_TITLE
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("path,window_", [("/bookmarks", "#bookmark-drawer"), ("/settings", ".settings-popover")])
+def test_막힌_동안_뒤로_가도_다른_창이_열리지_않는다(browser, path, window_):
+    """큰 화면에서 /bookmarks와 /settings는 창을 여는 주소다. 막힌 안내 위에 열리고, 그 창을 닫으면 뒤 화면을 쓸 수 있게 되었다."""
+    ctx = _ctx(browser, closes_on=CLOSED)
+    ctx.add_init_script(_VISIBILITY_STUB + "window.__line = false; Object.defineProperty(navigator, 'onLine', { get: () => window.__line });")
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}{path}")
+        page.wait_for_selector(window_ + ":not([hidden])")
+        page.evaluate("() => window.navigate('/john/3')")
+        page.wait_for_selector(".verse")
+        page.wait_for_timeout(2000)
+        page.evaluate("() => { window.__line = true; }")
+        _hide(page)
+        _show(page)
+        page.wait_for_selector(DIALOG)
+        page.go_back()
+        page.wait_for_url(f"**{path}")
+        page.wait_for_timeout(1000)
+        assert page.locator(window_).first.is_hidden()
+        assert page.evaluate("() => document.querySelector('main#app').inert")
+    finally:
+        ctx.close()
+
+
+def test_막힌_안내_뒤의_장은_읽은_것으로_세지_않는다(browser):
+    ctx = _ctx(browser, closes_on=CLOSED)
+    page = ctx.new_page()
+    try:
+        page.goto(f"{BASE}/ps/117")
+        page.wait_for_selector(DIALOG)
+        page.wait_for_timeout(13_000)   # 화면에 다 보이는 장은 10초 보이면 센다(ADR-069 §1)
+        assert page.evaluate("() => window.readingProgress.chapterCount(window.syncStoreV2.loadReading(), 'ps', 117)") == 0
     finally:
         ctx.close()
 

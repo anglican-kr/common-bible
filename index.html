@@ -500,13 +500,14 @@
   <script type="module" src="/js/app/storage.js"></script>
   <script type="module" src="/js/app/settings-ui.js"></script>
   <script type="module" src="/js/app/install.js"></script>
-  <script type="module" src="/js/app/move-notice.js"></script>
   <script type="module" src="/js/app/search.js"></script>
   <script type="module" src="/js/app/reading-context.js"></script>
   <script type="module" src="/js/app/verse-spec.js"></script>
   <script type="module" src="/js/app/bookmark-core.js"></script>
   <script type="module" src="/js/app/bookmark-modals.js"></script>
   <script type="module" src="/js/app/bookmark.js"></script>
+  <!-- 북마크 모듈 뒤에 둔다. 앞에 두면 이 파일이 불러오는 bookmark-modals.js가 reading-context.js보다 먼저 실행되어 북마크 저장 단추가 동작하지 않는다. -->
+  <script type="module" src="/js/app/move-notice.js"></script>
   <!-- ADR-022: cite sheet (bottom sheet on mobile, right side panel on desktop) -->
   <aside id="cite-sheet" role="dialog" aria-modal="true" aria-labelledby="cite-sheet-title" hidden>
     <div id="cite-sheet-resize" aria-hidden="true"></div>

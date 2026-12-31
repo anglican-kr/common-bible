@@ -1727,7 +1727,7 @@ export interface OverlayOptions {
   // A route change calls this instead of hiding the still-visible panel at once (open or mid-dismiss), and the exit
   // animation finishes over the incoming view (the small layout's drop-down calendar, ADR-058 §3).
   onNavigateAway?: (() => void) | null;
-  // 참인 동안에는 화면을 옮겨도 닫지 않는다. 닫을 수 없는 새 주소 안내만 쓴다(ADR-113 §7).
+  // 참인 동안에는 화면을 옮겨도 닫지 않고, 다른 창을 열지도 않는다. 닫을 수 없는 새 주소 안내만 쓴다(ADR-113 §7).
   stays?: (() => boolean) | null;
   // 소리를 따라 화면이 옮겨 가도 닫지 않는 시트(플레이어 시트). `anyOverlayShown({ exceptFollowsAudio })`도 세지 않는다(ADR-073 §3).
   followsAudio?: boolean;
@@ -2307,6 +2307,8 @@ declare global {
     appMovedTo?: string | null;
     // 옛 주소를 닫는 때(ADR-113 §7, 밀리초). 이때부터 새 주소 안내를 닫을 수 없다. 정하지 않았거나 안내가 꺼져 있으면 null이다.
     appClosesAt?: number | null;
+    // 위의 두 값을 서버의 데이터에서 다시 읽는다(data-fetch.js). 읽지 못했으면 false이고 값은 그대로다.
+    rereadMove?: () => Promise<boolean>;
 
     // Install carousel object (Phase 4 owner: js/app/install.js). The module
     // assigns `window.install = install` at load time so settings-ui can read
@@ -2319,10 +2321,11 @@ declare global {
     maybeLeaveInAppBrowser?: () => boolean;
 
     // 앱의 새 주소 안내(js/app/move-notice.js, ADR-113). `close`는 열려 있었으면 true다(닫을 수 없는 때에도). `refresh`는 동기화의 상태에
-    // 맞춰 글과 단추를 다시 고른다. `closed`는 옛 주소를 닫는 날이 되었는가(§7).
+    // 맞춰 글과 단추를 다시 고른다. `closed`는 옛 주소를 닫는 날이 되었는가, `locked`는 닫을 수 없는 안내가 열려 있는가(§7).
     moveNotice?: {
       active: () => boolean;
       closed: () => boolean;
+      locked: () => boolean;
       open: (lock?: boolean) => void;
       close: () => boolean;
       refresh: () => void;

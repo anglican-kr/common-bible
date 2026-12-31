@@ -595,13 +595,18 @@ test("stays: 참인 동안에는 화면을 옮겨도 닫지 않고, 자동 업�
   env.closeAllOverlays();
   assert.equal(ovNotice.isOpen, false);
   stays = true;
-  ovNotice.open();
   ovOther.open();
+  ovNotice.open();
   assert.equal(env.anyOverlayShown({ exceptStaying: true }), true, "다른 창은 센다");
   env.closeAllOverlays();
   assert.deepEqual([ovNotice.isOpen, notice.hidden, ovOther.isOpen], [true, false, false]);
   assert.equal(env.anyOverlayShown(), true);
   assert.equal(env.anyOverlayShown({ exceptStaying: true }), false);
+  ovOther.open();
+  assert.deepEqual([ovOther.isOpen, other.hidden], [false, true], "닫을 수 없는 창 위에는 다른 창을 열지 않는다");
+  stays = false;
+  ovOther.open();
+  assert.equal(ovOther.isOpen, true);
 });
 
 test("closeAllOverlays: keepFollowsAudio는 followsAudio 시트만 남기고 나머지를 닫는다", () => {

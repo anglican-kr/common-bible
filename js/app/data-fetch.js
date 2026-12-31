@@ -81,10 +81,7 @@ async function fetchVersion() {
       build: buildNumber(data.build) ?? 0,
       dataBuild: dataInfo?.build ?? 0,
     };
-    if (dataInfo?.movedTo && dataInfo.movedTo !== location.origin) {
-      window.appMovedTo = dataInfo.movedTo;
-      window.appClosesAt = dataInfo.closesAt;
-    }
+    if (dataInfo) setMove(dataInfo);
     // 형식 확인(ADR-063 §5): 서버의 데이터를 이 앱이 읽지 못하면 새 앱으로 바꾼다(app.js).
     if (dataInfo?.format != null && !readsDataFormat(data.data_formats, dataInfo.format)) window.requireAppUpdate?.();
   } catch {
@@ -94,6 +91,24 @@ async function fetchVersion() {
   // Mirror to window so settings-ui.js can read it for the version footer.
   window.appVersion = appVersion;
   return appVersion ?? "";
+}
+
+/** @param {{ movedTo: string | null, closesAt: number | null }} info  the new address and the closing day (ADR-113 §1, §7) */
+function setMove({ movedTo, closesAt }) {
+  const on = !!movedTo && movedTo !== location.origin;
+  window.appMovedTo = on ? movedTo : null;
+  window.appClosesAt = on ? closesAt : null;
+}
+
+/**
+ * Read the new address and the closing day again: loadVersion() reads them once per page load, and a page can stay loaded
+ * for days or have started offline from a stored copy, while the day may be put off in the data (ADR-113 §7).
+ * @returns {Promise<boolean>} whether the data could be read
+ */
+async function rereadMove() {
+  const info = await fetchDataInfo();
+  if (info) setMove(info);
+  return !!info;
 }
 
 /**
@@ -190,6 +205,7 @@ function getBooksCache() { return booksCache; }
 // mirrors. window.booksPromise is owned by js/pre-fetch.js and only read here.
 window.loadBooks = loadBooks;
 window.loadVersion = loadVersion;
+window.rereadMove = rereadMove;   // move-notice.js
 window.loadChapter = loadChapter;
 window.loadPrologue = loadPrologue;
 window.getBooksCache = getBooksCache;
