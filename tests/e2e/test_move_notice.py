@@ -4,6 +4,7 @@
 연결된 사용자의 경우는 test_drive_sync.py의 가짜 Google로 로그인한다.
 """
 
+import datetime
 import json
 
 import pytest
@@ -388,6 +389,73 @@ def test_정한_날_전에는_날짜를_미리_알리고_닫을_수_있다(brows
         ctx.close()
 
 
+def test_닫는_날_전_일주일은_하루에_한_번_앱을_열거나_돌아올_때_뜬다(browser):
+    """홈 화면 앱은 며칠씩 다시 불러오지 않을 수 있어 돌아올 때도 본다. 페이지의 시계만 옮긴다."""
+    ctx = _ctx(browser, closes_on="2027-01-08", timezone_id="Asia/Seoul")
+    ctx.add_init_script(_VISIBILITY_STUB)
+    page = ctx.new_page()
+    page.clock.install(time=datetime.datetime.fromisoformat("2027-01-04T21:00+09:00"))
+    try:
+        page.goto(f"{BASE}/john/3")
+        page.wait_for_selector(DIALOG)
+        assert _lines(page)[0] == "1월 8일부터는 새 주소에서만 쓸 수 있습니다."
+        page.click("#move-modal-close")
+        _hide(page)
+        _show(page)
+        page.wait_for_timeout(700)
+        assert page.locator("#move-modal").is_hidden(), "그날은 다시 뜨지 않는다"
+        _hide(page)
+        page.clock.set_system_time(datetime.datetime.fromisoformat("2027-01-05T07:00+09:00"))
+        _show(page)
+        page.wait_for_selector(DIALOG)
+        assert page.locator("#move-modal-close").is_visible()
+        page.click("#move-modal-close")
+        page.reload()
+        page.wait_for_function("() => window.appVersion")
+        page.wait_for_timeout(2500)
+        assert page.locator("#move-modal").is_hidden(), "그날은 앱을 다시 열어도 뜨지 않는다"
+    finally:
+        ctx.close()
+
+
+def test_닫는_날_전_일주일은_업데이트로_다시_불러온_화면에도_뜬다(browser):
+    """iOS는 사용자가 돌아온 뒤에 다시 불러온다. 그 화면은 처음부터 보이는 채라 돌아왔다는 신호가 없다."""
+    ctx = _ctx(browser, closes_on="2027-01-08", timezone_id="Asia/Seoul")
+    page = ctx.new_page()
+    page.clock.install(time=datetime.datetime.fromisoformat("2027-01-05T08:00+09:00"))
+    try:
+        page.goto(f"{BASE}/john/3")
+        page.wait_for_selector(DIALOG)
+        page.click("#move-modal-close")
+        page.clock.set_system_time(datetime.datetime.fromisoformat("2027-01-06T08:00+09:00"))
+        page.evaluate("() => { window.tabHistory.saveForUpdate(); location.reload(); }")
+        page.wait_for_function("() => window.tabHistory?.reopenedForUpdate()")
+        page.wait_for_selector(DIALOG)
+    finally:
+        ctx.close()
+
+
+def test_닫는_날_전에_열어_둔_안내는_그날_돌아와_닫으면_막힌다(browser):
+    ctx = _ctx(browser, closes_on="2027-01-08", timezone_id="Asia/Seoul")
+    ctx.add_init_script(_VISIBILITY_STUB)
+    page = ctx.new_page()
+    page.clock.install(time=datetime.datetime.fromisoformat("2027-01-07T21:00+09:00"))
+    try:
+        page.goto(f"{BASE}/john/3")
+        page.wait_for_selector(DIALOG)
+        _hide(page)
+        page.clock.set_system_time(datetime.datetime.fromisoformat("2027-01-08T07:00+09:00"))
+        _show(page)
+        page.wait_for_timeout(700)
+        page.click("#move-modal-close")
+        assert page.locator("#move-modal").is_hidden()
+        page.wait_for_selector(DIALOG)
+        assert page.locator("#move-modal-title").text_content() == CLOSED_TITLE
+        assert page.locator("#move-modal-close").is_hidden()
+    finally:
+        ctx.close()
+
+
 def test_정한_날부터는_어떤_방법으로도_닫히지_않는다(browser):
     ctx = _ctx(browser, closes_on=CLOSED)
     ctx.route(f"{NEW}/**", lambda r: r.fulfill(status=200, content_type="text/html", body="<title>새 주소</title>"))
@@ -634,6 +702,24 @@ def test_불러온_뒤에_날짜를_미루면_돌아와도_막지_않는다(brow
         page.wait_for_function("() => !window.moveNotice.closed()")
         page.wait_for_timeout(300)
         assert page.locator("#move-modal").is_hidden()
+    finally:
+        ctx.close()
+
+
+def test_막힌_뒤에_날짜를_며칠_미루면_돌아왔을_때_새_날짜를_알린다(browser):
+    ctx = _ctx(browser, closes_on="2027-01-08", timezone_id="Asia/Seoul")
+    ctx.add_init_script(_VISIBILITY_STUB)
+    page = ctx.new_page()
+    page.clock.install(time=datetime.datetime.fromisoformat("2027-01-08T08:00+09:00"))
+    try:
+        page.goto(f"{BASE}/john/3")
+        page.wait_for_selector(DIALOG)
+        assert page.locator("#move-modal-close").is_hidden()
+        ctx.route("**/data/data-version.json", lambda r: r.fulfill(json={"format": 1, "moved_to": NEW, "closes_on": "2027-01-11"}))
+        _hide(page)
+        _show(page)
+        page.wait_for_selector("#move-modal-close", state="visible")
+        assert _lines(page)[0] == "1월 11일부터는 새 주소에서만 쓸 수 있습니다."
     finally:
         ctx.close()
 
