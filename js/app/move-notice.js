@@ -283,7 +283,7 @@ function refresh() {
   _$("move-modal-close").hidden = isLocked;
   _$("move-modal-later").hidden = isLocked || kind === "connect";
   // Locked, the settings cannot be reached: whoever is connected with uploads that keep failing can connect again only here.
-  // Not while an upload is just slow or being retried: right after connecting, the button would read as if it had not worked.
+  // Not while an upload is just slow or has failed once or twice: right after connecting, the button would read as if it had not worked.
   const again = isLocked && kind === "pending" && window.driveSync?.uploadFailing();
   _$("move-modal-connect").hidden = kind !== "connect" && !again;
   // The way out for whoever does not use a Google account: the app behind the notice, and its 내보내기, cannot be reached.

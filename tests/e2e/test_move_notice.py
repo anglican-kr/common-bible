@@ -477,11 +477,13 @@ def test_정한_날부터_연결하고_돌아오면_이동만_남는다(browser,
         ctx.close()
 
 
-def test_정한_날부터_올리지_못한_사용자도_다시_연결할_수_있다(browser, fake_drive, fake_oauth):  # noqa: F811
+@pytest.mark.parametrize("font", [16, 24])   # 24px에서는 두 단추가 한 줄에 들어가지 않아 연결 단추의 글이 두 줄이 된다
+def test_정한_날부터_올리지_못한_사용자도_다시_연결할_수_있다(browser, fake_drive, fake_oauth, font):  # noqa: F811
     """막힌 앱에서는 설정을 열 수 없다. 연결했지만 업로드가 실패하면 이 단추로만 다시 연결할 수 있다. 다 올리면 단추가 사라진다.
     첫 업로드가 느릴 뿐인 사용자에게는 보이지 않는다. 방금 연결하고 돌아왔는데 또 연결하라는 뜻으로 읽힌다."""
     fake_drive.hold_list = True
     ctx = _ctx(browser, closes_on=CLOSED, viewport={"width": 320, "height": 568})
+    ctx.add_init_script(f"localStorage.setItem('bible-font-size', '{font}');")
     page = _wire(ctx.new_page(), fake_drive, fake_oauth)
     try:
         page.goto(BASE)
@@ -497,7 +499,10 @@ def test_정한_날부터_올리지_못한_사용자도_다시_연결할_수_있
         page.wait_for_selector("#move-modal-connect", state="visible")
         assert _lines(page) == ["북마크와 기록을 옮기려면 동기화가 필요합니다."]
         assert page.locator(BUTTONS).all_text_contents() == ["이동", "Google 계정 연결"]
-        assert page.locator("#move-modal-open").bounding_box() == place, "누르려던 「이동」의 자리에 다른 단추가 오지 않는다"
+        assert page.evaluate("() => getComputedStyle(document.documentElement).fontSize") == f"{font}px"
+        now = page.locator("#move-modal-open").bounding_box()
+        assert abs(now["x"] - place["x"]) < 1 and now["y"] <= place["y"] + 1 and now["y"] + now["height"] >= place["y"] + place["height"] - 1, \
+            f"누르려던 「이동」의 자리에 다른 단추가 오지 않는다: {place} {now}"
         # 다시 연결하면 Google에 다녀와 같은 안내가 뜬다
         with page.expect_navigation():
             page.click("#move-modal-connect")

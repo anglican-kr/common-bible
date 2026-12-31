@@ -4294,6 +4294,15 @@ a.scope-pill-main:active,
 /* 업로드가 실패해 안내가 열린 채로 나타나는 단추다. 「이동」의 왼쪽에 두어, 누르려던 「이동」의 자리에 오지 않게 한다(ADR-113 §7). */
 #move-modal[data-kind="pending"] #move-modal-connect {
   order: -1;
+  word-break: keep-all;
+}
+/* 폭 320px에 글자 22px부터는 두 단추가 한 줄에 들어가지 않는다. 줄을 바꾸면 창이 길어지며 「이동」이 내려가고 그 자리에 이 단추가 오므로,
+   줄을 바꾸지 않고 이 단추의 글을 두 줄로 쓴다. */
+#move-modal[data-kind="pending"] #move-modal-actions:has(#move-modal-connect:not([hidden])) {
+  flex-wrap: nowrap;
+}
+#move-modal[data-kind="pending"] #move-modal-open {
+  flex: none;
 }
 /* 닫을 수 없는 안내의 「북마크를 파일로 저장」(ADR-113 §7). 옮기는 단추보다 눈에 덜 띄는 글자 단추다. */
 #move-modal-export {
