@@ -24,6 +24,7 @@ const MOVE_NOTICE_SYNC_WAIT_MS = 4000;
 const MOVE_NOTICE_SYNC_LOOK_MS = 250;
 const MOVE_NOTICE_ANSWER_MS = 5000;   // the server's answer before the notice locks; later than this the user is reading
 const KOREA_MS = 9 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** @returns {boolean} the notice is on: the app has a new address and this is not it */
 function active() {
@@ -47,16 +48,26 @@ function closingLine(now, closesAt) {
   return `${day.getUTCMonth() + 1}월 ${day.getUTCDate()}일부터는 새 주소에서만 쓸 수 있습니다.`;
 }
 
+/** @param {number} now @param {number | null | undefined} closesAt @returns {boolean} the old address closes within a week, or has closed */
+function lastWeek(now, closesAt) {
+  return typeof closesAt === "number" && now >= closesAt - 7 * DAY_MS;
+}
+
 /**
  * Whether the notice may open by itself: never closed here, closed at least 7 days ago, or closed at a time still to
- * come (the device's clock went back).
+ * come (the device's clock went back). In the last week before the old address closes, once a day by the date in Korea
+ * (ADR-113 §7).
  * @param {number} now
  * @param {string | null} stored  the saved time of the last close
+ * @param {number | null | undefined} closesAt
  * @returns {boolean}
  */
-function moveNoticeDue(now, stored) {
+function moveNoticeDue(now, stored, closesAt) {
   const at = Number(stored);
-  return stored === null || !Number.isFinite(at) || now < at || now - at >= MOVE_NOTICE_AGAIN_MS;
+  if (stored === null || !Number.isFinite(at) || now < at) return true;
+  /** @param {number} ms */
+  const day = (ms) => Math.floor((ms + KOREA_MS) / DAY_MS);
+  return lastWeek(now, closesAt) ? day(now) !== day(at) : now - at >= MOVE_NOTICE_AGAIN_MS;
 }
 
 /**
@@ -122,6 +133,13 @@ async function serverAnswers() {
   }
 }
 
+/** Whether the server answers, asked twice: a network just waking up may fail once. @returns {Promise<boolean>} */
+async function serverAnswersSoon() {
+  if (await serverAnswers()) return true;
+  await new Promise((resolve) => { setTimeout(() => resolve(undefined), MOVE_NOTICE_DELAY_MS); });
+  return serverAnswers();
+}
+
 /**
  * The old address is closed: open the notice so that it cannot be closed (ADR-113 §7). Not without a connection, when
  * there is nowhere to go and the stored chapters still open, and not over something being heard or another window. The day
@@ -131,7 +149,7 @@ async function lock() {
   const away = () => document.visibilityState !== "visible" || window.getCurrentAudio?.()?.paused === false;
   if (away()) return;
   const asked = Date.now();
-  if (!(await serverAnswers()) || !(await window.rereadMove?.())) return;
+  if (!(await serverAnswersSoon()) || !(await window.rereadMove?.())) return;
   if (!closed(Date.now()) || Date.now() - asked > MOVE_NOTICE_ANSWER_MS || away()) return;
   // The start and a return may both have asked: queued behind the other's notice, this one would lock again right after
   // `unlockOnReturn` gave the chapters back.
@@ -146,11 +164,10 @@ async function lock() {
 
 /**
  * The app is shown again. A Home Screen app can stay loaded for days, so the closing day may have come meanwhile, or the
- * connection back.
- * @param {boolean} isOpen  the notice is open already
+ * connection back. A notice left open since before that day can still be closed; lock() then asks again once it is.
  */
-async function lockOnReturn(isOpen) {
-  if (document.visibilityState === "visible" && !isOpen && closed(Date.now())) await lock();
+async function lockOnReturn() {
+  if (document.visibilityState === "visible" && closed(Date.now())) await lock();
 }
 
 // Bumped each time the app is shown or hidden: an answer asked for before that no longer counts.
@@ -174,34 +191,92 @@ async function unlockOnReturn() {
   if (seq === returnSeq && document.visibilityState === "visible") unlock();
 }
 
+/** A sync usually ends within seconds: wait for it, so the text does not change right after the notice opens. */
+async function waitForSync() {
+  const until = Date.now() + MOVE_NOTICE_SYNC_WAIT_MS;
+  while (active() && currentKind() === "pending" && Date.now() < until) {
+    await new Promise((resolve) => { setTimeout(() => resolve(undefined), MOVE_NOTICE_SYNC_LOOK_MS); });
+  }
+}
+
+/** Open the notice that can be closed, if it is due and nothing is in its way (ADR-113 §3). */
+function showIfDue() {
+  if (!active() || !moveNoticeDue(Date.now(), lastClosed(), window.appClosesAt)) return;
+  if (navigator.onLine === false || document.visibilityState !== "visible") return;
+  if (window.install?.detectPlatform() === "in-app") return;
+  // The update dialog comes first. Judge again a moment after it closes: its 「업데이트」 reloads the page.
+  if (document.getElementById("update-modal")?.hidden === false) {
+    window.appOverlay.whenNoOverlayOpen(maybeShow);
+    return;
+  }
+  // `userBusy` leaves out the player sheet, which opening a window that blocks the app would close.
+  if (window.userBusy?.() || window.appOverlay.anyOverlayShown() || !canRemember()) return;
+  // A search still running may jump to a chapter by itself (a verse reference), which would close the notice unread.
+  if (document.querySelector(".search-view-results > .loading")) return;
+  open();
+}
+
+// When the app was last shown again (ms); 0: not since this page loaded. maybeShow() reads it.
+let shownAgainAt = 0;
+
+/**
+ * The app is shown again in the last week before the old address closes. A Home Screen app can stay loaded for days, so
+ * once a day would not hold with the start alone (ADR-113 §7). The day is read again first, as it may have been put off,
+ * or set only after this page loaded: with no day known, ask as if this were the last week.
+ * @param {boolean} isOpen  the notice is open already
+ */
+async function remindOnReturn(isOpen) {
+  if (document.visibilityState !== "visible") return;
+  const asked = Date.now();
+  shownAgainAt = asked;
+  /** @param {number | null | undefined} closesAt */
+  const wanted = (closesAt) => {
+    const now = Date.now();
+    return document.visibilityState === "visible" && active() && !closed(now) && lastWeek(now, closesAt)
+      && moveNoticeDue(now, lastClosed(), closesAt) && window.getCurrentAudio?.()?.paused !== false;
+  };
+  try {
+    // Still being read since the start: maybeShow() judges it, unless that read fails (iOS stopped the page in the middle)
+    // or brings no day, which may be a stored copy's.
+    if (window.appVersion == null && await window.loadVersion?.() && typeof window.appClosesAt === "number") return;
+    // The read at the start failed, or only the data's part of it did or came from an old stored copy (the version is there
+    // and the notice looks off): ask again, or this page would neither remind nor lock for as long as it stays loaded.
+    const unknown = window.appVersion === "" || !active();
+    // Left open since before the day was set in the data: put the day in it below.
+    if (!unknown && (isOpen ? typeof window.appClosesAt === "number" : !wanted(window.appClosesAt ?? asked))) return;
+    // The server first, then the day. The other way round, the service worker's stored copy could stand in for the day: one
+    // without a day would end the reminder here, and one with it would open the notice on a network that lets nothing
+    // through, where closing it, with nowhere to go, uses up the day's reminder.
+    if (!(await serverAnswersSoon())) return;
+    if (window.appVersion === "") await window.loadVersion?.();
+    else if (!(await window.rereadMove?.())) return;
+  } catch { return; }
+  if (isOpen) {
+    if (active()) refresh();
+  } else {
+    if (Date.now() - asked > MOVE_NOTICE_ANSWER_MS) return;
+    if (wanted(window.appClosesAt)) await waitForSync();   // the return itself starts a sync (app.js `pollSync`)
+  }
+  // The day just read may have come already. Over a notice left open, lock() waits until that one is closed.
+  if (closed(Date.now())) await lock();
+  else if (!isOpen && wanted(window.appClosesAt)) showIfDue();
+}
+
 /** Open the notice by itself, once per page load (ADR-113 §3). Called by the app.js bootstrap. */
 function maybeShow() {
   const began = Date.now();
   setTimeout(async () => {
     try { await window.loadVersion?.(); } catch { return; }
-    if (Date.now() - began > MOVE_NOTICE_LATE_MS) return;
-    // The first sync usually ends within seconds: wait, so the text does not change right after the notice opens.
-    const until = Date.now() + MOVE_NOTICE_SYNC_WAIT_MS;
-    while (active() && currentKind() === "pending" && Date.now() < until) {
-      await new Promise((resolve) => { setTimeout(() => resolve(undefined), MOVE_NOTICE_SYNC_LOOK_MS); });
-    }
+    // Counted from the return, if any: iOS may stop a hidden page for hours in the middle of this.
+    if (Date.now() - Math.max(began, shownAgainAt) > MOVE_NOTICE_LATE_MS) return;
+    await waitForSync();
     if (closed(Date.now())) {
       await lock();
       return;
     }
-    if (!active() || !moveNoticeDue(Date.now(), lastClosed())) return;
-    if (navigator.onLine === false || document.visibilityState !== "visible") return;
-    if (window.tabHistory?.reopenedForUpdate() || window.install?.detectPlatform() === "in-app") return;
-    // The update dialog comes first. Judge again a moment after it closes: its 「업데이트」 reloads the page.
-    if (document.getElementById("update-modal")?.hidden === false) {
-      window.appOverlay.whenNoOverlayOpen(maybeShow);
-      return;
-    }
-    // `userBusy` leaves out the player sheet, which opening a window that blocks the app would close.
-    if (window.userBusy?.() || window.appOverlay.anyOverlayShown() || !canRemember()) return;
-    // A search still running may jump to a chapter by itself (a verse reference), which would close the notice unread.
-    if (document.querySelector(".search-view-results > .loading")) return;
-    open();
+    // An update's reload is not the user opening the app, but in the last week it does not hold the notice back (ADR-113 §7):
+    // iOS reloads after the user is back, so the page is shown from the start and remindOnReturn() is never asked.
+    if (!window.tabHistory?.reopenedForUpdate() || lastWeek(Date.now(), window.appClosesAt)) showIfDue();
   }, MOVE_NOTICE_DELAY_MS);
 }
 // ── END MOVE_NOTICE ──
@@ -342,8 +417,8 @@ _$("move-modal-export").addEventListener("click", () => {
   requestAnimationFrame(() => { _$("move-modal-exported").textContent = EXPORTED_TEXT; });
 });
 document.addEventListener("visibilitychange", () => {
-  if (overlay.isOpen && isLocked) void unlockOnReturn();
-  else void lockOnReturn(overlay.isOpen);
+  // The reminder last: the day may turn out to have been put off to one within the week, which the user has yet to be told.
+  void (overlay.isOpen && isLocked ? unlockOnReturn() : lockOnReturn()).then(() => remindOnReturn(overlay.isOpen));
 });
 
 window.moveNotice = { active, closed: () => closed(Date.now()), locked: () => overlay.isOpen && isLocked, open, close, refresh, maybeShow };
