@@ -3062,7 +3062,6 @@ export type Church = {
   name: string;
   diocese: string;
   deanery: string;
-  region: string;
   address: string;
   tel: string;
   web: string;
