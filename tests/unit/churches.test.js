@@ -27,8 +27,8 @@ function extractBlock(name, source) {
 const ctx = vm.createContext({ Object, Array, Number, String, Math, Map, Set, JSON, encodeURIComponent });
 vm.runInContext(
   `${extractBlock("CHURCHES_MODEL", SOURCE)}
-   this.fns = { FINDER_TITLE, NO_ADDRESS_GROUP, TEXT, parseChurches, distanceKm, formatDistance, nearestFirst, groupByRegion, dioceseLine,
-     mapSearchQuery, mapSearchHref, telHref, locationFailNotice, regionOf, missingPointCount, shownCount, mapOpenView };`,
+   this.fns = { FINDER_TITLE, NO_ADDRESS_GROUP, TEXT, parseChurches, distanceKm, formatDistance, nearestFirst, groupByDiocese, dioceseLine,
+     mapSearchQuery, mapSearchHref, telHref, locationFailNotice, missingPointCount, shownCount, mapOpenView };`,
   ctx,
   { filename: "churches.js" },
 );
@@ -56,13 +56,10 @@ test("parseChurches: 줄을 화면의 교회로 바꾸고, 날짜와 좌표의 �
   assert.equal(updated, "2026-12-28");
   assert.equal(coordinates, "© OpenStreetMap contributors");
   assert.deepEqual(plain(churches[0]), {
-    id: "aaaaaa", name: "가람교회", diocese: "서울", deanery: "강남", region: "서울", address: "서울 ○○구 가람로 12", tel: "02-000-0001",
+    id: "aaaaaa", name: "가람교회", diocese: "서울", deanery: "강남", address: "서울 ○○구 가람로 12", tel: "02-000-0001",
     web: "https://garam.example", lat: 37.5, lng: 127.0,
   });
-  // 시도의 다른 이름(「부산광역시」)은 줄인 이름이다
-  assert.equal(churches[3].region, "부산");
-  // 주소가 없는 교회: 시도와 좌표가 없다
-  assert.equal(churches[4].region, "");
+  // 주소가 없는 교회: 좌표가 없다
   assert.equal(churches[4].lat, undefined);
 });
 
@@ -138,22 +135,22 @@ test("nearestFirst: 좌표가 있는 교회는 가까운 차례, 주소가 없�
   assert.deepEqual(plain(noAddress.map((c) => c.name)), ["걷는길교회"]);
 });
 
-test("nearestFirst: 주소는 있는데 좌표가 없는 교회는 거리를 모르는 교회로 따로 둔다. 시도별 목록에서는 제 시도에 있다(자료 세션의 형식, 2026-12-26)", () => {
+test("nearestFirst: 주소는 있는데 좌표가 없는 교회는 거리를 모르는 교회로 따로 둔다. 교구별 목록에서는 제 교무구에 있다(자료 세션의 형식, 2026-12-26)", () => {
   const { churches } = parse({ churches: [
-    { church_id: "p1", name: "좌표성당", region: "충북", address: "충북 ○○시 1", lat: 36.6, lng: 127.5, tel: "043-1" },
-    { church_id: "p2", name: "들길성당", region: "충북", address: "충북 ○○시 들길 2", tel: "043-2" },
-    { church_id: "p3", name: "나그네성당", web: "https://n.example" },
+    { church_id: "p1", name: "좌표성당", diocese: "대전", deanery: "충북", address: "충북 ○○시 1", lat: 36.6, lng: 127.5, tel: "043-1" },
+    { church_id: "p2", name: "들길성당", diocese: "대전", deanery: "충북", address: "충북 ○○시 들길 2", tel: "043-2" },
+    { church_id: "p3", name: "나그네성당", diocese: "대전", deanery: "충북", web: "https://n.example" },
   ] });
   const { near, unknown, noAddress } = fns.nearestFirst(churches, { lat: 36.6, lng: 127.4 });
   assert.deepEqual(plain(near.map((n) => n.church.name)), ["좌표교회"]);
   assert.deepEqual(plain(unknown.map((c) => c.name)), ["들길교회"]);
   assert.deepEqual(plain(noAddress.map((c) => c.name)), ["나그네교회"]);
-  const groups = fns.groupByRegion(churches);
-  assert.deepEqual(plain(groups.map((g) => [g.name, g.churches.map((c) => c.name)])), [["충북", ["들길교회", "좌표교회"]], [fns.NO_ADDRESS_GROUP, ["나그네교회"]]]);
+  assert.deepEqual(plain(fns.groupByDiocese(churches)[0].deaneries.map((q) => [q.name, q.churches.map((c) => c.name)])),
+    [["충북교무구", ["나그네교회", "들길교회", "좌표교회"]]]);
 });
 
 test("missingPointCount: 주소는 있는데 좌표가 없는 교회만 센다. 주소가 없는 교회는 위치를 등록할 수 없어 세지 않는다(그러지 않으면 안내가 끝까지 남는다)", () => {
-  const c = (id, extra) => ({ id, name: id, diocese: "", deanery: "", region: "", address: "", tel: "", web: "", ...extra });
+  const c = (id, extra) => ({ id, name: id, diocese: "", deanery: "", address: "", tel: "", web: "", ...extra });
   assert.equal(fns.missingPointCount([]), 0);
   assert.equal(fns.missingPointCount([c("a", { address: "가", lat: 37, lng: 127 }), c("b", { address: "나" }), c("c", { tel: "02-000-0000" })]), 1);
   assert.equal(fns.missingPointCount([c("a", { address: "가", lat: 37, lng: 127 }), c("c", { tel: "02-000-0000" })]), 0);
@@ -191,24 +188,31 @@ test("nearestFirst: 거리가 같으면 이름순이다", () => {
   assert.deepEqual(plain(fns.nearestFirst(churches, { lat: 37.4, lng: 127 }).near.map((n) => n.church.name)), ["가을교회", "하늘교회"]);
 });
 
-test("groupByRegion: 시도의 표준 차례, 그 안은 이름순, 주소가 없는 교회는 맨 끝, 빈 묶음은 없다", () => {
+test("groupByDiocese: 서울, 대전, 부산교구로 묶고 그 안을 교무구로 묶는다(사용자 지시 2027-01-01). 교무구 안은 이름순이다", () => {
+  const c = (id, name, diocese, deanery) => ({ church_id: id, name, diocese, deanery, address: "서울 ○○구 1" });
   const { churches } = parse({ churches: [
-    ...SAMPLE.churches,
-    { church_id: "zz", name: "가나성당", region: "서울", address: "서울 ○○구 9", tel: "02-9" },
-    { church_id: "yy", name: "모름성당", region: "어딘가", address: "어딘가 1", tel: "02-8" },
+    c("a", "하늘성당", "부산", "북부"), c("b", "바다성당", "부산", "중앙"),
+    c("d", "들녘성당", "대전", "전라"), c("e", "가을성당", "대전", "충남"), c("f", "숲속채플", "대전"),
+    c("g", "나루성당", "서울", "강화"), c("h", "가람성당", "서울", "강화"), c("i", "다솜성당", "서울교구", "중앙교무구"), c("j", "새날주교좌성당", "서울"),
   ] });
-  const groups = fns.groupByRegion(churches);
-  assert.deepEqual(plain(groups.map((g) => g.name)), ["서울", "부산", "경기", "그 밖의 곳", fns.NO_ADDRESS_GROUP]);
-  assert.deepEqual(plain(groups[0].churches.map((c) => c.name)), ["가나교회", "가람교회", "나루교회"]);
+  const shape = plain(fns.groupByDiocese(churches).map((d) => [d.name, d.count, d.churches.map((x) => x.name), d.deaneries.map((q) => [q.name, q.churches.map((x) => x.name)])]));
+  assert.deepEqual(shape, [
+    // 교무구가 없는 교회는 교구 바로 아래에 있다. 자료가 「교구」와 「교무구」를 붙여 적었어도 같은 묶음이다
+    ["서울교구", 4, ["새날주교좌성당"], [["중앙교무구", ["다솜교회"]], ["강화교무구", ["가람교회", "나루교회"]]]],
+    ["대전교구", 3, ["숲속채플"], [["충남교무구", ["가을교회"]], ["전라교무구", ["들녘교회"]]]],
+    ["부산교구", 2, [], [["중앙교무구", ["바다교회"]], ["북부교무구", ["하늘교회"]]]],
+  ]);
 });
 
-test("regionOf: 열일곱 시도의 줄인 이름과 다른 이름", () => {
-  assert.equal(fns.regionOf("서울특별시"), "서울");
-  assert.equal(fns.regionOf("강원도"), "강원");
-  assert.equal(fns.regionOf("강원특별자치도"), "강원");
-  assert.equal(fns.regionOf("전라북도"), "전북");
-  assert.equal(fns.regionOf("제주"), "제주");
-  assert.equal(fns.regionOf("평양"), "");
+test("groupByDiocese: 차례에 없는 교구와 교무구는 뒤에 이름순으로, 교구를 모르는 교회는 맨 끝의 「그 밖의 곳」에 둔다. 빠지는 교회는 없다", () => {
+  const c = (id, diocese, deanery) => ({ church_id: id, name: `${id}성당`, diocese, deanery, tel: "02-1" });
+  const { churches } = parse({ churches: [
+    c("a", "", ""), c("b", "평양", ""), c("d", "제주", "동부"), c("e", "서울", "하늘"), c("f", "서울", "강화"), c("g", "서울", "가람"),
+  ] });
+  const groups = fns.groupByDiocese(churches);
+  assert.deepEqual(plain(groups.map((d) => d.name)), ["서울교구", "제주교구", "평양교구", "그 밖의 곳"]);
+  assert.deepEqual(plain(groups[0].deaneries.map((q) => q.name)), ["강화교무구", "가람교무구", "하늘교무구"]);
+  assert.equal(groups.reduce((n, d) => n + d.count, 0), churches.length);
 });
 
 test("dioceseLine: 「서울교구 강남교무구」. 교무구가 없으면 교구만, 이미 붙인 낱말은 다시 붙이지 않는다", () => {

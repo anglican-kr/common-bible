@@ -2,7 +2,7 @@
 "use strict";
 
 // 가까운 교회 찾기(이슈 #960, ADR-111, 설계 docs/design/church-finder.md). 홈 탭의 두 주소다(ADR-111 §8):
-//   /churches          찾기 화면. 지도(지도 모듈이 있을 때), 「위치 찾기」 카드와 그 아래의 목록(위치를 받기 전에는 시도별, 받은 뒤에는 가까운 차례)
+//   /churches          찾기 화면. 지도(지도 모듈이 있을 때), 「위치 찾기」 카드와 그 아래의 목록(위치를 받기 전에는 교구와 교무구별, 받은 뒤에는 가까운 차례)
 //   /churches/<식별자>  교회 화면. 큰 화면에서는 찾기 화면의 오른쪽 칸에 그 교회를 연 모습이다
 // 위치는 「위치 찾기」를 누르고 앱의 동의 모달에서 동의했을 때만 한 번 받아(ADR-111 §1, §2), 이 모듈의 메모리에만 둔다. 저장소, 주소,
 // 동기화에 적지 않고 교회 찾기의 화면을 떠나면 버린다(routing.js가 다른 화면을 그릴 때 `forgetChurchPosition`을 부른다). 동의는 그 기기에
@@ -11,7 +11,7 @@
 // 앱 안의 지도(설계 §4, §9.4)는 지도 모듈(`church-map.js`, 지도 PR #1248)의 몫이다. 이 모듈은 지도의 자리를 두고, `setChurchMap`으로 지도
 // 모듈의 `mountChurchMap`을 받으면 그 자리에 지도를 넣는다. 받기 전에는 자리를 그리지 않는다(약속은 설계 §4.5 「앱 쪽 모듈」).
 // Cross-module dependencies: window.appHelpers (el, clearNode, _$, icon, ICON_PATHS, isLargeLayout, LARGE_LAYOUT_QUERY, isModifiedClick,
-// churchName),
+// churchName, SCROLL_ANCHORING), window.appBars (barBottom),
 // window.appOverlay (createOverlay), window.appStorage (loadParish), window.appSettings (detectOS), window.appBookmark (openNoticeModal),
 // window.setTitle, window.hideAudioBar, window.announce, window.route. localStorage: the consent and the map's opening (keys below).
 
@@ -25,7 +25,7 @@ import { enterScreen, backMark } from "./profile-menu.js";
 import { LOCATION_DENIED_HOW } from "./sunset.js";
 import { mountChurchMap } from "./church-map.js";
 
-const { el, clearNode, _$, icon, ICON_PATHS, isLargeLayout, LARGE_LAYOUT_QUERY, isModifiedClick, headerIcon, HEADER_ICON_PATHS, APP_NAME, churchName } = window.appHelpers;
+const { el, clearNode, _$, icon, ICON_PATHS, isLargeLayout, LARGE_LAYOUT_QUERY, isModifiedClick, headerIcon, HEADER_ICON_PATHS, APP_NAME, churchName, SCROLL_ANCHORING } = window.appHelpers;
 
 // ── BEGIN CHURCHES_MODEL ──
 // Pure: tests/unit/churches.test.js slices this block.
@@ -33,18 +33,17 @@ const { el, clearNode, _$, icon, ICON_PATHS, isLargeLayout, LARGE_LAYOUT_QUERY, 
 /** 화면의 제목이자 방문 기록의 제목(ADR-111 §9). 교회 화면도 이 제목이다: 교회의 이름을 문서 제목과 방문 기록에 싣지 않는다. */
 const FINDER_TITLE = "가까운 교회 찾기";
 
-// 시도의 차례(행정구역의 표준 차례, 설계 §9.3)와 자료가 적을 수 있는 다른 이름. 화면에는 첫 이름(줄인 이름)을 적는다.
-/** @type {ReadonlyArray<ReadonlyArray<string>>} */
-const REGIONS = [
-  ["서울", "서울특별시"], ["부산", "부산광역시"], ["대구", "대구광역시"], ["인천", "인천광역시"], ["광주", "광주광역시"],
-  ["대전", "대전광역시"], ["울산", "울산광역시"], ["세종", "세종특별자치시"], ["경기", "경기도"], ["강원", "강원특별자치도", "강원도"],
-  ["충북", "충청북도"], ["충남", "충청남도"], ["전북", "전북특별자치도", "전라북도"], ["전남", "전라남도"], ["경북", "경상북도"],
-  ["경남", "경상남도"], ["제주", "제주특별자치도"],
+// 교구의 차례와 그 안의 교무구의 차례(사용자 지시 2027-01-01, ADR-111 §8). 교무구는 교구의 주소록이 적은 차례다. 여기에 없는 이름은 뒤에 이름순으로 둔다.
+/** @type {ReadonlyArray<readonly [string, ReadonlyArray<string>]>} */
+const DIOCESES = [
+  ["서울", ["중앙", "강남", "서부", "남부", "강화"]],
+  ["대전", ["중앙", "충남", "충북", "강원", "전라"]],
+  ["부산", ["중앙", "북부"]],
 ];
 
-/** 주소가 없는 교회의 묶음 이름(설계 §9.8의 넷째). 시도별 목록과 가까운 차례의 끝에 둔다. */
+/** 주소가 없는 교회의 묶음 이름(설계 §9.8의 넷째). 가까운 차례의 끝에 둔다(교구별 목록에서는 제 교무구에 있다). */
 const NO_ADDRESS_GROUP = "주소가 없는 교회";
-/** 주소는 있는데 좌표가 아직 없는 교회의 묶음 이름. 가까운 차례의 끝, 「주소가 없는 교회」 앞에 둔다(시도별 목록에서는 제 시도에 있다). */
+/** 주소는 있는데 좌표가 아직 없는 교회의 묶음 이름. 가까운 차례의 끝, 「주소가 없는 교회」 앞에 둔다(교구별 목록에서는 제 교무구에 있다). */
 const NO_DISTANCE_GROUP = "거리를 알 수 없는 교회";
 
 // 위치(설계 §5.2): 높은 정밀도를 청하지 않고 15초를 기다린다. 처음 찾을 때는 브라우저가 1분 안에 받아 둔 위치를 그대로 쓰고,
@@ -104,15 +103,6 @@ function textOf(v) {
 }
 
 /**
- * 자료의 시도 이름을 목록에 적는 이름으로 바꾼다. 정해 둔 열일곱 이름이 아니면 빈 글이다(시도별 목록의 끝, 「그 밖의 곳」으로 간다).
- * @param {string} region @returns {string}
- */
-function regionOf(region) {
-  for (const names of REGIONS) if (names.includes(region)) return names[0];
-  return "";
-}
-
-/**
  * `lectionary/churches.json`(설계 §8.2)을 화면이 쓰는 교회 목록으로 바꾼다. 식별자나 이름이 없는 줄은 뺀다. 홈페이지는 `http(s)://`로 시작할
  * 때만 싣는다(링크로 여는 값이라 다른 형식의 주소를 막는다). 좌표는 위도와 경도가 둘 다 범위 안의 수일 때만이다. 주소가 없는 교회는 홈페이지나
  * 전화가 있을 때만 싣는다(ADR-111 §6). 같은 식별자가 다시 나오면 앞의 줄을 쓴다. 이름은 `nameOf`가 바꾼 것이다: 자료의 「용인성당」을 설정의 소속교회
@@ -139,7 +129,7 @@ function parseChurches(json, nameOf) {
     if (!address && !tel && !web) continue;
     seen.add(id);
     /** @type {Church} */
-    const c = { id, name, diocese: textOf(r.diocese), deanery: textOf(r.deanery), region: address ? regionOf(textOf(r.region)) : "", address, tel, web };
+    const c = { id, name, diocese: textOf(r.diocese), deanery: textOf(r.deanery), address, tel, web };
     if (address && isFiniteNumber(r.lat) && isFiniteNumber(r.lng) && Math.abs(r.lat) <= 90 && Math.abs(r.lng) <= 180) {
       c.lat = r.lat;
       c.lng = r.lng;
@@ -242,23 +232,43 @@ function nearestFirst(churches, from) {
   return { near, unknown, noAddress };
 }
 
+/** @param {string} name @param {string} word @returns {string} 「서울」과 「교구」를 「서울교구」로. 이미 붙어 있으면 그대로, 이름이 없으면 빈 글이다 */
+function withWord(name, word) {
+  return !name || name.endsWith(word) ? name : `${name}${word}`;
+}
+
 /**
- * 위치를 쓰지 않는 사람의 목록(설계 §9.3): 시도의 표준 차례로 묶고, 그 안은 이름순이다. 시도를 알 수 없는 교회는 「그 밖의 곳」, 주소가 없는
- * 교회는 맨 끝의 「주소가 없는 교회」다. 빈 묶음은 없다.
+ * 위치를 쓰지 않는 사람의 목록(설계 §9.3): 교구로 묶고 그 안을 교무구로 다시 묶는다(사용자 지시 2027-01-01). 교무구 안은 이름순이다. 교무구가 없는
+ * 교회(주교좌성당, 특수선교교회)는 `churches`에 있고, 교구를 알 수 없는 교회는 맨 끝의 「그 밖의 곳」이다. 빈 묶음은 없다.
  * @param {ReadonlyArray<Church>} churches
- * @returns {Array<{ name: string, churches: Church[] }>}
+ * @returns {Array<{ name: string, count: number, churches: Church[], deaneries: Array<{ name: string, churches: Church[] }> }>}
  */
-function groupByRegion(churches) {
-  /** @type {Map<string, Church[]>} */
-  const groups = new Map();
-  const add = (/** @type {string} */ key, /** @type {Church} */ c) => {
-    const list = groups.get(key);
-    if (list) list.push(c);
-    else groups.set(key, [c]);
+function groupByDiocese(churches) {
+  /** @type {Map<string, Map<string, Church[]>>} */
+  const dioceses = new Map();
+  for (const c of [...churches].sort(byName)) {
+    const diocese = withWord(c.diocese, "교구");
+    const deanery = withWord(c.deanery, "교무구");
+    const deaneries = dioceses.get(diocese) ?? new Map();
+    dioceses.set(diocese, deaneries);
+    deaneries.set(deanery, [...(deaneries.get(deanery) ?? []), c]);
+  }
+  // An unlisted name goes after the listed ones, by name; no name at all goes last
+  const inOrder = (/** @type {Iterable<string>} */ names, /** @type {ReadonlyArray<string>} */ order) => {
+    const rank = (/** @type {string} */ n) => (n ? (order.indexOf(n) + 1 || order.length + 1) : order.length + 2);
+    return [...names].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, "ko"));
   };
-  for (const c of churches) add(!c.address ? NO_ADDRESS_GROUP : c.region || "그 밖의 곳", c);
-  const order = [...REGIONS.map((names) => names[0]), "그 밖의 곳", NO_ADDRESS_GROUP];
-  return order.filter((name) => groups.has(name)).map((name) => ({ name, churches: /** @type {Church[]} */ (groups.get(name)).sort(byName) }));
+  return inOrder(dioceses.keys(), DIOCESES.map(([name]) => withWord(name, "교구"))).map((name) => {
+    const deaneries = /** @type {Map<string, Church[]>} */ (dioceses.get(name));
+    const known = DIOCESES.find(([n]) => withWord(n, "교구") === name)?.[1] ?? [];
+    return {
+      name: name || "그 밖의 곳",
+      count: [...deaneries.values()].reduce((sum, list) => sum + list.length, 0),
+      churches: deaneries.get("") ?? [],
+      deaneries: inOrder(deaneries.keys(), known.map((n) => withWord(n, "교무구"))).filter(Boolean)
+        .map((n) => ({ name: n, churches: /** @type {Church[]} */ (deaneries.get(n)) })),
+    };
+  });
 }
 
 /**
@@ -266,9 +276,7 @@ function groupByRegion(churches) {
  * @param {Church} c @returns {string}
  */
 function dioceseLine(c) {
-  const diocese = c.diocese ? (c.diocese.endsWith("교구") ? c.diocese : `${c.diocese}교구`) : "";
-  const deanery = c.deanery ? (c.deanery.endsWith("교무구") ? c.deanery : `${c.deanery}교무구`) : "";
-  return [diocese, deanery].filter(Boolean).join(" ");
+  return [withWord(c.diocese, "교구"), withWord(c.deanery, "교무구")].filter(Boolean).join(" ");
 }
 
 /**
@@ -395,13 +403,47 @@ let _restores = 0;
 // How far the list in the nearest-first order was opened: kept while the user looks at a church and comes back, and back to
 // the start when the order changes (`foldList`).
 let _pages = 1;
-/** The folded groups at the list's end the user opened, by name. @type {Set<string>} */
-const _openGroups = new Set();
+/** The groups the user folded or unfolded, by name: true is open. A group not here is as the list first draws it. @type {Map<string, boolean>} */
+const _folds = new Map();
+// Whether `_folds` is what the finder shows now, empty included. False until the finder is drawn and once it is left: the
+// history entry has the groups then (`bringBackFolds`).
+let _foldsLive = false;
+/** The church just picked, until a list has opened its groups: the phone's church screen has no list, so the large layout's does when the window grows. @type {string | null} */
+let _reveal = null;
 
-/** The list has a new order: show its first churches again. */
+/** @returns {Record<string, unknown>} */
+function historyState() {
+  return history.state && typeof history.state === "object" ? history.state : {};
+}
+
+/**
+ * Write the groups on the finder's history entry. Going back to the finder after another screen, and the reload of an app update,
+ * put the entry's scroll back (tab-history.js): without its groups the same scroll shows other churches.
+ */
+function keepFolds() {
+  // The finder stays on screen while the next one loads, and the address is that one's by then
+  if (!location.pathname.startsWith("/churches")) return;
+  const { churchFolds: old, ...rest } = historyState();
+  if (!_folds.size && old === undefined) return;
+  history.replaceState(_folds.size ? { ...rest, churchFolds: [..._folds] } : rest, "");
+}
+
+/** The groups as this entry has them, unless the finder was not left since (`_foldsLive`). An older version may have written them. */
+function bringBackFolds() {
+  if (_foldsLive) { keepFolds(); return; }
+  _foldsLive = true;
+  // The finder left stays on screen while the next one loads: a group pressed then is not this visit's
+  _folds.clear();
+  const { churchFolds } = historyState();
+  if (!Array.isArray(churchFolds)) return;
+  for (const e of churchFolds) if (Array.isArray(e) && typeof e[0] === "string" && typeof e[1] === "boolean") _folds.set(e[0], e[1]);
+}
+
+/** The list has a new order: show its first churches again, and its groups as first drawn. */
 function foldList() {
   _pages = 1;
-  _openGroups.clear();
+  _folds.clear();
+  keepFolds();
 }
 
 /**
@@ -410,12 +452,16 @@ function foldList() {
  */
 function forgetChurchPosition() {
   _screen?.teardown();
+  // Not `foldList`: the finder's entry keeps its groups for when the user goes back to it
+  _pages = 1;
+  _folds.clear();
+  _foldsLive = false;
+  _reveal = null;
   if (!_here && !_mapCenter && !_locating && !_userView) return;
   _here = null;
   _mapCenter = null;
   _userView = null;
   _locating = false;
-  foldList();
   ++_turn;
 }
 
@@ -480,6 +526,7 @@ function referencePoint() {
 function renderChurches(churchId, keepScroll = false) {
   if (_screen) _screen.teardown();
   _screen = null;
+  bringBackFolds();
   const $app = _$("app");
   window.setTitle(FINDER_TITLE);
   _$("page-title").appendChild(makeFinderBack(churchId));
@@ -560,7 +607,7 @@ function draw(s) {
   }
   // 와이어프레임의 배치: 휴대폰은 지도, 「위치 찾기」 카드(위치를 찾은 뒤에는 「지금 위치에서 가까운 순」 줄), 목록의 차례다. 큰 화면은 왼쪽에 카드와
   // 목록, 오른쪽에 지도와 고른 교회다. 지도를 쓸 수 없는 사람(화면 읽기 프로그램, 오프라인, 지도를 열지 않은 사람)을 위해 위치가 없을 때도
-  // 시도별 목록을 카드 아래에 둔다(PM의 기본값)
+  // 교구별 목록을 카드 아래에 둔다(PM의 기본값)
   const slot = buildMapSlot();
   const missing = missingPointCount(_data.churches);
   if (missing) s.listBox.append(el("p", { className: "church-notice" }, TEXT.missingPoints.replace("{n}", String(missing))));
@@ -569,24 +616,54 @@ function draw(s) {
     s.detailBox.append(...(slot ? [slot] : []), el("div", { className: "church-detail-body" }));
     fillDetail(s);
   } else {
+    _reveal = null;
     s.listBox.append(...(slot ? [slot] : []), buildLocateCard(s), buildList(s), buildFoot());
   }
   if (slot) mountMap(s, slot);
 }
 
-/** The large layout's right column: the church picked, or the hint. @param {FinderScreen} s */
+/**
+ * The large layout's right column: the church picked, or the hint.
+ * @param {FinderScreen} s
+ */
 function fillDetail(s) {
+  // Picked just now, or on the phone's church screen before the window grew; else the same church drawn again
+  const picked = _reveal !== null && _reveal === s.churchId;
+  _reveal = null;
   const body = s.detailBox?.querySelector(".church-detail-body");
   if (!body) return;
   clearNode(body);
   const church = churchById(s.churchId);
   body.append(church ? buildChurch(church, true) : el("p", { className: "church-detail-hint" }, TEXT.pick));
+  const holdPlace = picked ? holdListPlace(s) : () => {};
   for (const row of s.listBox.querySelectorAll(".church-row")) {
     const on = row.getAttribute("data-church") === s.churchId;
     row.classList.toggle("is-current", on);
     if (on) row.setAttribute("aria-current", "true");
     else row.removeAttribute("aria-current");
+    // Picked on the map, or opened by its address: the groups the church is in open, so that its row is seen. Drawn again
+    // (a setting changed), a group the user folded since stays folded
+    if (on) for (let p = row.closest(FOLDED); p; p = p.parentElement?.closest(FOLDED) ?? null) _unfold.get(p)?.(picked);
   }
+  holdPlace();
+}
+
+/**
+ * A group that opens above the part of the list in view pushes it down. A browser without scroll anchoring (Safari before 27)
+ * leaves the scroll as it was, so a press on the map would take the list away from the place the user was at.
+ * @param {FinderScreen} s
+ * @returns {() => void}  called after the groups opened, puts the first line under the title bar back where it was
+ */
+function holdListPlace(s) {
+  if (SCROLL_ANCHORING) return () => {};
+  const line = window.appBars.barBottom();
+  const first = [...s.listBox.querySelectorAll(".church-fold, .church-row")].find((n) => !n.closest(FOLDED) && n.getBoundingClientRect().bottom > line);
+  if (!first) return () => {};
+  const top = first.getBoundingClientRect().top;
+  return () => {
+    const moved = first.getBoundingClientRect().top - top;
+    if (moved) window.scrollBy({ top: moved, behavior: "instant" });
+  };
 }
 
 /**
@@ -876,12 +953,28 @@ function buildList(s) {
   if (from) {
     const { near, unknown, noAddress } = nearestFirst(data.churches, from);
     list.append(...nearRows(s, near, parish));
-    if (unknown.length) list.append(foldedGroup(s, NO_DISTANCE_GROUP, unknown, parish));
-    if (noAddress.length) list.append(foldedGroup(s, NO_ADDRESS_GROUP, noAddress, parish));
+    // Folded: the churches with no distance would otherwise come only after every 「더보기」
+    for (const [name, churches] of /** @type {Array<[string, Church[]]>} */ ([[NO_DISTANCE_GROUP, unknown], [NO_ADDRESS_GROUP, noAddress]])) {
+      if (churches.length) list.append(foldSection({ key: name, name, count: churches.length, level: 2, open: false }, (id) => [rows(s, churches, parish, id)]));
+    }
   } else {
-    for (const g of groupByRegion(data.churches)) list.append(group(s, g.name, g.churches, parish));
+    for (const d of groupByDiocese(data.churches)) list.append(dioceseSection(s, d, parish));
   }
   return list;
+}
+
+/**
+ * A diocese: open at first, with its churches outside any deanery and then its deaneries, each folded (사용자 지시 2027-01-01). So
+ * the first look is the list of the deaneries, not of every church.
+ * @param {FinderScreen} s @param {ReturnType<typeof groupByDiocese>[number]} d @param {string} parish
+ */
+function dioceseSection(s, d, parish) {
+  return foldSection({ key: d.name, name: d.name, count: d.count, level: 2, open: true }, (id) => [
+    el("div", { className: "church-group-card" },
+      ...(d.churches.length ? [rows(s, d.churches, parish, id)] : []),
+      ...d.deaneries.map((q) => foldSection({ key: `${d.name} ${q.name}`, name: q.name, count: q.churches.length, level: 3, open: false },
+        (deaneryId) => [rows(s, q.churches, parish, deaneryId)]))),
+  ]);
 }
 
 /**
@@ -916,37 +1009,46 @@ function nearRows(s, near, parish) {
   return [ul, more];
 }
 
-/**
- * A group at the end of the nearest-first list, folded under a line with its count: the churches with no distance would
- * otherwise come only after every 「더보기」.
- * @param {FinderScreen} s @param {string} name @param {Church[]} churches @param {string} parish
- */
-function foldedGroup(s, name, churches, parish) {
-  const id = `church-group-${++_groupSeq}`;
-  const ul = el("ul", { className: "church-rows", id: `${id}-rows`, "aria-labelledby": id });
-  for (const c of churches) ul.append(row(s, c, parish, ""));
-  const open = _openGroups.has(name);
-  ul.hidden = !open;
-  const btn = el("button", { type: "button", className: "church-fold", id, "aria-expanded": String(open), "aria-controls": `${id}-rows` },
-    el("span", {}, `${name} ${churches.length}곳`), icon(ICON_PATHS.caretRight, "church-fold-caret"));
-  btn.addEventListener("click", () => {
-    ul.hidden = !ul.hidden;
-    btn.setAttribute("aria-expanded", String(!ul.hidden));
-    if (ul.hidden) _openGroups.delete(name);
-    else _openGroups.add(name);
-  });
-  return el("section", { className: "church-group" }, el("h2", { className: "church-fold-title" }, btn), ul);
-}
-
+/** A folded group's panel. The value lets the browser's find-in-page look inside (`foldSection`). */
+const FOLDED = ".church-fold-panel[hidden]";
+/** Opens the group of a panel (`fillDetail`); one the user folded, only when `picked`. @type {WeakMap<Element, (picked: boolean) => void>} */
+const _unfold = new WeakMap();
 // Group ids are numbered: a name has spaces (「주소가 없는 교회」), and `aria-labelledby` reads spaces as a list of ids.
 let _groupSeq = 0;
 
-/** A titled group of rows. @param {FinderScreen} s @param {string} name @param {Church[]} churches @param {string} parish */
-function group(s, name, churches, parish) {
+/**
+ * A group under a heading that folds and unfolds it: a caret, the name and the count. What the user opened or folded is kept while the
+ * finder's screens are up (`_folds`) and for going back to them (`keepFolds`). A folded panel is `hidden="until-found"`: the browser's find-in-page looks inside and opens
+ * the group it finds something in. A browser without it (Safari before 26.2) takes the attribute as plain `hidden`.
+ * @param {{ key: string, name: string, count: number, level: 2 | 3, open: boolean }} group  `open`: before the user touches it
+ * @param {(id: string) => HTMLElement[]} content  given the id of the group's name
+ */
+function foldSection({ key, name, count, level, open }, content) {
   const id = `church-group-${++_groupSeq}`;
-  const ul = el("ul", { className: "church-rows", "aria-labelledby": id });
-  for (const c of churches) ul.append(row(s, c, parish, ""));
-  return el("section", { className: "church-group" }, el("h2", { className: "church-group-title", id }, name), ul);
+  const panel = el("div", { className: "church-fold-panel", id: `${id}-panel` }, ...content(id));
+  // The name without the count names the rows: a diocese's count is of all its churches, not of the rows right under it
+  const btn = el("button", { type: "button", className: "church-fold", "aria-controls": panel.id },
+    icon(ICON_PATHS.caretRight, "church-fold-caret"), el("span", { className: "church-fold-name", id }, name), " ", el("span", { className: "church-fold-count" }, `${count}곳`));
+  const show = (/** @type {boolean} */ on) => {
+    btn.setAttribute("aria-expanded", String(on));
+    if (on) panel.removeAttribute("hidden");
+    else panel.setAttribute("hidden", "until-found");
+  };
+  const set = (/** @type {boolean} */ on) => {
+    _folds.set(key, on);
+    show(on);
+    keepFolds();
+  };
+  show(_folds.get(key) ?? open);
+  btn.addEventListener("click", () => set(panel.hasAttribute("hidden")));
+  panel.addEventListener("beforematch", () => set(true));
+  _unfold.set(panel, (picked) => { if (picked || _folds.get(key) !== false) set(true); });
+  return el("section", { className: `church-group church-group--h${level}` }, el(`h${level}`, { className: "church-fold-title" }, btn), panel);
+}
+
+/** The rows of a group, named by the element `labelId`. @param {FinderScreen} s @param {Church[]} churches @param {string} parish @param {string} labelId */
+function rows(s, churches, parish, labelId) {
+  return el("ul", { className: "church-rows", "aria-labelledby": labelId }, ...churches.map((c) => row(s, c, parish, "")));
 }
 
 /**
@@ -982,7 +1084,10 @@ function row(s, c, parish, distance) {
 function openChurch(s, id) {
   const path = `/churches/${encodeURIComponent(id)}`;
   ++_picks;
-  if (!s.large && !s.churchId) { enterScreen(path, false); return; }
+  _reveal = id;
+  // The finder left stays on screen while the next one loads, and the address is that one's by then: a row pressed there opens
+  // the church as a screen of its own. Following the address would put the church's address on the next screen.
+  if (!isLive(s) || (!s.large && !s.churchId)) { enterScreen(path, false); return; }
   if (location.pathname !== path) history.replaceState(history.state, "", path);
   s.churchId = id;
   const church = churchById(id);
@@ -1122,5 +1227,5 @@ function makeFinderBack(churchId) {
 
 export {
   renderChurches, forgetChurchPosition, setChurchMap, FINDER_TITLE,
-  parseChurches, distanceKm, formatDistance, nearestFirst, groupByRegion, dioceseLine, mapSearchQuery, mapSearchHref, telHref, locationFailNotice,
+  parseChurches, distanceKm, formatDistance, nearestFirst, groupByDiocese, dioceseLine, mapSearchQuery, mapSearchHref, telHref, locationFailNotice,
 };

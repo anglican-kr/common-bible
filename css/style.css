@@ -1153,14 +1153,6 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 
 /* 목록 */
 .church-list { display: flex; flex-direction: column; gap: var(--space-4); }
-.church-group-title {
-  margin: 0 0 var(--space-2);
-  padding: 0 var(--space-4);
-  font-size: var(--font-xs);
-  font-weight: 600;
-  line-height: var(--leading-tight);
-  color: var(--text-secondary);
-}
 .church-rows {
   list-style: none;
   margin: 0;
@@ -1169,7 +1161,7 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
   border-radius: var(--radius-xl);
 }
 .church-rows > li + li { border-top: 1px solid var(--border); }
-/* 가까운 차례의 목록 아래: 「더보기」와, 거리를 모르는 교회의 접힌 묶음(사용자 결정 2026-12-27) */
+/* 「더보기」(가까운 차례의 목록 아래)와 접고 펼치는 묶음의 줄(교구, 교무구, 거리를 모르는 교회. 사용자 결정 2026-12-27, 지시 2027-01-01) */
 .church-more,
 .church-fold {
   display: flex;
@@ -1192,8 +1184,11 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
   border-radius: 14px;
 }
 .church-fold-title { margin: 0; font: inherit; }
-.church-fold { justify-content: space-between; gap: var(--space-2); text-align: start; color: var(--text-secondary); }
-.church-fold-caret { flex: 0 0 auto; width: 1rem; height: 1rem; transition: transform 0.15s; }
+/* 꺾쇠는 이름 앞에 둔다: 교회의 줄은 오른쪽 끝의 꺾쇠가 「열기」라서, 접는 줄과 헷갈리지 않는다 */
+.church-fold { gap: var(--space-2); text-align: start; font-size: var(--font-base); }
+.church-fold-name { min-width: 0; }
+.church-fold-count { flex: 0 0 auto; margin-inline-start: auto; font-size: var(--font-sm); font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.church-fold-caret { flex: 0 0 auto; width: 1rem; height: 1rem; color: var(--text-tertiary); transition: transform 0.15s; }
 .church-fold[aria-expanded="true"] .church-fold-caret { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) {
   .church-fold-caret { transition: none; }
@@ -1204,8 +1199,18 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 .church-fold:active { background: color-mix(in srgb, var(--text) 8%, transparent); }
 @media (hover: hover) {
   .church-more:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
-  .church-fold:hover span { text-decoration: underline; text-underline-offset: 3px; }
+  .church-fold:hover .church-fold-name { text-decoration: underline; text-underline-offset: 3px; }
 }
+/* 교구는 카드 위의 제목이고, 카드 하나에 교무구가 없는 교회의 줄과 교무구의 줄이 있다. 교무구를 펼치면 그 아래에 교회가 교무구의 이름에 맞춰 들여 나온다 */
+.church-group-card { background: var(--bg-card); border-radius: var(--radius-xl); }
+.church-group-card .church-rows { background: none; border-radius: 0; }
+.church-group-card > * + * { border-top: 1px solid var(--border); }
+.church-group--h3 .church-fold { min-height: var(--settings-row-h); font-weight: 600; }
+/* 카드의 처음과 끝에 있는 교무구의 줄은 카드의 둥근 모서리를 따른다. 누를 때의 바탕이 모서리 밖으로 나가지 않는다 */
+.church-group-card > .church-group:first-child .church-fold { border-start-start-radius: var(--radius-xl); border-start-end-radius: var(--radius-xl); }
+.church-group-card > .church-group:last-child .church-fold[aria-expanded="false"] { border-end-start-radius: var(--radius-xl); border-end-end-radius: var(--radius-xl); }
+.church-group--h3 .church-rows { padding-inline-start: calc(var(--space-4) + 1rem + var(--space-2)); }
+.church-group--h3 .church-row.is-current::before { left: calc(-1 * (var(--space-4) + 1rem + var(--space-2))); }
 .church-row {
   position: relative;
   display: flex;

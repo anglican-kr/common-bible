@@ -3055,14 +3055,13 @@ export type ChurchPoint = { lat: number; lng: number };
 
 /**
  * 화면이 쓰는 교회 하나 — 데이터 `lectionary/churches.json`(설계 §8.2)의 줄을 `parseChurches`가 고른 것. 없는 값은 빈 글이다.
- * `region`은 목록에 적는 시도의 이름(「서울」), 주소가 없거나 정해 둔 열일곱 이름이 아니면 빈 글이다. 좌표는 주소가 있고 두 값이 다 맞을 때만 있다.
+ * 좌표는 주소가 있고 두 값이 다 맞을 때만 있다.
  */
 export type Church = {
   id: string;
   name: string;
   diocese: string;
   deanery: string;
-  region: string;
   address: string;
   tel: string;
   web: string;
