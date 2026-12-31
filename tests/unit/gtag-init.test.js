@@ -26,9 +26,10 @@ const SOURCE = ADDRESS_SOURCE + fs.readFileSync(path.resolve(__dirname, "../../j
  * Runs gtag-init.js on a page opened at `href` and returns the queued commands (as arrays), the `window.gtag` it left
  * and its `pageViewAddress`.
  * @param {string} [href]
+ * @param {Record<string, unknown>} [globals]  what the window has besides the address (`matchMedia`, `navigator`)
  */
-function run(href = "https://bible.anglican.kr/") {
-  const ctx = vm.createContext({ URL, URLSearchParams, location: new URL(href) });
+function run(href = "https://bible.anglican.kr/", globals = {}) {
+  const ctx = vm.createContext({ URL, URLSearchParams, location: new URL(href), navigator: {}, ...globals });
   ctx.window = ctx;
   vm.runInContext(SOURCE, ctx, { filename: "masked-address.js+gtag-init.js" });
   // Array.from builds the arrays in this realm, and JSON copies the vm's objects, so deepEqual compares them with ours.
@@ -42,7 +43,7 @@ test("gtag-init: 태그 설정은 첫 화면의 방문을 스스로 보내지 �
   assert.equal(configs[0][1], "G-2Q4SRGVNQN");
   // The params object comes from the vm's realm, so compare its fields rather than the object.
   const params = /** @type {Record<string, unknown>} */ (configs[0][2]);
-  assert.deepEqual(Object.keys(params ?? {}).sort(), ["cookie_domain", "cookie_flags", "send_page_view"]);
+  assert.deepEqual(Object.keys(params ?? {}).sort(), ["cookie_domain", "cookie_flags", "display_mode", "send_page_view"]);
   assert.equal(params.send_page_view, false);
 });
 
@@ -57,6 +58,27 @@ test("gtag-init: 태그의 쿠키는 이 호스트에만, HTTPS로만 둔다(coo
   // Not Strict: WebKit may hide Strict cookies from scripts on a page opened from another site, and the tag would then
   // count a returning visitor as new.
   assert.ok(flags.includes("samesite=lax"), `cookie_flags: ${params.cookie_flags}`);
+});
+
+test("gtag-init: 홈 화면 앱으로 열었는지 브라우저로 열었는지를 모든 기록에 싣는다(display_mode)", () => {
+  /** @param {Record<string, unknown>} globals */
+  const mode = (globals) => /** @type {Record<string, unknown>} */ (run(undefined, globals).queue().find((a) => a[0] === "config")?.[2]).display_mode;
+  /** @param {string} matching */
+  const media = (matching) => (/** @type {string} */ query) => ({ matches: query === `(display-mode: ${matching})` });
+  assert.equal(mode({ matchMedia: media("standalone") }), "standalone");
+  assert.equal(mode({ matchMedia: media("browser") }), "browser");
+  // An ordinary tab in full screen (F11) matches `fullscreen`; the installed app opens as `standalone`.
+  assert.equal(mode({ matchMedia: media("fullscreen") }), "browser");
+  // The iOS home screen app says so in `navigator.standalone`; its media query may still answer `browser` (install.js).
+  assert.equal(mode({ matchMedia: media("browser"), navigator: { standalone: true } }), "standalone");
+  assert.equal(mode({ matchMedia: media("browser"), navigator: { standalone: false } }), "browser");
+});
+
+test("gtag-init: 화면 상태를 알 수 없는 브라우저에서도 설정을 보낸다", () => {
+  // A throw here would leave `window.gtag` unset and lose every visit of that browser.
+  const { queue, gtag } = run(undefined, { matchMedia: undefined });
+  assert.equal(queue().filter((a) => a[0] === "config").length, 1);
+  assert.equal(typeof gtag, "function");
 });
 
 test("gtag-init: index.html이 불러오는 태그와 config의 측정 ID가 같다", () => {

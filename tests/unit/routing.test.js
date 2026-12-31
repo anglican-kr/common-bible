@@ -618,7 +618,7 @@ function loadPageView(href, title) {
   /** @type {Array<() => void>} */
   const waiting = [];
   const ctx = vm.createContext({
-    URL, URLSearchParams, Set, Date, setTimeout,
+    navigator: {}, URL, URLSearchParams, Set, Date, setTimeout,
     location: new URL(href),
     document: { title },
     requestIdleCallback: (/** @type {() => void} */ cb) => { waiting.push(cb); },
