@@ -478,8 +478,9 @@ def test_정한_날부터_연결하고_돌아오면_이동만_남는다(browser,
 
 
 def test_정한_날부터_올리지_못한_사용자도_다시_연결할_수_있다(browser, fake_drive, fake_oauth):  # noqa: F811
-    """막힌 앱에서는 설정을 열 수 없다. 연결했지만 업로드가 실패하면 이 단추로만 다시 연결할 수 있다. 다 올리면 단추가 사라진다."""
-    fake_drive.fail_list = 500
+    """막힌 앱에서는 설정을 열 수 없다. 연결했지만 업로드가 실패하면 이 단추로만 다시 연결할 수 있다. 다 올리면 단추가 사라진다.
+    첫 업로드가 느릴 뿐인 사용자에게는 보이지 않는다. 방금 연결하고 돌아왔는데 또 연결하라는 뜻으로 읽힌다."""
+    fake_drive.hold_list = True
     ctx = _ctx(browser, closes_on=CLOSED, viewport={"width": 320, "height": 568})
     page = _wire(ctx.new_page(), fake_drive, fake_oauth)
     try:
@@ -488,6 +489,11 @@ def test_정한_날부터_올리지_못한_사용자도_다시_연결할_수_있
         page.click("#move-modal-connect")
         page.wait_for_function("() => window.driveSync?.isAuthenticated() === true", timeout=15_000)
         page.wait_for_selector("#move-modal[data-kind='pending']:not([hidden])")
+        assert _lines(page) == ["북마크와 기록을 옮기려면 동기화가 필요합니다."]
+        assert page.locator(BUTTONS).all_text_contents() == ["이동"], "아직 올리는 중이다"
+        fake_drive.fail_list = 500
+        fake_drive.release_held()
+        page.wait_for_selector("#move-modal-connect", state="visible")
         assert _lines(page) == ["북마크와 기록을 옮기려면 동기화가 필요합니다."]
         assert page.locator(BUTTONS).all_text_contents() == ["이동", "Google 계정 연결"]
         # 다시 연결하면 Google에 다녀와 같은 안내가 뜬다

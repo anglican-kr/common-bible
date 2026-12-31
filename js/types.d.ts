@@ -862,6 +862,8 @@ export interface DriveSyncFacade {
   isHeld: () => boolean;
   // A sync since the page loaded put everything on this device on Drive (state-machine.js uploadedAll), with no change since.
   hasSynced: () => boolean;
+  // No such sync since the page loaded ended done, though one has ended and there is a connection (ADR-113 §7).
+  uploadFailing: () => boolean;
   // Off production only (drive-sync.js): the token the dev host's 「드라이브 확인」 sends (js/app/drive-check.js).
   getAccessToken?: () => string | null;
 }

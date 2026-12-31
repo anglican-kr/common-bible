@@ -429,6 +429,12 @@ function isHeld()          { return _machine.isHeld(); }
 // A sync on this page put everything on this device on Drive (a receive-only one, or one that left files, does not count),
 // and nothing has changed since it started: an edit made offline, or whose upload keeps failing, is on this device only.
 function hasSynced()       { return _machine.uploadedAll() && _machine.lastFullSync().okStartedAt > _changedAt; }
+// Every sync on this page that could upload has failed though the server answers: connecting again may help. Not while the
+// first one still runs, nor without a connection. For the notice that cannot be closed (ADR-113 §7).
+function uploadFailing() {
+  const { endedAt, okStartedAt } = _machine.lastFullSync();
+  return endedAt > 0 && okStartedAt === 0 && _machine.getState() !== "OFFLINE";
+}
 
 window.driveSync = {
   initDriveSync,
@@ -447,6 +453,7 @@ window.driveSync = {
   getStatus,
   isHeld,
   hasSynced,
+  uploadFailing,
 };
 
 // The access token, off production only: the dev host's 「드라이브 확인」 (settings 「디버그 모드」, js/app/drive-check.js) makes its own
