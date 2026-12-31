@@ -1,6 +1,7 @@
 ---
 date: 2027-01-01
 branch: claude/pensive-meitner-47hxnc
+pr: 1380
 title: "docs: 기도 알림 설계의 검토와 결정 (anglican-kr/common-bible#1215)"
 ---
 
