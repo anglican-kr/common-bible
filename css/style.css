@@ -4245,7 +4245,7 @@ a.scope-pill-main:active,
 
 /* ── 앱의 새 주소 안내 (ADR-113) ──
    업데이트 모달과 같은 카드다. 위의 규칙을 함께 쓰고, 글과 단추만 따로 정한다. 강조한 단추는 연결됐으면 「이동」, 아니면
-   「동기화 연결」이다(ADR-113 §2). 높이의 상한은 아래 known-issues §94의 묶음에 있다. */
+   「Google 계정 연결」이다(ADR-113 §2). 높이의 상한은 아래 known-issues §94의 묶음에 있다. */
 #move-modal-title {
   word-break: keep-all;
 }

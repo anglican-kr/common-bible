@@ -212,7 +212,7 @@ const $data = _$("move-modal-data");
 const DATA_TEXT = {
   connected: "같은 Google 계정으로 로그인하면 북마크와 기록이 이어집니다.",
   pending: "북마크와 기록을 옮기려면 동기화가 필요합니다.",
-  connect: "북마크와 기록을 옮기려면 동기화가 필요합니다.",
+  connect: "북마크와 기록을 옮기려면 Google 계정을 연결해 주세요.",
   // Google does not sign in inside another app's browser, and what is stored there is not what the user's own browser has.
   "in-app": "",
 };
@@ -282,7 +282,8 @@ function refresh() {
   _$("move-modal-date").hidden = !line;
   _$("move-modal-close").hidden = isLocked;
   _$("move-modal-later").hidden = isLocked || kind === "connect";
-  _$("move-modal-connect").hidden = kind !== "connect";
+  // Locked, the settings cannot be reached: whoever is connected with uploads that keep failing can connect again only here.
+  _$("move-modal-connect").hidden = kind !== "connect" && !(isLocked && kind === "pending");
   // The way out for whoever does not use a Google account: the app behind the notice, and its 내보내기, cannot be reached.
   _$("move-modal-export").hidden = !isLocked || kind === "connected" || kind === "in-app" || !hasBookmarks();
   if (_$("move-modal-export").hidden) _$("move-modal-exported").hidden = true;
