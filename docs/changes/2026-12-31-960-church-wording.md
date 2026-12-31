@@ -1,5 +1,6 @@
 ---
 date: 2026-12-31
+pr: 1373
 branch: feat/960-church-wording
 title: "feat: 가까운 성당 찾기를 가까운 교회 찾기로 바꿈"
 ---
@@ -30,4 +31,8 @@ title: "feat: 가까운 성당 찾기를 가까운 교회 찾기로 바꿈"
 - `docs/decisions/111-church-finder.md` 제목, §6, 「검토한 대안」, `docs/decisions/041-settings-structure-and-lectionary-preferences.md` §6
 - `docs/design/church-finder.md` 머리말의 낱말, §2, §9.8, §13과 `docs/design/redesign-screens.md`, `DESIGN.md` 「가까운 교회 찾기」
 - `docs/topics/routing.md`: 지금 동작과 남은 일(좌표의 수)
-- 기능의 이름만 바꾼 곳: `docs/architecture.md`, `docs/index.md`, `docs/topics/platform.md`, `docs/topics/design-system.md`, ADR-074, ADR-090, ADR-095, ADR-102
+- 기능의 이름만 바꾼 곳: `docs/architecture.md`, `docs/index.md`, `docs/topics/platform.md`, `docs/topics/design-system.md`, ADR-074, ADR-090, ADR-092, ADR-095, ADR-102
+
+## 리뷰 반영
+
+- 1회차(`/code-review high`): 동작의 지적은 없었다. ADR-111의 상태 줄에 남은 「○○성당」, ADR-041 §6에서 빠져 있던 검색 카드의 등록 단추, 시험과 ADR-092의 옛 낱말을 고쳤다.
