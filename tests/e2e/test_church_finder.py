@@ -171,7 +171,7 @@ def test_consent_finds_the_nearest_first_with_distances(browser):
     assert "들녘기도소" in page.locator(".church-group").last.inner_text()
     assert page.locator(".church-group .church-row-dist").count() == 0
     # 묶음의 이름이 목록의 이름이다(빈칸이 든 이름이라 번호를 붙인 id로 잇는다)
-    assert page.locator(".church-group").last.locator("ul").get_attribute("aria-labelledby") == folds.last.get_attribute("id")
+    assert page.locator(".church-group").last.locator("ul").get_attribute("aria-labelledby") == folds.last.locator(".church-fold-name").get_attribute("id")
     assert "거리는 직선 거리입니다." in page.locator(".church-foot").inner_text()
     # 위치는 주소와 저장소에 적지 않는다
     assert page.url == f"{BASE_URL}/churches"
@@ -229,10 +229,10 @@ def test_diocese_list_without_position(browser):
     fold = page.get_by_role("button", name="강북교무구 2곳")
     assert fold.bounding_box()["height"] >= 44
     fold.click()
-    # 이름순. 주소가 없는 교회도 제 교무구에 있고, 소속교회에는 표시가 붙는다. 목록의 이름은 교무구의 줄이다
+    # 이름순. 주소가 없는 교회도 제 교무구에 있고, 소속교회에는 표시가 붙는다. 목록의 이름은 수를 뺀 교무구의 이름이다
     assert [n.split()[0] for n in rows.all_inner_texts()] == ["새날주교좌성당", "나루교회", "들녘기도소"]
     assert page.locator(".church-row[data-church='tstbbb'] .church-badge").inner_text() == "소속교회"
-    assert page.locator(".church-row[data-church='tstbbb']").evaluate("(a) => a.closest('ul').getAttribute('aria-labelledby')") == fold.get_attribute("id")
+    assert page.locator(".church-row[data-church='tstbbb']").evaluate("(a) => a.closest('ul').getAttribute('aria-labelledby')") == fold.locator(".church-fold-name").get_attribute("id")
     # 교구를 접으면 그 안이 모두 접히고, 다시 펼치면 안에서 펼친 교무구는 그대로다
     seoul = page.get_by_role("button", name="서울교구 8곳")
     seoul.click()
@@ -297,6 +297,11 @@ def test_large_layout_opens_the_group_of_the_church_shown(browser):
     assert page.locator(".church-row.is-current").is_visible()
     assert page.locator(".church-row.is-current .church-row-name").inner_text() == "바다교회"
     assert [f for f in _folds(page) if f[1]] == [("서울교구 8곳", True), ("대전교구 2곳", True), ("부산교구 3곳", True), ("부산교무구 2곳", True)]
+    # 사용자가 접은 묶음은 같은 화면을 다시 그려도(설정을 바꿨을 때) 접힌 채다
+    page.get_by_role("button", name="부산교구 3곳").click()
+    page.evaluate("window.route({ redraw: true })")
+    page.wait_for_selector(".church-detail-col .church-card")
+    assert _folds(page)[-1] == ("부산교구 3곳", False)
     # 접어 둔 교구의 교회를 지도에서 골라도 교구와 교무구가 함께 펼쳐진다
     page.evaluate("""() => import('/js/app/churches.js').then((m) => m.setChurchMap((slot, options) => {
       window.__pick = options.onPick; return { select: () => {}, showNearby: () => {}, destroy: () => {} }; }))""")
@@ -732,6 +737,37 @@ def test_update_reload_brings_back_the_place_in_the_list(browser):
     wait_app_ready(page)
     page.wait_for_selector(".church-list")
     _wait_until(page, f"Math.abs(window.scrollY - {before}) < 2")
+    ctx.close()
+
+
+def test_update_reload_keeps_the_groups_open(browser):
+    """앱이 업데이트되어 화면을 다시 불러와도 펼치고 접은 묶음이 그대로라 보던 자리도 같다. 그 뒤 손으로 새로 고치면 처음 모습이다."""
+    ctx = _context(browser, size={"width": 320, "height": 568})
+    page = ctx.new_page()
+    _open(page)
+    page.get_by_role("button", name="대전교구 2곳").click()
+    page.get_by_role("button", name="강북교무구 2곳").click()
+    page.get_by_role("button", name="부산교무구 2곳").click()
+    page.locator(".church-row[data-church='tsthhh']").scroll_into_view_if_needed()
+    folds, before = _folds(page), page.evaluate("window.scrollY")
+    assert before > 0
+    # app.js의 `controllerchange` 처리와 같은 차례다
+    page.evaluate("() => { window.dispatchEvent(new Event('route:before-redraw')); window.tabHistory.saveForUpdate(); }")
+    page.reload()
+    wait_app_ready(page)
+    page.wait_for_selector(".church-list")
+    assert _folds(page) == folds
+    _wait_until(page, f"Math.abs(window.scrollY - {before}) < 2")
+    page.reload()
+    wait_app_ready(page)
+    page.wait_for_selector(".church-list")
+    assert _folds(page) != folds
+    # 다른 버전이 적은 알 수 없는 값은 버린다
+    page.evaluate("history.replaceState({ churchFolds: [null, 'x', ['부산교구', 'no'], ['대전교구', false]] }, '')")
+    page.reload()
+    wait_app_ready(page)
+    page.wait_for_selector(".church-list")
+    assert [f for f in _folds(page) if f[0].split()[0].endswith("교구") and "교무구" not in f[0]] == [("서울교구 8곳", True), ("대전교구 2곳", False), ("부산교구 3곳", True)]
     ctx.close()
 
 

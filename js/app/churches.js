@@ -404,7 +404,26 @@ let _restores = 0;
 // the start when the order changes (`foldList`).
 let _pages = 1;
 /** The groups the user folded or unfolded, by name: true is open. A group not here is as the list first draws it. @type {Map<string, boolean>} */
-const _folds = new Map();
+const _folds = takeFolds();
+
+// An app update reloads the page and puts the scroll back (ADR-067 §4): the groups come back with it, or the place would be another one.
+// Kept on this screen's history entry, as the calendar keeps its week.
+window.addEventListener("route:before-redraw", () => {
+  if (_folds.size) history.replaceState({ ...historyState(), churchFolds: [..._folds] }, "");
+});
+
+/** @returns {Record<string, unknown>} */
+function historyState() {
+  return history.state && typeof history.state === "object" ? history.state : {};
+}
+
+/** The groups kept before the reload, taken off the entry. Another version may have written them. @returns {Map<string, boolean>} */
+function takeFolds() {
+  const { churchFolds, ...rest } = historyState();
+  if (!Array.isArray(churchFolds)) return new Map();
+  history.replaceState(rest, "");
+  return new Map(churchFolds.filter((e) => Array.isArray(e) && typeof e[0] === "string" && typeof e[1] === "boolean"));
+}
 
 /** The list has a new order, or the finder was left: show its first churches again, and its groups as first drawn. */
 function foldList() {
@@ -582,8 +601,11 @@ function draw(s) {
   if (slot) mountMap(s, slot);
 }
 
-/** The large layout's right column: the church picked, or the hint. @param {FinderScreen} s */
-function fillDetail(s) {
+/**
+ * The large layout's right column: the church picked, or the hint.
+ * @param {FinderScreen} s @param {boolean} [picked]  the church was picked just now, not drawn again
+ */
+function fillDetail(s, picked = false) {
   const body = s.detailBox?.querySelector(".church-detail-body");
   if (!body) return;
   clearNode(body);
@@ -594,8 +616,9 @@ function fillDetail(s) {
     row.classList.toggle("is-current", on);
     if (on) row.setAttribute("aria-current", "true");
     else row.removeAttribute("aria-current");
-    // Picked on the map, or opened by its address: the groups the church is in open, so that its row is seen
-    if (on) for (let p = row.closest(FOLDED); p; p = p.parentElement?.closest(FOLDED) ?? null) _unfold.get(p)?.();
+    // Picked on the map, or opened by its address: the groups the church is in open, so that its row is seen. Drawn again
+    // (a setting changed), a group the user folded since stays folded
+    if (on) for (let p = row.closest(FOLDED); p; p = p.parentElement?.closest(FOLDED) ?? null) _unfold.get(p)?.(picked);
   }
 }
 
@@ -944,7 +967,7 @@ function nearRows(s, near, parish) {
 
 /** A folded group's panel. The value lets the browser's find-in-page look inside (`foldSection`). */
 const FOLDED = ".church-fold-panel[hidden]";
-/** Opens the group of a panel (`fillDetail`). @type {WeakMap<Element, () => void>} */
+/** Opens the group of a panel (`fillDetail`); one the user folded, only when `picked`. @type {WeakMap<Element, (picked: boolean) => void>} */
 const _unfold = new WeakMap();
 // Group ids are numbered: a name has spaces (「주소가 없는 교회」), and `aria-labelledby` reads spaces as a list of ids.
 let _groupSeq = 0;
@@ -952,15 +975,16 @@ let _groupSeq = 0;
 /**
  * A group under a heading that folds and unfolds it: a caret, the name and the count. What the user opened or folded is kept while the
  * finder's screens are up (`_folds`). A folded panel is `hidden="until-found"`: the browser's find-in-page looks inside and opens
- * the group it finds something in. A browser without it (Safari) takes the attribute as plain `hidden`.
+ * the group it finds something in. A browser without it (Safari before 26.2) takes the attribute as plain `hidden`.
  * @param {{ key: string, name: string, count: number, level: 2 | 3, open: boolean }} group  `open`: before the user touches it
  * @param {(id: string) => HTMLElement[]} content  given the id of the group's name
  */
 function foldSection({ key, name, count, level, open }, content) {
   const id = `church-group-${++_groupSeq}`;
   const panel = el("div", { className: "church-fold-panel", id: `${id}-panel` }, ...content(id));
-  const btn = el("button", { type: "button", className: "church-fold", id, "aria-controls": panel.id },
-    icon(ICON_PATHS.caretRight, "church-fold-caret"), el("span", { className: "church-fold-name" }, name), " ", el("span", { className: "church-fold-count" }, `${count}곳`));
+  // The name without the count names the rows: a diocese's count is of all its churches, not of the rows right under it
+  const btn = el("button", { type: "button", className: "church-fold", "aria-controls": panel.id },
+    icon(ICON_PATHS.caretRight, "church-fold-caret"), el("span", { className: "church-fold-name", id }, name), " ", el("span", { className: "church-fold-count" }, `${count}곳`));
   const show = (/** @type {boolean} */ on) => {
     btn.setAttribute("aria-expanded", String(on));
     if (on) panel.removeAttribute("hidden");
@@ -973,7 +997,7 @@ function foldSection({ key, name, count, level, open }, content) {
   show(_folds.get(key) ?? open);
   btn.addEventListener("click", () => set(panel.hasAttribute("hidden")));
   panel.addEventListener("beforematch", () => set(true));
-  _unfold.set(panel, () => set(true));
+  _unfold.set(panel, (picked) => { if (picked || _folds.get(key) !== false) set(true); });
   return el("section", { className: `church-group church-group--h${level}` }, el(`h${level}`, { className: "church-fold-title" }, btn), panel);
 }
 
@@ -1020,7 +1044,7 @@ function openChurch(s, id) {
   s.churchId = id;
   const church = churchById(id);
   if (s.large) {
-    fillDetail(s);
+    fillDetail(s, true);
     // The column scrolls by itself in a short window: bring its map, which moves to this church, back into view
     if (s.detailBox) s.detailBox.scrollTop = 0;
   } else if (church) {

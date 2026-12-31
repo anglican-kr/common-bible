@@ -1206,6 +1206,9 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 .church-group-card .church-rows { background: none; border-radius: 0; }
 .church-group-card > * + * { border-top: 1px solid var(--border); }
 .church-group--h3 .church-fold { min-height: var(--settings-row-h); font-weight: 600; }
+/* 카드의 처음과 끝에 있는 교무구의 줄은 카드의 둥근 모서리를 따른다. 누를 때의 바탕이 모서리 밖으로 나가지 않는다 */
+.church-group-card > .church-group:first-child .church-fold { border-start-start-radius: var(--radius-xl); border-start-end-radius: var(--radius-xl); }
+.church-group-card > .church-group:last-child .church-fold[aria-expanded="false"] { border-end-start-radius: var(--radius-xl); border-end-end-radius: var(--radius-xl); }
 .church-group--h3 .church-rows { padding-inline-start: calc(var(--space-4) + 1rem + var(--space-2)); }
 .church-group--h3 .church-row.is-current::before { left: calc(-1 * (var(--space-4) + 1rem + var(--space-2))); }
 .church-row {
