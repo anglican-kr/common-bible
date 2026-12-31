@@ -419,7 +419,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     }
     if (!resp.ok) {
       L.log({ kind: "ERROR", event: "CODE_EXCHANGE_FAIL", status: resp.status, error: resp.error });
-      _snackbar("인증 처리 중 오류가 발생했습니다. 설정에서 다시 연결해 주세요.");
+      _snackbar("인증 처리 중 오류가 발생했습니다. Google 계정을 다시 연결해 주세요.");
       _transition(S.NEEDS_CONSENT, {}, { type: "CODE_EXCHANGE_FAIL" });
       _refreshUI();
       return;
@@ -1019,7 +1019,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
       // this gate, silent refresh would loop forever because successful IDLE
       // transitions reset the legacy reauth counter.
       if (_ctx.reAuthFails >= MAX_REAUTH) {
-        _snackbar("Google Drive 동기화 세션이 만료됐습니다. 설정에서 재연결해 주세요.");
+        _snackbar("Google Drive 동기화 세션이 만료됐습니다. Google 계정을 다시 연결해 주세요.");
         _transition(S.ERROR, {}, event);
         _refreshUI();
         return;
@@ -1056,7 +1056,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     const { reason } = event;
     if (reason === "no_token" || reason === "exception") {
       _token = null;
-      _snackbar("동기화 중 오류가 발생했습니다. 설정에서 재연결해 주세요.");
+      _snackbar("동기화 중 오류가 발생했습니다. Google 계정을 다시 연결해 주세요.");
       _transition(S.ERROR, {}, event);
       _refreshUI();
     } else {

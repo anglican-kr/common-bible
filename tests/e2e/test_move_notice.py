@@ -516,6 +516,23 @@ def test_정한_날부터_올리지_못한_사용자도_다시_연결할_수_있
         ctx.close()
 
 
+def test_정한_날부터_연결을_취소하면_안내의_단추_이름으로_알린다(browser, fake_drive, fake_oauth):  # noqa: F811
+    """막힌 앱에서는 설정을 열 수 없다. 알림이 설정이나 화면에 없는 단추를 가리키면 안 된다."""
+    fake_oauth.mode = "error"
+    ctx = _ctx(browser, closes_on=CLOSED, viewport={"width": 320, "height": 568})
+    page = _wire(ctx.new_page(), fake_drive, fake_oauth)
+    try:
+        page.goto(BASE)
+        page.wait_for_selector(DIALOG)
+        page.click("#move-modal-connect")
+        note = page.locator("#notice-stack > .snackbar", has_text="Google 인증이 취소되었습니다. Google 계정을 다시 연결해 주세요.")
+        note.wait_for(state="visible", timeout=10_000)
+        page.wait_for_selector(DIALOG)
+        assert page.locator(BUTTONS).all_text_contents() == ["이동", "Google 계정 연결"]
+    finally:
+        ctx.close()
+
+
 @pytest.mark.parametrize("why", ["기기가 연결이 없다고 한다", "연결됐다고 하지만 서버가 답하지 않는다"])
 def test_연결이_없으면_막지_않고_다시_연결해_돌아오면_막는다(browser, why):
     ctx = _ctx(browser, closes_on=CLOSED)
