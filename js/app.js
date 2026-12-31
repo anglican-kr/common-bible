@@ -106,13 +106,13 @@ document.addEventListener("keydown", (e) => {
     if (propersOpen instanceof HTMLElement && !window.appOverlay.escClaims(propersOpen)) { /* the other panel's to close */ }
     else if (window.closePropersSheet?.()) return;
     // Fallback: reset any stray aria-expanded trigger (e.g. bookmark overflow).
-    // Fold buttons that keep their own state (the rite parts and the reading list, ADR-086 §6, and the titles in the
-    // propers sheet, §9) are not popups: Escape must not flip them, or every rite part shows a folded chevron and focus
-    // jumps to the last one.
+    // Fold buttons that keep their own state (the rite parts and the reading list, ADR-086 §6, the titles in the
+    // propers sheet, §9, and the church finder's groups, ADR-111 §8) are not popups: Escape must not flip them, or every
+    // rite part shows a folded chevron and focus jumps to the last one.
     // A trigger whose panel is still open (a right panel beside the screen, ADR-097 §9, which this key left open because
     // focus was elsewhere) keeps its state and does not take focus.
     /** @type {NodeListOf<HTMLElement>} */ (
-      document.querySelectorAll("[aria-expanded='true']:not(.rite-part-fold):not(.lect-cards-fold):not(.propers-toggle)")
+      document.querySelectorAll("[aria-expanded='true']:not(.rite-part-fold):not(.lect-cards-fold):not(.propers-toggle):not(.church-fold)")
     ).forEach((b) => {
       const controls = b.getAttribute("aria-controls");
       const panel = controls ? document.getElementById(controls) : null;

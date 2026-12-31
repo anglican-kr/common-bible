@@ -2,12 +2,14 @@
 
 교회의 자료(`/data/lectionary/churches.json`)는 지어낸 자료(`tests/fixtures/churches/churches.json`)로 대답한다. 위치는 Playwright의 위치 권한과
 가짜 좌표로 준다. 위치 기능을 부른 횟수는 `navigator.geolocation.getCurrentPosition`을 감싸 센다. 서비스 워커는 막는다: 서비스 워커가 받은 요청은
-`route`로 대답할 수 없다. 거리의 계산, 차례, 시도 묶기, 글은 유닛 시험(churches.test.js)이 본다.
+`route`로 대답할 수 없다. 거리의 계산, 차례, 교구와 교무구로 묶기, 글은 유닛 시험(churches.test.js)이 본다.
 """
 
 import json
 import pathlib
 import re
+
+import pytest
 
 from .conftest import BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, wait_app_ready
 
@@ -75,6 +77,26 @@ def _wait_until(page, expression, timeout_ms=10000):
     raise AssertionError(f"timed out waiting for {expression}")
 
 
+def _folds(page):
+    """접고 펼치는 줄마다의 글(이름과 수)과 펼쳤는지. 눈에 보이는 줄만이다."""
+    return [(b.inner_text().replace("\n", " "), b.get_attribute("aria-expanded") == "true") for b in page.locator(".church-fold").all() if b.is_visible()]
+
+
+def _unfold(page):
+    """위치를 찾기 전의 목록에서 교무구를 모두 펼친다."""
+    page.wait_for_selector(".church-group--h3")
+    page.evaluate("document.querySelectorAll('.church-fold[aria-expanded=false]').forEach((b) => b.click())")
+
+
+def _pick(page, church_id):
+    """교회의 줄을 누른다. 접힌 묶음에 있으면 그 묶음부터 펼친다."""
+    row = f".church-row[data-church='{church_id}']"
+    page.wait_for_selector(row, state="attached")
+    page.evaluate("""(sel) => { for (let p = document.querySelector(sel).closest('.church-fold-panel'); p; p = p.parentElement.closest('.church-fold-panel'))
+      if (p.hasAttribute('hidden')) document.querySelector(`[aria-controls="${p.id}"]`).click(); }""", row)
+    page.click(row)
+
+
 def test_home_button_opens_the_finder_without_loading_the_data_on_the_home(browser):
     """히어로 오른쪽 위의 단추가 찾기 화면을 연다. 홈을 그릴 때는 교회의 자료를 받지 않는다. ‹ 단추가 홈으로 돌아간다."""
     ctx = _context(browser)
@@ -118,7 +140,7 @@ def test_no_position_before_consent_and_cancel_changes_nothing(browser):
     page.wait_for_selector(CONSENT, state="hidden")
     assert _geo_calls(page) == 0
     assert page.locator(".church-locate-btn").is_visible()
-    assert page.locator(".church-group-title").first.inner_text() == "서울"
+    assert _folds(page)[0] == ("서울교구 8곳", True)
     page.click(".church-locate-btn")
     page.wait_for_selector(f"{CONSENT}:not([hidden])")
     ctx.close()
@@ -141,7 +163,7 @@ def test_consent_finds_the_nearest_first_with_distances(browser):
     assert page.locator(".church-row-dist").first.inner_text() == "400m"
     # 거리를 모르는 교회(주소는 있는데 좌표가 없는 곳, 주소가 없는 곳)은 끝의 접힌 두 묶음에 있고 거리가 없다. 누르면 펼쳐진다
     folds = page.locator(".church-fold")
-    assert folds.all_inner_texts() == ["거리를 알 수 없는 교회 1곳", "주소가 없는 교회 1곳"]
+    assert _folds(page) == [("거리를 알 수 없는 교회 1곳", False), ("주소가 없는 교회 1곳", False)]
     assert page.locator(".church-group .church-row").first.is_hidden()
     for i in (0, 1):
         assert folds.nth(i).get_attribute("aria-expanded") == "false"
@@ -151,7 +173,7 @@ def test_consent_finds_the_nearest_first_with_distances(browser):
     assert "들녘기도소" in page.locator(".church-group").last.inner_text()
     assert page.locator(".church-group .church-row-dist").count() == 0
     # 묶음의 이름이 목록의 이름이다(빈칸이 든 이름이라 번호를 붙인 id로 잇는다)
-    assert page.locator(".church-group").last.locator("ul").get_attribute("aria-labelledby") == folds.last.get_attribute("id")
+    assert page.locator(".church-group").last.locator("ul").get_attribute("aria-labelledby") == folds.last.locator(".church-fold-name").get_attribute("id")
     assert "거리는 직선 거리입니다." in page.locator(".church-foot").inner_text()
     # 위치는 주소와 저장소에 적지 않는다
     assert page.url == f"{BASE_URL}/churches"
@@ -171,7 +193,7 @@ def test_consent_finds_the_nearest_first_with_distances(browser):
 
 
 def test_denied_position_shows_the_notice_and_keeps_the_list(browser):
-    """브라우저가 거부하면 알림 창으로 까닭을 알리고, 목록(시도별)은 그대로다(설계 §5.7)."""
+    """브라우저가 거부하면 알림 창으로 까닭을 알리고, 목록(교구별)은 그대로다(설계 §5.7)."""
     ctx = _context(browser, geo="deny")
     page = ctx.new_page()
     _open(page)
@@ -186,25 +208,111 @@ def test_denied_position_shows_the_notice_and_keeps_the_list(browser):
     btn = page.locator(".church-locate-btn")
     assert btn.inner_text().strip() == "위치 찾기"
     assert btn.get_attribute("aria-disabled") is None
-    assert page.locator(".church-group-title").first.inner_text() == "서울"
+    assert _folds(page)[0] == ("서울교구 8곳", True)
     ctx.close()
 
 
-def test_region_list_without_position(browser):
-    """위치를 쓰지 않으면 시도의 표준 차례로 묶고, 그 안은 이름순이며, 주소가 없는 교회는 끝이다. 소속교회에는 표시가 붙는다."""
+def test_diocese_list_without_position(browser):
+    """위치를 쓰지 않으면 교구로, 그 안을 교무구로 묶는다(사용자 지시 2027-01-01). 처음에는 교구가 펼쳐지고 교무구가 접혀 있어 교무구의 목록이 보인다.
+    교무구가 없는 교회는 교구 바로 아래에 있다. 줄을 누르면 접고 펼치고, 교회를 보고 돌아오면 그대로이며, 찾기를 떠나면 처음으로 돌아간다."""
     ctx = _context(browser, script="localStorage.setItem('bible-parish', 'tstbbb');")
     page = ctx.new_page()
     _open(page)
-    page.wait_for_selector(".church-group-title")
-    assert page.locator(".church-group-title").all_inner_texts() == [
-        "서울", "부산", "인천", "대전", "경기", "강원", "충북", "경남", "제주", "주소가 없는 교회"]
-    seoul = page.locator(".church-group").first.locator(".church-row-name").all_inner_texts()
-    assert [n.split()[0] for n in seoul] == ["가람교회", "나루교회", "다솜교회", "새날주교좌성당"]
-    # 좌표가 없는 교회도 시도별 목록에서는 제 시도에 있다
-    assert "솔내교회" in page.locator(".church-group", has=page.locator(".church-group-title", has_text="충북")).inner_text()
+    page.wait_for_selector(".church-group--h3")
+    at_first = [
+        ("서울교구 8곳", True), ("강남교무구 2곳", False), ("강북교무구 2곳", False), ("강원교무구 1곳", False), ("경기교무구 1곳", False), ("인천교무구 1곳", False),
+        ("대전교구 2곳", True), ("충북교무구 1곳", False), ("대전교무구 1곳", False),
+        ("부산교구 3곳", True), ("경남교무구 1곳", False), ("부산교무구 2곳", False)]
+    assert _folds(page) == at_first
+    rows = page.locator(".church-row:visible .church-row-name")
+    assert rows.all_inner_texts() == ["새날주교좌성당"]
+    # 제목의 단계: 교구는 h2, 교무구는 h3
+    assert page.locator(".church-list h2").count() == 3 and page.locator(".church-list h3").count() == 9
+    fold = page.get_by_role("button", name="강북교무구 2곳")
+    assert fold.bounding_box()["height"] >= 44
+    fold.click()
+    # 이름순. 주소가 없는 교회도 제 교무구에 있고, 소속교회에는 표시가 붙는다. 목록의 이름은 수를 뺀 교무구의 이름이다
+    assert [n.split()[0] for n in rows.all_inner_texts()] == ["새날주교좌성당", "나루교회", "들녘기도소"]
     assert page.locator(".church-row[data-church='tstbbb'] .church-badge").inner_text() == "소속교회"
+    assert page.locator(".church-row[data-church='tstbbb']").evaluate("(a) => a.closest('ul').getAttribute('aria-labelledby')") == fold.locator(".church-fold-name").get_attribute("id")
+    # 교구를 접으면 그 안이 모두 접히고, 다시 펼치면 안에서 펼친 교무구는 그대로다
+    seoul = page.get_by_role("button", name="서울교구 8곳")
+    seoul.click()
+    assert _folds(page)[:2] == [("서울교구 8곳", False), ("대전교구 2곳", True)]
+    assert rows.count() == 0
+    seoul.click()
+    assert rows.count() == 3
+    page.get_by_role("button", name="부산교구 3곳").click()
     assert page.locator(".church-row-dist").count() == 0
     assert "주소록 확인 2026.12.28" in page.locator(".church-foot").inner_text()
+    page.click(".church-row[data-church='tstbbb']")
+    page.wait_for_selector(".church-card")
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector(".church-group--h3")
+    after = _folds(page)
+    assert ("강북교무구 2곳", True) in after and after[-1] == ("부산교구 3곳", False)
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector("#app > .home")
+    page.click(".home-church-btn")
+    page.wait_for_selector(".church-group--h3")
+    assert _folds(page) == at_first
+    ctx.close()
+
+
+def test_find_in_page_opens_the_folded_group(browser):
+    """접힌 묶음은 `hidden="until-found"`라 브라우저의 「페이지에서 찾기」가 그 안을 찾고, 찾은 묶음을 열 때 보내는 `beforematch`에 줄의 상태도
+    따라 바뀐다. 「페이지에서 찾기」는 자동화할 수 없어 그 사건을 직접 보낸다."""
+    ctx = _context(browser, size={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    _open(page)
+    page.wait_for_selector(".church-group--h3")
+    row = page.locator(".church-row[data-church='tsthhh']")
+    assert row.is_hidden()
+    assert row.evaluate("(a) => a.closest('.church-fold-panel').getAttribute('hidden')") == "until-found"
+    row.evaluate("(a) => a.closest('.church-fold-panel').dispatchEvent(new Event('beforematch', { bubbles: true }))")
+    assert row.is_visible()
+    assert ("부산교무구 2곳", True) in _folds(page)
+    ctx.close()
+
+
+def test_escape_leaves_the_groups_as_they_are(browser):
+    """Esc는 펼친 묶음을 건드리지 않는다. app.js의 마지막 처리는 펼친 단추를 「접힘」으로 바꾸는데, 스스로 접고 펼치는 줄은 예외다."""
+    ctx = _context(browser, size={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    _open(page)
+    _unfold(page)
+    before = _folds(page)
+    assert all(on for _, on in before)
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(100)
+    assert _folds(page) == before
+    assert page.evaluate("document.activeElement.classList.contains('church-fold')") is False
+    ctx.close()
+
+
+def test_large_layout_opens_the_group_of_the_church_shown(browser):
+    """큰 화면에서 교회의 주소를 바로 열거나 지도에서 점을 누르면, 그 교회가 든 묶음이 펼쳐져 강조된 줄이 보인다."""
+    ctx = _context(browser, size={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    _open(page, "/churches/tsthhh")
+    page.wait_for_selector(".church-detail-col .church-card")
+    assert page.locator(".church-row.is-current").is_visible()
+    assert page.locator(".church-row.is-current .church-row-name").inner_text() == "바다교회"
+    assert [f for f in _folds(page) if f[1]] == [("서울교구 8곳", True), ("대전교구 2곳", True), ("부산교구 3곳", True), ("부산교무구 2곳", True)]
+    # 사용자가 접은 묶음은 같은 화면을 다시 그려도(설정을 바꿨을 때) 접힌 채다
+    page.get_by_role("button", name="부산교구 3곳").click()
+    page.evaluate("window.route({ redraw: true })")
+    page.wait_for_selector(".church-detail-col .church-card")
+    assert _folds(page)[-1] == ("부산교구 3곳", False)
+    # 접어 둔 교구의 교회를 지도에서 골라도 교구와 교무구가 함께 펼쳐진다
+    page.evaluate("""() => import('/js/app/churches.js').then((m) => m.setChurchMap((slot, options) => {
+      window.__pick = options.onPick; return { select: () => {}, showNearby: () => {}, destroy: () => {} }; }))""")
+    page.evaluate("window.route({ redraw: true })")
+    _wait_until(page, "!!window.__pick")
+    page.get_by_role("button", name="대전교구 2곳").click()
+    page.evaluate("window.__pick('tstggg')")
+    assert page.locator(".church-row.is-current .church-row-name").inner_text() == "솔내교회"
+    assert page.locator(".church-row.is-current").is_visible()
     ctx.close()
 
 
@@ -434,6 +542,9 @@ def test_small_screen_largest_font_fits(browser):
     page.click(".home-church-btn")
     page.wait_for_selector(".church-locate-btn")
     assert page.evaluate(overflow) <= 0
+    # 교무구를 펼쳐도 넘치지 않는다
+    _unfold(page)
+    assert page.evaluate(overflow) <= 0
     page.click(".church-row[data-church='tstccc']")
     page.wait_for_selector(".church-card")
     assert page.evaluate(overflow) <= 0
@@ -486,7 +597,7 @@ def test_large_layout_opens_the_church_beside_the_list(browser):
     page.click(".home-church-btn")
     page.wait_for_selector(".church-view--split .church-detail-hint")
     assert page.locator(".church-detail-hint").inner_text() == "목록에서 교회를 누르면 여기에 보입니다."
-    page.click(".church-row[data-church='tsthhh']")
+    _pick(page, "tsthhh")
     page.wait_for_selector(".church-detail-col .church-card")
     assert page.url == f"{BASE_URL}/churches/tsthhh"
     assert page.locator(".church-detail-col .church-name").inner_text() == "바다교회"
@@ -516,6 +627,7 @@ def test_notice_says_some_locations_are_being_registered(browser):
     assert notice.inner_text() == "교회 1곳의 위치 정보를 등록하는 중입니다. 지도에는 아직 보이지 않지만 목록에서 찾을 수 있습니다."
     assert page.evaluate("document.querySelector('.church-list-col').firstElementChild.className") == "church-notice"
     # 주소는 있는데 좌표가 없는 솔내교회
+    _unfold(page)
     page.locator(".church-row", has_text="솔내교회").click()
     page.wait_for_selector(".church-card")
     assert page.locator(".church-map-slot").count() == 0
@@ -561,7 +673,7 @@ def test_position_arriving_on_the_church_screen_keeps_its_map(browser):
     page.click(".church-locate-btn")
     page.click(f"{CONSENT} .confirm-btn--fill")
     _wait_until(page, "!!window.__sendPosition")
-    page.locator(".church-row[data-church='tsthhh']").click()
+    _pick(page, "tsthhh")
     page.wait_for_selector(".church-card")
     page.focus(".church-fact-btn")
     mounts = page.evaluate("window.__mounts")
@@ -601,7 +713,7 @@ def test_position_failing_on_the_church_screen_opens_no_dialog(browser):
     page.click(".church-locate-btn")
     page.click(f"{CONSENT} .confirm-btn--fill")
     _wait_until(page, "!!window.__failPosition")
-    page.locator(".church-row[data-church='tsthhh']").click()
+    _pick(page, "tsthhh")
     page.wait_for_selector(".church-card")
     page.evaluate("window.__failPosition()")
     page.wait_for_timeout(300)
@@ -627,6 +739,144 @@ def test_update_reload_brings_back_the_place_in_the_list(browser):
     wait_app_ready(page)
     page.wait_for_selector(".church-list")
     _wait_until(page, f"Math.abs(window.scrollY - {before}) < 2")
+    ctx.close()
+
+
+def test_picking_on_the_map_keeps_the_place_in_the_list(browser):
+    """큰 화면에서 지도의 점을 눌러 보던 자리보다 위의 묶음이 펼쳐져도 목록이 밀리지 않는다. 스크롤 고정이 없는 브라우저(27 미만의 Safari)에서도 같다."""
+    no_anchoring = """
+const supports = CSS.supports.bind(CSS);
+CSS.supports = (...args) => args[0] === 'overflow-anchor' ? false : supports(...args);
+document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.overflowAnchor = 'none'; });
+"""
+    for script in ("", no_anchoring):
+        ctx = _context(browser, size={"width": 1280, "height": 620}, script=script)
+        page = ctx.new_page()
+        _open(page)
+        page.evaluate("""() => import('/js/app/churches.js').then((m) => m.setChurchMap((slot, options) => {
+          window.__pick = options.onPick; return { select: () => {}, showNearby: () => {}, destroy: () => {} }; }))""")
+        page.evaluate("window.route({ redraw: true })")
+        _wait_until(page, "!!window.__pick")
+        busan = page.get_by_role("button", name="부산교구 3곳")
+        page.evaluate("window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })")
+        page.wait_for_timeout(200)
+        before, height = busan.bounding_box()["y"], page.evaluate("document.documentElement.scrollHeight")
+        page.evaluate("window.__pick('tstaaa')")
+        page.wait_for_timeout(200)
+        assert page.evaluate("document.documentElement.scrollHeight") > height
+        assert abs(busan.bounding_box()["y"] - before) < 2, script
+        ctx.close()
+
+
+def test_church_picked_on_the_phone_opens_its_group_when_the_window_grows(browser):
+    """휴대폰에서 접어 둔 교무구의 교회를 지도에서 고른 뒤 화면이 넓어지면(태블릿을 돌림) 그 교회의 묶음이 펼쳐져 강조된 줄이 보인다."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    _open(page)
+    page.evaluate("""() => import('/js/app/churches.js').then((m) => m.setChurchMap((slot, options) => {
+      window.__pick = options.onPick; return { select: () => {}, showNearby: () => {}, destroy: () => {} }; }))""")
+    page.evaluate("window.route({ redraw: true })")
+    _wait_until(page, "!!window.__pick")
+    fold = page.get_by_role("button", name="부산교무구 2곳")
+    fold.click()
+    fold.click()
+    assert ("부산교무구 2곳", False) in _folds(page)
+    page.evaluate("window.__pick('tsthhh')")
+    page.wait_for_selector(".church-card--screen")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.wait_for_selector(".church-view--split .church-detail-col .church-card")
+    assert page.locator(".church-row.is-current").is_visible()
+    ctx.close()
+
+
+def test_position_arriving_on_the_church_screen_folds_the_list_again(browser):
+    """휴대폰에서 위치를 다시 기다리는 동안 교회를 보고 있어도, 위치가 오면 목록의 차례가 바뀐 것이라 돌아온 목록의 묶음은 처음 모습이다(ADR-111 §8)."""
+    ctx = _context(browser, script="""
+    (() => { const geo = navigator.geolocation; const orig = geo.getCurrentPosition.bind(geo);
+      geo.getCurrentPosition = (ok, fail, opts) => { window.__sendPosition = () => orig(ok, fail, opts); }; })();
+    """)
+    page = ctx.new_page()
+    _open(page)
+    page.click(".church-locate-btn")
+    page.click(f"{CONSENT} .confirm-btn--fill")
+    _wait_until(page, "!!window.__sendPosition")
+    page.evaluate("window.__sendPosition()")
+    page.wait_for_selector(".church-near")
+    page.get_by_role("button", name="거리를 알 수 없는 교회 1곳").click()
+    page.evaluate("window.__sendPosition = null")
+    page.click(".church-relocate")
+    _wait_until(page, "!!window.__sendPosition")
+    page.locator(".church-list > .church-rows .church-row").first.click()
+    page.wait_for_selector(".church-card")
+    assert page.evaluate("history.state.churchFolds.length") == 1
+    page.evaluate("window.__sendPosition()")
+    _wait_until(page, "!history.state.churchFolds")
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector(".church-near")
+    assert _folds(page) == [("거리를 알 수 없는 교회 1곳", False), ("주소가 없는 교회 1곳", False)]
+    ctx.close()
+
+
+def test_a_group_pressed_while_leaving_does_not_stay_for_the_next_visit(browser):
+    """다른 화면을 받는 동안 아직 보이는 목록에서 묶음을 눌러도, 찾기를 새로 열면 처음 모습이다."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    _open(page)
+    page.wait_for_selector(".church-group--h3")
+    at_first = _folds(page)
+    page.evaluate("""() => { const fold = document.querySelector('.church-fold'); window.navigate('/bible');
+      if (!fold.isConnected) throw new Error('the finder is gone already'); fold.click(); }""")
+    page.wait_for_selector(".church-list", state="detached")
+    page.evaluate("window.navigate('/churches')")
+    page.wait_for_selector(".church-group--h3", state="attached")
+    assert _folds(page) == at_first
+    ctx.close()
+
+
+def test_a_church_pressed_while_leaving_opens(browser):
+    """큰 화면에서 다른 화면을 받는 동안 아직 보이는 목록의 교회를 누르면 그 교회가 열린다. 주소만 바뀌고 다른 화면이 그려지지 않는다."""
+    ctx = _context(browser, size={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    _open(page)
+    page.wait_for_selector(".church-group--h3")
+    page.evaluate("""() => { const row = document.querySelector(".church-row[data-church='tsthhh']"); window.navigate('/bible');
+      if (!row.isConnected) throw new Error('the finder is gone already'); row.click(); }""")
+    page.wait_for_selector(".church-detail-col .church-card")
+    page.wait_for_timeout(500)
+    assert page.url == f"{BASE_URL}/churches/tsthhh"
+    assert page.locator(".church-row.is-current").is_visible()
+    ctx.close()
+
+
+@pytest.mark.parametrize("way", ["back", "update"])
+def test_the_groups_come_back_with_the_place_in_the_list(browser, way):
+    """다른 화면에 갔다가 뒤로 가기로 돌아와도, 앱이 업데이트되어 화면을 다시 불러와도 펼치고 접은 묶음이 그대로라 보던 자리도 같다."""
+    ctx = _context(browser, size={"width": 320, "height": 568})
+    page = ctx.new_page()
+    _open(page)
+    page.get_by_role("button", name="대전교구 2곳").click()
+    page.get_by_role("button", name="강북교무구 2곳").click()
+    page.get_by_role("button", name="부산교무구 2곳").click()
+    page.locator(".church-row[data-church='tsthhh']").scroll_into_view_if_needed()
+    folds, before = _folds(page), page.evaluate("window.scrollY")
+    assert before > 0
+    if way == "back":
+        page.evaluate("window.navigate('/bible')")
+        page.wait_for_selector(".church-list", state="detached")
+        page.go_back()
+    else:
+        page.evaluate("window.tabHistory.saveForUpdate()")
+        page.reload()
+        wait_app_ready(page)
+    page.wait_for_selector(".church-list")
+    assert _folds(page) == folds
+    _wait_until(page, f"Math.abs(window.scrollY - {before}) < 2")
+    # 다른 버전이 적은 알 수 없는 값은 버린다
+    page.evaluate("history.replaceState({ churchFolds: [null, 'x', ['부산교구', 'no'], ['대전교구', false]] }, '')")
+    page.reload()
+    wait_app_ready(page)
+    page.wait_for_selector(".church-group--h3")
+    assert [on for name, on in _folds(page) if "교구 " in name] == [True, False, True]
     ctx.close()
 
 
@@ -663,7 +913,7 @@ def _locate(page):
 
 def test_phone_shows_five_nearest_and_five_more_at_a_time(browser):
     """휴대폰은 가까운 교회를 5곳만 보이고 「더보기」를 누를 때마다 5곳씩 더 보인다(사용자 결정 2026-12-27). 교회를 보고 돌아오면 펼친 만큼
-    그대로이고, 위치를 다시 찾으면 처음의 5곳이다. 위치를 찾기 전의 시도별 목록은 모두 보인다."""
+    그대로이고, 위치를 다시 찾으면 처음의 5곳이다. 위치를 찾기 전의 교구별 목록에는 모든 교회가 있다."""
     ctx = _context(browser)
     page = ctx.new_page()
     _open(page)

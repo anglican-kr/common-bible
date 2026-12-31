@@ -600,7 +600,7 @@ def test_finder_on_the_large_layout_marks_the_row_pressed(browser):
     page.click(".church-map-open")
     page.wait_for_selector(".church-map[data-state='ready']")
     frame, _ = _map_frame(page)
-    page.click(".church-row[data-church='tsthhh']")
+    finder._pick(page, "tsthhh")
     page.wait_for_selector(".church-detail-col .church-card")
     frame.locator(".church-dot.is-selected[title='바다교회']").wait_for()
     # 지도는 오른쪽 칸의 맨 위, 고른 교회는 그 아래
@@ -720,7 +720,7 @@ def test_large_layout_opened_by_a_church_address_keeps_the_church_in_view(browse
     page.click(".church-locate-btn")
     page.click(f"{finder.CONSENT} .confirm-btn--fill")
     page.wait_for_selector(".church-relocate")
-    page.click(".church-row[data-church='tsthhh']")
+    finder._pick(page, "tsthhh")
     page.set_viewport_size({"width": 390, "height": 844})
     page.wait_for_selector(".church-view:not(.church-view--split) .church-map[data-state='ready']")
     page.set_viewport_size({"width": 1280, "height": 800})
@@ -741,7 +741,7 @@ def test_locating_after_a_church_shows_the_same_area_as_before(browser):
     page.click(".church-map-open")
     page.wait_for_selector(".church-map[data-state='ready']")
     frame, f = _map_frame(page)
-    page.click(".church-row[data-church='tsthhh']")
+    finder._pick(page, "tsthhh")
     frame.locator(".church-dot.is-selected").wait_for()
     assert f.evaluate("window.__fake.map.getZoom()") == 15
     page.click(".church-locate-btn")
@@ -760,7 +760,7 @@ def test_failure_notice_on_the_church_screen_does_not_point_to_a_list(browser):
     page.wait_for_selector(".church-map[data-state='failed']")
     text = page.locator(".church-map-status-text")
     assert text.inner_text() == "지도를 불러오지 못했습니다. 목록에서 교회를 찾을 수 있습니다."
-    page.click(".church-row[data-church='tsthhh']")
+    finder._pick(page, "tsthhh")
     page.wait_for_selector(".church-card")
     page.wait_for_selector(".church-map[data-state='failed']")
     assert text.inner_text() == "지도를 불러오지 못했습니다."
@@ -782,7 +782,7 @@ def test_church_picked_while_locating_stays_in_view_on_the_large_layout(browser)
     page.click(".church-locate-btn")
     page.click(f"{finder.CONSENT} .confirm-btn--fill")
     finder._wait_until(page, "!!window.__sendPosition")
-    page.click(".church-row[data-church='tsthhh']")
+    finder._pick(page, "tsthhh")
     frame.locator(".church-dot.is-selected[title='바다교회']").wait_for()
     page.evaluate("window.__sendPosition()")
     frame.locator(".me-dot").wait_for()
@@ -792,7 +792,7 @@ def test_church_picked_while_locating_stays_in_view_on_the_large_layout(browser)
     page.evaluate("window.__sendPosition = null")
     page.click(".church-relocate")
     finder._wait_until(page, "!!window.__sendPosition")
-    page.click(".church-row[data-church='tsthhh']")
+    finder._pick(page, "tsthhh")
     page.evaluate("window.__sendPosition()")
     page.locator(".church-relocate", has_text="위치 다시 찾기").wait_for()
     page.wait_for_timeout(200)
@@ -841,7 +841,7 @@ def test_picking_a_church_takes_away_search_here(browser):
     here = page.locator(".church-map-search-here")
     f.evaluate("window.__fake.drag(35.0, 128.0)")
     here.wait_for(state="visible")
-    page.click(".church-row[data-church='tsthhh']")
+    finder._pick(page, "tsthhh")
     frame.locator(".church-dot.is-selected[title='바다교회']").wait_for()
     assert here.is_hidden()
     f.evaluate("window.__fake.drag(35.1, 128.1)")
@@ -856,10 +856,10 @@ def test_picking_a_church_brings_the_map_back_in_the_large_column(browser):
     finder._open(page)
     page.click(".church-map-open")
     page.wait_for_selector(".church-map[data-state='ready']")
-    page.click(".church-row[data-church='tsthhh']")
+    finder._pick(page, "tsthhh")
     page.evaluate("document.querySelector('.church-detail-col').scrollTop = 9999")
     assert page.evaluate("document.querySelector('.church-detail-col').scrollTop") > 0
-    page.click(".church-row[data-church='tstaaa']")
+    finder._pick(page, "tstaaa")
     assert page.evaluate("document.querySelector('.church-detail-col').scrollTop") == 0
     ctx.close()
 
@@ -948,7 +948,7 @@ def _same_view(got, lat, lng, zoom):
 
 def test_back_from_a_church_the_phone_map_keeps_the_view_the_user_left(browser):
     """휴대폰: 지도를 옮기고 키운 뒤 교회 화면에 갔다가 돌아오면, 지도가 떠나기 직전의 가운데와 확대 단계로 열리고 「이 지도에서 다시 찾기」도
-    보이던 대로다. 되돌린 자리는 목록의 차례를 바꾸지 않는다(시도별 목록 그대로)."""
+    보이던 대로다. 되돌린 자리는 목록의 차례를 바꾸지 않는다(교구별 목록 그대로)."""
     finder, ctx = _finder(browser)
     page = ctx.new_page()
     finder._open(page)
@@ -958,7 +958,7 @@ def test_back_from_a_church_the_phone_map_keeps_the_view_the_user_left(browser):
     f.evaluate("window.__fake.drag(35.2, 129.1)")
     f.evaluate("window.__fake.zoomTo(12)")
     page.wait_for_selector(".church-map-search-here:not([hidden])")
-    assert page.locator(".church-locate-title").count() == 0, "위치도 지도의 가운데도 기준이 아닌 시도별 목록"
+    assert page.locator(".church-locate-title").count() == 0, "위치도 지도의 가운데도 기준이 아닌 교구별 목록"
     # 교회 화면으로 갔다가(점을 누름) 돌아온다
     page.evaluate("window.scrollTo(0, 0)")
     frame.locator(".church-dot[title='바다교회']").click()
@@ -1014,7 +1014,7 @@ def test_large_layout_turned_narrow_comes_back_to_the_view_before_the_pick(brows
     _, f = _map_frame(page)
     f.evaluate("window.__fake.drag(36.4, 127.4)")
     f.evaluate("window.__fake.zoomTo(10)")
-    page.click(".church-row[data-church='tsthhh']")
+    finder._pick(page, "tsthhh")
     page.wait_for_selector(".church-detail-col .church-card")
     f.wait_for_function("() => window.__fake.moves.some((m) => m[0] === 'center' && Math.abs(m[1] - 35.158) < 1e-6)")
     # 화면이 좁아지면 휴대폰의 교회 화면이고, ‹는 목록(찾기 화면)으로 간다
