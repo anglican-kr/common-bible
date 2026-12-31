@@ -348,3 +348,29 @@ test("unlockOnReturn: 막힌 채 돌아왔을 때 연결이 없거나 날짜를 
   assert.deepEqual(await back({ closesAtNow: NOW + DAY }), [1, 1]);
   assert.deepEqual(await back({ visibilityState: "hidden" }), [0, 0]);
 });
+
+test("unlockOnReturn: 답을 기다리는 사이 앱을 떠났다가 돌아오면 앞의 물음은 풀지 않는다", async () => {
+  const flush = async () => { for (let i = 0; i < 10; i++) await new Promise((resolve) => { setImmediate(resolve); }); };
+  const h = load({ ...CLOSED, answers: "throw" });
+  await vm.runInContext("window.loadVersion()", h.ctx);
+  const first = h.unlockOnReturn();
+  await flush();
+  const pause = h.state.timers.splice(0).filter((t) => t.ms === 1500);
+  h.state.visibilityState = "hidden";
+  await h.unlockOnReturn();
+  h.state.visibilityState = "visible";
+  h.state.answers = true;
+  await h.unlockOnReturn();
+  h.state.answers = "throw";   // 앞의 물음만 실패한다
+  pause.forEach((t) => t.fn());
+  await first;
+  assert.equal(h.state.unlocked, 0);
+});
+
+test("lockOnReturn: 그사이 다른 물음이 이미 막았으면 다시 볼 일을 남기지 않는다", async () => {
+  const h = load({ ...CLOSED, windowOpen: true });
+  h.ctx.window.moveNotice = { locked: () => true };
+  await vm.runInContext("window.loadVersion()", h.ctx);
+  await h.lockOnReturn(false);
+  assert.deepEqual([h.state.locked, h.state.whenClear.length], [0, 0]);
+});

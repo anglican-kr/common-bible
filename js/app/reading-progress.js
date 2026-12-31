@@ -656,6 +656,8 @@ function countVisit(t, heardSec = null) {
  * @returns {void}
  */
 function cheerIfDue() {
+  // 닫을 수 없는 새 주소 안내 뒤에서는 축하를 띄울 수 없다. 축하한 것으로 적으면 새 앱도 띄우지 않으므로 적지 않는다(ADR-113 §7)
+  if (window.moveNotice?.locked()) return;
   const store = window.syncStoreV2;
   const books = window.getBooksCache?.();
   if (!store || !books) return;

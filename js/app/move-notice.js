@@ -133,6 +133,9 @@ async function lock() {
   const asked = Date.now();
   if (!(await serverAnswers()) || !(await window.rereadMove?.())) return;
   if (!closed(Date.now()) || Date.now() - asked > MOVE_NOTICE_ANSWER_MS || away()) return;
+  // The start and a return may both have asked: queued behind the other's notice, this one would lock again right after
+  // `unlockOnReturn` gave the chapters back.
+  if (window.moveNotice?.locked()) return;
   // The update dialog among them: its 「업데이트」 brings the page back anew, and the notice with it.
   if (window.appOverlay.anyOverlayOpen()) {
     window.appOverlay.whenNoOverlayOpen(maybeShow);
@@ -150,12 +153,16 @@ async function lockOnReturn(isOpen) {
   if (document.visibilityState === "visible" && !isOpen && closed(Date.now())) await lock();
 }
 
+// Bumped each time the app is shown or hidden: an answer asked for before that no longer counts.
+let returnSeq = 0;
+
 /**
  * The app is shown again with the notice that cannot be closed still open. Without a connection there is nowhere to go, so
  * the stored chapters are given back (ADR-113 §7); the next return with a connection locks again. The same when the day was
  * put off meanwhile. A network just waking up may fail once, so ask twice; no answer in time is no connection.
  */
 async function unlockOnReturn() {
+  const seq = ++returnSeq;
   if (document.visibilityState !== "visible") return;
   /** @param {number} ms @returns {Promise<boolean>} */
   const wait = (ms) => new Promise((resolve) => { setTimeout(() => resolve(false), ms); });
@@ -164,7 +171,7 @@ async function unlockOnReturn() {
     await window.rereadMove?.();
     if (closed(Date.now())) return;
   }
-  if (document.visibilityState === "visible") unlock();
+  if (seq === returnSeq && document.visibilityState === "visible") unlock();
 }
 
 /** Open the notice by itself, once per page load (ADR-113 §3). Called by the app.js bootstrap. */

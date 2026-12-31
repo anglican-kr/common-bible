@@ -1087,6 +1087,23 @@ def test_통독_축하는_열린_확인_창을_덮지_않고_닫힌_뒤에_뜬�
         ctx.close()
 
 
+def test_닫을_수_없는_새_주소_안내_뒤에서는_통독_축하를_한_것으로_적지_않는다(browser):
+    """안내가 막은 앱에서는 축하를 띄울 수 없다. 적으면 동기화되어 새 앱도 축하하지 않는다(ADR-113 §7)."""
+    with open("data/books.json", encoding="utf-8") as f:
+        books = [b for b in json.load(f) if b["division"] != "liturgical"]
+    ctx = _seed_reading(browser, {"counts": {"dev": {b["id"]: [1] * b["chapter_count"] for b in books}}})
+    page = ctx.new_page()
+    try:
+        _open(page, "/gen/1")
+        page.evaluate("() => { window.__locked = window.moveNotice.locked; window.moveNotice.locked = () => true; window.readingProgress.cheerIfDue(); }")
+        assert not _reading(page).get("cheered")
+        page.evaluate("() => { window.moveNotice.locked = window.__locked; window.readingProgress.cheerIfDue(); }")
+        assert _reading(page)["cheered"] == 1
+        assert page.get_by_role("alertdialog").is_visible()
+    finally:
+        ctx.close()
+
+
 def test_마지막_장을_읽으면_축하가_한_번_뜬다(browser):
     """73권을 모두 한 번 읽고 시편 117편만 남은 기록으로 117편을 10초 읽으면 통독 축하 대화상자가 뜬다. 단추는 확인 하나이고
     초점이 거기 있다. 닫고 다시 읽어도 `cheered`가 1이라 다시 뜨지 않는다(설계 §6)."""
