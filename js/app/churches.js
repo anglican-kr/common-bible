@@ -1085,7 +1085,9 @@ function openChurch(s, id) {
   const path = `/churches/${encodeURIComponent(id)}`;
   ++_picks;
   _reveal = id;
-  if (!s.large && !s.churchId) { enterScreen(path, false); return; }
+  // The finder left stays on screen while the next one loads, and the address is that one's by then: a row pressed there opens
+  // the church as a screen of its own. Following the address would put the church's address on the next screen.
+  if (!isLive(s) || (!s.large && !s.churchId)) { enterScreen(path, false); return; }
   if (location.pathname !== path) history.replaceState(history.state, "", path);
   s.churchId = id;
   const church = churchById(id);

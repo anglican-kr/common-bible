@@ -833,6 +833,21 @@ def test_a_group_pressed_while_leaving_does_not_stay_for_the_next_visit(browser)
     ctx.close()
 
 
+def test_a_church_pressed_while_leaving_opens(browser):
+    """큰 화면에서 다른 화면을 받는 동안 아직 보이는 목록의 교회를 누르면 그 교회가 열린다. 주소만 바뀌고 다른 화면이 그려지지 않는다."""
+    ctx = _context(browser, size={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    _open(page)
+    page.wait_for_selector(".church-group--h3")
+    page.evaluate("""() => { const row = document.querySelector(".church-row[data-church='tsthhh']"); window.navigate('/bible');
+      if (!row.isConnected) throw new Error('the finder is gone already'); row.click(); }""")
+    page.wait_for_selector(".church-detail-col .church-card")
+    page.wait_for_timeout(500)
+    assert page.url == f"{BASE_URL}/churches/tsthhh"
+    assert page.locator(".church-row.is-current").is_visible()
+    ctx.close()
+
+
 @pytest.mark.parametrize("way", ["back", "update"])
 def test_the_groups_come_back_with_the_place_in_the_list(browser, way):
     """다른 화면에 갔다가 뒤로 가기로 돌아와도, 앱이 업데이트되어 화면을 다시 불러와도 펼치고 접은 묶음이 그대로라 보던 자리도 같다."""
