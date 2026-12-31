@@ -1,5 +1,6 @@
 ---
 date: 2026-12-31
+pr: 1370
 branch: fix/move-notice-last-week
 title: "feat: 옛 주소를 닫기 전 일주일은 새 주소 안내를 하루에 한 번 띄우기"
 ---
