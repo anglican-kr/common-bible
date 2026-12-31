@@ -66,8 +66,9 @@ test("gtag-init: 홈 화면 앱으로 열었는지 브라우저로 열었는지�
   /** @param {string} matching */
   const media = (matching) => (/** @type {string} */ query) => ({ matches: query === `(display-mode: ${matching})` });
   assert.equal(mode({ matchMedia: media("standalone") }), "standalone");
-  assert.equal(mode({ matchMedia: media("fullscreen") }), "standalone");
   assert.equal(mode({ matchMedia: media("browser") }), "browser");
+  // An ordinary tab in full screen (F11) matches `fullscreen`; the installed app opens as `standalone`.
+  assert.equal(mode({ matchMedia: media("fullscreen") }), "browser");
   // The iOS home screen app says so in `navigator.standalone`; its media query may still answer `browser` (install.js).
   assert.equal(mode({ matchMedia: media("browser"), navigator: { standalone: true } }), "standalone");
   assert.equal(mode({ matchMedia: media("browser"), navigator: { standalone: false } }), "browser");

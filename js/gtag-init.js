@@ -28,12 +28,14 @@ gtag("config", "G-2Q4SRGVNQN", {
   send_page_view: false, cookie_domain: "none", cookie_flags: "SameSite=Lax;Secure", display_mode: displayMode(),
 });
 
-// The same three signals as install.js `isStandalone()`, which cannot be imported here: this file runs before the app
-// modules, and importing install.js would run it early. A browser without `matchMedia` counts as `browser`: a throw
-// would leave `window.gtag` unset and lose the visit.
+// How the page was opened, read once: a tab that turns into the app window when the app is installed stays `browser`
+// until the page loads again. Unlike install.js `isStandalone()`, `(display-mode: fullscreen)` does not count: the
+// installed app opens as `standalone` (manifest.webmanifest), and an ordinary tab put in full screen matches it too.
+// install.js cannot be imported here: this file runs before the app modules, and importing it would run it early.
+// A browser without `matchMedia` counts as `browser`: a throw would leave `window.gtag` unset and lose the visit.
 function displayMode() {
-  const matches = (/** @type {string} */ mode) => window.matchMedia?.(`(display-mode: ${mode})`)?.matches === true;
-  const home = matches("standalone") || matches("fullscreen") || /** @type {{ standalone?: unknown }} */ (navigator).standalone === true;
+  const home = window.matchMedia?.("(display-mode: standalone)")?.matches === true
+    || /** @type {{ standalone?: unknown }} */ (navigator).standalone === true;
   return home ? "standalone" : "browser";
 }
 
