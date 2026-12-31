@@ -27,7 +27,7 @@ function load(opts = {}) {
     reread = true, closesAtNow = closesAt,
   } = opts;
   const items = { ...stored };
-  const state = { now: NOW, opened: 0, locked: 0, unlocked: 0, asked: [], timers: [], whenClear: [], updateOpen, busy, items, visibilityState, windowOpen, playing, answers };
+  const state = { now: NOW, opened: 0, locked: 0, unlocked: 0, refreshed: 0, asked: [], timers: [], whenClear: [], updateOpen, busy, items, visibilityState, windowOpen, playing, answers };
   const ctx = {
     Number, String, Date: class extends Date { static now() { return state.now; } }, Promise, TypeError,
     navigator: { onLine },
@@ -57,6 +57,7 @@ function load(opts = {}) {
     },
     setTimeout: (fn, ms) => { state.timers.push({ fn, ms }); },
     unlock: () => { state.unlocked++; },
+    refresh: () => { state.refreshed++; },
     open: (lock) => { if (lock) state.locked++; else state.opened++; },
     // The kinds the sync goes through, one per look; the last one stays.
     currentKind: () => (kinds.length > 1 ? kinds.shift() : kinds[0]),
@@ -264,8 +265,10 @@ test("remindOnReturn: 닫는 날 전 일주일에는 앱으로 돌아올 때도 
     const h = load({ closesAt: CLOSES, stored: { [KEY]: String(kst("2027-01-04T21:00")) }, ...opts });
     h.state.now = kst(now);
     h.state.busy = busy;
+    h.state.waits = true;   // the wait before asking the server again
     await vm.runInContext("window.loadVersion()", h.ctx);
-    await h.remindOnReturn(isOpen);
+    h.state.timers.push({ fn: () => h.remindOnReturn(isOpen), ms: 0 });
+    await h.tick();
     return h.state.opened;
   };
   assert.equal(await back(), 1);
@@ -280,6 +283,9 @@ test("remindOnReturn: 닫는 날 전 일주일에는 앱으로 돌아올 때도 
   assert.equal(await back({ platform: "in-app" }), 0);
   assert.equal(await back({ onLine: false }), 0);
   assert.equal(await back({ answers: "throw" }), 0, "날짜는 저장된 사본에서 읽었고 서버는 답하지 않는다");
+  let asks = 0;
+  assert.equal(await back({ answers: () => (++asks === 1 ? "throw" : true) }), 1, "막 깨어난 네트워크는 한 번 실패할 수 있다");
+  assert.equal(asks, 2);
   assert.equal(await back({ reread: false }), 0, "날짜를 다시 읽지 못했다");
   assert.equal(await back({ closesAtNow: kst("2027-02-08T00:00") }), 0, "그사이 날짜를 한 달 미뤘다");
   assert.equal(await back({ movedTo: null }), 0, "안내가 꺼져 있다");
@@ -315,6 +321,39 @@ test("remindOnReturn: 앱을 열 때 버전을 읽지 못했으면 돌아올 때
   assert.deepEqual(await back({ late: 5001 }), [0, 0], "답이 늦어 읽는 도중이다");
   assert.deepEqual(await back({ visibilityState: "hidden" }), [0, 0]);
   assert.deepEqual(await back({ version: null }), [0, 0], "아직 읽는 중이면 maybeShow가 맡는다");
+});
+
+test("remindOnReturn: 앱을 열 때 버전만 읽고 데이터를 읽지 못했으면 돌아올 때 데이터를 다시 읽는다", async () => {
+  const back = async ({ now = "2027-01-05T08:00", on = true } = {}) => {
+    const h = load({ closesAt: CLOSES });
+    h.state.now = kst(now);
+    Object.assign(h.ctx.window, { appVersion: "2.4.4", appMovedTo: null, appClosesAt: null });
+    h.ctx.window.rereadMove = async () => {
+      if (on) Object.assign(h.ctx.window, { appMovedTo: "https://viamedia.anglican.kr", appClosesAt: CLOSES });
+      return true;
+    };
+    await h.remindOnReturn(false);
+    return [h.state.opened, h.state.locked];
+  };
+  assert.deepEqual(await back(), [1, 0]);
+  assert.deepEqual(await back({ now: "2027-01-08T00:00" }), [0, 1], "이미 닫는 날이다");
+  assert.deepEqual(await back({ now: "2026-12-31T08:00" }), [0, 0], "일주일 전에는 앱을 열 때만 본다");
+  assert.deepEqual(await back({ on: false }), [0, 0], "안내가 꺼져 있다");
+});
+
+test("remindOnReturn: 날짜 없이 열어 둔 안내에는 돌아올 때 날짜를 넣고, 이미 닫는 날이면 닫은 뒤에 막는다", async () => {
+  const back = async (closesAtNow, opts = {}) => {
+    const h = load({ closesAt: null, closesAtNow, windowOpen: true, ...opts });
+    h.state.now = kst("2027-01-05T08:00");
+    await vm.runInContext("window.loadVersion()", h.ctx);
+    await h.remindOnReturn(true);
+    return [h.state.refreshed, h.state.whenClear.length, h.state.opened];
+  };
+  assert.deepEqual(await back(CLOSES), [1, 0, 0]);
+  assert.deepEqual(await back(kst("2027-01-05T00:00")), [1, 1, 0]);
+  assert.deepEqual(await back(CLOSES, { closesAt: CLOSES }), [0, 0, 0], "날짜가 이미 들어 있다");
+  assert.deepEqual(await back(CLOSES, { reread: false }), [0, 0, 0]);
+  assert.deepEqual(await back(CLOSES, { visibilityState: "hidden" }), [0, 0, 0]);
 });
 
 test("remindOnReturn: 돌아와 시작한 동기화가 끝나기를 잠깐 기다린다", async () => {
