@@ -1,5 +1,6 @@
 ---
 date: 2026-12-31
+pr: 1363
 branch: feat/move-notice-required
 title: "feat: 정한 날부터 새 주소 안내를 닫을 수 없게 하기"
 ---
