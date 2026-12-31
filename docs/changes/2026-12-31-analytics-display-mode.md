@@ -1,4 +1,5 @@
 ---
+pr: 1374
 date: 2026-12-31
 branch: feat/analytics-display-mode
 title: "feat: 방문 기록에 앱을 연 방식 싣기"
