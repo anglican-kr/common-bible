@@ -436,7 +436,7 @@ function exportBookmarks() {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  // Not at once: iOS asks before it saves and reads the address only after the answer.
+  // Not at once: iOS asks before it saves and may read the address only after the answer (not confirmed on a device).
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
   announce("북마크를 내보냈습니다.");
 }

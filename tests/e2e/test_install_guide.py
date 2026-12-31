@@ -191,7 +191,7 @@ def test_marked_url_in_app_is_not_handed_off_again(browser):
     assert page.evaluate("sessionStorage.getItem('bible-inapp-left')") is None
     assert "openExternalBrowser" in page.url
     page.get_by_role("button", name="주소 복사").click()
-    page.wait_for_function("window.__copied !== undefined")
+    page.wait_for_function("() => window.__copied !== undefined")
     assert page.evaluate("window.__copied") == BASE + "/gen/1"
     assert "주소를 복사했습니다" in page.inner_text("#install-modal-body [role=status]")
     ctx.close()
