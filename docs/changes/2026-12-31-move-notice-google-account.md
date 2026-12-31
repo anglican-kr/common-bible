@@ -1,5 +1,6 @@
 ---
 date: 2026-12-31
+pr: 1366
 branch: fix/move-notice-google-account
 title: "fix: 새 주소 안내의 연결 단추를 Google 계정 연결로 바꾸기"
 ---
