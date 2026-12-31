@@ -1,7 +1,7 @@
 ---
 date: 2027-01-01
 branch: feat/960-church-diocese-groups
-pr:
+pr: 1379
 title: "feat: 교회 찾기의 목록을 교구와 교무구로 묶어 접고 펼치기"
 ---
 
