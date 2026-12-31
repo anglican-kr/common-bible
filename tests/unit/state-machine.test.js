@@ -2689,3 +2689,20 @@ test("123. a pull Drive answers with a rate limit or a server error is one reque
   await p.settle();
   assert.deepEqual(world.requests.slice(before).map((r) => r.kind), ["changes"], "페이지 토큰이 남아 다음 받기는 묻기만 한다");
 });
+
+test("128. refusedInARow는 서버가 오류로 답한 사이클만 잇달아 센다 — 성공하거나 다른 까닭으로 실패하면 0이다(새 주소 안내가 본다, ADR-113 §7)", async () => {
+  const { machine, drain, cycle } = loadMachine({
+    initialRefreshToken: "rt-x",
+    useRealTimers: false,
+    cycle: [DONE, FAIL("http_403"), FAIL("http_500"), FAIL("http_0"), FAIL("http_403"), FAIL("book_full"), FAIL("http_403"), DONE],
+  });
+  machine.enable();
+  await drain(8);
+  const seen = [machine.refusedInARow()];
+  while (cycle.calls.length < 8) {
+    machine.requestSync();
+    await drain(8);
+    seen.push(machine.refusedInARow());
+  }
+  assert.deepEqual(seen, [0, 1, 2, 0, 1, 0, 1, 0]);
+});

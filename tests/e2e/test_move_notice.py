@@ -491,11 +491,13 @@ def test_정한_날부터_올리지_못한_사용자도_다시_연결할_수_있
         page.wait_for_selector("#move-modal[data-kind='pending']:not([hidden])")
         assert _lines(page) == ["북마크와 기록을 옮기려면 동기화가 필요합니다."]
         assert page.locator(BUTTONS).all_text_contents() == ["이동"], "아직 올리는 중이다"
+        place = page.locator("#move-modal-open").bounding_box()
         fake_drive.fail_list = 500
         fake_drive.release_held()
         page.wait_for_selector("#move-modal-connect", state="visible")
         assert _lines(page) == ["북마크와 기록을 옮기려면 동기화가 필요합니다."]
         assert page.locator(BUTTONS).all_text_contents() == ["이동", "Google 계정 연결"]
+        assert page.locator("#move-modal-open").bounding_box() == place, "누르려던 「이동」의 자리에 다른 단추가 오지 않는다"
         # 다시 연결하면 Google에 다녀와 같은 안내가 뜬다
         with page.expect_navigation():
             page.click("#move-modal-connect")

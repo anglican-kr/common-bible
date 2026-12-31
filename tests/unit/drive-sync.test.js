@@ -418,19 +418,11 @@ test("hasSynced: 올린 뒤에 바꾼 것이 있으면 그것까지 올린 동�
   assert.equal(h.driveSync.hasSynced(), false, "토큰이 없는 동안의 편집");
 });
 
-test("uploadFailing: 이 페이지에서 끝난 동기화가 모두 실패했을 때만 참이다 — 첫 업로드가 느리거나 연결이 없는 동안은 아니다(ADR-113 §7)", () => {
+test("uploadFailing: Google이 연달아 세 번 거절했을 때만 참이다 — 한 번의 실패나 연결이 없는 동안은 아니다(ADR-113 §7)", () => {
   const h = loadDriveSync();
-  assert.equal(h.driveSync.uploadFailing(), false, "아직 시작하지 않았다");
-  h.full.startedAt = 1_000;
-  assert.equal(h.driveSync.uploadFailing(), false, "첫 업로드가 실행 중이다");
-  h.full.endedAt = 2_000;
-  assert.equal(h.driveSync.uploadFailing(), true);
-  h.full.startedAt = 3_000;
-  assert.equal(h.driveSync.uploadFailing(), true, "다시 시도하는 동안 단추가 깜박이지 않는다");
-  h.machine.getState = () => "OFFLINE";
-  assert.equal(h.driveSync.uploadFailing(), false, "연결이 없으면 다시 연결할 수도 없다");
-  h.machine.getState = () => "IDLE";
-  h.full.okStartedAt = 3_000;
-  h.full.endedAt = 4_000;
-  assert.equal(h.driveSync.uploadFailing(), false);
+  for (const [refused, state, expected] of [[0, "SYNCING", false], [2, "SYNCING", false], [3, "IDLE", true], [4, "SYNCING", true], [4, "OFFLINE", false]]) {
+    h.machine.refusedInARow = () => refused;
+    h.machine.getState = () => state;
+    assert.equal(h.driveSync.uploadFailing(), expected, `${refused} ${state}`);
+  }
 });

@@ -4291,6 +4291,10 @@ a.scope-pill-main:active,
   color: var(--bg);
   font-weight: 600;
 }
+/* 업로드가 실패해 안내가 열린 채로 나타나는 단추다. 「이동」의 왼쪽에 두어, 누르려던 「이동」의 자리에 오지 않게 한다(ADR-113 §7). */
+#move-modal[data-kind="pending"] #move-modal-connect {
+  order: -1;
+}
 /* 닫을 수 없는 안내의 「북마크를 파일로 저장」(ADR-113 §7). 옮기는 단추보다 눈에 덜 띄는 글자 단추다. */
 #move-modal-export {
   align-self: flex-end;

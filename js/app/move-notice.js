@@ -4,7 +4,7 @@
 // 앱의 새 주소를 알리는 대화상자(ADR-113). 데이터의 `moved_to`가 켜고 끈다(data-fetch.js가 `window.appMovedTo`에 적는다).
 // 데이터의 `closes_on`에 적은 날부터는 닫을 수 없다(§7, `window.appClosesAt`).
 // 2.4.x에만 둔다. dev를 release/3.0에 합칠 때 이 파일과 부르는 곳(app.js, settings-ui.js, install.js, reading-progress.js, drive-sync.js),
-// 이 안내만 쓰는 동기화의 판단(drive-sync.js의 `hasSynced`, `uploadFailing`, `_changedAt`, sync/state-machine.js의 `uploadedAll`),
+// 이 안내만 쓰는 동기화의 판단(drive-sync.js의 `hasSynced`, `uploadFailing`, `_changedAt`, sync/state-machine.js의 `uploadedAll`과 `refusedInARow`),
 // install.js의 `getIOSMajor` 내보내기, overlay.js의 `stays`와 `exceptStaying`, data-fetch.js의 `moved_to`와 `closes_on`, sw.js와 types.d.ts의 줄, index.html의 `#move-modal`과 `<script>`, CSS, 시험을 뺀다(ADR-113 §6).
 
 /** @typedef {import("../types.js").SyncState} SyncState */
@@ -283,7 +283,7 @@ function refresh() {
   _$("move-modal-close").hidden = isLocked;
   _$("move-modal-later").hidden = isLocked || kind === "connect";
   // Locked, the settings cannot be reached: whoever is connected with uploads that keep failing can connect again only here.
-  // Not while the first upload is just slow: right after connecting, the button would read as if it had not worked.
+  // Not while an upload is just slow or being retried: right after connecting, the button would read as if it had not worked.
   const again = isLocked && kind === "pending" && window.driveSync?.uploadFailing();
   _$("move-modal-connect").hidden = kind !== "connect" && !again;
   // The way out for whoever does not use a Google account: the app behind the notice, and its 내보내기, cannot be reached.
