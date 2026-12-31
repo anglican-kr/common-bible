@@ -417,3 +417,12 @@ test("hasSynced: 올린 뒤에 바꾼 것이 있으면 그것까지 올린 동�
   h.driveSync.scheduleUpload();
   assert.equal(h.driveSync.hasSynced(), false, "토큰이 없는 동안의 편집");
 });
+
+test("uploadFailing: Google이 연달아 세 번 거절했을 때만 참이다 — 한 번의 실패나 연결이 없는 동안은 아니다(ADR-113 §7)", () => {
+  const h = loadDriveSync();
+  for (const [refused, state, expected] of [[0, "SYNCING", false], [2, "SYNCING", false], [3, "IDLE", true], [4, "SYNCING", true], [4, "OFFLINE", false]]) {
+    h.machine.refusedInARow = () => refused;
+    h.machine.getState = () => state;
+    assert.equal(h.driveSync.uploadFailing(), expected, `${refused} ${state}`);
+  }
+});

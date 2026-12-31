@@ -117,6 +117,8 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   let _okFullSyncStartAt = 0;
   // The last such cycle that ended done left nothing behind: no file of this device still to upload, no cycle to run again.
   let _uploadedAll = false;
+  // Failed cycles in a row that the server answered with an error (`http_<status>`, not the network failure `http_0`).
+  let _refusedInARow = 0;
   // Whether the running cycle is receive-only. A non-pull poll arriving during it is not served by it (it uploads
   // nothing), so it is kept for one more cycle like a user-driven request.
   let _cyclePull = false;
@@ -834,7 +836,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     if (outcome.type === "done") {
       // A new device id was made: the next cycle uploads everything under it, now (2단계 계획 해석 6).
       if (outcome.rerun) _resyncRequested = true;
-      if (!pull) { _bookFullNoticed = false; _okFullSyncStartAt = _lastFullSyncStartAt; _uploadedAll = !outcome.pending.length && !outcome.rerun; }
+      if (!pull) { _bookFullNoticed = false; _okFullSyncStartAt = _lastFullSyncStartAt; _uploadedAll = !outcome.pending.length && !outcome.rerun; _refusedInARow = 0; }
       dispatch({ type: "SYNC_DONE" });
       return;
     }
@@ -1008,6 +1010,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   /** @param {{ type: "SYNC_FAIL"; reason: string }} event */
   function _handleSyncFail(event) {
     const { reason } = event;
+    _refusedInARow = /^http_[1-9]/.test(reason) ? _refusedInARow + 1 : 0;   // before the transition: its listeners read it
 
     if (reason === "401") {
       _token = null;
@@ -1128,6 +1131,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
   }
   // Everything on this device is on Drive, as of the last cycle that could upload and ended done.
   function uploadedAll()     { return _uploadedAll; }
+  function refusedInARow()   { return _refusedInARow; }
   // Sync stopped for the rest of this page because the account could not be settled (no sub, or remembering it failed);
   // settings says so (2단계 계획 해석 12). A page about to reload ("reloading") is not shown as held.
   function isHeld()          { return _session.held === "stopped"; }
@@ -1299,7 +1303,7 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
 
   return { enable, disable, signOut, requestSync, dispatch,
            acceptRedirectCode,
-           getState, lastFullSync, uploadedAll, isHeld, getToken, getEmail, isEnabled, isAuthenticated, deleteRemoteFile };
+           getState, lastFullSync, uploadedAll, refusedInARow, isHeld, getToken, getEmail, isEnabled, isAuthenticated, deleteRemoteFile };
 }
 
 window.createSyncMachine = createSyncMachine;
