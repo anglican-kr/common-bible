@@ -1,5 +1,6 @@
 ---
 date: 2026-12-31
+pr: 1367
 branch: fix/reconnect-notice-wording
 title: "fix: 연결에 실패했을 때의 알림을 어디서나 맞는 문구로 바꾸기"
 ---
