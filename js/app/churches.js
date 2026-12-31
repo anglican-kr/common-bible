@@ -11,7 +11,7 @@
 // 앱 안의 지도(설계 §4, §9.4)는 지도 모듈(`church-map.js`, 지도 PR #1248)의 몫이다. 이 모듈은 지도의 자리를 두고, `setChurchMap`으로 지도
 // 모듈의 `mountChurchMap`을 받으면 그 자리에 지도를 넣는다. 받기 전에는 자리를 그리지 않는다(약속은 설계 §4.5 「앱 쪽 모듈」).
 // Cross-module dependencies: window.appHelpers (el, clearNode, _$, icon, ICON_PATHS, isLargeLayout, LARGE_LAYOUT_QUERY, isModifiedClick,
-// churchName),
+// churchName, SCROLL_ANCHORING), window.appBars (barBottom),
 // window.appOverlay (createOverlay), window.appStorage (loadParish), window.appSettings (detectOS), window.appBookmark (openNoticeModal),
 // window.setTitle, window.hideAudioBar, window.announce, window.route. localStorage: the consent and the map's opening (keys below).
 
@@ -25,7 +25,7 @@ import { enterScreen, backMark } from "./profile-menu.js";
 import { LOCATION_DENIED_HOW } from "./sunset.js";
 import { mountChurchMap } from "./church-map.js";
 
-const { el, clearNode, _$, icon, ICON_PATHS, isLargeLayout, LARGE_LAYOUT_QUERY, isModifiedClick, headerIcon, HEADER_ICON_PATHS, APP_NAME, churchName } = window.appHelpers;
+const { el, clearNode, _$, icon, ICON_PATHS, isLargeLayout, LARGE_LAYOUT_QUERY, isModifiedClick, headerIcon, HEADER_ICON_PATHS, APP_NAME, churchName, SCROLL_ANCHORING } = window.appHelpers;
 
 // ── BEGIN CHURCHES_MODEL ──
 // Pure: tests/unit/churches.test.js slices this block.
@@ -404,31 +404,37 @@ let _restores = 0;
 // the start when the order changes (`foldList`).
 let _pages = 1;
 /** The groups the user folded or unfolded, by name: true is open. A group not here is as the list first draws it. @type {Map<string, boolean>} */
-const _folds = takeFolds();
-
-// An app update reloads the page and puts the scroll back (ADR-067 §4): the groups come back with it, or the place would be another one.
-// Kept on this screen's history entry, as the calendar keeps its week.
-window.addEventListener("route:before-redraw", () => {
-  if (_folds.size) history.replaceState({ ...historyState(), churchFolds: [..._folds] }, "");
-});
+const _folds = new Map();
 
 /** @returns {Record<string, unknown>} */
 function historyState() {
   return history.state && typeof history.state === "object" ? history.state : {};
 }
 
-/** The groups kept before the reload, taken off the entry. Another version may have written them. @returns {Map<string, boolean>} */
-function takeFolds() {
-  const { churchFolds, ...rest } = historyState();
-  if (!Array.isArray(churchFolds)) return new Map();
-  history.replaceState(rest, "");
-  return new Map(churchFolds.filter((e) => Array.isArray(e) && typeof e[0] === "string" && typeof e[1] === "boolean"));
+/**
+ * Write the groups on the finder's history entry. Going back to the finder after another screen, and the reload of an app update,
+ * put the entry's scroll back (tab-history.js): without its groups the same scroll shows other churches.
+ */
+function keepFolds() {
+  // The finder stays on screen while the next one loads, and the address is that one's by then
+  if (!location.pathname.startsWith("/churches")) return;
+  const { churchFolds: _old, ...rest } = historyState();
+  history.replaceState(_folds.size ? { ...rest, churchFolds: [..._folds] } : rest, "");
 }
 
-/** The list has a new order, or the finder was left: show its first churches again, and its groups as first drawn. */
+/** The groups as this entry has them, unless the finder was not left since (`_folds`). An older version may have written them. */
+function bringBackFolds() {
+  if (_folds.size) { keepFolds(); return; }
+  const { churchFolds } = historyState();
+  if (!Array.isArray(churchFolds)) return;
+  for (const e of churchFolds) if (Array.isArray(e) && typeof e[0] === "string" && typeof e[1] === "boolean") _folds.set(e[0], e[1]);
+}
+
+/** The list has a new order: show its first churches again, and its groups as first drawn. */
 function foldList() {
   _pages = 1;
   _folds.clear();
+  keepFolds();
 }
 
 /**
@@ -437,7 +443,9 @@ function foldList() {
  */
 function forgetChurchPosition() {
   _screen?.teardown();
-  foldList();
+  // Not `foldList`: the finder's entry keeps its groups for when the user goes back to it
+  _pages = 1;
+  _folds.clear();
   if (!_here && !_mapCenter && !_locating && !_userView) return;
   _here = null;
   _mapCenter = null;
@@ -507,6 +515,7 @@ function referencePoint() {
 function renderChurches(churchId, keepScroll = false) {
   if (_screen) _screen.teardown();
   _screen = null;
+  bringBackFolds();
   const $app = _$("app");
   window.setTitle(FINDER_TITLE);
   _$("page-title").appendChild(makeFinderBack(churchId));
@@ -611,6 +620,7 @@ function fillDetail(s, picked = false) {
   clearNode(body);
   const church = churchById(s.churchId);
   body.append(church ? buildChurch(church, true) : el("p", { className: "church-detail-hint" }, TEXT.pick));
+  const holdPlace = picked ? holdListPlace(s) : () => {};
   for (const row of s.listBox.querySelectorAll(".church-row")) {
     const on = row.getAttribute("data-church") === s.churchId;
     row.classList.toggle("is-current", on);
@@ -620,6 +630,25 @@ function fillDetail(s, picked = false) {
     // (a setting changed), a group the user folded since stays folded
     if (on) for (let p = row.closest(FOLDED); p; p = p.parentElement?.closest(FOLDED) ?? null) _unfold.get(p)?.(picked);
   }
+  holdPlace();
+}
+
+/**
+ * A group that opens above the part of the list in view pushes it down. A browser without scroll anchoring (Safari before 27)
+ * leaves the scroll as it was, so a press on the map would take the list away from the place the user was at.
+ * @param {FinderScreen} s
+ * @returns {() => void}  called after the groups opened, puts the first line under the title bar back where it was
+ */
+function holdListPlace(s) {
+  if (SCROLL_ANCHORING) return () => {};
+  const line = window.appBars.barBottom();
+  const first = [...s.listBox.querySelectorAll(".church-fold, .church-row")].find((n) => !n.closest(FOLDED) && n.getBoundingClientRect().bottom > line);
+  if (!first) return () => {};
+  const top = first.getBoundingClientRect().top;
+  return () => {
+    const moved = first.getBoundingClientRect().top - top;
+    if (moved) window.scrollBy({ top: moved, behavior: "instant" });
+  };
 }
 
 /**
@@ -974,7 +1003,7 @@ let _groupSeq = 0;
 
 /**
  * A group under a heading that folds and unfolds it: a caret, the name and the count. What the user opened or folded is kept while the
- * finder's screens are up (`_folds`). A folded panel is `hidden="until-found"`: the browser's find-in-page looks inside and opens
+ * finder's screens are up (`_folds`) and for going back to them (`keepFolds`). A folded panel is `hidden="until-found"`: the browser's find-in-page looks inside and opens
  * the group it finds something in. A browser without it (Safari before 26.2) takes the attribute as plain `hidden`.
  * @param {{ key: string, name: string, count: number, level: 2 | 3, open: boolean }} group  `open`: before the user touches it
  * @param {(id: string) => HTMLElement[]} content  given the id of the group's name
@@ -993,6 +1022,7 @@ function foldSection({ key, name, count, level, open }, content) {
   const set = (/** @type {boolean} */ on) => {
     _folds.set(key, on);
     show(on);
+    keepFolds();
   };
   show(_folds.get(key) ?? open);
   btn.addEventListener("click", () => set(panel.hasAttribute("hidden")));

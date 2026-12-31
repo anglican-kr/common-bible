@@ -9,6 +9,8 @@ import json
 import pathlib
 import re
 
+import pytest
+
 from .conftest import BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, wait_app_ready
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -740,8 +742,35 @@ def test_update_reload_brings_back_the_place_in_the_list(browser):
     ctx.close()
 
 
-def test_update_reload_keeps_the_groups_open(browser):
-    """앱이 업데이트되어 화면을 다시 불러와도 펼치고 접은 묶음이 그대로라 보던 자리도 같다. 그 뒤 손으로 새로 고치면 처음 모습이다."""
+def test_picking_on_the_map_keeps_the_place_in_the_list(browser):
+    """큰 화면에서 지도의 점을 눌러 보던 자리보다 위의 묶음이 펼쳐져도 목록이 밀리지 않는다. 스크롤 고정이 없는 브라우저(27 미만의 Safari)에서도 같다."""
+    no_anchoring = """
+const supports = CSS.supports.bind(CSS);
+CSS.supports = (...args) => args[0] === 'overflow-anchor' ? false : supports(...args);
+document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.overflowAnchor = 'none'; });
+"""
+    for script in ("", no_anchoring):
+        ctx = _context(browser, size={"width": 1280, "height": 620}, script=script)
+        page = ctx.new_page()
+        _open(page)
+        page.evaluate("""() => import('/js/app/churches.js').then((m) => m.setChurchMap((slot, options) => {
+          window.__pick = options.onPick; return { select: () => {}, showNearby: () => {}, destroy: () => {} }; }))""")
+        page.evaluate("window.route({ redraw: true })")
+        _wait_until(page, "!!window.__pick")
+        busan = page.get_by_role("button", name="부산교구 3곳")
+        page.evaluate("window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })")
+        page.wait_for_timeout(200)
+        before, height = busan.bounding_box()["y"], page.evaluate("document.documentElement.scrollHeight")
+        page.evaluate("window.__pick('tstaaa')")
+        page.wait_for_timeout(200)
+        assert page.evaluate("document.documentElement.scrollHeight") > height
+        assert abs(busan.bounding_box()["y"] - before) < 2, script
+        ctx.close()
+
+
+@pytest.mark.parametrize("way", ["back", "update"])
+def test_the_groups_come_back_with_the_place_in_the_list(browser, way):
+    """다른 화면에 갔다가 뒤로 가기로 돌아와도, 앱이 업데이트되어 화면을 다시 불러와도 펼치고 접은 묶음이 그대로라 보던 자리도 같다."""
     ctx = _context(browser, size={"width": 320, "height": 568})
     page = ctx.new_page()
     _open(page)
@@ -751,23 +780,23 @@ def test_update_reload_keeps_the_groups_open(browser):
     page.locator(".church-row[data-church='tsthhh']").scroll_into_view_if_needed()
     folds, before = _folds(page), page.evaluate("window.scrollY")
     assert before > 0
-    # app.js의 `controllerchange` 처리와 같은 차례다
-    page.evaluate("() => { window.dispatchEvent(new Event('route:before-redraw')); window.tabHistory.saveForUpdate(); }")
-    page.reload()
-    wait_app_ready(page)
+    if way == "back":
+        page.evaluate("window.navigate('/bible')")
+        page.wait_for_selector(".church-list", state="detached")
+        page.go_back()
+    else:
+        page.evaluate("window.tabHistory.saveForUpdate()")
+        page.reload()
+        wait_app_ready(page)
     page.wait_for_selector(".church-list")
     assert _folds(page) == folds
     _wait_until(page, f"Math.abs(window.scrollY - {before}) < 2")
-    page.reload()
-    wait_app_ready(page)
-    page.wait_for_selector(".church-list")
-    assert _folds(page) != folds
     # 다른 버전이 적은 알 수 없는 값은 버린다
     page.evaluate("history.replaceState({ churchFolds: [null, 'x', ['부산교구', 'no'], ['대전교구', false]] }, '')")
     page.reload()
     wait_app_ready(page)
-    page.wait_for_selector(".church-list")
-    assert [f for f in _folds(page) if f[0].split()[0].endswith("교구") and "교무구" not in f[0]] == [("서울교구 8곳", True), ("대전교구 2곳", False), ("부산교구 3곳", True)]
+    page.wait_for_selector(".church-group--h3")
+    assert [on for name, on in _folds(page) if "교구 " in name] == [True, False, True]
     ctx.close()
 
 
