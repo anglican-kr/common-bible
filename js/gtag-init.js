@@ -21,7 +21,21 @@ gtag("set", { page_location: pageViewAddress(location.href) });
 // 「보조 결정: 쿠키 미사용」, 2026-12-07). 기본값은 쿠키를 상위 도메인 `anglican.kr`에 저장해, 그 아래 다른 사이트로 가는 요청에도 이 쿠키를
 // 보낸다. `Secure`가 없어 `http://` 요청에도 암호화 없이 보낸다. `SameSite`는 `Strict`로 하지 않는다. 아이폰 Safari(WebKit)는 다른 사이트의
 // 링크로 열린 화면에서 `Strict` 쿠키를 스크립트에 주지 않을 수 있고, 그러면 태그가 재방문자를 새 방문자로 센다(PR #864 리뷰).
-gtag("config", "G-2Q4SRGVNQN", { send_page_view: false, cookie_domain: "none", cookie_flags: "SameSite=Lax;Secure" });
+// `display_mode`는 홈 화면에 설치한 앱으로 열었는지(`standalone`) 브라우저로 열었는지(`browser`)다. 구글 태그는 이것을 구별하지 않아 앱이 정한다(사용자
+// 결정 2026-12-31). 설정에 두면 태그가 이 측정 ID로 보내는 모든 기록에 실린다. 애널리틱스의 맞춤 측정기준 「여는 방식」이 이 이름을 읽으므로 이름을 바꾸면
+// 그쪽도 바꾼다.
+gtag("config", "G-2Q4SRGVNQN", {
+  send_page_view: false, cookie_domain: "none", cookie_flags: "SameSite=Lax;Secure", display_mode: displayMode(),
+});
+
+// The same three signals as install.js `isStandalone()`, which cannot be imported here: this file runs before the app
+// modules, and importing install.js would run it early. A browser without `matchMedia` counts as `browser`: a throw
+// would leave `window.gtag` unset and lose the visit.
+function displayMode() {
+  const matches = (/** @type {string} */ mode) => window.matchMedia?.(`(display-mode: ${mode})`)?.matches === true;
+  const home = matches("standalone") || matches("fullscreen") || /** @type {{ standalone?: unknown }} */ (navigator).standalone === true;
+  return home ? "standalone" : "browser";
+}
 
 // Expose on window so other ESM modules (routing.js's trackPageView
 // in particular) can call it as a bare global. After ADR-019's ESM
