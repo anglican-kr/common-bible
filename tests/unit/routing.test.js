@@ -93,7 +93,7 @@ test("parsePath: /settings → settings 뷰", () => {
   assert.deepEqual(parse("/settings"), { view: "settings" });
 });
 
-test("parsePath: /churches는 찾기 화면, /churches/<식별자>는 성당 화면이다(ADR-111 §8)", () => {
+test("parsePath: /churches는 찾기 화면, /churches/<식별자>는 교회 화면이다(ADR-111 §8)", () => {
   assert.deepEqual(parse("/churches"), { view: "churches", churchId: null });
   assert.deepEqual(parse("/churches/aaaaaa"), { view: "churches", churchId: "aaaaaa" });
   assert.deepEqual(parse("/churches/a%20b"), { view: "churches", churchId: "a b" });

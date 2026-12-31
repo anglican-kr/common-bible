@@ -875,7 +875,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
   const SUNSET_INFO = "켜면 이 기기의 위치로 그날 해 지는 시각을 계산해, 그때부터 저녁기도를 먼저 보여줍니다. 성 토요일에는 그때부터 부활밤을 먼저 보여줍니다. 위치는 이 기기에 저장하고, 동기화를 켜면 내 Google Drive에도 저장합니다.";
   const SUNSET_ASKING = "위치를 확인하는 중…";
   // 위치를 받지 못하면 까닭을 알림 창으로 알린다(사용자 결정 2026-12-24, #1105. ADR-074 §3). 거부는 허용하는 곳이 운영체제마다 달라
-  // 고른다(sunset.js `LOCATION_DENIED_HOW`, 가까운 성당 찾기와 같은 글이다)
+  // 고른다(sunset.js `LOCATION_DENIED_HOW`, 가까운 교회 찾기와 같은 글이다)
   const SUNSET_UNTIL = "그때까지 저녁기도는 오후 5시부터 엽니다.";
   // 「위치 다시 확인」에서 받지 못하면 저장해 둔 앞의 위치를 그대로 쓴다(#1118)
   const SUNSET_KEPT = "앞서 확인한 위치를 그대로 씁니다.";

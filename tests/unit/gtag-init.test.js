@@ -117,7 +117,7 @@ test("pageViewAddress: 뺄 값이 없거나 전례독서가 아닌 주소는 받
   }
 });
 
-test("pageViewAddress: 성당 화면의 주소는 식별자 없이 찾기 화면의 주소다(ADR-111 §9)", () => {
+test("pageViewAddress: 교회 화면의 주소는 식별자 없이 찾기 화면의 주소다(ADR-111 §9)", () => {
   const { pageViewAddress } = run();
   assert.equal(pageViewAddress(`${SITE}/churches/aaaaaa`), `${SITE}/churches`);
   assert.equal(pageViewAddress(`${SITE}/churches/aaaaaa?x=1#y`), `${SITE}/churches`);

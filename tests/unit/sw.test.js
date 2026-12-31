@@ -1141,7 +1141,7 @@ test("allWindowsIdle: /privacy.html 창은 앱을 실행하지 않으므로 묻�
   assert.equal(asked, 1);
 });
 
-test("allWindowsIdle: 가까운 성당 찾기의 지도 문서(/js/map/map.html) 프레임도 앱 창이 아니다(ADR-111 §4)", async () => {
+test("allWindowsIdle: 가까운 교회 찾기의 지도 문서(/js/map/map.html) 프레임도 앱 창이 아니다(ADR-111 §4)", async () => {
   const { allWindowsIdle } = idleSwitch;
   let asked = 0;
   const ask = async () => { asked++; return true; };
@@ -1150,7 +1150,7 @@ test("allWindowsIdle: 가까운 성당 찾기의 지도 문서(/js/map/map.html)
   assert.equal(asked, 1);
 });
 
-test("가까운 성당 찾기의 지도 문서와 네이버의 호스트는 이동 요청의 갈래보다 앞에서 네트워크로만 보낸다", () => {
+test("가까운 교회 찾기의 지도 문서와 네이버의 호스트는 이동 요청의 갈래보다 앞에서 네트워크로만 보낸다", () => {
   const handler = SW_SOURCE.slice(SW_SOURCE.indexOf('self.addEventListener("fetch"'));
   const naver = handler.indexOf("if (NAVER_MAP_HOSTNAMES.includes(hostname)) return;");
   const doc = handler.indexOf("if (url.origin === self.location.origin && pathname.startsWith(MAP_DOCUMENT_DIR)) return;");

@@ -1058,10 +1058,10 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
   padding-right: 0;
 }
 
-/* ── 가까운 성당 찾기(ADR-111 §8, 설계 church-finder §9, DESIGN.md 「가까운 성당 찾기」) ──
+/* ── 가까운 교회 찾기(ADR-111 §8, 설계 church-finder §9, DESIGN.md 「가까운 교회 찾기」) ──
    배치는 2026-12-17, 12-18의 와이어프레임이다. 휴대폰: 한 열. 지도(지도 모듈이 있을 때), 「위치 찾기」 카드(위치를 찾은 뒤에는 「지금 위치에서
-   가까운 순」 줄), 목록, 목록 아래의 작은 글이다. 성당 화면은 교구와 교무구와 거리의 줄, 주소와 전화와 홈페이지의 카드, 「지도 앱에서 열기」다.
-   큰 화면: 왼쪽에 카드와 목록, 오른쪽에 지도와 고른 성당(위에 붙어 따라온다). 카드의 모양은 설정과 독서 여정의 카드와 같다. */
+   가까운 순」 줄), 목록, 목록 아래의 작은 글이다. 교회 화면은 교구와 교무구와 거리의 줄, 주소와 전화와 홈페이지의 카드, 「지도 앱에서 열기」다.
+   큰 화면: 왼쪽에 카드와 목록, 오른쪽에 지도와 고른 교회(위에 붙어 따라온다). 카드의 모양은 설정과 독서 여정의 카드와 같다. */
 .church-view {
   font-family: var(--font-ui);
   word-break: keep-all;
@@ -1098,7 +1098,7 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 .church-relocate { flex: 0 0 auto; margin-inline-start: auto; margin-inline-end: calc(-1 * var(--space-3)); font-size: var(--font-sm); }
 .church-relocate[aria-disabled="true"] { text-decoration: none; color: var(--text-secondary); cursor: default; }
 
-/* 좌표를 등록하는 중인 성당이 있을 때 화면 맨 위의 안내(사용자 지시 2026-12-27) */
+/* 좌표를 등록하는 중인 교회가 있을 때 화면 맨 위의 안내(사용자 지시 2026-12-27) */
 .church-notice {
   margin: 0;
   padding: var(--space-3) var(--space-4);
@@ -1169,7 +1169,7 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
   border-radius: var(--radius-xl);
 }
 .church-rows > li + li { border-top: 1px solid var(--border); }
-/* 가까운 차례의 목록 아래: 「더보기」와, 거리를 모르는 성당의 접힌 묶음(사용자 결정 2026-12-27) */
+/* 가까운 차례의 목록 아래: 「더보기」와, 거리를 모르는 교회의 접힌 묶음(사용자 결정 2026-12-27) */
 .church-more,
 .church-fold {
   display: flex;
@@ -1258,7 +1258,7 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 .church-foot p { margin: 0; }
 .church-foot a { color: inherit; }
 
-/* 성당: 큰 화면에서는 이름이 든 카드 하나, 휴대폰의 성당 화면(--screen)에서는 이름이 제목 표시줄에 있고 줄들만 카드다 */
+/* 교회: 큰 화면에서는 이름이 든 카드 하나, 휴대폰의 교회 화면(--screen)에서는 이름이 제목 표시줄에 있고 줄들만 카드다 */
 .church-card {
   display: flex;
   flex-direction: column;
@@ -1328,7 +1328,7 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel) { translate: 0 var(--v
 }
 .church-detail-hint { margin: 0; padding: var(--space-8) var(--space-4); text-align: center; font-size: var(--font-sm); color: var(--text-secondary); }
 
-/* 큰 화면: 왼쪽에 목록, 오른쪽에 지도와 고른 성당(와이어프레임, 설계 §9.5). 세로로 든 태블릿(820px)도 같다. 오른쪽 칸은 스크롤해도 제목 줄 아래에
+/* 큰 화면: 왼쪽에 목록, 오른쪽에 지도와 고른 교회(와이어프레임, 설계 §9.5). 세로로 든 태블릿(820px)도 같다. 오른쪽 칸은 스크롤해도 제목 줄 아래에
    남고, 창보다 길어지면(큰 글자, 지도의 자리) 칸 안에서 스크롤한다. 그러지 않으면 붙어 있는 동안 아래쪽 단추에 닿을 수 없다 */
 @media (min-width: 700px) and (min-height: 600px) {
   #app:has(> .church-view--split) { max-width: 64rem; }
@@ -6724,7 +6724,7 @@ html.home-view #app-header { background: var(--home-top); }
   color: var(--hero-text);
   background: linear-gradient(160deg, var(--hero-1) 0%, var(--hero-2) 52%, var(--hero-3) 100%);
 }
-/* 히어로의 첫 줄: 왼쪽의 날짜, 오른쪽 끝의 「가까운 성당 찾기」(ADR-111 §8, 설계 church-finder §9.1). 줄을 바꾸지 않는다. 둘이 한 줄에 들어가지
+/* 히어로의 첫 줄: 왼쪽의 날짜, 오른쪽 끝의 「가까운 교회 찾기」(ADR-111 §8, 설계 church-finder §9.1). 줄을 바꾸지 않는다. 둘이 한 줄에 들어가지
    않으면 home.js `fitChurchButton`이 단추의 글을 숨긴다(--icon-only). 위아래의 음수 여백은 44px의 누르는 영역을 줄의 높이에 넣지 않는다 */
 .home-hero-head {
   display: flex;
@@ -9182,7 +9182,7 @@ body.cites-shown .note-anchor--variant:focus-visible {
   vertical-align: -0.15em;
 }
 
-/* ── 가까운 성당 찾기의 지도 자리(ADR-111 §4, js/app/church-map.js) ──
+/* ── 가까운 교회 찾기의 지도 자리(ADR-111 §4, js/app/church-map.js) ──
    「지도 보기」 전의 안내, 불러오는 동안과 받지 못했을 때의 안내, 지도 문서의 프레임이 한 자리를 번갈아 쓴다. 휴대폰에서는 화면의 절반을
    넘지 않아 아래의 목록으로 내려갈 수 있다(설계 church-finder.md §4.8). 큰 화면의 배치는 찾기 화면이 이 자리의 높이를 정한다. */
 .church-map {
@@ -13194,7 +13194,7 @@ a.title-step:focus-visible { background: var(--bg-card); }
     column-gap: var(--space-6);
     align-items: end;
   }
-  /* 날짜와 「가까운 성당 찾기」의 줄은 두 열에 걸쳐 늘어난다. 줄 안의 플렉스가 날짜를 글자 폭으로 두고 단추를 오른쪽 끝에 둔다 */
+  /* 날짜와 「가까운 교회 찾기」의 줄은 두 열에 걸쳐 늘어난다. 줄 안의 플렉스가 날짜를 글자 폭으로 두고 단추를 오른쪽 끝에 둔다 */
   .home-hero-head { grid-area: date; }
   .home-day { grid-area: day; }
   .home-prayers { grid-area: prayers; }

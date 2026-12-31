@@ -49,10 +49,10 @@ test("INIT: 틀린 교회가 하나라도 있으면 메시지 전체를 버린�
   ];
   for (const c of bad) assert.equal(P.readToFrame({ type: T.INIT, churches: [CHURCH, c].map((x, i) => i ? x : { ...CHURCH, id: "aaaaaa" }), selected: null, clientId: KEY }), null, JSON.stringify(c));
   assert.equal(P.readToFrame({ type: T.INIT, churches: [CHURCH, CHURCH], selected: null, clientId: KEY }), null, "같은 식별자가 둘");
-  assert.equal(P.readToFrame({ type: T.INIT, churches: [CHURCH], selected: "bbbbbb", clientId: KEY }), null, "목록에 없는 성당을 고름");
+  assert.equal(P.readToFrame({ type: T.INIT, churches: [CHURCH], selected: "bbbbbb", clientId: KEY }), null, "목록에 없는 교회를 고름");
   assert.equal(P.readToFrame({ type: T.INIT, churches: "x", selected: null, clientId: KEY }), null);
   const many = Array.from({ length: P.MAX_CHURCHES + 1 }, (_, i) => ({ ...CHURCH, id: `c${i}` }));
-  assert.equal(P.readToFrame({ type: T.INIT, churches: many, selected: null, clientId: KEY }), null, "너무 많은 성당");
+  assert.equal(P.readToFrame({ type: T.INIT, churches: many, selected: null, clientId: KEY }), null, "너무 많은 교회");
   for (const clientId of [undefined, "", "a b", "x&callback=evil", "가나", "a".repeat(65), 12]) {
     assert.equal(P.readToFrame({ type: T.INIT, churches: [CHURCH], selected: null, clientId }), null, `Client ID ${JSON.stringify(clientId)}`);
   }
@@ -67,7 +67,7 @@ test("SELECT, FIT, USER_LOCATION: 형식이 맞을 때만 받는다", () => {
   assert.equal(P.readToFrame({ type: T.FIT, ids: ["<b>"] }), null);
   assert.deepEqual(plain(P.readToFrame({ type: T.USER_LOCATION, position: { lat: 37.5, lng: 127, accuracy: 20 } })),
     { type: T.USER_LOCATION, position: { lat: 37.5, lng: 127 }, keepView: false });
-  // 고른 성당이 있으면 내 위치의 표시만 그린다. 참이 아닌 값은 모두 거짓이다
+  // 고른 교회가 있으면 내 위치의 표시만 그린다. 참이 아닌 값은 모두 거짓이다
   assert.equal(P.readToFrame({ type: T.USER_LOCATION, position: { lat: 37.5, lng: 127 }, keepView: true }).keepView, true);
   assert.equal(P.readToFrame({ type: T.USER_LOCATION, position: { lat: 37.5, lng: 127 }, keepView: "1" }).keepView, false);
   assert.deepEqual(plain(P.readToFrame({ type: T.USER_LOCATION, position: null })), { type: T.USER_LOCATION, position: null });

@@ -1,7 +1,7 @@
 // ── Unit tests for js/app/churches.js ───────────────────────────────────────
 // Run with: node --test tests/unit/churches.test.js
 //
-// Runs the CHURCHES_MODEL block in node:vm (same approach as stats.test.js). 가까운 성당 찾기(ADR-111, 설계 church-finder §5, §8, §9).
+// Runs the CHURCHES_MODEL block in node:vm (same approach as stats.test.js). 가까운 교회 찾기(ADR-111, 설계 church-finder §5, §8, §9).
 // The churches here are made up: names, addresses, telephone numbers and coordinates do not belong to any real church.
 
 import test from "node:test";
@@ -10,6 +10,7 @@ import vm from "node:vm";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadAppHelpers } from "./harness.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/app/churches.js"), "utf8");
@@ -32,9 +33,12 @@ vm.runInContext(
   { filename: "churches.js" },
 );
 const fns = ctx.fns;
+// 이름은 설정의 소속교회 목록과 같은 규칙으로 바꾼다(ADR-111 §6). 앱이 넘기는 함수를 그대로 쓴다
+const { churchName } = loadAppHelpers();
+const parse = (json) => fns.parseChurches(json, churchName);
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
-// 지어낸 성당들. 서울 둘(가까운 곳과 먼 곳), 경기 하나, 부산 하나, 주소가 없는 곳 하나
+// 지어낸 교회들. 서울 둘(가까운 곳과 먼 곳), 경기 하나, 부산 하나, 주소가 없는 곳 하나
 const SAMPLE = {
   _meta: { source: "시험", updated: "2026-12-28", count: 5, coordinates: "© OpenStreetMap contributors" },
   churches: [
@@ -46,24 +50,30 @@ const SAMPLE = {
   ],
 };
 
-test("parseChurches: 줄을 화면의 성당로 바꾸고, 날짜와 좌표의 출처를 읽는다", () => {
-  const { churches, updated, coordinates } = fns.parseChurches(SAMPLE);
+test("parseChurches: 줄을 화면의 교회로 바꾸고, 날짜와 좌표의 출처를 읽는다", () => {
+  const { churches, updated, coordinates } = parse(SAMPLE);
   assert.equal(churches.length, 5);
   assert.equal(updated, "2026-12-28");
   assert.equal(coordinates, "© OpenStreetMap contributors");
   assert.deepEqual(plain(churches[0]), {
-    id: "aaaaaa", name: "가람성당", diocese: "서울", deanery: "강남", region: "서울", address: "서울 ○○구 가람로 12", tel: "02-000-0001",
+    id: "aaaaaa", name: "가람교회", diocese: "서울", deanery: "강남", region: "서울", address: "서울 ○○구 가람로 12", tel: "02-000-0001",
     web: "https://garam.example", lat: 37.5, lng: 127.0,
   });
   // 시도의 다른 이름(「부산광역시」)은 줄인 이름이다
   assert.equal(churches[3].region, "부산");
-  // 주소가 없는 성당: 시도와 좌표가 없다
+  // 주소가 없는 교회: 시도와 좌표가 없다
   assert.equal(churches[4].region, "");
   assert.equal(churches[4].lat, undefined);
 });
 
+test("parseChurches: 자료의 「○○성당」을 「○○교회」로 적고, 주교좌성당, 기도소, 채플, 나눔교회의 이름은 그대로 둔다(사용자 결정 2026-12-31)", () => {
+  const names = ["가람성당", "새날주교좌성당", "들녘기도소", "들꽃채플", "마루나눔교회", "성공회대학교성당"];
+  const { churches } = parse({ churches: names.map((name, i) => ({ church_id: `n${i}`, name, tel: "02-000-0000" })) });
+  assert.deepEqual(plain(churches.map((c) => c.name)), ["가람교회", "새날주교좌성당", "들녘기도소", "들꽃채플", "마루나눔교회", "성공회대학교성당"]);
+});
+
 test("parseChurches: 식별자나 이름이 없는 줄, 연락처도 주소도 없는 줄, 같은 식별자의 둘째 줄은 뺀다", () => {
-  const { churches } = fns.parseChurches({ churches: [
+  const { churches } = parse({ churches: [
     { name: "이름만성당", address: "서울 ○○구 1" },
     { church_id: "ffffff", address: "서울 ○○구 2" },
     { church_id: "gggggg", name: "빈성당" },
@@ -71,11 +81,11 @@ test("parseChurches: 식별자나 이름이 없는 줄, 연락처도 주소도 �
     { church_id: "hhhhhh", name: "둘째줄성당", tel: "02-000-0010" },
     null, "글", 3,
   ] });
-  assert.deepEqual(plain(churches.map((c) => c.name)), ["첫줄성당"]);
+  assert.deepEqual(plain(churches.map((c) => c.name)), ["첫줄교회"]);
 });
 
 test("parseChurches: 홈페이지는 http(s) 주소만, 좌표는 둘 다 범위 안의 수이고 주소가 있을 때만 싣는다", () => {
-  const { churches } = fns.parseChurches({ churches: [
+  const { churches } = parse({ churches: [
     { church_id: "a1", name: "가", address: "서울 1", lat: 37, lng: 127, web: "javascript:alert(1)" },
     { church_id: "a2", name: "나", address: "서울 2", lat: 95, lng: 127, web: "ftp://x.example" },
     { church_id: "a3", name: "다", address: "서울 3", lat: "37", lng: 127, web: "HTTP://ok.example/path" },
@@ -87,7 +97,7 @@ test("parseChurches: 홈페이지는 http(s) 주소만, 좌표는 둘 다 범위
 
 test("parseChurches: 형식이 아닌 값은 빈 목록이다", () => {
   for (const v of [null, undefined, 3, "x", {}, { churches: "x" }]) {
-    const r = fns.parseChurches(v);
+    const r = parse(v);
     assert.equal(r.churches.length, 0);
     assert.equal(r.updated, "");
   }
@@ -119,30 +129,30 @@ test("formatDistance: 1km 아래는 100m 단위(가장 짧아도 100m), 10km 아
   assert.equal(fns.formatDistance(Number.NaN), "");
 });
 
-test("nearestFirst: 좌표가 있는 성당은 가까운 차례, 주소가 없는 성당은 따로 이름순", () => {
-  const { churches } = fns.parseChurches(SAMPLE);
+test("nearestFirst: 좌표가 있는 교회는 가까운 차례, 주소가 없는 교회는 따로 이름순", () => {
+  const { churches } = parse(SAMPLE);
   const { near, unknown, noAddress } = fns.nearestFirst(churches, { lat: 37.59, lng: 127.0 });
-  assert.deepEqual(plain(near.map((n) => n.church.name)), ["나루성당", "가람성당", "다솜성당", "바다성당"]);
+  assert.deepEqual(plain(near.map((n) => n.church.name)), ["나루교회", "가람교회", "다솜교회", "바다교회"]);
   assert.ok(near[0].km < near[1].km);
   assert.deepEqual(plain(unknown), []);
-  assert.deepEqual(plain(noAddress.map((c) => c.name)), ["걷는길성당"]);
+  assert.deepEqual(plain(noAddress.map((c) => c.name)), ["걷는길교회"]);
 });
 
-test("nearestFirst: 주소는 있는데 좌표가 없는 성당은 거리를 모르는 성당로 따로 둔다. 시도별 목록에서는 제 시도에 있다(자료 세션의 형식, 2026-12-26)", () => {
-  const { churches } = fns.parseChurches({ churches: [
+test("nearestFirst: 주소는 있는데 좌표가 없는 교회는 거리를 모르는 교회로 따로 둔다. 시도별 목록에서는 제 시도에 있다(자료 세션의 형식, 2026-12-26)", () => {
+  const { churches } = parse({ churches: [
     { church_id: "p1", name: "좌표성당", region: "충북", address: "충북 ○○시 1", lat: 36.6, lng: 127.5, tel: "043-1" },
     { church_id: "p2", name: "들길성당", region: "충북", address: "충북 ○○시 들길 2", tel: "043-2" },
     { church_id: "p3", name: "나그네성당", web: "https://n.example" },
   ] });
   const { near, unknown, noAddress } = fns.nearestFirst(churches, { lat: 36.6, lng: 127.4 });
-  assert.deepEqual(plain(near.map((n) => n.church.name)), ["좌표성당"]);
-  assert.deepEqual(plain(unknown.map((c) => c.name)), ["들길성당"]);
-  assert.deepEqual(plain(noAddress.map((c) => c.name)), ["나그네성당"]);
+  assert.deepEqual(plain(near.map((n) => n.church.name)), ["좌표교회"]);
+  assert.deepEqual(plain(unknown.map((c) => c.name)), ["들길교회"]);
+  assert.deepEqual(plain(noAddress.map((c) => c.name)), ["나그네교회"]);
   const groups = fns.groupByRegion(churches);
-  assert.deepEqual(plain(groups.map((g) => [g.name, g.churches.map((c) => c.name)])), [["충북", ["들길성당", "좌표성당"]], [fns.NO_ADDRESS_GROUP, ["나그네성당"]]]);
+  assert.deepEqual(plain(groups.map((g) => [g.name, g.churches.map((c) => c.name)])), [["충북", ["들길교회", "좌표교회"]], [fns.NO_ADDRESS_GROUP, ["나그네교회"]]]);
 });
 
-test("missingPointCount: 주소는 있는데 좌표가 없는 성당만 센다. 주소가 없는 성당은 위치를 등록할 수 없어 세지 않는다(그러지 않으면 안내가 끝까지 남는다)", () => {
+test("missingPointCount: 주소는 있는데 좌표가 없는 교회만 센다. 주소가 없는 교회는 위치를 등록할 수 없어 세지 않는다(그러지 않으면 안내가 끝까지 남는다)", () => {
   const c = (id, extra) => ({ id, name: id, diocese: "", deanery: "", region: "", address: "", tel: "", web: "", ...extra });
   assert.equal(fns.missingPointCount([]), 0);
   assert.equal(fns.missingPointCount([c("a", { address: "가", lat: 37, lng: 127 }), c("b", { address: "나" }), c("c", { tel: "02-000-0000" })]), 1);
@@ -155,7 +165,7 @@ test("shownCount: 휴대폰은 5곳, 큰 화면은 10곳씩 늘고 전체를 넘
   assert.equal(fns.shownCount(1, false, 0), 0);
 });
 
-test("mapOpenView: 성당을 보고 돌아온 찾기 화면의 지도는 사용자가 마지막에 둔 자리로 연다(사용자 지시 2026-12-27)", () => {
+test("mapOpenView: 교회를 보고 돌아온 찾기 화면의 지도는 사용자가 마지막에 둔 자리로 연다(사용자 지시 2026-12-27)", () => {
   // 지어낸 자리들
   const moved = { point: { lat: 36.1, lng: 127.2 }, zoom: 12, searchHere: true };
   const ranked = { point: { lat: 35.3, lng: 128.4 }, zoom: 11 };
@@ -168,28 +178,28 @@ test("mapOpenView: 성당을 보고 돌아온 찾기 화면의 지도는 사용�
   // 기억한 자리가 없으면 목록의 기준, 그것도 없으면 처음 자리(나라 전체)
   assert.deepEqual(plain(fns.mapOpenView(null, ranked, true)), { view: { center: { lat: 35.3, lng: 128.4 }, zoom: 11 }, searchHere: false, restored: false });
   assert.deepEqual(plain(fns.mapOpenView(null, null, true)), { view: null, searchHere: false, restored: false });
-  // 고른 성당이 있는 화면(휴대폰의 성당 화면, 큰 화면에서 성당을 연 주소)은 그 성당을 보이므로 기억한 자리로 열지 않는다
+  // 고른 교회가 있는 화면(휴대폰의 교회 화면, 큰 화면에서 교회를 연 주소)은 그 교회를 보이므로 기억한 자리로 열지 않는다
   assert.equal(fns.mapOpenView(moved, null, false).restored, false);
   assert.equal(fns.mapOpenView(moved, null, false).view, null);
 });
 
 test("nearestFirst: 거리가 같으면 이름순이다", () => {
-  const { churches } = fns.parseChurches({ churches: [
+  const { churches } = parse({ churches: [
     { church_id: "x1", name: "하늘성당", address: "서울 1", lat: 37.5, lng: 127.0, tel: "02-1" },
     { church_id: "x2", name: "가을성당", address: "서울 2", lat: 37.5, lng: 127.0, tel: "02-2" },
   ] });
-  assert.deepEqual(plain(fns.nearestFirst(churches, { lat: 37.4, lng: 127 }).near.map((n) => n.church.name)), ["가을성당", "하늘성당"]);
+  assert.deepEqual(plain(fns.nearestFirst(churches, { lat: 37.4, lng: 127 }).near.map((n) => n.church.name)), ["가을교회", "하늘교회"]);
 });
 
-test("groupByRegion: 시도의 표준 차례, 그 안은 이름순, 주소가 없는 성당은 맨 끝, 빈 묶음은 없다", () => {
-  const { churches } = fns.parseChurches({ churches: [
+test("groupByRegion: 시도의 표준 차례, 그 안은 이름순, 주소가 없는 교회는 맨 끝, 빈 묶음은 없다", () => {
+  const { churches } = parse({ churches: [
     ...SAMPLE.churches,
     { church_id: "zz", name: "가나성당", region: "서울", address: "서울 ○○구 9", tel: "02-9" },
     { church_id: "yy", name: "모름성당", region: "어딘가", address: "어딘가 1", tel: "02-8" },
   ] });
   const groups = fns.groupByRegion(churches);
   assert.deepEqual(plain(groups.map((g) => g.name)), ["서울", "부산", "경기", "그 밖의 곳", fns.NO_ADDRESS_GROUP]);
-  assert.deepEqual(plain(groups[0].churches.map((c) => c.name)), ["가나성당", "가람성당", "나루성당"]);
+  assert.deepEqual(plain(groups[0].churches.map((c) => c.name)), ["가나교회", "가람교회", "나루교회"]);
 });
 
 test("regionOf: 열일곱 시도의 줄인 이름과 다른 이름", () => {
@@ -227,8 +237,8 @@ test("mapSearchHref: 네이버 지도와 카카오맵의 검색 웹 주소. 모�
   assert.equal(fns.mapSearchHref(c, "naver"), `https://map.naver.com/p/search/${q}`);
   assert.equal(fns.mapSearchHref(c, "kakao"), `https://map.kakao.com/link/search/${q}`);
   for (const site of ["naver", "kakao"]) assert.doesNotMatch(fns.mapSearchHref(c, site), /37\.5|127|%EA%B0%80%EB%9E%8C%EC%84%B1%EB%8B%B9/);
-  assert.equal(fns.mapSearchHref({ name: "나그네성당", address: "" }, "naver"), "");
-  assert.equal(fns.mapSearchHref({ name: "나그네성당", address: "" }, "kakao"), "");
+  assert.equal(fns.mapSearchHref({ name: "나그네교회", address: "" }, "naver"), "");
+  assert.equal(fns.mapSearchHref({ name: "나그네교회", address: "" }, "kakao"), "");
 });
 
 test("telHref: 숫자만 남긴다", () => {
@@ -262,17 +272,16 @@ test("locationFailNotice: 「위치 다시 찾기」에서 받지 못했으면 �
     "이 기기에서는 위치를 받을 수 없습니다. 목록은 앞서 찾은 위치에서 가까운 차례 그대로입니다.");
 });
 
-test("동의 모달과 단추의 글은 와이어프레임의 것이고, 지도가 없는 화면의 글은 지도의 문장을 뺀 것이다. 장소는 「성당」이다", () => {
+test("동의 모달과 단추의 글은 와이어프레임의 것이고, 지도가 없는 화면의 글은 지도의 문장을 뺀 것이다. 장소는 「교회」다(사용자 결정 2026-12-31)", () => {
   assert.equal(fns.TEXT.consentTitle, "위치 정보 이용 동의");
-  assert.equal(fns.TEXT.consentBodyMap, "지금 위치를 네이버 지도에 표시하고 가까운 성당을 찾는 데 씁니다. 지도를 보는 동안 보고 있는 지역이 네이버에 전달됩니다. 앱 운영자는 위치를 받거나 저장하지 않습니다.");
-  assert.equal(fns.TEXT.consentBody, "지금 위치는 가까운 성당을 찾는 데만 씁니다. 위치는 이 기기 안에서만 쓰고, 앱 운영자는 위치를 받거나 저장하지 않습니다.");
+  assert.equal(fns.TEXT.consentBodyMap, "지금 위치를 네이버 지도에 표시하고 가까운 교회를 찾는 데 씁니다. 지도를 보는 동안 보고 있는 지역이 네이버에 전달됩니다. 앱 운영자는 위치를 받거나 저장하지 않습니다.");
+  assert.equal(fns.TEXT.consentBody, "지금 위치는 가까운 교회를 찾는 데만 씁니다. 위치는 이 기기 안에서만 쓰고, 앱 운영자는 위치를 받거나 저장하지 않습니다.");
   assert.equal(fns.TEXT.consentOk, "동의하고 찾기");
   assert.equal(fns.TEXT.locate, "위치 찾기");
   assert.equal(fns.TEXT.naverMap, "네이버 지도");
   assert.equal(fns.TEXT.kakaoMap, "카카오맵");
-  assert.equal(fns.FINDER_TITLE, "가까운 성당 찾기");
-  assert.equal(fns.NO_ADDRESS_GROUP, "주소가 없는 성당");
-  // 소속교회는 사람이 속한 공동체라 「교회」 그대로다(사용자 결정 2026-12-26)
+  assert.equal(fns.FINDER_TITLE, "가까운 교회 찾기");
+  assert.equal(fns.NO_ADDRESS_GROUP, "주소가 없는 교회");
   assert.equal(fns.TEXT.parish, "소속교회");
-  for (const [k, v] of Object.entries(fns.TEXT)) if (k !== "parish") assert.doesNotMatch(v, /교회/, k);
+  for (const [k, v] of Object.entries(fns.TEXT)) assert.doesNotMatch(v, /성당/, k);
 });

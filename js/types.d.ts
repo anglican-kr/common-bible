@@ -2399,7 +2399,7 @@ export interface AppSettings {
   updateFontSizeRow: (row: Element) => void;
   /** 테마 줄에서 저장된 테마의 단추를 눌린 것으로 보인다. 열린 글자 패널이 다른 기기의 테마를 받을 때 부른다. */
   updateThemeRow: (row: Element) => void;
-  /** 기기의 운영체제(토글의 모양, 위치를 허용하는 방법). 아이패드는 터치 지점으로 아이폰과 같이 본다. 가까운 성당 찾기도 쓴다(ADR-111 §2). */
+  /** 기기의 운영체제(토글의 모양, 위치를 허용하는 방법). 아이패드는 터치 지점으로 아이폰과 같이 본다. 가까운 교회 찾기도 쓴다(ADR-111 §2). */
   detectOS: () => "ios" | "android" | "desktop";
 }
 
@@ -2533,7 +2533,7 @@ export type ReadingProgressFacade = {
   cheerIfDue: () => void;
 };
 
-// ── 가까운 성당 찾기의 지도(ADR-111 §4, js/map/church-map-protocol.js) ──────────────
+// ── 가까운 교회 찾기의 지도(ADR-111 §4, js/map/church-map-protocol.js) ──────────────
 export interface ChurchMapPoint { id: string; name: string; lat: number; lng: number }
 export interface ChurchMapLatLng { lat: number; lng: number }
 export type ChurchMapErrorReason = "auth" | "load";
@@ -3048,7 +3048,7 @@ export interface EucharistRiteDoc {
   litanies?: EucharistLitany[];
 }
 
-// ── 가까운 성당 찾기(js/app/churches.js, ADR-111, 설계 docs/design/church-finder.md) ─────────────
+// ── 가까운 교회 찾기(js/app/churches.js, ADR-111, 설계 docs/design/church-finder.md) ─────────────
 
 /** 위도와 경도(도). */
 export type ChurchPoint = { lat: number; lng: number };
@@ -3071,9 +3071,9 @@ export type Church = {
 };
 
 /**
- * 찾기 화면이 지도 모듈(`church-map.js`의 `mountChurchMap`, 지도 PR #1248)에 넘기는 값(설계 §4.5 「앱 쪽 모듈」). `churches`는 화면의 성당 목록이다
- * (좌표가 없는 성당은 점이 없다). `opened`는 그 기기가 「지도 보기」를 누른 적이 있는지다. 누르면 `onOpenMap`, 지도의 둥근 「위치 찾기」는
- * `onLocate`, 점은 `onPick`, 「이 지도에서 다시 찾기」는 `onSearchHere`다. 휴대폰의 성당 화면은 그 성당만 보이므로 `onLocate`와 `onSearchHere`를
+ * 찾기 화면이 지도 모듈(`church-map.js`의 `mountChurchMap`, 지도 PR #1248)에 넘기는 값(설계 §4.5 「앱 쪽 모듈」). `churches`는 화면의 교회 목록이다
+ * (좌표가 없는 교회는 점이 없다). `opened`는 그 기기가 「지도 보기」를 누른 적이 있는지다. 누르면 `onOpenMap`, 지도의 둥근 「위치 찾기」는
+ * `onLocate`, 점은 `onPick`, 「이 지도에서 다시 찾기」는 `onSearchHere`다. 휴대폰의 교회 화면은 그 교회만 보이므로 `onLocate`와 `onSearchHere`를
  * 넘기지 않고, 그러면 두 단추가 없다.
  */
 export type ChurchMapMountOptions = {
@@ -3090,7 +3090,7 @@ export type ChurchMapMountOptions = {
   onMove?: (view: { center: ChurchPoint; zoom: number }) => void;
 };
 
-/** 지도 모듈이 돌려주는 것. `select`는 목록에서 고른 성당을 지도에 표시하고, `showNearby`는 동의하고 받은 위치로 지도를 옮긴다. */
+/** 지도 모듈이 돌려주는 것. `select`는 목록에서 고른 교회를 지도에 표시하고, `showNearby`는 동의하고 받은 위치로 지도를 옮긴다. */
 export type ChurchMapHandle = {
   select: (id: string | null) => void;
   showNearby: (near: { position: ChurchPoint; nearestIds: string[]; keepView?: boolean }) => void;

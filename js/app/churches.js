@@ -1,16 +1,17 @@
 // @ts-check
 "use strict";
 
-// 가까운 성당 찾기(이슈 #960, ADR-111, 설계 docs/design/church-finder.md). 홈 탭의 두 주소다(ADR-111 §8):
+// 가까운 교회 찾기(이슈 #960, ADR-111, 설계 docs/design/church-finder.md). 홈 탭의 두 주소다(ADR-111 §8):
 //   /churches          찾기 화면. 지도(지도 모듈이 있을 때), 「위치 찾기」 카드와 그 아래의 목록(위치를 받기 전에는 시도별, 받은 뒤에는 가까운 차례)
-//   /churches/<식별자>  성당 화면. 큰 화면에서는 찾기 화면의 오른쪽 칸에 그 성당을 연 모습이다
+//   /churches/<식별자>  교회 화면. 큰 화면에서는 찾기 화면의 오른쪽 칸에 그 교회를 연 모습이다
 // 위치는 「위치 찾기」를 누르고 앱의 동의 모달에서 동의했을 때만 한 번 받아(ADR-111 §1, §2), 이 모듈의 메모리에만 둔다. 저장소, 주소,
-// 동기화에 적지 않고 성당 찾기의 화면을 떠나면 버린다(routing.js가 다른 화면을 그릴 때 `forgetChurchPosition`을 부른다). 동의는 그 기기에
-// 기억해 다시 묻지 않는다(와이어프레임의 제안). 거리는 기기에서 계산한다(하버사인). 성당의 자료는 `lectionary/churches.json`이고(설계 §8.2),
+// 동기화에 적지 않고 교회 찾기의 화면을 떠나면 버린다(routing.js가 다른 화면을 그릴 때 `forgetChurchPosition`을 부른다). 동의는 그 기기에
+// 기억해 다시 묻지 않는다(와이어프레임의 제안). 거리는 기기에서 계산한다(하버사인). 교회의 자료는 `lectionary/churches.json`이고(설계 §8.2),
 // 화면을 처음 열 때 받는다. 홈을 그릴 때는 받지 않는다. 배치와 글은 2026-12-17, 12-18의 와이어프레임을 따른다.
 // 앱 안의 지도(설계 §4, §9.4)는 지도 모듈(`church-map.js`, 지도 PR #1248)의 몫이다. 이 모듈은 지도의 자리를 두고, `setChurchMap`으로 지도
 // 모듈의 `mountChurchMap`을 받으면 그 자리에 지도를 넣는다. 받기 전에는 자리를 그리지 않는다(약속은 설계 §4.5 「앱 쪽 모듈」).
-// Cross-module dependencies: window.appHelpers (el, clearNode, _$, icon, ICON_PATHS, isLargeLayout, LARGE_LAYOUT_QUERY, isModifiedClick),
+// Cross-module dependencies: window.appHelpers (el, clearNode, _$, icon, ICON_PATHS, isLargeLayout, LARGE_LAYOUT_QUERY, isModifiedClick,
+// churchName),
 // window.appOverlay (createOverlay), window.appStorage (loadParish), window.appSettings (detectOS), window.appBookmark (openNoticeModal),
 // window.setTitle, window.hideAudioBar, window.announce, window.route. localStorage: the consent and the map's opening (keys below).
 
@@ -24,13 +25,13 @@ import { enterScreen, backMark } from "./profile-menu.js";
 import { LOCATION_DENIED_HOW } from "./sunset.js";
 import { mountChurchMap } from "./church-map.js";
 
-const { el, clearNode, _$, icon, ICON_PATHS, isLargeLayout, LARGE_LAYOUT_QUERY, isModifiedClick, headerIcon, HEADER_ICON_PATHS, APP_NAME } = window.appHelpers;
+const { el, clearNode, _$, icon, ICON_PATHS, isLargeLayout, LARGE_LAYOUT_QUERY, isModifiedClick, headerIcon, HEADER_ICON_PATHS, APP_NAME, churchName } = window.appHelpers;
 
 // ── BEGIN CHURCHES_MODEL ──
 // Pure: tests/unit/churches.test.js slices this block.
 
-/** 화면의 제목이자 방문 기록의 제목(ADR-111 §9). 성당 화면도 이 제목이다: 성당의 이름을 문서 제목과 방문 기록에 싣지 않는다. */
-const FINDER_TITLE = "가까운 성당 찾기";
+/** 화면의 제목이자 방문 기록의 제목(ADR-111 §9). 교회 화면도 이 제목이다: 교회의 이름을 문서 제목과 방문 기록에 싣지 않는다. */
+const FINDER_TITLE = "가까운 교회 찾기";
 
 // 시도의 차례(행정구역의 표준 차례, 설계 §9.3)와 자료가 적을 수 있는 다른 이름. 화면에는 첫 이름(줄인 이름)을 적는다.
 /** @type {ReadonlyArray<ReadonlyArray<string>>} */
@@ -41,10 +42,10 @@ const REGIONS = [
   ["경남", "경상남도"], ["제주", "제주특별자치도"],
 ];
 
-/** 주소가 없는 성당의 묶음 이름(설계 §9.8의 넷째). 시도별 목록과 가까운 차례의 끝에 둔다. */
-const NO_ADDRESS_GROUP = "주소가 없는 성당";
-/** 주소는 있는데 좌표가 아직 없는 성당의 묶음 이름. 가까운 차례의 끝, 「주소가 없는 성당」 앞에 둔다(시도별 목록에서는 제 시도에 있다). */
-const NO_DISTANCE_GROUP = "거리를 알 수 없는 성당";
+/** 주소가 없는 교회의 묶음 이름(설계 §9.8의 넷째). 시도별 목록과 가까운 차례의 끝에 둔다. */
+const NO_ADDRESS_GROUP = "주소가 없는 교회";
+/** 주소는 있는데 좌표가 아직 없는 교회의 묶음 이름. 가까운 차례의 끝, 「주소가 없는 교회」 앞에 둔다(시도별 목록에서는 제 시도에 있다). */
+const NO_DISTANCE_GROUP = "거리를 알 수 없는 교회";
 
 // 위치(설계 §5.2): 높은 정밀도를 청하지 않고 15초를 기다린다. 처음 찾을 때는 브라우저가 1분 안에 받아 둔 위치를 그대로 쓰고,
 // 「위치 다시 찾기」는 새로 받는다.
@@ -55,13 +56,12 @@ const ACCURACY_WARN_M = 1000;
 // 지구의 평균 반지름(km, IUGG). 직선 거리(대원 거리)의 계산에 쓴다
 const EARTH_RADIUS_KM = 6371.0088;
 
-// 화면의 글. 와이어프레임(2026-12-17, 12-18, 사용자와 정함)의 글을 따른다. 장소를 가리키는 낱말은 「성당」이다(사용자 결정 2026-12-26: 주소에 있는
-// 것은 성당이고 교회는 사람들이다). 사람이 속한 공동체인 「소속교회」는 설정의 이름 그대로다
+// 화면의 글. 와이어프레임(2026-12-17, 12-18, 사용자와 정함)의 글을 따른다. 장소를 가리키는 낱말은 「교회」다(사용자 결정 2026-12-31, ADR-111 §6)
 const TEXT = /** @type {const} */ ({
   locate: "위치 찾기",
   locating: "위치를 확인하는 중…",
   relocate: "위치 다시 찾기",
-  intro: "내 위치에서 가까운 성당을 거리순으로 보여 줍니다.",
+  intro: "내 위치에서 가까운 교회를 거리순으로 보여 줍니다.",
   introMap: "지도를 옮겨서 찾을 수도 있습니다.",
   nearHere: "지금 위치에서 가까운 순",
   nearMap: "지도의 가운데에서 가까운 순",
@@ -69,15 +69,15 @@ const TEXT = /** @type {const} */ ({
   straight: "거리는 직선 거리입니다.",
   parish: "소속교회",
   more: "더보기",
-  loading: "성당 목록을 불러오는 중입니다.",
-  // 좌표가 아직 없는 성당의 안내(사용자 지시 2026-12-27). `{n}`은 그런 성당의 수이고, 모두 등록되면 안내가 저절로 없어진다
-  missingPoints: "성당 {n}곳의 위치 정보를 등록하는 중입니다. 지도에는 아직 보이지 않지만 목록에서 찾을 수 있습니다.",
+  loading: "교회 목록을 불러오는 중입니다.",
+  // 좌표가 아직 없는 교회의 안내(사용자 지시 2026-12-27). `{n}`은 그런 교회의 수이고, 모두 등록되면 안내가 저절로 없어진다
+  missingPoints: "교회 {n}곳의 위치 정보를 등록하는 중입니다. 지도에는 아직 보이지 않지만 목록에서 찾을 수 있습니다.",
   missingPoint: "지도에 표시할 위치 정보를 등록하는 중입니다.",
-  offline: "인터넷에 연결하면 가까운 성당을 찾을 수 있습니다.",
-  failed: "성당 목록을 불러오지 못했습니다.",
-  empty: "준비된 성당 목록이 없습니다.",
+  offline: "인터넷에 연결하면 가까운 교회를 찾을 수 있습니다.",
+  failed: "교회 목록을 불러오지 못했습니다.",
+  empty: "준비된 교회 목록이 없습니다.",
   retry: "다시 시도",
-  pick: "목록에서 성당을 누르면 여기에 보입니다.",
+  pick: "목록에서 교회를 누르면 여기에 보입니다.",
   address: "주소",
   tel: "전화",
   web: "홈페이지",
@@ -87,8 +87,8 @@ const TEXT = /** @type {const} */ ({
   copyFailed: "주소를 복사하지 못했습니다.",
   consentTitle: "위치 정보 이용 동의",
   // 지도가 있을 때는 와이어프레임의 초안이다. 지도가 없는 목록만의 화면에서는 지도의 문장을 뺀 글이다(PM의 기본값, 사용자 확인 대기)
-  consentBodyMap: "지금 위치를 네이버 지도에 표시하고 가까운 성당을 찾는 데 씁니다. 지도를 보는 동안 보고 있는 지역이 네이버에 전달됩니다. 앱 운영자는 위치를 받거나 저장하지 않습니다.",
-  consentBody: "지금 위치는 가까운 성당을 찾는 데만 씁니다. 위치는 이 기기 안에서만 쓰고, 앱 운영자는 위치를 받거나 저장하지 않습니다.",
+  consentBodyMap: "지금 위치를 네이버 지도에 표시하고 가까운 교회를 찾는 데 씁니다. 지도를 보는 동안 보고 있는 지역이 네이버에 전달됩니다. 앱 운영자는 위치를 받거나 저장하지 않습니다.",
+  consentBody: "지금 위치는 가까운 교회를 찾는 데만 씁니다. 위치는 이 기기 안에서만 쓰고, 앱 운영자는 위치를 받거나 저장하지 않습니다.",
   consentOk: "동의하고 찾기",
   cancel: "취소",
 });
@@ -113,13 +113,15 @@ function regionOf(region) {
 }
 
 /**
- * `lectionary/churches.json`(설계 §8.2)을 화면이 쓰는 성당 목록으로 바꾼다. 식별자나 이름이 없는 줄은 뺀다. 홈페이지는 `http(s)://`로 시작할
- * 때만 싣는다(링크로 여는 값이라 다른 형식의 주소를 막는다). 좌표는 위도와 경도가 둘 다 범위 안의 수일 때만이다. 주소가 없는 성당은 홈페이지나
- * 전화가 있을 때만 싣는다(ADR-111 §6). 같은 식별자가 다시 나오면 앞의 줄을 쓴다.
+ * `lectionary/churches.json`(설계 §8.2)을 화면이 쓰는 교회 목록으로 바꾼다. 식별자나 이름이 없는 줄은 뺀다. 홈페이지는 `http(s)://`로 시작할
+ * 때만 싣는다(링크로 여는 값이라 다른 형식의 주소를 막는다). 좌표는 위도와 경도가 둘 다 범위 안의 수일 때만이다. 주소가 없는 교회는 홈페이지나
+ * 전화가 있을 때만 싣는다(ADR-111 §6). 같은 식별자가 다시 나오면 앞의 줄을 쓴다. 이름은 `nameOf`가 바꾼 것이다: 자료의 「용인성당」을 설정의 소속교회
+ * 목록과 같은 「용인교회」로 적는다(helpers.js `churchName`).
  * @param {unknown} json
+ * @param {(name: string) => string} nameOf
  * @returns {{ churches: Church[], updated: string, coordinates: string }}
  */
-function parseChurches(json) {
+function parseChurches(json, nameOf) {
   const root = /** @type {any} */ (json);
   const rows = root && Array.isArray(root.churches) ? root.churches : [];
   /** @type {Church[]} */
@@ -128,7 +130,7 @@ function parseChurches(json) {
   for (const r of rows) {
     if (!r || typeof r !== "object") continue;
     const id = textOf(r.church_id);
-    const name = textOf(r.name);
+    const name = nameOf(textOf(r.name));
     if (!id || !name || seen.has(id)) continue;
     const address = textOf(r.address);
     const tel = textOf(r.tel);
@@ -149,7 +151,7 @@ function parseChurches(json) {
 }
 
 /**
- * 가까운 차례의 목록에서 보일 성당의 수. 휴대폰은 5곳, 큰 화면은 10곳씩 보이고 「더보기」를 누를 때마다 그만큼 더 보인다(사용자 결정 2026-12-27).
+ * 가까운 차례의 목록에서 보일 교회의 수. 휴대폰은 5곳, 큰 화면은 10곳씩 보이고 「더보기」를 누를 때마다 그만큼 더 보인다(사용자 결정 2026-12-27).
  * @param {number} pages  1부터. 「더보기」를 누르면 하나 는다
  * @param {boolean} large @param {number} total @returns {number}
  */
@@ -158,12 +160,12 @@ function shownCount(pages, large, total) {
 }
 
 /**
- * 찾기 화면의 지도가 열릴 자리(사용자 지시 2026-12-27: 성당을 보고 돌아오면 떠나기 직전에 보던 지도 그대로). 지도에 고른 성당이 없는 찾기 화면이면
+ * 찾기 화면의 지도가 열릴 자리(사용자 지시 2026-12-27: 교회를 보고 돌아오면 떠나기 직전에 보던 지도 그대로). 지도에 고른 교회가 없는 찾기 화면이면
  * 사용자가 마지막에 둔 자리(옮기거나 키운 자리, 「이 지도에서 다시 찾기」를 누른 자리)로, 그 자리가 없으면 목록이 가까운 차례를 매긴 지도의
  * 가운데로, 둘 다 없으면 처음 자리(null)로 연다. `searchHere`는 떠날 때 「이 지도에서 다시 찾기」가 보이던 자리면 참이다.
  * @param {{ point: { lat: number, lng: number }, zoom: number, searchHere: boolean } | null} userView
  * @param {{ point: { lat: number, lng: number }, zoom: number } | null} mapCenter
- * @param {boolean} finderWithoutChurch  찾기 화면이고 지도에 보일 고른 성당이 없다(좌표가 없는 성당을 골랐으면 없는 것이다)
+ * @param {boolean} finderWithoutChurch  찾기 화면이고 지도에 보일 고른 교회가 없다(좌표가 없는 교회를 골랐으면 없는 것이다)
  * @returns {{ view: { center: { lat: number, lng: number }, zoom: number } | null, searchHere: boolean, restored: boolean }}
  */
 function mapOpenView(userView, mapCenter, finderWithoutChurch) {
@@ -207,7 +209,7 @@ function hasPoint(c) {
 }
 
 /**
- * 주소는 있는데 좌표가 아직 없는 성당의 수. 찾기 화면 맨 위의 안내에 쓴다. 주소가 없는 성당은 등록할 위치가 없으므로 세지 않는다.
+ * 주소는 있는데 좌표가 아직 없는 교회의 수. 찾기 화면 맨 위의 안내에 쓴다. 주소가 없는 교회는 등록할 위치가 없으므로 세지 않는다.
  * @param {ReadonlyArray<Church>} churches @returns {number}
  */
 function missingPointCount(churches) {
@@ -218,8 +220,8 @@ function missingPointCount(churches) {
 const byName = (a, b) => a.name.localeCompare(b.name, "ko");
 
 /**
- * 가까운 차례(ADR-111 §8). 좌표가 있는 성당을 `from`에서 가까운 차례로 늘어놓고, 거리가 같으면 이름순이다. 거리를 모르는 성당은 따로 이름순으로
- * 둔다: 주소는 있는데 좌표가 아직 없는 성당(`unknown`, 사람이 좌표를 주기 전)와 주소가 없는 성당(`noAddress`)다.
+ * 가까운 차례(ADR-111 §8). 좌표가 있는 교회를 `from`에서 가까운 차례로 늘어놓고, 거리가 같으면 이름순이다. 거리를 모르는 교회는 따로 이름순으로
+ * 둔다: 주소는 있는데 좌표가 아직 없는 교회(`unknown`, 사람이 좌표를 주기 전)와 주소가 없는 교회(`noAddress`)다.
  * @param {ReadonlyArray<Church>} churches @param {ChurchPoint} from
  * @returns {{ near: Array<{ church: Church, km: number }>, unknown: Church[], noAddress: Church[] }}
  */
@@ -241,8 +243,8 @@ function nearestFirst(churches, from) {
 }
 
 /**
- * 위치를 쓰지 않는 사람의 목록(설계 §9.3): 시도의 표준 차례로 묶고, 그 안은 이름순이다. 시도를 알 수 없는 성당은 「그 밖의 곳」, 주소가 없는
- * 성당은 맨 끝의 「주소가 없는 성당」다. 빈 묶음은 없다.
+ * 위치를 쓰지 않는 사람의 목록(설계 §9.3): 시도의 표준 차례로 묶고, 그 안은 이름순이다. 시도를 알 수 없는 교회는 「그 밖의 곳」, 주소가 없는
+ * 교회는 맨 끝의 「주소가 없는 교회」다. 빈 묶음은 없다.
  * @param {ReadonlyArray<Church>} churches
  * @returns {Array<{ name: string, churches: Church[] }>}
  */
@@ -270,7 +272,7 @@ function dioceseLine(c) {
 }
 
 /**
- * 지도 사이트에서 찾을 검색어: 성당의 주소에서 상세주소(쉼표 뒤의, 또는 건물 번호 뒤 빈칸 다음의 층, 호, 건물 이름)와 끝의 괄호(참고항목)를 뗀 도로명과 건물 번호까지다. 도로명주소는
+ * 지도 사이트에서 찾을 검색어: 교회의 주소에서 상세주소(쉼표 뒤의, 또는 건물 번호 뒤 빈칸 다음의 층, 호, 건물 이름)와 끝의 괄호(참고항목)를 뗀 도로명과 건물 번호까지다. 도로명주소는
  * 상세주소를 쉼표 뒤에 적는다. 뒷부분이 붙으면 검색이 그 글자까지 맞추려다 빗나갈 수 있다(2026-12-26, 네이버 지도에서 네 곳을 확인했고 줄여도 같은
  * 곳을 찾는다).
  * @param {string} address @returns {string}
@@ -284,7 +286,7 @@ function mapSearchQuery(address) {
 
 /**
  * 「네이버 지도」와 「카카오맵」 단추가 여는 웹 주소(사용자 의견 2026-12-26, 와이어프레임의 「지도 앱에서 열기」를 대신한다). 모든 기기에서 같은 웹
- * 주소이고 성당의 주소로 찾는다. 앱 전용 주소(`nmap://`, `kakaomap://`)는 앱이 없는 기기에서 열리지 않아 쓰지 않는다. 좌표는 길 가운데인 것이 많아
+ * 주소이고 교회의 주소로 찾는다. 앱 전용 주소(`nmap://`, `kakaomap://`)는 앱이 없는 기기에서 열리지 않아 쓰지 않는다. 좌표는 길 가운데인 것이 많아
  * 넘기지 않는다. 내 위치는 싣지 않는다(ADR-111 §5). 카카오맵의 주소는 공식 안내(https://apis.map.kakao.com/web/guide/#bigmapurl 「지도 검색결과
  * 바로가기」, `/link/search/검색어`)를 따른다. 주소가 없으면 빈 글이다.
  * @param {Church} c @param {"naver" | "kakao"} site @returns {string}
@@ -336,7 +338,7 @@ function loadChurches() {
   if (!_loading) {
     _loadError = null;
     _loading = loadDataJson("lectionary/churches.json").then((json) => {
-      _data = parseChurches(json);
+      _data = parseChurches(json, churchName);
     }, (e) => {
       console.error(e);
       _loadError = navigator.onLine === false ? "offline" : "failed";
@@ -545,7 +547,7 @@ function draw(s) {
     _$("page-title").querySelector(".title-back-btn")?.replaceWith(makeFinderBack(null));
   }
   if (!s.large && church) {
-    // 고른 성당을 지도에서 보인다(사용자 지시 2026-12-27). 좌표가 없는 성당에는 지도를 두지 않는다
+    // 고른 교회를 지도에서 보인다(사용자 지시 2026-12-27). 좌표가 없는 교회에는 지도를 두지 않는다
     const slot = hasPoint(church) ? buildMapSlot() : null;
     showChurchTitle(church.name);
     s.listBox.append(...(slot ? [slot] : []), buildChurch(church, false));
@@ -557,7 +559,7 @@ function draw(s) {
     return;
   }
   // 와이어프레임의 배치: 휴대폰은 지도, 「위치 찾기」 카드(위치를 찾은 뒤에는 「지금 위치에서 가까운 순」 줄), 목록의 차례다. 큰 화면은 왼쪽에 카드와
-  // 목록, 오른쪽에 지도와 고른 성당이다. 지도를 쓸 수 없는 사람(화면 읽기 프로그램, 오프라인, 지도를 열지 않은 사람)을 위해 위치가 없을 때도
+  // 목록, 오른쪽에 지도와 고른 교회다. 지도를 쓸 수 없는 사람(화면 읽기 프로그램, 오프라인, 지도를 열지 않은 사람)을 위해 위치가 없을 때도
   // 시도별 목록을 카드 아래에 둔다(PM의 기본값)
   const slot = buildMapSlot();
   const missing = missingPointCount(_data.churches);
@@ -897,7 +899,7 @@ function nearRows(s, near, parish) {
   fill();
   if (ul.childElementCount >= near.length) return [ul];
   const more = el("button", { type: "button", className: "church-more" }, TEXT.more);
-  const label = () => more.setAttribute("aria-label", `성당 ${shownCount(_pages + 1, s.large, near.length) - ul.childElementCount}곳 ${TEXT.more}`);
+  const label = () => more.setAttribute("aria-label", `교회 ${shownCount(_pages + 1, s.large, near.length) - ul.childElementCount}곳 ${TEXT.more}`);
   label();
   more.addEventListener("click", (e) => {
     const from = ul.childElementCount;
@@ -936,7 +938,7 @@ function foldedGroup(s, name, churches, parish) {
   return el("section", { className: "church-group" }, el("h2", { className: "church-fold-title" }, btn), ul);
 }
 
-// Group ids are numbered: a name has spaces (「주소가 없는 성당」), and `aria-labelledby` reads spaces as a list of ids.
+// Group ids are numbered: a name has spaces (「주소가 없는 교회」), and `aria-labelledby` reads spaces as a list of ids.
 let _groupSeq = 0;
 
 /** A titled group of rows. @param {FinderScreen} s @param {string} name @param {Church[]} churches @param {string} parish */
@@ -1020,7 +1022,7 @@ function buildFoot() {
 // ── The church ──
 
 /**
- * The church (와이어프레임 「성당을 눌렀을 때」): the diocese and deanery line with the distance, the address, telephone and
+ * The church (와이어프레임 「교회를 눌렀을 때」): the diocese and deanery line with the distance, the address, telephone and
  * homepage rows, and 「네이버 지도」 and 「카카오맵」. The large layout's card carries the name; the phone shows it in the title bar.
  * @param {Church} c @param {boolean} withName
  */

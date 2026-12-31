@@ -441,11 +441,11 @@ function fillPrayers(box, now) {
   for (const p of want) box.appendChild(el("a", { className: "home-prayer", href: p.href, "data-prayer": p.tab }, p.label));
 }
 
-// 「가까운 성당 찾기」 단추의 이름(ADR-111 §8). 글이 날짜와 한 줄에 들어가지 않으면 아이콘만 남고, 그때도 읽는 이름은 이것이다
-const CHURCH_BUTTON_LABEL = "가까운 성당 찾기";
+// 「가까운 교회 찾기」 단추의 이름(ADR-111 §8). 글이 날짜와 한 줄에 들어가지 않으면 아이콘만 남고, 그때도 읽는 이름은 이것이다
+const CHURCH_BUTTON_LABEL = "가까운 교회 찾기";
 
 /**
- * 히어로 오른쪽 위의 「가까운 성당 찾기」 단추(ADR-111 §8, 설계 church-finder §9.1). 알약 모양에 핀 아이콘과 글이다. 누르면 찾기 화면을 앞 화면의
+ * 히어로 오른쪽 위의 「가까운 교회 찾기」 단추(ADR-111 §8, 설계 church-finder §9.1). 알약 모양에 핀 아이콘과 글이다. 누르면 찾기 화면을 앞 화면의
  * 표시와 함께 연다(profile-menu.js `enterScreen`): 그 화면의 ‹ 단추가 홈으로 돌아간다. 홈을 그릴 때 교회의 자료를 받지 않는다.
  * @returns {HTMLElement}
  */
