@@ -92,12 +92,12 @@ test("동의한 뒤에는 내 위치를 지도 문서에 넘겨 표시한다(와
   assert.equal(SHARE_USER_LOCATION_WITH_MAP, true);
 });
 
-test("화면의 글은 표준 따옴표를 쓰고 키보드 낱말이 없으며, 장소는 「성당」이다(사용자 결정 2026-12-26)", () => {
+test("화면의 글은 표준 따옴표를 쓰고 키보드 낱말이 없으며, 장소는 「교회」다(사용자 결정 2026-12-31)", () => {
   assert.equal(TEXT.backgroundBlocked, "지도 배경을 불러오지 못했습니다. 브라우저의 추적 방지 설정이 네이버 지도를 막고 있을 수 있습니다.");
   for (const text of Object.values(TEXT)) {
     assert.ok(!/[「」『』]/.test(text), text);
     assert.ok(!/Enter|클릭/.test(text), text);
-    assert.ok(!/교회/.test(text), text);
+    assert.ok(!/성당/.test(text), text);
   }
 });
 

@@ -1,5 +1,5 @@
 // @ts-check
-// ── 가까운 성당 찾기의 지도: 지도 문서를 넣는 쪽 ─────────────────────────────────
+// ── 가까운 교회 찾기의 지도: 지도 문서를 넣는 쪽 ─────────────────────────────────
 // ADR-111 §4, §5, design docs/design/church-finder.md §4.5, §9.4. The map is a document of its own
 // (js/map/map.html) shown in a sandboxed frame: NAVER's script never runs in the app's document, cannot read the
 // app's storage, and the address it sends NAVER is always the map document's.
@@ -135,7 +135,7 @@ function readClientId(url) {
 // 내 위치의 좌표를 지도 문서에 넘길지(설계 §5.4, ADR-111 §5). 와이어프레임(2026-12-17, 12-18)의 동의 글이 「지금 위치를 네이버 지도에 표시하고」이므로
 // 동의한 뒤에는 넘겨 지도를 내 위치로 옮기고 표시를 그린다(사용자 지시 2026-12-26: 와이어프레임대로). 동의하기 전에는 찾기 화면이
 // showNearby를 부르지 않는다. 좌표는 지도 문서 안에서만 쓰이고 네이버의 스크립트는 위치 기능을 부르지 않으며, 좌표 자체를 싣는 요청도
-// 없다(3.10.6 정적 분석). 네이버는 지도의 가운데 둘레의 지도 조각 요청으로 대략의 지역을 안다. false로 두면 가까운 성당들이 보이게만 옮긴다.
+// 없다(3.10.6 정적 분석). 네이버는 지도의 가운데 둘레의 지도 조각 요청으로 대략의 지역을 안다. false로 두면 가까운 교회들이 보이게만 옮긴다.
 export const SHARE_USER_LOCATION_WITH_MAP = true;
 
 /** The sandbox the frame gets: scripts only, plus the new windows NAVER's logo and data notice open when pressed. No allow-same-origin, so the frame's origin is opaque. */
@@ -148,12 +148,12 @@ export const TEXT = Object.freeze({
   offline: "인터넷에 연결하면 지도를 볼 수 있습니다.",
   failed: "지도를 불러오지 못했습니다.",
   unavailable: "지금은 지도를 쓸 수 없습니다.",
-  // 위의 세 안내 뒤에 붙인다. 목록이 없는 화면(휴대폰의 성당 화면)에서는 붙이지 않는다
-  useList: "목록에서 성당을 찾을 수 있습니다.",
+  // 위의 세 안내 뒤에 붙인다. 목록이 없는 화면(휴대폰의 교회 화면)에서는 붙이지 않는다
+  useList: "목록에서 교회를 찾을 수 있습니다.",
   // 지도의 점은 그려졌지만 배경(지도 조각, 로고)이 오지 않았다. 브라우저의 추적 방지가 pstatic.net을 막는 때다(PM의 기본값 2026-12-26, 사용자 확인 대기).
   backgroundBlocked: "지도 배경을 불러오지 못했습니다. 브라우저의 추적 방지 설정이 네이버 지도를 막고 있을 수 있습니다.",
   retry: "다시 시도",
-  frameTitle: "성당 위치 지도",
+  frameTitle: "교회 위치 지도",
   locate: "위치 찾기",
   searchHere: "이 지도에서 다시 찾기",
 });

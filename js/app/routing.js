@@ -35,7 +35,7 @@ import { prefetchBodySlices } from "./fonts.js";
 import { chapterOrder } from "./audio-engine.js";
 // 독서 여정 화면(ADR-102 §1, 설계 reading-grid §12)
 import { renderStats } from "./stats.js";
-// 가까운 성당 찾기(ADR-111 §8). 교회의 자료는 그 화면을 처음 열 때 받는다
+// 가까운 교회 찾기(ADR-111 §8). 교회의 자료는 그 화면을 처음 열 때 받는다
 import { renderChurches, forgetChurchPosition, FINDER_TITLE } from "./churches.js";
 // The calendar tab and the lectionary view (ADR-038 §1-§3) are not imported
 // here: route() loads them with import() the first time one of their routes
@@ -309,7 +309,7 @@ function parsePath() {
   if (pathname === "settings") return { view: "settings" };
   if (pathname === "profile") return { view: "profile" };
   if (pathname === "stats") return { view: "stats" };
-  // 가까운 성당 찾기(ADR-111 §8): /churches와 /churches/<식별자>. 홈 탭에 속한다. 식별자 뒤에 경로가 더 있으면 찾기 화면이다
+  // 가까운 교회 찾기(ADR-111 §8): /churches와 /churches/<식별자>. 홈 탭에 속한다. 식별자 뒤에 경로가 더 있으면 찾기 화면이다
   if (pathname === "churches") return { view: "churches", churchId: null };
   if (pathname.startsWith("churches/")) {
     const rest = pathname.slice("churches/".length);
@@ -851,7 +851,7 @@ function bookListMeta(division) {
  * 주소의 화면을 그린다.
  * @param {{ pageView?: boolean, redraw?: boolean, followsAudio?: boolean }} [opts]  `pageView: false`면 방문(page_view)을 보내지 않는다. 읽는 분이 화면을 연 것이
  *   아니라 창 크기가 바뀌어 다시 그릴 때 쓴다(calendar.js `redrawForLayout`). 주소를 바꿔도 방문이 늘지 않는 것과 같은 원칙이다(ADR-038 §2, 사용자 결정
- *   2026-11-23). `redraw: true`면 같은 주소를 다시 그리는 것이다(`redrawHere`가 준다). 뒤를 막지 않고 열린 패널(작은 화면의 달력)을 닫지 않고(overlay.js `closeAllOverlays`), 홈과 성당 찾기는 보던 자리에 둔다.
+ *   2026-11-23). `redraw: true`면 같은 주소를 다시 그리는 것이다(`redrawHere`가 준다). 뒤를 막지 않고 열린 패널(작은 화면의 달력)을 닫지 않고(overlay.js `closeAllOverlays`), 홈과 교회 찾기는 보던 자리에 둔다.
  *   상단 바의 검색 입력창에 쓰던 글도 지우지 않는다.
  *   `followsAudio: true`면 `followsAudio` 시트(플레이어 시트)를 닫지 않는다. 재생 모듈이 소리를 따라 화면을 옮길 때(`replaceRoute`)만 쓴다(ADR-073 §3).
  */
@@ -898,7 +898,7 @@ async function route(opts) {
   holdDivisionUnderline(target.view === "division");
   // 홈은 제목 표시줄과 바탕, `theme-color`가 다르다(ADR-090 §5, ADR-088 §2, §8). 그리기를 기다리지 않고 바로 바꾼다
   setHomeView(target.view === "home");
-  // 성당 찾기에서 받은 위치는 그 화면들(찾기 화면과 성당 화면)을 떠나면 버린다(ADR-111 §1)
+  // 교회 찾기에서 받은 위치는 그 화면들(찾기 화면과 교회 화면)을 떠나면 버린다(ADR-111 §1)
   if (target.view !== "churches") forgetChurchPosition();
   // 성서 목록의 모습(제목 줄 없음, 상단 바의 북마크 목록 단추, ADR-097 §2)은 그 화면이 그릴 때 다시 붙인다(views.js `commitBookListTitle`)
   document.documentElement.classList.remove("book-list-view");
@@ -1089,7 +1089,7 @@ async function route(opts) {
       return;
     }
 
-    // 가까운 성당 찾기(ADR-111 §8, §9): 휴대폰과 큰 화면 모두 화면이다. 성당 화면도 방문 기록의 제목이 「가까운 성당 찾기」다
+    // 가까운 교회 찾기(ADR-111 §8, §9): 휴대폰과 큰 화면 모두 화면이다. 교회 화면도 방문 기록의 제목이 「가까운 교회 찾기」다
     // (주소는 masked-address.js `pageViewAddress`가 `/churches`로 줄인다)
     if (parsed.view === "churches") {
       const drawn = renderChurches(parsed.churchId, opts?.redraw === true);

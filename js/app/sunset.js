@@ -110,7 +110,7 @@ function homePrayersAt(minutes, rite = false, eveningStart = 17 * 60) {
 }
 // ── END SUNSET ──
 
-// 위치가 거부되었을 때 허용하는 방법(ADR-074 §3, #1105). 「해 질 때 저녁기도」(settings-ui.js)와 가까운 성당 찾기(churches.js, ADR-111 §2)가
+// 위치가 거부되었을 때 허용하는 방법(ADR-074 §3, #1105). 「해 질 때 저녁기도」(settings-ui.js)와 가까운 교회 찾기(churches.js, ADR-111 §2)가
 // 함께 쓴다. 허용하는 곳이 운영체제마다 달라 고른다: 아이폰은 기기의 설정(위치 서비스, 브라우저의 위치 접근), Android와 PC는 권한 창에서 막으면
 // 브라우저의 사이트 권한이다. 메뉴 이름은 판마다 달라 확인할 수 있는 이름만 쓴다. 글은 「…확인한 뒤」로 끝나 다음에 할 일을 이어 쓴다
 /** @type {Readonly<Record<"ios" | "android" | "desktop", string>>} */

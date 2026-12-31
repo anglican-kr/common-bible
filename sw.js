@@ -110,7 +110,7 @@ const SHELL_FILES = [
   "/js/app/reading-grid.js",
   "/js/app/stats.js",
   "/js/app/churches.js",
-  // churches.js가 import로 끌어온다(가까운 성당 찾기의 지도 자리, ADR-111 §4). 지도 문서(js/map/)는 미리 받지 않는다.
+  // churches.js가 import로 끌어온다(가까운 교회 찾기의 지도 자리, ADR-111 §4). 지도 문서(js/map/)는 미리 받지 않는다.
   "/js/app/church-map.js",
   "/js/app/art-export.js",
   "/js/app/bookmark-read.js",
@@ -631,7 +631,7 @@ function handleFontFile(event) {
 // content-hash manifests on each app boot and while the app stays open — see ADR-021.
 const DRIVE_HOSTNAMES = ["www.googleapis.com", "content.googleapis.com", "oauth2.googleapis.com", "accounts.google.com"];
 
-// 가까운 성당 찾기의 지도(ADR-111 §4): 지도 문서(js/map/)와 네이버의 호스트는 네트워크로만 보낸다. 네이버의 약관이 결과 데이터의 저장을
+// 가까운 교회 찾기의 지도(ADR-111 §4): 지도 문서(js/map/)와 네이버의 호스트는 네트워크로만 보낸다. 네이버의 약관이 결과 데이터의 저장을
 // 막고(설계 church-finder.md §4.3, §4.6), 지도는 오프라인에서 그려지지 않는다. 앱은 지도 문서를 sandbox를 준 프레임으로 넣어 그 요청이 이
 // 워커를 거치지 않는 것이 보통이지만, sandbox가 없는 프레임이어도 셸 캐시에 남지 않게 한다. 호스트는 지도 문서의 CSP와 같다.
 const NAVER_MAP_HOSTNAMES = ["oapi.map.naver.com", "nrbe.pstatic.net", "ssl.pstatic.net", "map.pstatic.net", "simg.pstatic.net",
