@@ -24,6 +24,7 @@ const MOVE_NOTICE_SYNC_WAIT_MS = 4000;
 const MOVE_NOTICE_SYNC_LOOK_MS = 250;
 const MOVE_NOTICE_ANSWER_MS = 5000;   // the server's answer before the notice locks; later than this the user is reading
 const KOREA_MS = 9 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** @returns {boolean} the notice is on: the app has a new address and this is not it */
 function active() {
@@ -47,16 +48,26 @@ function closingLine(now, closesAt) {
   return `${day.getUTCMonth() + 1}월 ${day.getUTCDate()}일부터는 새 주소에서만 쓸 수 있습니다.`;
 }
 
+/** @param {number} now @param {number | null | undefined} closesAt @returns {boolean} the old address closes within a week, or has closed */
+function lastWeek(now, closesAt) {
+  return typeof closesAt === "number" && now >= closesAt - 7 * DAY_MS;
+}
+
 /**
  * Whether the notice may open by itself: never closed here, closed at least 7 days ago, or closed at a time still to
- * come (the device's clock went back).
+ * come (the device's clock went back). In the last week before the old address closes, once a day by the date in Korea
+ * (ADR-113 §7).
  * @param {number} now
  * @param {string | null} stored  the saved time of the last close
+ * @param {number | null | undefined} closesAt
  * @returns {boolean}
  */
-function moveNoticeDue(now, stored) {
+function moveNoticeDue(now, stored, closesAt) {
   const at = Number(stored);
-  return stored === null || !Number.isFinite(at) || now < at || now - at >= MOVE_NOTICE_AGAIN_MS;
+  if (stored === null || !Number.isFinite(at) || now < at) return true;
+  /** @param {number} ms */
+  const day = (ms) => Math.floor((ms + KOREA_MS) / DAY_MS);
+  return lastWeek(now, closesAt) ? day(now) !== day(at) : now - at >= MOVE_NOTICE_AGAIN_MS;
 }
 
 /**
@@ -174,6 +185,40 @@ async function unlockOnReturn() {
   if (seq === returnSeq && document.visibilityState === "visible") unlock();
 }
 
+/** Open the notice that can be closed, if it is due and nothing is in its way (ADR-113 §3). */
+function showIfDue() {
+  if (!active() || !moveNoticeDue(Date.now(), lastClosed(), window.appClosesAt)) return;
+  if (navigator.onLine === false || document.visibilityState !== "visible") return;
+  if (window.install?.detectPlatform() === "in-app") return;
+  // The update dialog comes first. Judge again a moment after it closes: its 「업데이트」 reloads the page.
+  if (document.getElementById("update-modal")?.hidden === false) {
+    window.appOverlay.whenNoOverlayOpen(maybeShow);
+    return;
+  }
+  // `userBusy` leaves out the player sheet, which opening a window that blocks the app would close.
+  if (window.userBusy?.() || window.appOverlay.anyOverlayShown() || !canRemember()) return;
+  // A search still running may jump to a chapter by itself (a verse reference), which would close the notice unread.
+  if (document.querySelector(".search-view-results > .loading")) return;
+  open();
+}
+
+/**
+ * The app is shown again in the last week before the old address closes. A Home Screen app can stay loaded for days, so
+ * once a day would not hold with the start alone (ADR-113 §7). The day is read again first, as it may have been put off.
+ * @param {boolean} isOpen  the notice is open already
+ */
+async function remindOnReturn(isOpen) {
+  const wanted = () => {
+    const now = Date.now();
+    return document.visibilityState === "visible" && active() && !closed(now) && lastWeek(now, window.appClosesAt)
+      && moveNoticeDue(now, lastClosed(), window.appClosesAt) && window.getCurrentAudio?.()?.paused !== false;
+  };
+  if (isOpen || !wanted()) return;
+  const asked = Date.now();
+  if (!(await window.rereadMove?.()) || Date.now() - asked > MOVE_NOTICE_ANSWER_MS || !wanted()) return;
+  showIfDue();
+}
+
 /** Open the notice by itself, once per page load (ADR-113 §3). Called by the app.js bootstrap. */
 function maybeShow() {
   const began = Date.now();
@@ -189,19 +234,7 @@ function maybeShow() {
       await lock();
       return;
     }
-    if (!active() || !moveNoticeDue(Date.now(), lastClosed())) return;
-    if (navigator.onLine === false || document.visibilityState !== "visible") return;
-    if (window.tabHistory?.reopenedForUpdate() || window.install?.detectPlatform() === "in-app") return;
-    // The update dialog comes first. Judge again a moment after it closes: its 「업데이트」 reloads the page.
-    if (document.getElementById("update-modal")?.hidden === false) {
-      window.appOverlay.whenNoOverlayOpen(maybeShow);
-      return;
-    }
-    // `userBusy` leaves out the player sheet, which opening a window that blocks the app would close.
-    if (window.userBusy?.() || window.appOverlay.anyOverlayShown() || !canRemember()) return;
-    // A search still running may jump to a chapter by itself (a verse reference), which would close the notice unread.
-    if (document.querySelector(".search-view-results > .loading")) return;
-    open();
+    if (!window.tabHistory?.reopenedForUpdate()) showIfDue();
   }, MOVE_NOTICE_DELAY_MS);
 }
 // ── END MOVE_NOTICE ──
@@ -343,7 +376,10 @@ _$("move-modal-export").addEventListener("click", () => {
 });
 document.addEventListener("visibilitychange", () => {
   if (overlay.isOpen && isLocked) void unlockOnReturn();
-  else void lockOnReturn(overlay.isOpen);
+  else {
+    void lockOnReturn(overlay.isOpen);
+    void remindOnReturn(overlay.isOpen);
+  }
 });
 
 window.moveNotice = { active, closed: () => closed(Date.now()), locked: () => overlay.isOpen && isLocked, open, close, refresh, maybeShow };

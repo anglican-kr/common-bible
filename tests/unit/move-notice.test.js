@@ -67,7 +67,7 @@ function load(opts = {}) {
   // What the server's data says now, which may differ from what the page read when it loaded.
   ctx.window.rereadMove = async () => { if (reread) ctx.window.appClosesAt = closesAtNow; return reread; };
   vm.createContext(ctx);
-  vm.runInContext(`${BLOCK}\nglobalThis.api = { moveNoticeDue, moveNoticeKind, newAddressUrl, maybeShow, active, closed, closingLine, lockOnReturn, unlockOnReturn };`, ctx, { filename: "move-notice.js" });
+  vm.runInContext(`${BLOCK}\nglobalThis.api = { moveNoticeDue, moveNoticeKind, newAddressUrl, maybeShow, active, closed, closingLine, lockOnReturn, unlockOnReturn, remindOnReturn };`, ctx, { filename: "move-notice.js" });
   return {
     ...ctx.api, state, ctx,
     /** Run the timers waiting now, and what they await. */
@@ -241,6 +241,47 @@ test("closingLine: 정한 날 전에만 한국 날짜로 미리 알린다", () =
   assert.equal(closingLine(at - 1, at), "1월 25일부터는 새 주소에서만 쓸 수 있습니다.");
   assert.equal(closingLine(at, at), "");
   assert.equal(closingLine(at, null), "");
+});
+
+// 닫는 날 전 일주일(사용자 결정 2026-12-31)
+const CLOSES = Date.parse("2027-01-08T00:00:00+09:00");
+const kst = (s) => Date.parse(`${s}+09:00`);
+
+test("due: 닫는 날 전 일주일은 한국 날짜로 하루에 한 번이다. 그 전에는 7일을 기다린다", () => {
+  const { moveNoticeDue } = load();
+  const due = (now, at) => moveNoticeDue(kst(now), String(kst(at)), CLOSES);
+  assert.equal(due("2027-01-01T00:00", "2026-12-31T23:59"), true, "일주일 전 0시부터");
+  assert.equal(due("2026-12-31T23:59", "2026-12-30T12:00"), false, "그 전에는 7일");
+  assert.equal(due("2027-01-05T23:59", "2027-01-05T00:00"), false, "오늘 이미 닫았다");
+  assert.equal(due("2027-01-06T00:00", "2027-01-05T23:59"), true, "24시간이 아니라 날짜로 센다");
+  assert.equal(due("2027-01-05T08:00", "2027-01-05T09:00"), true, "기기의 시각이 뒤로 갔다");
+  assert.equal(moveNoticeDue(kst("2027-01-05T08:00"), null, CLOSES), true);
+  assert.equal(moveNoticeDue(NOW, String(NOW - DAY), null), false, "날짜가 없으면 7일");
+});
+
+test("remindOnReturn: 닫는 날 전 일주일에는 앱으로 돌아올 때도 그날 처음이면 연다. 홈 화면 앱은 며칠씩 다시 불러오지 않는다", async () => {
+  const back = async (opts = {}, { isOpen = false, now = "2027-01-05T08:00", busy = false } = {}) => {
+    const h = load({ closesAt: CLOSES, stored: { [KEY]: String(kst("2027-01-04T21:00")) }, ...opts });
+    h.state.now = kst(now);
+    h.state.busy = busy;
+    await vm.runInContext("window.loadVersion()", h.ctx);
+    await h.remindOnReturn(isOpen);
+    return h.state.opened;
+  };
+  assert.equal(await back(), 1);
+  assert.equal(await back({ reopened: true }), 1, "가려진 동안 업데이트로 다시 불러왔어도 돌아왔을 때 연다");
+  assert.equal(await back({ stored: { [KEY]: String(kst("2027-01-05T07:00")) } }), 0, "오늘 이미 닫았다");
+  assert.equal(await back({ stored: { [KEY]: String(kst("2026-12-20T08:00")) } }, { now: "2026-12-31T08:00" }), 0, "일주일 전에는 앱을 열 때만 본다");
+  assert.equal(await back({}, { now: "2027-01-08T00:00" }), 0, "닫는 날부터는 lockOnReturn이 맡는다");
+  assert.equal(await back({}, { isOpen: true }), 0, "이미 열려 있다");
+  assert.equal(await back({ visibilityState: "hidden" }), 0);
+  assert.equal(await back({ playing: true }), 0, "소리를 재생하고 있다");
+  assert.equal(await back({}, { busy: true }), 0, "하던 일이 있다");
+  assert.equal(await back({ platform: "in-app" }), 0);
+  assert.equal(await back({ onLine: false }), 0);
+  assert.equal(await back({ reread: false }), 0, "날짜를 다시 읽지 못했다");
+  assert.equal(await back({ closesAtNow: kst("2027-02-08T00:00") }), 0, "그사이 날짜를 한 달 미뤘다");
+  assert.equal(await back({ movedTo: null }), 0, "안내가 꺼져 있다");
 });
 
 test("maybeShow: 정한 날부터는 닫을 수 없는 안내를 연다. 서버가 답하는지 저장된 사본 없이 묻는다", async () => {
