@@ -9715,6 +9715,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
   font-size: var(--font-sm);
   line-height: 1.4;
   text-align: center;
+  white-space: pre-line;   /* a notice of two sentences breaks where its text says */
+  word-break: keep-all;
+  overflow-wrap: anywhere;   /* a long name without spaces still fits */
   animation: toast-in var(--duration-base) ease-out;
 }
 
@@ -9725,8 +9728,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
   gap: var(--space-4);
   padding-block: var(--space-1);
   text-align: start;
-  white-space: pre-line;
-  word-break: keep-all;
 }
 .snackbar-btn {
   flex: 0 0 auto;

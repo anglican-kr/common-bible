@@ -15,7 +15,8 @@ title: "feat: 전례독서 알림의 시각을 모든 기기가 함께 쓰기 (a
   - 1-4의 앱 설정: 「‘전례독서 알림’을 모든 기기에 적용했을 때 기기 그룹 식별자(알림 시각을 공유하는 기기를 식별하는 임의의 값)」
   - 1-9의 저장하는 정보: 「모든 기기에 적용한 경우 기기 그룹 식별자(1-4)의 해시값(원래 식별자로 복원할 수 없습니다)」
   - 1-9와 4의 보관 기간, 5의 끄는 방법: 한 기기에서 끄면 그 기기의 정보를 삭제하고, 함께 쓰는 알림 시각은 그룹의 모든 기기에서 끌 때까지 남는다고 적었다.
-- **화면의 글.** 시안의 세 문장(이 기기만, 모든 기기, 연결하기 전)과 시안에 없던 글(바뀌기 전의 물음, 꺼진 기기, 실패, 다른 기기의 변경)을 통용되는 용어로 다듬었다. 사용자가 구어체라 이해하기 어렵다고 해 고친 것이다.
+- **화면의 글.** 시안의 세 문장(이 기기만, 모든 기기, 연결하기 전)과 시안에 없던 글(바뀌기 전의 물음, 꺼진 기기, 실패, 다른 기기의 변경)을 통용되는 용어로 다듬고, 폭 390px에서 한 줄에 들어가게 줄였다(사용자 결정 2027-01-02). 다른 기기의 변경을 알리는 글만 두 줄이다. 「알림은 기기마다 따로 켜야 합니다」는 뺐다.
+- **알림 줄(스낵바)의 줄바꿈.** 앱 전체의 알림 줄이 낱말 가운데에서 꺾이지 않게 했다. 단추가 있는 알림 줄에만 있던 규칙을 모두에 적용했다.
 
 ## 확정 · 근거
 
@@ -50,10 +51,11 @@ Antigravity CLI의 Carbon 모델(노력 high)로 두 번 했다. 첫 번째 판�
 - 유닛 `node --test tests/unit/*.test.js` 4,004개와 타입 검사 통과. `reminders.test.js`에 23개를 더했다. 계정을 바꿀 때 비밀값이 Drive에 올라가지 않는 것은 실제 동기화 코드로 본다(`state-machine.test.js` 109-2).
 - e2e: `test_reminders.py` 52개(19개를 더함)와 `test_push_notice.py` 14개 통과. 설정 하나를 더하고 계정을 정하는 곳을 고쳤으므로 `test_drive_sync.py`, `test_drive_sync_old_version.py`, `test_drive_sync_ios.py`도 돌려 77개 통과, 6개는 건너뛰었다(다른 단계의 앞 버전을 위한 시험이라 지금의 앞 버전에는 해당하지 않는다).
 - `test_drive_sync.py`의 `test_import_declined_keeps_the_app_profile_and_says_so`는 가끔 실패한다. dev의 코드에서도 같다. 화면을 옮기는 순간에 시험의 조건이 빈 문서를 읽는다.
+- 문구를 줄인 뒤 유닛 전체, `test_reminders.py`, `test_push_notice.py`와 알림 줄을 보는 e2e 61개(`test_tabbar.py`, `test_safe_area_sides.py`, `test_bookmark_ribbon.py`, `test_bookmark_save_failure.py`, `test_lectionary_share.py`에서 고름)를 다시 돌려 통과했다. 320px와 390px에서 줄 수를 쟀다.
 - 실제 Drive와 실제 기기 둘은 확인하지 않았다. 서버를 설치한 뒤 설계 §10.3의 목록으로 확인한다.
 
 ## 갱신한 문서
 
 - `docs/topics/reminders.md`, `docs/topics/sync.md`, `docs/architecture.md`의 저장 키
 - `docs/design/prayer-reminders.md` §6.2, §8.2, §8.3, §8.7, §9.2, §9.3, `docs/decisions/109-prayer-reminders-web-push.md` §2와 상태, `docs/decisions/082-merge-into-signed-in-account.md` §1의 예외
-- `docs/roadmap.md`, `tests/README.md`
+- `docs/roadmap.md`, `tests/README.md`, `docs/writing.md`, `DESIGN.md`의 스낵바

@@ -302,7 +302,7 @@ def test_a_cleared_time_comes_back(app):
 def test_times_changed_on_another_device_take_over(app):
     page, _ = app("/settings/reminders", ON, answers={"PUT plan": (409, {"rev": 9, "items": [{"kind": "morning", "minute": 300, "days": 127}]})})
     _press(page, "밤기도 알림")
-    page.get_by_text("다른 기기에서 변경한 알림 시각을 불러왔습니다. 다시 설정해 주세요.").first.wait_for()
+    page.get_by_text("다른 기기에서 알림 시각을 변경했습니다. 다시 설정해 주세요.").first.wait_for()
     assert not _switch(page, "밤기도 알림").is_checked()
     assert not _switch(page, "저녁기도 알림").is_checked()
     page.locator(".reminder-summary", has_text="모든 날 오전 5:00").wait_for()
@@ -423,14 +423,14 @@ def _picked(page):
 
 def test_all_devices_asks_for_the_account_first(app):
     page, sent = app("/settings/reminders", ON)
-    assert (_picked(page), page.locator(TEXT).inner_text()) == ("이 기기만", "이 알림 시각은 이 기기에만 적용됩니다.")
+    assert (_picked(page), page.locator(TEXT).inner_text()) == ("이 기기만", "이 기기에만 적용됩니다.")
     page.evaluate("() => { window.__signIns = 0; window.driveSync.signIn = () => { window.__signIns++; }; }")
     _pick(page, "모든 기기")
-    assert page.locator(TEXT).inner_text() == "Google 계정을 연결하면 여러 기기에서 알림 시각을 동기화할 수 있습니다."
+    assert page.locator(TEXT).inner_text() == "Google 계정을 연결해야 합니다."
     page.locator(".reminder-scope").get_by_role("button", name="Google 계정 연결").click()
     assert page.evaluate("() => window.__signIns") == 1
     _pick(page, "이 기기만")
-    assert (_picked(page), page.locator(TEXT).inner_text(), sent) == ("이 기기만", "이 알림 시각은 이 기기에만 적용됩니다.", [])
+    assert (_picked(page), page.locator(TEXT).inner_text(), sent) == ("이 기기만", "이 기기에만 적용됩니다.", [])
 
 
 def test_the_first_device_shares_its_times(app):
@@ -438,7 +438,7 @@ def test_the_first_device_shares_its_times(app):
     page.evaluate(CONNECT, True)
     _pick(page, "모든 기기")
     page.wait_for_function("() => localStorage.getItem('bible-reminder-group') !== null")
-    assert page.locator(TEXT).inner_text().startswith("이 알림 시각은 알림을 켠 모든 기기에 적용됩니다.")
+    assert page.locator(TEXT).inner_text() == "알림을 켠 모든 기기에 적용됩니다."
     group = _stored(page)["group"]
     assert (sent[-1][0], sent[-1][1]["group"], sent[-1][1]["items"]) == ("PUT subscription", _id(group), ITEMS)
     assert _id(group) not in _shared(group)
@@ -450,9 +450,9 @@ def test_the_next_device_is_asked_before_its_times_change(app):
     page, sent = app("/settings/reminders", ON, extra=_signed(_shared()), answers={"PUT subscription": (200, {"token": "T", "rev": 7, "items": THEIRS})})
     page.evaluate(CONNECT, True)
     _pick(page, "모든 기기")
-    page.get_by_text("다른 기기에서 설정한 알림 시각이 있습니다.").wait_for()
+    page.get_by_text("다른 기기의 알림 시각으로 변경됩니다.").wait_for()
     page.locator(".reminder-scope").get_by_role("button", name="취소").click()
-    page.get_by_text("이 알림 시각은 이 기기에만 적용됩니다.").wait_for()
+    page.get_by_text("이 기기에만 적용됩니다.").wait_for()
     assert (_picked(page), sent) == ("이 기기만", [])
     _pick(page, "모든 기기")
     page.locator(".reminder-scope").get_by_role("button", name="변경").click()
@@ -478,9 +478,9 @@ def test_signing_out_while_asked_takes_the_question_away(app):
     page, sent = app("/settings/reminders", ON, extra=_signed(_shared()))
     page.evaluate(CONNECT, True)
     _pick(page, "모든 기기")
-    page.get_by_text("다른 기기에서 설정한 알림 시각이 있습니다.").wait_for()
+    page.get_by_text("다른 기기의 알림 시각으로 변경됩니다.").wait_for()
     page.evaluate(SIGN_OUT)
-    page.get_by_text("이 알림 시각은 이 기기에만 적용됩니다.").wait_for()
+    page.get_by_text("이 기기에만 적용됩니다.").wait_for()
     assert (page.locator(".reminder-ask").is_visible(), _picked(page), sent) == (False, "이 기기만", [])
 
 
@@ -508,7 +508,7 @@ def test_a_failed_sync_leaves_the_choice(app):
     page, sent = app("/settings/reminders", ON, extra=_signed())
     page.evaluate(CONNECT, False)
     _pick(page, "모든 기기")
-    page.get_by_text("적용할 기기를 변경하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.").first.wait_for()
+    page.get_by_text("변경하지 못했습니다. 다시 시도해 주세요.").first.wait_for()
     assert (_picked(page), sent) == ("이 기기만", [])
 
 
@@ -525,7 +525,7 @@ def test_shared_times_are_changed_only_while_notices_are_on(app):
     """꺼진 기기는 서버의 시간표를 읽지 못한다. 켜면 불러온다."""
     page, _ = app("/settings/reminders", {**OFF, "group": GROUP, "owner": ACCOUNT}, extra=_signed(_shared()),
                   answers={"PUT subscription": (200, {"token": "T", "rev": 7, "items": THEIRS})})
-    page.get_by_text("알림을 켜면 모든 기기에 적용된 알림 시각을 불러옵니다.").wait_for()
+    page.get_by_text("알림을 켜면 변경할 수 있습니다.").wait_for()
     assert _switch(page, "아침기도 알림").is_disabled()
     _press(page, MASTER)
     page.get_by_text("다음 알림은 오늘 오후 6:20 저녁기도입니다.").wait_for()
@@ -537,7 +537,7 @@ def test_signing_out_keeps_the_times_on_this_device(app):
     page.evaluate(CONNECT, True)
     page.evaluate(SIGN_OUT)
     page.wait_for_function("() => JSON.parse(localStorage.getItem('bible-reminders')).group === ''")
-    page.get_by_text("이 알림 시각은 이 기기에만 적용됩니다.").wait_for()
+    page.get_by_text("이 기기에만 적용됩니다.").wait_for()
     assert (_picked(page), _switch(page, MASTER).is_checked(), sent[-1][0], sent[-1][1]["items"]) == ("이 기기만", True, "PUT subscription", ITEMS)
     assert "group" not in sent[-1][1]
 
