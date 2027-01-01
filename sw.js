@@ -495,7 +495,10 @@ function askClientIdle(client, timeoutMs) {
 const NOT_APP_WINDOWS = ["/privacy.html", "/js/licenses.html", "/js/map/map.html"];
 /** @param {{ url: string }} client @returns {boolean} */
 function isAppWindow(client) {
-  try { return !NOT_APP_WINDOWS.includes(new URL(client.url).pathname); } catch { return true; }
+  try {
+    const { pathname } = new URL(client.url);
+    return !NOT_APP_WINDOWS.includes(pathname) && !pathname.startsWith("/api/");   // a tab on an API address shows the server's JSON
+  } catch { return true; }
 }
 
 /**
@@ -540,8 +543,9 @@ function sitePath(url, origin) {
   if (typeof url !== "string" || !url) return "/";
   try {
     const u = new URL(url, origin);
-    // A path that starts with "//" would be read as another host by openWindow and pushState.
-    return u.origin === origin && !u.pathname.startsWith("//") ? u.pathname + u.search : "/";
+    // A path that starts with "//" would be read as another host by openWindow and pushState. A blob: address has this
+    // origin and no path of its own.
+    return u.origin === origin && /^\/(?!\/)/.test(u.pathname) ? u.pathname + u.search : "/";
   } catch {
     return "/";
   }

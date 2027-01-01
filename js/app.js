@@ -713,6 +713,28 @@ function reloadOnControllerChange() {
   else reload();
 }
 
+/**
+ * 알림을 누르면 서비스 워커가 이 창에 주소를 보낸다(sw.js `openPath`, ADR-109). 같은 주소여도 다시 그린다. 어제 연 아침기도 화면에서 오늘의
+ * 알림을 누르면 오늘의 것이 보여야 한다. Runs at module evaluation like `reloadOnControllerChange`: the browser hands out
+ * queued messages once the document is parsed, so a listener added after the first view would miss a press made while the
+ * app was starting.
+ */
+function openPathsFromWorker() {
+  /** @type {ServiceWorkerContainer | undefined} */
+  let container;
+  try { container = navigator.serviceWorker; } catch { /* a sandboxed document */ }
+  container?.addEventListener("message", (event) => {
+    const path = event.data && event.data.type === "OPEN_PATH" ? event.data.path : null;
+    // "/\host" and a tab or a line break before the second slash name another site as "//host" does: the URL parser
+    // reads a backslash as a slash and drops the others.
+    if (typeof path !== "string" || !/^\/(?![/\\\t\n\r])/.test(path)) return;
+    // The page is about to be replaced by the new version: load the prayer in its place, or the reload drops the press.
+    if (reloadingForSwitch) location.assign(path);
+    else if (path === location.pathname + location.search) window.route();
+    else window.navigate(path);
+  });
+}
+
 function registerServiceWorker() {
   if (!("serviceWorker" in navigator)) return;
   // Reading `navigator.serviceWorker` can throw (a sandboxed document, storage blocked by the user). This runs in the
@@ -809,15 +831,6 @@ function registerServiceWorker() {
     const port = event.ports && event.ports[0];
     if (port) port.postMessage({ idle: idleForUpdate() });
   });
-  // 알림을 누르면 서비스 워커가 이 창에 주소를 보낸다(sw.js `openPath`, ADR-109). 같은 주소여도 다시 그린다. 어제 연 아침기도 화면에서
-  // 오늘의 알림을 누르면 오늘의 것이 보여야 한다.
-  navigator.serviceWorker.addEventListener("message", (event) => {
-    const path = event.data && event.data.type === "OPEN_PATH" ? event.data.path : null;
-    // "/\host" as well as "//host" names another site: the URL parser reads a backslash as a slash.
-    if (typeof path !== "string" || !/^\/(?![/\\])/.test(path)) return;
-    if (path === location.pathname + location.search) window.route();
-    else window.navigate(path);
-  });
   // Messages queue until the page starts them; the document is parsed by now, which starts them too.
   navigator.serviceWorker.startMessages?.();
 
@@ -907,6 +920,7 @@ function registerServiceWorker() {
 // maybeShowInstallNudge / maybeLeaveInAppBrowser (install.js). registerServiceWorker is module-local
 // to this file.
 reloadOnControllerChange();
+openPathsFromWorker();
 window.addEventListener("DOMContentLoaded", () => {
   if (reloadingForSwitch) return;
   const idle = window.requestIdleCallback ?? ((cb) => setTimeout(cb, 200));

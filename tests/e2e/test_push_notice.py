@@ -85,7 +85,31 @@ def test_the_same_address_is_drawn_again_without_a_new_history_entry(app):
     assert page.evaluate("() => history.length") == entries
 
 
-@pytest.mark.parametrize("path", ["//example.com/a", "/\\example.com/a", "https://example.com/", "lectionary", "", None, 5])
+def test_a_press_while_the_app_is_starting_is_not_lost(app):
+    """앱을 막 연 때 누른 알림도 그 기도를 연다. 서비스 워커의 등록은 첫 화면을 그린 뒤라, 메시지를 그때부터 받으면 놓친다."""
+    page, worker = app
+    page.goto(f"{BASE}/john/4", wait_until="domcontentloaded")
+    worker.evaluate(SEND, {"type": "OPEN_PATH", "path": "/lectionary?office=morning"})
+    page.wait_for_selector(MORNING, timeout=5_000)
+    assert page.evaluate("() => location.pathname + location.search") == "/lectionary?office=morning"
+
+
+def test_a_press_while_the_app_reloads_for_an_update_is_not_lost(app):
+    """멈춰 있던 창은 알림을 눌러 앞으로 온 뒤에야 새 버전으로 다시 불러온다. 그때 보던 화면이 아니라 그 기도를 연다."""
+    page, _ = app
+    # 다시 불러오기는 그 기도를 여는 것으로 바뀌며 취소된다. `expect_navigation`은 취소를 오류로 보므로 쓰지 않는다
+    page.evaluate("""() => {
+      window.__same = true;
+      const sw = navigator.serviceWorker;
+      sw.dispatchEvent(new Event('controllerchange'));
+      sw.dispatchEvent(new MessageEvent('message', { data: { type: 'OPEN_PATH', path: '/lectionary?office=morning' } }));
+    }""")
+    page.wait_for_function("() => !window.__same")
+    page.wait_for_selector(MORNING)
+    assert page.evaluate("() => location.pathname + location.search") == "/lectionary?office=morning"
+
+
+@pytest.mark.parametrize("path", ["//example.com/a", "/\\example.com/a", "/\t/example.com/a", "https://example.com/", "lectionary", "", None, 5])
 def test_an_address_that_is_not_a_path_is_ignored(app, path):
     page, worker = app
     errors = []

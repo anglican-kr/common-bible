@@ -1258,7 +1258,7 @@ test("sitePath: 이 사이트의 주소만 경로로 바꾸고 나머지는 첫 
   const { sitePath } = loadPushBlock();
   assert.equal(sitePath(ORIGIN + "/settings/reminders", ORIGIN), "/settings/reminders");
   assert.equal(sitePath("/lectionary?office=evening", ORIGIN), "/lectionary?office=evening");
-  for (const url of ["https://example.com/a", "http://" + new URL(ORIGIN).host + "/a", "javascript:alert(1)", "//example.com/a", ORIGIN + "//example.com/a",
+  for (const url of ["https://example.com/a", "http://" + new URL(ORIGIN).host + "/a", "javascript:alert(1)", "//example.com/a", ORIGIN + "//example.com/a", ORIGIN + "/\\example.com/a", "blob:" + ORIGIN + "/a",
     "https://[", "", null, undefined, 5, {}]) {
     assert.equal(sitePath(url, ORIGIN), "/", String(url));
   }
@@ -1296,6 +1296,10 @@ test("openPath: 앱을 실행하지 않는 창만 있거나 창이 없으면 새
   const policy = noticeWindow({ path: "/privacy.html", visibilityState: "visible" });
   assert.deepEqual(await clickNotice([policy]), ["/lectionary?office=morning"]);
   assert.deepEqual(policy.got, []);
+  // 주소창에 API의 주소를 넣어 연 탭. 서비스 워커가 답하지 않아 서버의 JSON이 보인다
+  const api = noticeWindow({ path: "/api/push/health", visibilityState: "visible" });
+  assert.deepEqual(await clickNotice([api]), ["/lectionary?office=morning"]);
+  assert.deepEqual(api.got, []);
 });
 
 test("openPath: 창을 앞으로 가져오지 못하면 새로 연다", async () => {
