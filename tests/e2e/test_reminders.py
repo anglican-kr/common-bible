@@ -542,6 +542,22 @@ def test_signing_out_keeps_the_times_on_this_device(app):
     assert "group" not in sent[-1][1]
 
 
+def test_the_devices_are_not_changed_when_the_last_time_could_not_be_saved(app):
+    """저장하지 못한 시각이 되돌아간 채로 바꾸면, 고른 것과 다른 시각을 모든 기기가 쓰게 된다."""
+    page, sent = app("/settings/reminders", ON, extra=_signed(), answers={"PUT plan": (503, None)})
+    page.evaluate(CONNECT, True)
+    _open_row(page, "아침기도")
+    page.clock.pause_at("2027-01-04T09:11:00+09:00")
+    page.get_by_label("아침기도 시각").fill("07:10")
+    _pick(page, "모든 기기")
+    page.get_by_text("저장하지 못했습니다. 다시 시도해 주세요.").first.wait_for()
+    page.wait_for_function("() => !document.querySelector('.reminder-scope').disabled")
+    assert (_picked(page), _names(sent), _stored(page).get("group", "")) == ("이 기기만", ["PUT plan"], "")
+    _pick(page, "모든 기기")   # 지난 실패가 다음 선택을 막지 않는다
+    page.wait_for_function("() => localStorage.getItem('bible-reminder-group') !== null")
+    assert _names(sent)[-1] == "PUT subscription"
+
+
 def test_a_sync_error_is_not_a_sign_out(app):
     """동기화가 오류로 멈추면 상태 기계가 켜짐 표시를 "0"으로 바꾼다. 로그아웃한 것이 아니므로 다른 기기와 나누지 않는다."""
     page, sent = app("/settings/reminders", TOGETHER, extra=_signed(_shared()), answers={"POST check": (200, {"key": KEY, "rev": 9, "items": ITEMS})})

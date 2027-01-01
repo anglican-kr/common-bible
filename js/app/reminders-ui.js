@@ -144,7 +144,7 @@ const toMinute = (value) => { const m = /^(\d\d):(\d\d)/.exec(value); return m ?
  * 화면의 내용을 `target`에 그린다. 휴대폰의 화면과 큰 화면의 팝오버가 함께 쓴다. 돌려준 함수는 지금 값으로 다시 맞춘다. 요소를 새로 만들지 않아
  * 포커스와 펼친 줄이 남는다.
  * @param {HTMLElement} target @param {string} idPrefix
- * @returns {{ sync: () => void, flush: () => Promise<void> }}  `flush`: 아직 보내지 않은 시각을 바로 보낸다
+ * @returns {{ sync: () => void, flush: () => Promise<boolean> }}  `flush`: 아직 보내지 않은 시각을 바로 보낸다. 저장하지 못했으면 false다
  */
 function buildScreen(target, idPrefix) {
   clearNode(target);
@@ -153,7 +153,7 @@ function buildScreen(target, idPrefix) {
   let draft = null;
   let base = reminders.state();   // what the draft was made from
   let timer = 0;
-  let posted = Promise.resolve();
+  let posted = Promise.resolve(true);
   const rows = () => draft ?? reminders.state().rows;
 
   /** @param {number} [wait] */
@@ -163,11 +163,11 @@ function buildScreen(target, idPrefix) {
   }
   function flush() {
     if (timer) { clearTimeout(timer); timer = 0; posted = post(); }
-    return posted;
+    return draft ? posted : Promise.resolve(true);
   }
   async function post() {
     const mine = draft;
-    if (!mine) return;
+    if (!mine) return true;
     const result = await reminders.setRows(mine, base);
     base = reminders.state();
     // Rows chosen while this one was on its way are still waiting for their own timer.
@@ -175,6 +175,7 @@ function buildScreen(target, idPrefix) {
     redraw();
     if (result === "changed") say("다른 기기에서 바꾼 시각을 불러왔습니다. 다시 고쳐 주세요.");
     else if (result !== "ok") say("저장하지 못했습니다. 다시 시도해 주세요.");
+    return result === "ok";
   }
   /** @param {ReminderKind} kind @param {Partial<ReminderRows[ReminderKind]>} patch @param {number} [wait] */
   function change(kind, patch, wait) {
@@ -294,7 +295,8 @@ function buildScreen(target, idPrefix) {
     if (all && !isConnected()) { step = "connect"; sync(); return; }
     step = "moving";
     sync();
-    await flush();   // a time chosen just before belongs to the timetable it was chosen in
+    // A time chosen just before belongs to the timetable it was chosen in. Not saved, it is gone from the screen too.
+    if (!(await flush())) { step = ""; redraw(); return; }
     const result = await (all ? reminders.share(askFirst) : reminders.unshare()).catch(() => /** @type {const} */ ("later"));
     step = "";
     redraw();

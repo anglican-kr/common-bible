@@ -289,7 +289,7 @@ function world({ state = null, permission = "granted", answers = {}, endpoint = 
       getSubscription: async () => (w.endpoint ? sub(w.endpoint) : null),
       subscribe: async () => { if (w.subscribeFails) throw Object.assign(new Error("subscribe"), { name: w.subscribeFails }); w.endpoint = `https://push/${++w.made}`; return sub(w.endpoint); } } }),
     permission: () => w.permission, requestPermission: async () => { if (w.permission === "default") w.permission = askFirst; return w.permission; },
-    signedOut: () => w.signedOut, account: () => w.account, syncNow: async () => w.synced, newGroup: () => "NEW",
+    signedOut: () => w.signedOut, account: () => w.account, syncNow: async () => (typeof w.synced === "function" ? w.synced() : w.synced), newGroup: () => "NEW",
     groupId: async (group, owner) => `${group}:${owner}`,
     readGroup: async () => w.shared, writeGroup: async (id) => { w.shared = id; },
     // 먼저 온 일이 끝나야 다음 일을 한다(Web Locks)
@@ -781,6 +781,49 @@ test("로그아웃을 서버에 알리지 못했으면 화면은 이 기기만�
   w.answers = {};
   await w.app.open();
   assert.deepEqual([w.state().pending, w.state().rows.morning.minute, w.state().on], [false, 390, true]);
+});
+
+test("옮기던 일을 이어서 할 때도 식별자를 Drive에 적고, 그사이 남은 것이 있으면 그 시간표로 옮긴다", async () => {
+  // 처음 고른 기기가 Drive에 적기 전에 앱을 닫았다. 적지 않으면 다음 기기가 따로 만들어, 이 기기의 시각이 묻지 않고 바뀐다
+  const first = world({ state: { ...TOGETHER, pending: true }, endpoint: "https://push/a" });
+  await first.app.open();
+  assert.deepEqual([first.shared, first.state().pending, first.names()], ["G", false, ["GET key", "PUT subscription"]]);
+  const moved = world({ state: { ...TOGETHER, pending: true }, endpoint: "https://push/a" });
+  moved.shared = "WON";
+  await moved.app.open();
+  assert.deepEqual([moved.sent.map(([, b]) => b?.group), moved.state().group, moved.shared], [[undefined, "WON:A"], "WON", "WON"]);
+  const offline = world({ state: { ...TOGETHER, pending: true }, endpoint: "https://push/a", answers: { "PUT subscription": new Error("offline") } });
+  await offline.app.open();
+  assert.deepEqual([offline.shared, offline.state().pending], ["", true]);   // 서버에 만들지 못한 것을 다른 기기에 알리지 않는다
+});
+
+test("옮기는 중에 끄면 고르기 전으로 돌아간다. 다시 켤 때 묻지 않고 시각이 바뀌지 않는다", async () => {
+  for (const [state, go] of [[LIVE, (app) => app.share(async () => true)], [TOGETHER, (app) => app.unshare()]]) {
+    const gate = held(json(200, { token: "T", rev: 7, items: EVENING }));
+    const w = world({ state, endpoint: "https://push/a", answers: { "PUT subscription": [gate.answer] } });
+    w.shared = "G";
+    const moved = go(w.app);
+    for (let i = 0; i < 8; i++) await tick();
+    await w.app.turnOff();
+    gate.open();
+    assert.equal(await moved, "later");
+    assert.deepEqual([w.state().on, w.state().group, w.state().pending, w.state().rows.morning.minute], [false, state.group, false, 390]);
+  }
+});
+
+test("share: 처음 로그인해 동기화가 계정을 막 알아냈어도 된다", async () => {
+  const w = world({ state: LIVE, endpoint: "https://push/a" });
+  w.account = "";
+  w.synced = () => { w.account = "A"; return true; };
+  assert.equal(await w.app.share(never), "ok");
+  assert.deepEqual([w.state().owner, w.shared], ["A", "NEW"]);
+});
+
+test("setRows: 두 기기가 따로 만든 것을 하나로 합쳤어도 시각이 같으면 고친 것을 보낸다", async () => {
+  const w = world({ state: TOGETHER, endpoint: "https://push/a" });
+  w.shared = "WON";
+  assert.equal(await w.app.setRows(rowsWith({ morning: { on: true, minute: 420 } })), "ok");
+  assert.deepEqual([w.sent.at(-1)[0], w.sent.at(-1)[1].group, w.state().rows.morning.minute], ["PUT plan", "WON:A", 420]);
 });
 
 test("끄면 옮기던 일도 끝난다", async () => {

@@ -394,7 +394,7 @@ function createReminders(env) {
     const s = state();
     // `rows` is the whole timetable as the person saw it. Sent with the newer `rev`, it would undo what came in since.
     if (!_same(s.rows, seen.rows)) return "changed";
-    if (s.group && s.group !== seen.group) return "later";   // meant for this device only, which is back with the others
+    if (s.group && !seen.group) return "later";   // meant for this device only, which is back with the others
     if (!s.on || _same(s.rows, rows)) { put({ rows }); return "ok"; }
     const { kind, body } = await call("PUT", "plan", { endpoint: s.endpoint, token: s.token, ...await withGroup(s), rev: s.rev, items: planItems(rows) });
     if (kind === "ok" && _isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) { put({ rows, rev: body.rev }); return "ok"; }
@@ -482,7 +482,7 @@ function createReminders(env) {
     if (!s.on) return "ok";   // the server hears of it when they are turned on
     const result = await join(s.rows);
     // "later": the reply may be all that was lost. `pending` has the next open put the server where the screen says.
-    if (result !== "ok" && !keep && state().on) put({ group: s.group, owner: s.owner, pending: s.pending || result === "later" });
+    if (result !== "ok" && !keep) put({ group: s.group, owner: s.owner, pending: state().on && (s.pending || result === "later") });
     return result;
   }
 
@@ -495,11 +495,10 @@ function createReminders(env) {
   async function settled() {
     const { group, owner, pending } = state();
     if (group && (env.signedOut() || env.account() !== owner)) return await move("", true) === "ok";
-    if (pending) return await move(group, true) === "ok";
-    if (!group) return true;
-    const shared = await env.readGroup();
-    if (shared === "") await env.writeGroup(group);
-    return !shared || shared === group || await move(shared, true) === "ok";
+    const shared = group && await env.readGroup(), target = shared || group;
+    if ((pending || target !== group) && await move(target, true) !== "ok") return false;
+    if (group && shared === "") await env.writeGroup(group);
+    return true;
   }
 
   /**
@@ -508,9 +507,8 @@ function createReminders(env) {
    * @returns {Promise<ReminderResult | "canceled">}
    */
   async function share(ask) {
-    const account = env.account();
     if (!(await env.syncNow())) return "later";
-    const known = await env.readGroup();
+    const account = env.account(), known = await env.readGroup();
     if (known === null) return "later";
     if (known && planItems(state().rows).length && !(await ask())) return "canceled";
     const group = known || env.newGroup();
