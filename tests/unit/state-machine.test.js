@@ -1920,14 +1920,14 @@ test("102. 기억한 계정이 없거나 다른 계정이면 묻지 않고 기�
     const order = [];
     const h = loadMachine({
       accounts: { hash }, locks: true,
-      cycle: [(deps) => { order.push(`cycle:${h.stubs.A.state.hash}:${deps.account}`); return DONE; }],
+      cycle: [(deps) => { order.push(`cycle:${h.stubs.A.state.hash}:${deps.account}:${h.stubs.V2.calls.dropReminderGroup}`); return DONE; }],
     });
     await h.machine.acceptRedirectCode("code", "verifier");
     await h.drain(10);
     assert.deepEqual(h.stubs.A.calls.settle, ["h:test-sub"], name);
     assert.deepEqual(h.stubs.A.calls.settleLocked, [true], `${name}: 잠금 안에서 판단한다`);
     assert.equal(h.stubs.A.state.hash, "h:test-sub", `${name}: 새 계정을 기억한다`);
-    assert.deepEqual(order, ["cycle:h:test-sub:h:test-sub"], `${name}: 기억한 뒤에 그 계정으로 사이클이 돈다`);
+    assert.deepEqual(order, ["cycle:h:test-sub:h:test-sub:1"], `${name}: 기억하고 앞의 계정의 그룹 비밀값을 뺀 뒤에 그 계정으로 사이클이 돈다`);
     assert.equal(h.reloads.count, 0, `${name}: 다시 불러오지 않는다`);
     assert.equal(h.machine.getState(), "IDLE");
     assert.deepEqual(accountEvents(h.logEntries).map((e) => e.event), ["ACCOUNT_ADOPT"], name);
@@ -1943,6 +1943,7 @@ test("103. 같은 계정의 토큰은 그대로 동기화한다", async () => {
   assert.equal(reloads.count, 0);
   assert.equal(cycle.calls.length, 1);
   assert.deepEqual(accountEvents(logEntries).map((e) => e.event), ["ACCOUNT_SAME"]);
+  assert.equal(stubs.V2.calls.dropReminderGroup, 0, "그룹 비밀값도 그대로다");
   assertNoAccountInLog(logEntries);
 });
 
@@ -2239,6 +2240,26 @@ test("109. A를 기억한 기기에서 B로 로그인: 묻지 않고 B를 기억
     assert.equal(pb.reloads.count, 0);
     assert.deepEqual(accountEvents(pb.logEntries).map((e) => e.event), ["ACCOUNT_ADOPT"]);
     assertNoAccountInLog([...p.logEntries, ...pb.logEntries], ["rt:", hashOf("A"), hashOf("B")]);
+  }
+});
+
+test("109-2. 전례독서 알림의 그룹 비밀값은 계정을 따라가지 않는다 — A의 것은 B의 드라이브에 가지 않고 B의 것을 쓴다(ADR-109 §2)", async () => {
+  for (const after of /** @type {const} */ (["연결 해제", "로그인 만료"])) {
+    const world = makeAccountWorld();
+    world.drive("B").put(world.legacy, {
+      schemaVersion: 2, deviceId: "dev-B", bookmarks: { items: {}, tombstones: {} }, settings: { reminderGroup: { v: "OF-B", _u: 3 } }, lastRead: { v: null, _u: 0 },
+    });
+    const p = await syncedWithA(world, after);
+    p.localStorage.setItem("bible-reminder-group", "OF-A");   // A의 것이 나중에 만든 것이다
+    assert.equal(p.store.saveSetting("reminderGroup", "OF-A"), "saved");
+    const pb = loadAccountPage({ world, shareWith: p });
+    startAccountPage(pb);
+    pb.localStorage.setItem(SYNC_ENABLED_KEY, "1");
+    await pb.machine.acceptRedirectCode("code:B", "v");
+    await pb.settle();
+    assert.ok(world.bookmarks("B").includes("bm-A"), `${after}: 다른 데이터는 합친다`);
+    assert.equal(driveText(world, "B").includes("OF-A"), false, `${after}: A의 것은 올리지 않는다`);
+    assert.equal(pb.localStorage.getItem("bible-reminder-group"), "OF-B", `${after}: B의 것을 쓴다`);
   }
 });
 

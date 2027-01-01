@@ -1599,6 +1599,16 @@ function sweepRetiredSettings(ageDays = 30) {
   if (removed > 0) saveLocal(doc);
 }
 
+// 전례독서 알림의 그룹 비밀값은 만든 계정의 것이다(ADR-109 §2). 다른 계정으로 로그인하면 합치기 전에 뺀다. 남겨 두면 새 계정의 Drive로 가고,
+// 시각이 늦으면 그 계정의 것을 이긴다. 처음 값으로 되돌릴 뿐 지운 기록은 남기지 않아, 새 계정의 것이 그대로 온다.
+function dropReminderGroup() {
+  try { localStorage.removeItem(_SETTING_LS_KEYS.reminderGroup); } catch {}
+  const doc = _load(false);
+  if (doc.settings?.reminderGroup?.v == null) return;
+  doc.settings.reminderGroup = { v: null, _u: 0 };
+  saveLocal(doc);
+}
+
 // ── Apply remote doc to localStorage legacy keys ──────────────────────────────
 // Keeps existing app.js helpers (loadFontSize, loadTheme, etc.) working — the settings and reading-position keys are
 // what they read at startup; the bookmark key is a second copy (the list is read from this store, ADR-015 D7). Each
@@ -1635,7 +1645,7 @@ function applyToLegacyKeys(doc) {
 window.syncStoreV2 = {
   getDeviceId,
   loadLocal, saveLocal,
-  sweepRetiredSettings,
+  sweepRetiredSettings, dropReminderGroup,
   fitsStorage,
   loadBookmarks, saveBookmarks, projectedBookmarksEntry,
   saveSetting, saveLastRead,

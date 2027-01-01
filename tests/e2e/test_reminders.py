@@ -387,18 +387,28 @@ TEXT = ".reminder-scope-text"
 THEIRS = [{"kind": "evening", "minute": 1100, "days": 127}]
 
 
+def _hash(use, group, account):
+    return base64.urlsafe_b64encode(hashlib.sha256(f"{use}.{group}.{account}".encode()).digest()[:16]).decode().rstrip("=")
+
+
 def _shared(group=GROUP, account=ACCOUNT):
-    """Drive로 동기화한 값(`bible-reminder-group`). 식별자와 그것을 만든 계정의 표시다(reminders.js `_groupTag`)."""
-    tag = base64.urlsafe_b64encode(hashlib.sha256(f"{group}.{account}".encode()).digest()[:16]).decode().rstrip("=")
-    return f"{group}.{tag}"
+    """Drive로 동기화한 값(`bible-reminder-group`). 그룹 비밀값과 그것을 만든 계정의 표시다(reminders.js `_groupHash`)."""
+    return f"{group}.{_hash('tag', group, account)}"
+
+
+def _id(group=GROUP, account=ACCOUNT):
+    """서버에 보내는 그룹 식별자. Drive의 값과 다르다."""
+    return _hash("id", group, account)
 
 
 def _signed(shared=None, **more):
     """동기화를 켠 기기. 저장된 로그인이 없어 실제 요청은 보내지 않는다."""
-    keys = {"bible-drive-sync": "1", "bible-sync-account": json.dumps({"hash": ACCOUNT}), **({"bible-reminder-group": shared} if shared else {}), **more}
+    keys = {"bible-drive-sync": "1", "bible-drive-sync-email": "a@example.com", "bible-sync-account": json.dumps({"hash": ACCOUNT}), **({"bible-reminder-group": shared} if shared else {}), **more}
     return "".join(f"localStorage.setItem({json.dumps(k)}, {json.dumps(v)});" for k, v in keys.items())
 
 
+SIGN_OUT = """() => { localStorage.setItem('bible-drive-sync', '0'); localStorage.removeItem('bible-drive-sync-email'); window.driveSync.isAuthenticated = () => false;
+  window.driveSync.getUserEmail = () => null; window.rebuildDriveSyncSection(); }"""
 CONNECT = """(ok) => { window.driveSync.isAuthenticated = () => true; window.driveSync.getUserEmail = () => 'a@example.com';
   window.driveSync.syncOnce = async () => ok; window.rebuildDriveSyncSection(); }"""
 
@@ -430,7 +440,8 @@ def test_the_first_device_shares_its_times(app):
     page.wait_for_function("() => localStorage.getItem('bible-reminder-group') !== null")
     assert page.locator(TEXT).inner_text().startswith("알림을 켠 모든 기기가 이 시각을 함께 씁니다.")
     group = _stored(page)["group"]
-    assert (sent[-1][0], sent[-1][1]["group"], sent[-1][1]["items"]) == ("PUT subscription", group, ITEMS)
+    assert (sent[-1][0], sent[-1][1]["group"], sent[-1][1]["items"]) == ("PUT subscription", _id(group), ITEMS)
+    assert _id(group) not in _shared(group)
     assert page.evaluate("() => localStorage.getItem('bible-reminder-group')") == _shared(group)
     assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-bookmarks-v2')).settings.reminderGroup.v") == _shared(group)
 
@@ -447,16 +458,50 @@ def test_the_next_device_is_asked_before_its_times_change(app):
     page.locator(".reminder-scope").get_by_role("button", name="바꾸기").click()
     page.get_by_text("다음 알림은 오늘 오후 6:20 저녁기도입니다.").wait_for()
     assert not _switch(page, "아침기도 알림").is_checked()
-    assert sent[-1][1]["group"] == GROUP
+    assert sent[-1][1]["group"] == _id()
 
 
-def test_a_group_of_another_account_is_not_joined(app):
-    """한 기기에서 계정을 바꾸면 설정이 새 계정으로 합쳐진다. 앞의 계정의 기기들과 묶이면 안 된다."""
-    page, sent = app("/settings/reminders", ON, extra=_signed(_shared(account="f" * 32)))
+@pytest.mark.parametrize("old", [_shared(account="f" * 32), _shared() + ".more", _shared("A" * 21 + "B"), "{}"], ids=["another account", "longer", "not 128 bits", "broken"])
+def test_a_group_that_is_not_this_accounts_is_not_joined(app, old):
+    """앞의 계정이 만든 값이 Drive에 남아 있어도 그 기기들과 묶이면 안 된다. 깨진 값도 쓰지 않는다."""
+    page, sent = app("/settings/reminders", ON, extra=_signed(old))
     page.evaluate(CONNECT, True)
     _pick(page, "모든 기기")
-    page.wait_for_function("(old) => localStorage.getItem('bible-reminder-group') !== old", arg=_shared(account="f" * 32))
-    assert sent[-1][1]["group"] == _stored(page)["group"] != GROUP
+    page.wait_for_function("(old) => localStorage.getItem('bible-reminder-group') !== old", arg=old)
+    group = _stored(page)["group"]
+    assert group != GROUP
+    assert sent[-1][1]["group"] == _id(group)
+
+
+def test_signing_out_while_asked_takes_the_question_away(app):
+    """다른 창에서 로그아웃했다. 「바꾸기」를 눌러도 앞의 계정의 시간표를 받지 않는다."""
+    page, sent = app("/settings/reminders", ON, extra=_signed(_shared()))
+    page.evaluate(CONNECT, True)
+    _pick(page, "모든 기기")
+    page.get_by_text("다른 기기에서 정한 시각이 있습니다.").wait_for()
+    page.evaluate(SIGN_OUT)
+    page.get_by_text("이 기기에서만 이 시각을 씁니다.").wait_for()
+    assert (page.locator(".reminder-ask").is_visible(), _picked(page), sent) == (False, "이 기기만", [])
+
+
+def test_times_wait_while_the_devices_are_changed(app):
+    """「이 기기만」으로 바꾸는 동안 고친 시각이 다른 기기에 적용되면 안 된다. 고르던 시각은 먼저 저장한다."""
+    page, sent = app("/settings/reminders", {**ON, "group": GROUP, "owner": ACCOUNT}, extra=_signed(_shared()), answers={"POST check": (200, {"key": KEY, "rev": 5, "items": ITEMS})})
+    page.evaluate(CONNECT, True)
+    page.wait_for_function("() => JSON.parse(localStorage.getItem('bible-reminders')).rev === 5")
+    _open_row(page, "아침기도")
+    page.evaluate("""() => { const real = window.fetch; window.__let = null;
+      window.fetch = (u, i) => (i?.method === 'PUT' && String(u).endsWith('/subscription') ? new Promise((go) => { window.__let = () => go(real(u, i)); }) : real(u, i)); }""")
+    page.clock.pause_at("2027-01-04T09:11:00+09:00")   # 시각을 고른 뒤 잠깐 기다리는 타이머가 저절로 끝나지 않는다
+    page.get_by_label("아침기도 시각").fill("07:10")
+    _pick(page, "이 기기만")
+    page.wait_for_function("() => window.__let")
+    assert [(body["items"][0]["minute"], body["group"]) for name, body in sent if name == "PUT plan"] == [(430, _id())]
+    assert (_picked(page), _switch(page, "아침기도 알림").is_disabled(), page.get_by_label("아침기도 시각").is_disabled()) == ("이 기기만", True, True)
+    page.evaluate("() => window.__let()")
+    page.wait_for_function("() => !document.querySelector('.reminder-scope').disabled")
+    assert _switch(page, "아침기도 알림").is_enabled()
+    assert (sent[-1][0], sent[-1][1]["items"][0]["minute"], "group" in sent[-1][1]) == ("PUT subscription", 430, False)
 
 
 def test_a_failed_sync_leaves_the_choice(app):
@@ -473,7 +518,7 @@ TOGETHER = {**ON, "group": GROUP, "owner": ACCOUNT}
 def test_opening_the_screen_brings_what_another_device_changed(app):
     page, sent = app("/settings/reminders", TOGETHER, extra=_signed(_shared()), answers={"POST check": (200, {"key": KEY, "rev": 9, "items": THEIRS})})
     page.get_by_text("다음 알림은 오늘 오후 6:20 저녁기도입니다.").wait_for()
-    assert sent == [("POST check", {"endpoint": ON["endpoint"], "token": "T", "tz": "Asia/Seoul", "group": GROUP})]
+    assert sent == [("POST check", {"endpoint": ON["endpoint"], "token": "T", "tz": "Asia/Seoul", "group": _id()})]
 
 
 def test_shared_times_are_changed_only_while_notices_are_on(app):
@@ -490,12 +535,20 @@ def test_shared_times_are_changed_only_while_notices_are_on(app):
 def test_signing_out_keeps_the_times_on_this_device(app):
     page, sent = app("/settings/reminders", TOGETHER, extra=_signed(_shared()), answers={"POST check": (200, {"key": KEY, "rev": 4, "items": ITEMS})})
     page.evaluate(CONNECT, True)
-    page.evaluate("""() => { localStorage.setItem('bible-drive-sync', '0'); window.driveSync.isAuthenticated = () => false;
-      window.driveSync.getUserEmail = () => null; window.rebuildDriveSyncSection(); }""")
+    page.evaluate(SIGN_OUT)
     page.wait_for_function("() => JSON.parse(localStorage.getItem('bible-reminders')).group === ''")
     page.get_by_text("이 기기에서만 이 시각을 씁니다.").wait_for()
     assert (_picked(page), _switch(page, MASTER).is_checked(), sent[-1][0], sent[-1][1]["items"]) == ("이 기기만", True, "PUT subscription", ITEMS)
     assert "group" not in sent[-1][1]
+
+
+def test_a_sync_error_is_not_a_sign_out(app):
+    """동기화가 오류로 멈추면 상태 기계가 켜짐 표시를 "0"으로 바꾼다. 로그아웃한 것이 아니므로 다른 기기와 나누지 않는다."""
+    page, sent = app("/settings/reminders", TOGETHER, extra=_signed(_shared()), answers={"POST check": (200, {"key": KEY, "rev": 9, "items": ITEMS})})
+    page.wait_for_function("() => JSON.parse(localStorage.getItem('bible-reminders')).rev === 9")
+    page.evaluate("""async () => { localStorage.setItem('bible-drive-sync', '0'); window.driveSync.isAuthenticated = () => false;
+      window.driveSync.getStatus = () => 'ERROR'; window.rebuildDriveSyncSection(); await navigator.locks.request('bible-reminders', () => {}); }""")
+    assert (_stored(page)["group"], _picked(page), [name for name, _ in sent]) == (GROUP, "모든 기기", ["POST check"])
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])

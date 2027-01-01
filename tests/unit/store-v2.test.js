@@ -630,6 +630,18 @@ test("saveLocal은 기억한 계정이 이 페이지가 아는 계정과 다르�
   refuses(stale, "다른 탭이 합친 페이지");
 });
 
+test("dropReminderGroup: 앞의 계정의 그룹 비밀값을 빼서, 새 계정의 Drive로 가지도 그 값을 이기지도 않는다", () => {
+  const { store, localStorage } = load({
+    "bible-bookmarks-v2": JSON.stringify(doc({ settings: { theme: { v: "dark", _u: 5 }, reminderGroup: { v: "OLD", _u: 9 } } })), "bible-reminder-group": "OLD",
+  });
+  store.dropReminderGroup();
+  assert.equal(localStorage.getItem("bible-reminder-group"), null);
+  const mine = store.loadLocal();
+  assert.deepEqual([plain(mine.settings.reminderGroup), plain(mine.settings.theme)], [{ v: null, _u: 0 }, { v: "dark", _u: 5 }]);
+  const merged = store.mergeDocs(mine, doc({ settings: { reminderGroup: { v: "THEIRS", _u: 3 } } }));
+  assert.equal(merged.settings.reminderGroup.v, "THEIRS");
+});
+
 test("계정 모듈이 없으면 saveLocal은 지금처럼 쓴다", () => {
   const { store, localStorage } = load({ "bible-sync-account": "{}" });
   assert.equal(store.saveLocal(doc()), "saved");

@@ -273,7 +273,7 @@ function createReminders(env) {
   }
 
   /** 모든 기기의 시간표면 그룹 식별자를 함께 보낸다(설계 §8.2). @param {ReminderState} s */
-  const withGroup = (s) => (s.group ? { group: s.group } : {});
+  const withGroup = async (s) => (s.group ? { group: await env.groupId(s.group, s.owner) } : {});
 
   const manager = async () => (await env.registration()).pushManager;
   const current = async () => (await manager()).getSubscription();
@@ -318,12 +318,12 @@ function createReminders(env) {
       return /** @type {Error} */ (e).name === "NotAllowedError" ? "refused" : "later";
     }
     const { endpoint } = sub, { p256dh, auth } = /** @type {Record<string, string>} */ (sub.toJSON().keys);
-    const s = state();
+    const s = state(), group = await withGroup(s);
     const mine = s.endpoint === endpoint && s.token;
     const old = mine ? null : s.endpoint && s.token ? { endpoint: s.endpoint, token: s.token } : s.gone && { endpoint: s.gone.endpoint, token: s.gone.token };
     /** @param {string} tz */
     const send = (tz) => call("PUT", "subscription", {
-      endpoint, keys: { p256dh, auth }, tz, items: planItems(rows), ...withGroup(s), ...(mine ? { token: s.token } : {}), ...(old ? { replaces: old } : {}),
+      endpoint, keys: { p256dh, auth }, tz, items: planItems(rows), ...group, ...(mine ? { token: s.token } : {}), ...(old ? { replaces: old } : {}),
     });
     let tz = env.tz(), reply = await send(tz);
     if (reply.kind === "tz") { tz = env.offset(); reply = await send(tz); }
@@ -362,6 +362,7 @@ function createReminders(env) {
     const answer = await asked;
     if (answer !== "granted") return answer === "denied" ? "denied" : "dismissed";
     return env.lock(async () => {
+      await settled();   // signed out since 「모든 기기」 was chosen: not into that account's timetable
       const s = state();
       if (s.on && s.endpoint && (await current())?.endpoint === s.endpoint) return "ok";   // another window turned it on first
       const result = await join(s.rows, { fresh: true, keyReply });
@@ -387,12 +388,15 @@ function createReminders(env) {
   /** @type {Promise<ReminderResult | "changed"> | null} */
   let sending = null;
 
-  /** @param {ReminderRows} rows @returns {Promise<ReminderResult | "changed">} */
-  async function sendPlan(rows) {
+  /** @param {ReminderRows} rows @param {ReminderState} seen @returns {Promise<ReminderResult | "changed">} */
+  async function sendPlan(rows, seen) {
     if (!(await settled())) return "later";   // still on the other devices' timetable, which is not this one's to change
     const s = state();
+    // `rows` is the whole timetable as the person saw it. Sent with the newer `rev`, it would undo what came in since.
+    if (!_same(s.rows, seen.rows)) return "changed";
+    if (s.group && s.group !== seen.group) return "later";   // meant for this device only, which is back with the others
     if (!s.on || _same(s.rows, rows)) { put({ rows }); return "ok"; }
-    const { kind, body } = await call("PUT", "plan", { endpoint: s.endpoint, token: s.token, ...withGroup(s), rev: s.rev, items: planItems(rows) });
+    const { kind, body } = await call("PUT", "plan", { endpoint: s.endpoint, token: s.token, ...await withGroup(s), rev: s.rev, items: planItems(rows) });
     if (kind === "ok" && _isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) { put({ rows, rev: body.rev }); return "ok"; }
     if (kind === "changed") { put({ rows: applyItems(s.rows, readItems(body.items) || []), rev: body.rev }); return "changed"; }
     // "group": the server has this subscription on another timetable. Registering again puts it on the right one.
@@ -406,9 +410,10 @@ function createReminders(env) {
 
   /**
    * 시간표를 고친다. 켜져 있으면 서버가 받아들인 뒤에 기기에 적는다. 보내는 동안 또 고치면 마지막 것만 이어서 보낸다.
-   * @param {ReminderRows} rows @returns {Promise<ReminderResult | "changed">}
+   * @param {ReminderRows} rows @param {ReminderState} [seen]  고치기 시작할 때의 값. 그 뒤에 시간표가 바뀌었으면 보내지 않고 "changed"다
+   * @returns {Promise<ReminderResult | "changed">}
    */
-  function setRows(rows) {
+  function setRows(rows, seen = state()) {
     wanted = rows;
     return sending ??= (async () => {
       /** @type {ReminderResult | "changed"} */
@@ -417,7 +422,11 @@ function createReminders(env) {
         while (wanted && result === "ok") {
           const next = wanted;
           wanted = null;
-          result = await env.lock(() => sendPlan(next));
+          result = await env.lock(async () => {
+            const sent = await sendPlan(next, seen);
+            seen = state();   // what was chosen meanwhile started from the rows just sent
+            return sent;
+          });
         }
       } catch {
         result = "later";
@@ -432,7 +441,7 @@ function createReminders(env) {
   /** 하루에 한 번의 확인(설계 §9.2). */
   async function check() {
     const s = state(), sub = await current();
-    const { kind, body } = await call("POST", "check", { endpoint: s.endpoint, token: s.token, tz: s.tz, ...withGroup(s) });
+    const { kind, body } = await call("POST", "check", { endpoint: s.endpoint, token: s.token, tz: s.tz, ...await withGroup(s) });
     if (kind === "gone" || kind === "token") { await rejoin(s.rows, { fresh: kind === "token" }); return; }
     const items = kind === "ok" ? readItems(body.items) : null;
     if (!items || typeof body.key !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return;
@@ -457,7 +466,8 @@ function createReminders(env) {
   }
 
   // ── 모든 기기(설계 §6.2, §8.2, §9.2) ──
-  // `group`이 있으면 그 식별자를 가진 기기들이 서버의 시간표 하나를 함께 쓴다. 식별자는 Drive로 동기화한다. `owner`는 그것을 고를 때의 계정이다.
+  // `group`은 기기들이 함께 가진 그룹 비밀값이다. Drive로 동기화한다. `owner`는 그것을 고를 때의 계정이다. 서버에는 둘에서 파생한 그룹
+  // 식별자를 보내고(`env.groupId`), 같은 식별자를 보낸 기기들이 시간표 하나를 함께 쓴다.
 
   /**
    * 이 기기를 그 그룹의 시간표로, `group`이 빈 글이면 이 기기만의 시간표로 옮긴다. 그룹의 시간표가 이미 있으면 그것을 쓰고, 없으면 지금의
@@ -471,7 +481,8 @@ function createReminders(env) {
     put({ group, owner: group && (env.account() || s.owner), pending: s.on });
     if (!s.on) return "ok";   // the server hears of it when they are turned on
     const result = await join(s.rows);
-    if (result !== "ok" && !keep && state().on) put({ group: s.group, owner: s.owner, pending: s.pending });
+    // "later": the reply may be all that was lost. `pending` has the next open put the server where the screen says.
+    if (result !== "ok" && !keep && state().on) put({ group: s.group, owner: s.owner, pending: s.pending || result === "later" });
     return result;
   }
 
@@ -483,7 +494,7 @@ function createReminders(env) {
    */
   async function settled() {
     const { group, owner, pending } = state();
-    if (group && (!env.linked() || (env.account() && env.account() !== owner))) return await move("", true) === "ok";
+    if (group && (env.signedOut() || env.account() !== owner)) return await move("", true) === "ok";
     if (pending) return await move(group, true) === "ok";
     if (!group) return true;
     const shared = await env.readGroup();
@@ -497,12 +508,14 @@ function createReminders(env) {
    * @returns {Promise<ReminderResult | "canceled">}
    */
   async function share(ask) {
+    const account = env.account();
     if (!(await env.syncNow())) return "later";
     const known = await env.readGroup();
     if (known === null) return "later";
     if (known && planItems(state().rows).length && !(await ask())) return "canceled";
     const group = known || env.newGroup();
-    const result = await env.lock(() => move(group));
+    // Another window may have signed out while the question was open.
+    const result = await env.lock(async () => (env.signedOut() || env.account() !== account ? "later" : move(group)));
     if (result === "ok" && !known) await env.writeGroup(group);
     return result;
   }
@@ -542,12 +555,13 @@ const GROUP_KEY = "bible-reminder-group";
 const _b64 = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const _account = () => window.syncAccounts?.rememberedHash() ?? "";
 /**
- * 동기화하는 식별자에 붙이는 표시. 설정은 다른 계정으로 로그인하면 그 계정으로 합쳐지므로(ADR-082 §1), 만든 계정에서만 쓰이게 한다.
- * 계정의 해시를 그대로 적지 않아, 합쳐진 Drive에서 앞의 계정을 알 수 없다.
- * @param {string} group
+ * 그룹 비밀값과 계정에서 파생한 값(128비트). Drive에는 비밀값과 `tag`를 저장하고, 서버에는 `id`만 보낸다.
+ * - `tag`: 비밀값을 만든 계정의 표시. 다른 계정의 Drive에 들어간 값을 쓰지 않게 한다(ADR-082 §1)
+ * - `id`: 서버가 시간표를 찾는 그룹 식별자. 비밀값을 그대로 보내지 않아, 그것이 유출되어도 계정 해시를 모르면 시간표를 읽거나 고칠 수 없다
+ * @param {"tag" | "id"} use @param {string} group @param {string} account
  */
-async function _groupTag(group) {
-  return _b64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${group}.${_account()}`))).slice(0, 16));
+async function _groupHash(use, group, account) {
+  return _b64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${use}.${group}.${account}`))).slice(0, 16));
 }
 
 const reminders = createReminders({
@@ -568,18 +582,23 @@ const reminders = createReminders({
   tz: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
   offset: () => offsetText(new Date().getTimezoneOffset()),
   signal: () => AbortSignal.timeout(WAIT_MS),
-  linked: () => { try { return localStorage.getItem("bible-drive-sync") === "1"; } catch { return false; } },
+  // Signing out takes the email too. The flag alone also goes to "0" when sync stops on an error (state-machine.js).
+  signedOut: () => { try { return localStorage.getItem("bible-drive-sync") !== "1" && !localStorage.getItem("bible-drive-sync-email"); } catch { return true; } },
   account: _account,
   syncNow: () => window.driveSync?.syncOnce(WAIT_MS) ?? Promise.resolve(false),
   newGroup: () => _b64(crypto.getRandomValues(new Uint8Array(16))),
+  groupId: (group, owner) => _groupHash("id", group, owner),
   readGroup: async () => {
-    if (!_account()) return null;
-    const [group, tag] = (localStorage.getItem(GROUP_KEY) ?? "").split(".");
-    return /^[\w-]{22}$/.test(group) && tag === await _groupTag(group) ? group : "";
+    const account = _account();
+    if (!account) return null;
+    // 128 bits in base64url: the last letter holds two of them, so it is one of four.
+    const [, group, tag] = /^([\w-]{21}[AQgw])\.([\w-]{22})$/.exec(localStorage.getItem(GROUP_KEY) ?? "") ?? [];
+    return group && tag === await _groupHash("tag", group, account) ? group : "";
   },
   writeGroup: async (group) => {
-    if (!_account()) return;
-    const value = `${group}.${await _groupTag(group)}`;
+    const account = _account();
+    if (!account) return;
+    const value = `${group}.${await _groupHash("tag", group, account)}`;
     try { localStorage.setItem(GROUP_KEY, value); } catch { return; }
     window.syncStoreV2?.saveSetting("reminderGroup", value);
     window.driveSync?.scheduleUpload();

@@ -667,7 +667,10 @@ function createSyncMachine({ onStateChange, reloadApp = () => location.reload() 
     // would not reload.
     if (result === "failed") { _hold("stopped", "adopt"); return false; }
     L.log({ kind: "ACTION", event: result === "same" ? "ACCOUNT_SAME" : "ACCOUNT_ADOPT" });
-    if (result !== "same") _dropChangesToken();
+    if (result !== "same") {
+      _dropChangesToken();
+      window.syncStoreV2?.dropReminderGroup();   // before the cycle merges this device's data into the account's files
+    }
     // The email goes with the account just remembered, in the same synchronous block as the check that this page may
     // write (PR #936 review): a late answer for the previous account no longer overwrites the new account's email, and an
     // answer without one removes the previous account's (settings and the next login_hint name the account).

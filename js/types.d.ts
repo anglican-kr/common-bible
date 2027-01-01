@@ -126,9 +126,10 @@ export interface ReminderEnv {
   permission: () => NotificationPermission; requestPermission: () => Promise<NotificationPermission>;
   lock: <T>(fn: () => Promise<T>) => Promise<T>;
   today: () => string; tz: () => string; offset: () => string; signal: () => AbortSignal | undefined;
-  // 동기화를 켜 두었는지, 지금 계정의 해시(모르면 빈 글), 지금 동기화하기
-  linked: () => boolean; account: () => string; syncNow: () => Promise<boolean>;
-  // Drive로 동기화하는 그룹 식별자. 지금 계정에서 만든 것이 없으면 빈 글, 계정을 모르면 null
+  // 로그아웃했는지(오류로 동기화가 멈춘 것은 아니다), 지금 계정의 해시(모르면 빈 글), 지금 동기화하기
+  signedOut: () => boolean; account: () => string; syncNow: () => Promise<boolean>;
+  // Drive로 동기화하는 그룹 비밀값. 지금 계정에서 만든 것이 없으면 빈 글, 계정을 모르면 null. `groupId`는 서버에 보내는 그룹 식별자를 파생한다
+  groupId: (group: string, owner: string) => Promise<string>;
   newGroup: () => string; readGroup: () => Promise<string | null>; writeGroup: (group: string) => Promise<void>;
 }
 /**
@@ -642,6 +643,8 @@ export interface SyncStoreV2 {
   saveLocal: (doc: SyncDoc) => SaveOutcome;
   /** Drops retired settings entries ({ v: null }) older than ageDays; bookmark tombstones are kept. */
   sweepRetiredSettings: (ageDays?: number) => void;
+  /** Takes out the reminder group of the account this device synced with before (ADR-109 §2). */
+  dropReminderGroup: () => void;
   /** Whether localStorage holding this many characters (keys and values) leaves 64 KiB of Safari's 5 MiB, 2 bytes a character. */
   fitsStorage: (chars: number) => boolean;
   loadBookmarks: () => BookmarkTreeNode[];
