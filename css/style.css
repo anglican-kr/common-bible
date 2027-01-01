@@ -9715,6 +9715,9 @@ body.cites-shown .note-anchor--variant:focus-visible {
   font-size: var(--font-sm);
   line-height: 1.4;
   text-align: center;
+  white-space: pre-line;   /* a notice of two sentences breaks where its text says */
+  word-break: keep-all;
+  overflow-wrap: anywhere;   /* a long name without spaces still fits */
   animation: toast-in var(--duration-base) ease-out;
 }
 
@@ -9725,8 +9728,6 @@ body.cites-shown .note-anchor--variant:focus-visible {
   gap: var(--space-4);
   padding-block: var(--space-1);
   text-align: start;
-  white-space: pre-line;
-  word-break: keep-all;
 }
 .snackbar-btn {
   flex: 0 0 auto;
@@ -11932,6 +11933,22 @@ body.bm-select-active .bm-reading-folder a {
 .reminder-notice p { margin: 0; }
 .reminder-notice-title { font-weight: 700; }
 .reminder-notice .profile-connect-btn { margin-top: var(--space-3); }
+.reminder-scope { padding-block: var(--space-3); }
+.reminder-scope-text {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-xs);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.reminder-scope > .profile-connect-btn { margin-top: var(--space-3); }
+.reminder-ask {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+.reminder-ask[hidden] { display: none; }
+.reminder-cancel { min-width: 0; height: var(--touch-target); }
 .settings-row.reminder-row { display: block; }
 .reminder-head {
   display: flex;

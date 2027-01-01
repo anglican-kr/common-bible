@@ -111,6 +111,10 @@ export interface ReminderState {
   on: boolean; lost: boolean; rows: ReminderRows; rev: number; token: string;
   endpoint: string | null; tz: string; checked: string | null;
   gone: { endpoint: string; token: string; tried: string } | null;
+  // 「모든 기기」의 그룹 식별자와 그것을 고를 때의 계정(syncAccounts의 해시). 「이 기기만」이면 둘 다 빈 글이다
+  group: string; owner: string;
+  // 다른 시간표로 옮기는 중이고 서버가 받아들였는지 아직 모른다
+  pending: boolean;
 }
 // "ok" 했다, "later" 잠깐의 실패다, "absent" 알림 서비스가 없는 서버다, "refused" 받아들이지 않았다
 export type ReminderResult = "ok" | "later" | "absent" | "refused";
@@ -122,6 +126,11 @@ export interface ReminderEnv {
   permission: () => NotificationPermission; requestPermission: () => Promise<NotificationPermission>;
   lock: <T>(fn: () => Promise<T>) => Promise<T>;
   today: () => string; tz: () => string; offset: () => string; signal: () => AbortSignal | undefined;
+  // 로그아웃했는지(오류로 동기화가 멈춘 것은 아니다), 지금 계정의 해시(모르면 빈 글), 지금 동기화하기
+  signedOut: () => boolean; account: () => string; syncNow: () => Promise<boolean>;
+  // Drive로 동기화하는 그룹 비밀값. 지금 계정에서 만든 것이 없으면 빈 글, 계정을 모르면 null. `groupId`는 서버에 보내는 그룹 식별자를 파생한다
+  groupId: (group: string, owner: string) => Promise<string>;
+  newGroup: () => string; readGroup: () => Promise<string | null>; writeGroup: (group: string) => Promise<void>;
 }
 /**
  * 아침기도와 저녁기도 탭이 보이는 형식(ADR-059 §1). 독서만, 예식문(인쇄된 송가), 요일별 송가의 예식문이다. 주소는 차례로 쿼리 없음,
@@ -177,7 +186,8 @@ export type SettingKey =
   | "autoUpdate"
   | "bookmarkSort"
   | "bookmarkSortDir"
-  | "sunsetPlace";
+  | "sunsetPlace"
+  | "reminderGroup";
 
 // Per-setting value type. All settings store one MTimed wrapper; the inner
 // value type is intentionally `unknown` so that store-v2 can index by a
@@ -633,6 +643,8 @@ export interface SyncStoreV2 {
   saveLocal: (doc: SyncDoc) => SaveOutcome;
   /** Drops retired settings entries ({ v: null }) older than ageDays; bookmark tombstones are kept. */
   sweepRetiredSettings: (ageDays?: number) => void;
+  /** Takes out the reminder group of the account this device synced with before (ADR-109 §2). */
+  dropReminderGroup: () => void;
   /** Whether localStorage holding this many characters (keys and values) leaves 64 KiB of Safari's 5 MiB, 2 bytes a character. */
   fitsStorage: (chars: number) => boolean;
   loadBookmarks: () => BookmarkTreeNode[];

@@ -218,6 +218,7 @@ function readState(text) {
     on: v.on === true, lost: v.lost === true, rows: readRows(v.rows), rev: _isInt(v.rev, 0, Number.MAX_SAFE_INTEGER) ? v.rev : 0,
     token: str(v.token), endpoint: str(v.endpoint) || null, tz: str(v.tz), checked: str(v.checked) || null,
     gone: gone && str(gone.endpoint) && str(gone.token) ? { endpoint: gone.endpoint, token: gone.token, tried: str(gone.tried) } : null,
+    group: str(v.group), owner: str(v.owner), pending: v.pending === true,
   };
 }
 
@@ -271,6 +272,9 @@ function createReminders(env) {
     }
   }
 
+  /** 모든 기기의 시간표면 그룹 식별자를 함께 보낸다(설계 §8.2). @param {ReminderState} s */
+  const withGroup = async (s) => (s.group ? { group: await env.groupId(s.group, s.owner) } : {});
+
   const manager = async () => (await env.registration()).pushManager;
   const current = async () => (await manager()).getSubscription();
 
@@ -314,12 +318,12 @@ function createReminders(env) {
       return /** @type {Error} */ (e).name === "NotAllowedError" ? "refused" : "later";
     }
     const { endpoint } = sub, { p256dh, auth } = /** @type {Record<string, string>} */ (sub.toJSON().keys);
-    const s = state();
+    const s = state(), group = await withGroup(s);
     const mine = s.endpoint === endpoint && s.token;
     const old = mine ? null : s.endpoint && s.token ? { endpoint: s.endpoint, token: s.token } : s.gone && { endpoint: s.gone.endpoint, token: s.gone.token };
     /** @param {string} tz */
     const send = (tz) => call("PUT", "subscription", {
-      endpoint, keys: { p256dh, auth }, tz, items: planItems(rows), ...(mine ? { token: s.token } : {}), ...(old ? { replaces: old } : {}),
+      endpoint, keys: { p256dh, auth }, tz, items: planItems(rows), ...group, ...(mine ? { token: s.token } : {}), ...(old ? { replaces: old } : {}),
     });
     let tz = env.tz(), reply = await send(tz);
     if (reply.kind === "tz") { tz = env.offset(); reply = await send(tz); }
@@ -329,7 +333,7 @@ function createReminders(env) {
     const items = readItems(body.items);
     if (!items || typeof body.token !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return "later";
     const turnedOff = s.on && !state().on;   // while the server was answering
-    if (!turnedOff) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null });
+    if (!turnedOff) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false });
     if (!turnedOff && state().token === body.token) return "ok";
     // Turned off meanwhile, or the storage is full: the subscription just made must not stay.
     await Promise.all([release(), forget({ endpoint, token: body.token })]);
@@ -358,6 +362,7 @@ function createReminders(env) {
     const answer = await asked;
     if (answer !== "granted") return answer === "denied" ? "denied" : "dismissed";
     return env.lock(async () => {
+      await settled();   // signed out since 「모든 기기」 was chosen: not into that account's timetable
       const s = state();
       if (s.on && s.endpoint && (await current())?.endpoint === s.endpoint) return "ok";   // another window turned it on first
       const result = await join(s.rows, { fresh: true, keyReply });
@@ -373,7 +378,7 @@ function createReminders(env) {
    */
   async function leave(lost) {
     const s = state(), target = s.endpoint && s.token ? { endpoint: s.endpoint, token: s.token } : s.gone;
-    put({ on: false, lost, token: "", endpoint: null, checked: null, gone: target && { ...target, tried: "" } });
+    put({ on: false, lost, token: "", endpoint: null, checked: null, pending: false, gone: target && { ...target, tried: "" } });
     if (state().on) { env.clear(); changed(); }   // the storage is full: what it holds still says on
     await Promise.all([release(), forget(target)]);
   }
@@ -383,22 +388,32 @@ function createReminders(env) {
   /** @type {Promise<ReminderResult | "changed"> | null} */
   let sending = null;
 
-  /** @param {ReminderRows} rows @returns {Promise<ReminderResult | "changed">} */
-  async function sendPlan(rows) {
+  /** @param {ReminderRows} rows @param {ReminderState} seen @returns {Promise<ReminderResult | "changed">} */
+  async function sendPlan(rows, seen) {
+    if (!(await settled())) return "later";   // still on the other devices' timetable, which is not this one's to change
     const s = state();
+    // `rows` is the whole timetable as the person saw it. Sent with the newer `rev`, it would undo what came in since.
+    if (!_same(s.rows, seen.rows)) return "changed";
+    if (s.group && !seen.group) return "later";   // meant for this device only, which is back with the others
     if (!s.on || _same(s.rows, rows)) { put({ rows }); return "ok"; }
-    const { kind, body } = await call("PUT", "plan", { endpoint: s.endpoint, token: s.token, rev: s.rev, items: planItems(rows) });
+    const { kind, body } = await call("PUT", "plan", { endpoint: s.endpoint, token: s.token, ...await withGroup(s), rev: s.rev, items: planItems(rows) });
     if (kind === "ok" && _isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) { put({ rows, rev: body.rev }); return "ok"; }
     if (kind === "changed") { put({ rows: applyItems(s.rows, readItems(body.items) || []), rev: body.rev }); return "changed"; }
-    if (kind === "gone" || kind === "token") return rejoin(rows, { fresh: kind === "token" });
+    // "group": the server has this subscription on another timetable. Registering again puts it on the right one.
+    if (kind === "gone" || kind === "token" || (body && body.error === "group")) {
+      const result = await rejoin(rows, { fresh: kind === "token" });
+      // The other devices' timetable was there already, and it is used instead of what was just chosen.
+      return result === "ok" && !_same(state().rows, rows) ? "changed" : result;
+    }
     return kind === "absent" || kind === "refused" ? kind : "later";
   }
 
   /**
    * 시간표를 고친다. 켜져 있으면 서버가 받아들인 뒤에 기기에 적는다. 보내는 동안 또 고치면 마지막 것만 이어서 보낸다.
-   * @param {ReminderRows} rows @returns {Promise<ReminderResult | "changed">}
+   * @param {ReminderRows} rows @param {ReminderState} [seen]  고치기 시작할 때의 값. 그 뒤에 시간표가 바뀌었으면 보내지 않고 "changed"다
+   * @returns {Promise<ReminderResult | "changed">}
    */
-  function setRows(rows) {
+  function setRows(rows, seen = state()) {
     wanted = rows;
     return sending ??= (async () => {
       /** @type {ReminderResult | "changed"} */
@@ -407,7 +422,11 @@ function createReminders(env) {
         while (wanted && result === "ok") {
           const next = wanted;
           wanted = null;
-          result = await env.lock(() => sendPlan(next));
+          result = await env.lock(async () => {
+            const sent = await sendPlan(next, seen);
+            seen = state();   // what was chosen meanwhile started from the rows just sent
+            return sent;
+          });
         }
       } catch {
         result = "later";
@@ -422,7 +441,7 @@ function createReminders(env) {
   /** 하루에 한 번의 확인(설계 §9.2). */
   async function check() {
     const s = state(), sub = await current();
-    const { kind, body } = await call("POST", "check", { endpoint: s.endpoint, token: s.token, tz: s.tz });
+    const { kind, body } = await call("POST", "check", { endpoint: s.endpoint, token: s.token, tz: s.tz, ...await withGroup(s) });
     if (kind === "gone" || kind === "token") { await rejoin(s.rows, { fresh: kind === "token" }); return; }
     const items = kind === "ok" ? readItems(body.items) : null;
     if (!items || typeof body.key !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return;
@@ -433,20 +452,82 @@ function createReminders(env) {
   /** 앱을 열 때 할 일을 한다(`openSteps`). 쓴 적이 없는 기기에서는 아무것도 보내지 않는다. */
   async function open() {
     await env.lock(async () => {
+      const apart = !(await settled());   // the server may still have this device on another timetable
       const s = state(), sub = await current();
       const here = { endpoint: sub ? sub.endpoint : null, granted: env.permission() === "granted", tz: env.tz(), offset: env.offset(), today: env.today() };
       for (const step of openSteps(s, here)) {
         if (step === "off") await leave(true);
         else if (step === "release") await release();
         else if (step === "delete") await forget();
-        else if (step === "check") await check();
+        else if (step === "check") { if (!apart) await check(); }
         else await rejoin(s.rows);
       }
     });
   }
 
+  // ── 모든 기기(설계 §6.2, §8.2, §9.2) ──
+  // `group`은 기기들이 함께 가진 그룹 비밀값이다. Drive로 동기화한다. `owner`는 그것을 고를 때의 계정이다. 서버에는 둘에서 파생한 그룹
+  // 식별자를 보내고(`env.groupId`), 같은 식별자를 보낸 기기들이 시간표 하나를 함께 쓴다.
+
+  /**
+   * 이 기기를 그 그룹의 시간표로, `group`이 빈 글이면 이 기기만의 시간표로 옮긴다. 그룹의 시간표가 이미 있으면 그것을 쓰고, 없으면 지금의
+   * 시각으로 만든다. 옮기려는 것을 먼저 적는다(`pending`). 답을 받기 전에 앱을 닫으면 서버가 어느 쪽인지 알 수 없어, 다음에 이어서 옮긴다.
+   * @param {string} group
+   * @param {boolean} [keep]  옮기지 못해도 그대로 둔다. 사용자가 고른 것이면 고르기 전으로 되돌린다
+   * @returns {Promise<ReminderResult>}
+   */
+  async function move(group, keep = false) {
+    const s = state();
+    put({ group, owner: group && (env.account() || s.owner), pending: s.on });
+    if (!s.on) return "ok";   // the server hears of it when they are turned on
+    const result = await join(s.rows);
+    // "later": the reply may be all that was lost. `pending` has the next open put the server where the screen says.
+    if (result !== "ok" && !keep) put({ group: s.group, owner: s.owner, pending: state().on && (s.pending || result === "later") });
+    return result;
+  }
+
+  /**
+   * 이 기기의 그룹을 Drive의 것과 맞춘다.
+   * - 로그아웃했거나 다른 계정으로 로그인했으면 쓰던 시각으로 이 기기만의 시간표를 만든다. 두 사람이 한 시간표를 쓰게 되지 않는다.
+   * - 두 기기가 따로 만든 식별자는 동기화가 하나만 남긴다. 그것으로 옮긴다.
+   * @returns {Promise<boolean>}  지금의 그룹을 그대로 써도 되는지
+   */
+  async function settled() {
+    const { group, owner, pending } = state();
+    if (group && (env.signedOut() || env.account() !== owner)) return await move("", true) === "ok";
+    const shared = group && await env.readGroup(), target = shared || group;
+    if ((pending || target !== group) && await move(target, true) !== "ok") return false;
+    if (group && shared === "") await env.writeGroup(group);
+    return true;
+  }
+
+  /**
+   * 「모든 기기」를 고른다. 다른 기기가 만든 시간표가 있는지 알려면 Drive와 먼저 맞춰야 한다.
+   * @param {() => Promise<boolean>} ask  이 기기의 시각이 다른 기기의 것으로 바뀌어도 되는지 묻는다
+   * @returns {Promise<ReminderResult | "canceled">}
+   */
+  async function share(ask) {
+    if (!(await env.syncNow())) return "later";
+    const account = env.account(), known = await env.readGroup();
+    if (known === null) return "later";
+    if (known && planItems(state().rows).length && !(await ask())) return "canceled";
+    const group = known || env.newGroup();
+    // Another window may have signed out while the question was open.
+    const result = await env.lock(async () => (env.signedOut() || env.account() !== account ? "later" : move(group)));
+    if (result === "ok" && !known) await env.writeGroup(group);
+    return result;
+  }
+
   return {
-    state, turnOn, setRows, open, changed,
+    state, turnOn, setRows, open, changed, share,
+    /** 「이 기기만」을 고른다. @returns {Promise<ReminderResult>} */
+    unshare: () => env.lock(() => move("")),
+    settle: () => env.lock(settled),
+    /** 다른 기기가 고친 시각을 받는다. 시각을 정하는 화면을 열 때다. */
+    async refresh() {
+      const wanted = () => state().on && !!state().group;
+      if (wanted()) await env.lock(async () => { if (await settled() && wanted()) await check(); });
+    },
     turnOff: () => leave(false),
     /** @param {() => void} fn @returns {() => void} 그만 듣는 함수 */
     onChange(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
@@ -467,6 +548,20 @@ const WORKER_WAIT_MS = 10_000;
 /** 이 브라우저가 푸시를 받을 수 있는지. 아이폰은 홈 화면에 설치한 앱에서만 참이다. */
 const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
+const GROUP_KEY = "bible-reminder-group";
+/** @param {Uint8Array} bytes @returns {string} base64url */
+const _b64 = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const _account = () => window.syncAccounts?.rememberedHash() ?? "";
+/**
+ * 그룹 비밀값과 계정에서 파생한 값(128비트). Drive에는 비밀값과 `tag`를 저장하고, 서버에는 `id`만 보낸다.
+ * - `tag`: 비밀값을 만든 계정의 표시. 다른 계정의 Drive에 들어간 값을 쓰지 않게 한다(ADR-082 §1)
+ * - `id`: 서버가 시간표를 찾는 그룹 식별자. 비밀값을 그대로 보내지 않아, 그것이 유출되어도 계정 해시를 모르면 시간표를 읽거나 고칠 수 없다
+ * @param {"tag" | "id"} use @param {string} group @param {string} account
+ */
+async function _groupHash(use, group, account) {
+  return _b64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${use}.${group}.${account}`))).slice(0, 16));
+}
+
 const reminders = createReminders({
   load: () => { try { return localStorage.getItem(KEY); } catch { return null; } },
   save: (text) => { try { localStorage.setItem(KEY, text); } catch { /* storage full or blocked: the next open registers again */ } },
@@ -485,6 +580,27 @@ const reminders = createReminders({
   tz: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
   offset: () => offsetText(new Date().getTimezoneOffset()),
   signal: () => AbortSignal.timeout(WAIT_MS),
+  // Signing out takes the email too. The flag alone also goes to "0" when sync stops on an error (state-machine.js).
+  signedOut: () => { try { return localStorage.getItem("bible-drive-sync") !== "1" && !localStorage.getItem("bible-drive-sync-email"); } catch { return true; } },
+  account: _account,
+  syncNow: () => window.driveSync?.syncOnce(WAIT_MS) ?? Promise.resolve(false),
+  newGroup: () => _b64(crypto.getRandomValues(new Uint8Array(16))),
+  groupId: (group, owner) => _groupHash("id", group, owner),
+  readGroup: async () => {
+    const account = _account();
+    if (!account) return null;
+    // 128 bits in base64url: the last letter holds two of them, so it is one of four.
+    const [, group, tag] = /^([\w-]{21}[AQgw])\.([\w-]{22})$/.exec(localStorage.getItem(GROUP_KEY) ?? "") ?? [];
+    return group && tag === await _groupHash("tag", group, account) ? group : "";
+  },
+  writeGroup: async (group) => {
+    const account = _account();
+    if (!account) return;
+    const value = `${group}.${await _groupHash("tag", group, account)}`;
+    try { localStorage.setItem(GROUP_KEY, value); } catch { return; }
+    window.syncStoreV2?.saveSetting("reminderGroup", value);
+    window.driveSync?.scheduleUpload();
+  },
 });
 // 같은 기기의 다른 창이 고쳤다
 window.addEventListener("storage", (e) => { if (e.key === KEY || e.key === null) reminders.changed(); });

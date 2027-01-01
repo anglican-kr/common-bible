@@ -5,9 +5,10 @@
 // 큰 화면은 상단 바(settings-ui.js). 화면은 휴대폰에서 `/settings/reminders`, 큰 화면에서 프로필 메뉴 자리의 팝오버다(프로필 편집과 같다,
 // ADR-105 §5). 구독과 시간표는 reminders.js가 맡고, 여기서는 그 값을 그리고 누름을 넘긴다.
 // Cross-module dependencies: window.appHelpers, window.appOverlay (createOverlay), window.install and window.openInstallModal
-// (install.js), window._showSyncSnackbar (drive-sync.js), window.setTitle, window.hideAudioBar.
+// (install.js), window.driveSync and window._showSyncSnackbar (drive-sync.js), window.setTitle, window.hideAudioBar.
 
 import { OFFICE_NAMES } from "./office-log.js";
+import { isConnected, onProfileChange } from "./profile.js";
 import { makeBackButton, reopenProfileMenu, hangUnderProfileButton, dialogOver, outsidePressCloser, enterScreen } from "./profile-menu.js";
 import { reminders, canPush, REMINDER_KINDS, WEEKDAYS, planItems, planSummary, nextReminder, nextText } from "./reminders.js";
 
@@ -95,12 +96,12 @@ function drawBell(btn) {
 
 function onBell() {
   if (turningOn) return;
-  const { on, rows } = reminders.state();
+  const { on, rows, group } = reminders.state();
   if (on) { turnOff(); return; }
   const where = place();
   if (where === "install") window.openInstallModal?.(INSTALL_LEAD);
   else if (where === "none") say(CANNOT);
-  else if (denied() || !planItems(rows).length) openTimes();
+  else if (denied() || (!group && !planItems(rows).length)) openTimes();   // a group has its times on the server
   else void turnOn();
 }
 
@@ -143,34 +144,43 @@ const toMinute = (value) => { const m = /^(\d\d):(\d\d)/.exec(value); return m ?
  * 화면의 내용을 `target`에 그린다. 휴대폰의 화면과 큰 화면의 팝오버가 함께 쓴다. 돌려준 함수는 지금 값으로 다시 맞춘다. 요소를 새로 만들지 않아
  * 포커스와 펼친 줄이 남는다.
  * @param {HTMLElement} target @param {string} idPrefix
- * @returns {{ sync: () => void, flush: () => void }}  `flush`: 아직 보내지 않은 시각을 바로 보낸다
+ * @returns {{ sync: () => void, flush: () => Promise<boolean> }}  `flush`: 아직 보내지 않은 시각을 바로 보낸다. 저장하지 못했으면 false다
  */
 function buildScreen(target, idPrefix) {
   clearNode(target);
   // 고르고 아직 적지 않은 시간표. 서버가 받아들이기 전에도 고른 대로 보인다
   /** @type {ReminderRows | null} */
   let draft = null;
+  let base = reminders.state();   // what the draft was made from
   let timer = 0;
+  let posted = Promise.resolve(true);
   const rows = () => draft ?? reminders.state().rows;
 
   /** @param {number} [wait] */
   function send(wait = 0) {
     clearTimeout(timer);
-    timer = window.setTimeout(async () => {
-      timer = 0;
-      const mine = draft;
-      if (!mine) return;
-      const result = await reminders.setRows(mine);
-      // Rows chosen while this one was on its way are still waiting for their own timer.
-      if (draft === mine || result !== "ok") draft = null;
-      redraw();
-      if (result === "changed") say("다른 기기에서 바꾼 시각을 불러왔습니다. 다시 고쳐 주세요.");
-      else if (result !== "ok") say("저장하지 못했습니다. 다시 시도해 주세요.");
-    }, wait);
+    timer = window.setTimeout(flush, wait);
+  }
+  function flush() {
+    if (timer) { clearTimeout(timer); timer = 0; posted = post(); }
+    return draft ? posted : Promise.resolve(true);
+  }
+  async function post() {
+    const mine = draft;
+    if (!mine) return true;
+    const result = await reminders.setRows(mine, base);
+    base = reminders.state();
+    // Rows chosen while this one was on its way are still waiting for their own timer.
+    if (draft === mine || result !== "ok") draft = null;
+    redraw();
+    if (result === "changed") say("다른 기기에서 알림 시각을 변경했습니다.\n다시 설정해 주세요.");
+    else if (result !== "ok") say("저장하지 못했습니다. 다시 시도해 주세요.");
+    return result === "ok";
   }
   /** @param {ReminderKind} kind @param {Partial<ReminderRows[ReminderKind]>} patch @param {number} [wait] */
   function change(kind, patch, wait) {
     const now = rows();
+    if (!draft) base = reminders.state();
     draft = { ...now, [kind]: { ...now[kind], ...patch } };
     sync();
     send(wait);
@@ -251,14 +261,60 @@ function buildScreen(target, idPrefix) {
   const listId = `${idPrefix}-list`;
   const list = el("fieldset", { className: "settings-card reminder-set", "aria-labelledby": listId }, ...lines.map((line) => line.node));
   const offline = el("p", { className: "reminder-hint" }, "인터넷에 연결되면 고칠 수 있습니다.");
+  const offShared = el("p", { className: "reminder-hint" }, "알림을 켜면 변경할 수 있습니다.");
+
+  // 「시각을 적용할 기기」(설계 §6.2의 3). `step`: 고르는 도중에 보이는 것
+  /** @type {"" | "connect" | "ask" | "moving"} */
+  let step = "";
+  let toAll = false;   // which of the two was pressed
+  /** @type {(yes: boolean) => void} */
+  let answer = () => {};
+  const scope = makePair("시각을 적용할 기기", ["이 기기만", "모든 기기"], (all) => void onScope(all));
+  const scopeText = el("p", { className: "reminder-scope-text", role: "status" });
+  const connect = el("button", { type: "button", className: "profile-connect-btn" }, "Google 계정 연결");
+  connect.addEventListener("click", () => window.driveSync?.signIn());
+  const yes = el("button", { type: "button", className: "profile-connect-btn" }, "변경");
+  const no = el("button", { type: "button", className: "settings-action-btn reminder-cancel" }, "취소");
+  yes.addEventListener("click", () => answer(true));
+  no.addEventListener("click", () => answer(false));
+  const ask = el("div", { className: "reminder-ask" }, yes, no);
+  const scopeId = `${idPrefix}-scope`;
+  const scopeSet = el("fieldset", { className: "settings-card reminder-set reminder-scope", "aria-labelledby": scopeId }, scope.node, scopeText, connect, ask);
+
+  /** @param {boolean} all */
+  async function onScope(all) {
+    if (step === "moving") return;
+    if (step) {   // waiting to be connected, or for the answer
+      if (step === "ask") answer(false);
+      if (!all) step = "";
+      sync();
+      return;
+    }
+    if (all === !!reminders.state().group) return;
+    toAll = all;
+    if (all && !isConnected()) { step = "connect"; sync(); return; }
+    step = "moving";
+    sync();
+    // A time chosen just before belongs to the timetable it was chosen in. Not saved, it is gone from the screen too.
+    if (!(await flush())) { step = ""; redraw(); return; }
+    const result = await (all ? reminders.share(askFirst) : reminders.unshare()).catch(() => /** @type {const} */ ("later"));
+    step = "";
+    redraw();
+    if (result !== "ok" && result !== "canceled") say("변경하지 못했습니다. 다시 시도해 주세요.");
+  }
+  /** 다른 기기에서 정한 시각으로 바뀌어도 되는지 그 자리에서 묻는다. @returns {Promise<boolean>} */
+  function askFirst() {
+    step = "ask";
+    return new Promise((resolve) => {
+      answer = (ok) => { answer = () => {}; step = "moving"; sync(); resolve(ok); };
+      sync();
+      yes.focus({ preventScroll: true });
+    });
+  }
   const foot = el("p", { className: "reminder-hint" }, "정한 시각에 기기가 꺼져 있거나 인터넷에 연결되어 있지 않으면 알림이 오지 않습니다."
     + (chromeApp() ? " Chrome을 종료했을 때도 마찬가지입니다." : ""));
   const privacy = el("p", { className: "reminder-hint" }, "알림을 켜면 정한 시각이 운영자 서버에 저장됩니다. ",
     el("a", { href: "/privacy.html#reminders", target: "_blank", rel: "noopener noreferrer" }, "개인정보처리방침"));
-
-  target.append(notice,
-    el("section", { className: "settings-section" }, masterSet, next),
-    el("section", { className: "settings-section" }, el("h2", { className: "settings-section-title", id: listId }, "기도와 시각"), list, offline, foot, privacy));
 
   /** @param {HTMLInputElement} input @param {number} minute */
   function setTime(input, minute) {
@@ -281,23 +337,40 @@ function buildScreen(target, idPrefix) {
   }
 
   function sync() {
-    const { on, lost } = reminders.state(), where = place(), blocked = where === "ok" && denied(), online = navigator.onLine;
+    if (step === "connect" && isConnected()) step = "";
+    if (step === "ask" && !isConnected()) answer(false);   // signed out in another window
+    const { on, lost, group } = reminders.state(), where = place(), blocked = where === "ok" && denied(), online = navigator.onLine;
     // A browser tab shares what the installed app stored: notifications already on can be changed and turned off there too.
     const usable = on || (where === "ok" && !blocked);
     drawNotice(notice, on ? "ok" : where, blocked && !on, lost && !on && !turningOn);
     master.input.checked = on || turningOn;
     // Turning off works anywhere, also without a connection (설계 §9.4).
     masterSet.disabled = turningOn || !usable;
-    list.disabled = !usable || !online || turningOn;
+    // The shared times are on the server, and only a device that is registered there can read and change them.
+    list.disabled = !usable || !online || turningOn || (!!group && !on) || step === "moving";
     offline.hidden = online || !usable;
+    offShared.hidden = !usable || !online || !group || on || turningOn;
+    scopeSet.disabled = !usable || !online || turningOn || step === "moving";
+    const shared = step ? toAll : !!group;
+    scope.set(shared);
+    connect.hidden = step !== "connect";
+    ask.hidden = step !== "ask";
+    scopeText.textContent = step === "connect" ? "Google 계정을 연결해야 합니다."
+      : step === "ask" ? "다른 기기의 알림 시각으로 변경됩니다."
+      : shared ? "알림을 켠 모든 기기에 적용됩니다." : "이 기기에만 적용됩니다.";
     const coming = nextReminder(rows(), new Date());
-    next.textContent = !usable ? "" : !coming ? "알림을 받을 기도를 켜고 시각을 정해 주세요."
-      : on ? `다음 알림은 ${nextText(coming)}입니다.` : lost || turningOn ? "" : "이 기기의 알림이 꺼져 있습니다.";   // lost: the notice above says it
+    next.textContent = !usable ? "" : !coming && !(group && !on) ? "알림을 받을 기도를 켜고 시각을 정해 주세요."
+      : on && coming ? `다음 알림은 ${nextText(coming)}입니다.` : lost || turningOn ? "" : "이 기기의 알림이 꺼져 있습니다.";   // lost: the notice above says it
     next.hidden = !next.textContent;
     for (const line of lines) line.set();
   }
-  sync();
-  return { sync, flush: () => { if (timer) send(); } };
+  sync();   // before it is on the page, so a screen reader does not hear the lines it fills in as news
+  target.append(notice,
+    el("section", { className: "settings-section" }, masterSet, next),
+    el("section", { className: "settings-section" }, el("h2", { className: "settings-section-title", id: listId }, "기도와 시각"), list, offline, offShared),
+    el("section", { className: "settings-section" }, el("h2", { className: "settings-section-title", id: scopeId }, "시각을 적용할 기기"), scopeSet, foot, privacy));
+  void reminders.refresh().catch(() => {});   // what another device changed
+  return { sync, flush };
 }
 
 /** Chrome으로 설치한 컴퓨터의 앱인지. Chrome을 종료하면 푸시를 받지 못한다(설계 §3.4, §3.5). Edge는 종료한 뒤에도 받는다. */
@@ -436,6 +509,11 @@ function redraw() {
 }
 
 reminders.onChange(redraw);
+// 로그인과 로그아웃, 다른 기기에서 받은 설정. 그룹을 그것에 맞춘다
+onProfileChange(() => {
+  redraw();
+  if (canPush() && (reminders.state().group || reminders.state().pending)) void reminders.settle().catch(() => {});
+});
 window.addEventListener("online", redraw);
 window.addEventListener("offline", redraw);
 document.addEventListener("visibilitychange", () => {

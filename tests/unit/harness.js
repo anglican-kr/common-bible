@@ -181,7 +181,10 @@ function makeRefreshStoreStub({ initialToken = null } = {}) {
 // What the state machine reads of window.syncStoreV2 itself: the merged doc's save and the legacy keys (_applyMergedDoc).
 // The cycle (stubbed) reads the rest.
 function makeStoreV2Stub() {
+  const calls = { dropReminderGroup: 0 };
   return {
+    calls,
+    dropReminderGroup: () => { calls.dropReminderGroup++; },
     saveLocal: () => "saved",
     applyToLegacyKeys: () => [],
   };

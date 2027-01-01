@@ -244,11 +244,11 @@ test("planSummary: 시각이 같은 요일을 묶어 적는다. 꺼 둔 줄도 �
 // ── 저장한 값 ──
 
 test("readState: 없거나 깨진 값은 꺼진 처음 값이다", () => {
-  const first = { on: false, lost: false, rows: plain(r.defaultRows()), rev: 0, token: "", endpoint: null, tz: "", checked: null, gone: null };
-  for (const text of [null, "", "x", "null", "5", "[]", "{}", '{"on":1,"rev":-1,"token":5,"endpoint":{},"gone":{"endpoint":"a"}}']) {
+  const first = { on: false, lost: false, rows: plain(r.defaultRows()), rev: 0, token: "", endpoint: null, tz: "", checked: null, gone: null, group: "", owner: "", pending: false };
+  for (const text of [null, "", "x", "null", "5", "[]", "{}", '{"on":1,"rev":-1,"token":5,"endpoint":{},"gone":{"endpoint":"a"},"group":5}']) {
     assert.deepEqual(plain(r.readState(text)), first, String(text));
   }
-  const kept = { ...first, on: true, rev: 3, token: "T", endpoint: "https://push/a", tz: "Asia/Seoul", checked: "2027-01-03", gone: { endpoint: "https://push/o", token: "O", tried: "" } };
+  const kept = { ...first, on: true, rev: 3, token: "T", endpoint: "https://push/a", tz: "Asia/Seoul", checked: "2027-01-03", gone: { endpoint: "https://push/o", token: "O", tried: "" }, group: "G", owner: "A", pending: true };
   assert.deepEqual(plain(r.readState(JSON.stringify(kept))), kept);
 });
 
@@ -265,12 +265,13 @@ test("sameKey: 구독의 공개 키와 서버의 공개 키를 견준다", () =>
 
 const KEY = "-_8B";
 function world({ state = null, permission = "granted", answers = {}, endpoint = null, subscribeFails = "", unsubscribeFails = false, askFirst = "granted", noWorker = false } = {}) {
-  const w = { text: state && JSON.stringify(state), sent: [], kept: [], made: 0, permission, answers, subscribeFails, unsubscribeFails, noWorker, endpoint, today: "2027-01-03", tz: "Asia/Seoul", offset: "+09:00", key: new Uint8Array([251, 255, 1]).buffer };
+  const w = { text: state && JSON.stringify(state), sent: [], kept: [], made: 0, signedOut: false, account: "A", synced: true, shared: "", permission, answers, subscribeFails, unsubscribeFails, noWorker, endpoint, today: "2027-01-03", tz: "Asia/Seoul", offset: "+09:00", key: new Uint8Array([251, 255, 1]).buffer };
   const sub = (url) => ({
     endpoint: url, options: { applicationServerKey: w.key },
     toJSON: () => ({ endpoint: url, expirationTime: null, keys: { p256dh: "P", auth: "A" } }),
     unsubscribe: async () => { if (w.unsubscribeFails) throw new Error("unsubscribe"); w.endpoint = null; return true; },
   });
+  let queue = Promise.resolve();
   const ok = { "GET key": { key: KEY }, "PUT subscription": (b) => ({ token: "T" + ++w.made, rev: 1, items: b.items }), "PUT plan": (b) => ({ rev: b.rev + 1 }),
     "POST check": () => ({ key: KEY, rev: 1, items: [{ kind: "morning", minute: 400, days: 127 }] }), "DELETE subscription": null };
   w.app = r.createReminders({
@@ -288,14 +289,18 @@ function world({ state = null, permission = "granted", answers = {}, endpoint = 
       getSubscription: async () => (w.endpoint ? sub(w.endpoint) : null),
       subscribe: async () => { if (w.subscribeFails) throw Object.assign(new Error("subscribe"), { name: w.subscribeFails }); w.endpoint = `https://push/${++w.made}`; return sub(w.endpoint); } } }),
     permission: () => w.permission, requestPermission: async () => { if (w.permission === "default") w.permission = askFirst; return w.permission; },
-    lock: (fn) => (w.lockFails ? Promise.reject(new Error("lock")) : fn()), today: () => w.today, tz: () => w.tz, offset: () => w.offset, signal: () => undefined,
+    signedOut: () => w.signedOut, account: () => w.account, syncNow: async () => (typeof w.synced === "function" ? w.synced() : w.synced), newGroup: () => "NEW",
+    groupId: async (group, owner) => `${group}:${owner}`,
+    readGroup: async () => w.shared, writeGroup: async (id) => { w.shared = id; },
+    // 먼저 온 일이 끝나야 다음 일을 한다(Web Locks)
+    lock: (fn) => { if (w.lockFails) return Promise.reject(new Error("lock")); const mine = queue.then(fn); queue = mine.catch(() => {}); return mine; }, today: () => w.today, tz: () => w.tz, offset: () => w.offset, signal: () => undefined,
   });
   w.state = () => plain(w.app.state());
   w.names = () => w.sent.map(([name]) => name);
   return w;
 }
 const MORNING = rowsWith({ morning: { on: true } });
-const LIVE = { on: true, lost: false, rows: MORNING, rev: 4, token: "T", endpoint: "https://push/a", tz: "Asia/Seoul", checked: "2027-01-03", gone: null };
+const LIVE = { on: true, lost: false, rows: MORNING, rev: 4, token: "T", endpoint: "https://push/a", tz: "Asia/Seoul", checked: "2027-01-03", gone: null, group: "", owner: "", pending: false };
 const json = (status, body) => [status, "application/json", body];
 
 test("turnOn: 구독을 만들어 등록하고, 서버가 준 토큰과 시간표를 적는다", async () => {
@@ -560,4 +565,269 @@ test("turnOn: 다른 창이 먼저 켰으면 그 구독을 그대로 둔다", as
   const w = world({ state: LIVE, endpoint: "https://push/a" });
   assert.equal(await w.app.turnOn(), "ok");
   assert.deepEqual([w.endpoint, w.names()], ["https://push/a", ["GET key"]]);
+});
+
+// ── 모든 기기(설계 §6.2, §8.2, §9.2) ──
+// `shared`는 Drive로 동기화한 그룹 식별자다. 지금 계정에서 만든 것이 아니면 빈 글, 계정을 모르면 null이다.
+
+const TOGETHER = { ...LIVE, group: "G", owner: "A" };
+const EVENING = [{ kind: "evening", minute: 1100, days: 127 }];
+const never = () => { throw new Error("묻지 않아야 한다"); };
+
+test("share: 처음 고른 기기는 식별자를 만들고 지금의 시각으로 시간표를 만든다", async () => {
+  const w = world({ state: LIVE, endpoint: "https://push/a" });
+  assert.equal(await w.app.share(never), "ok");
+  assert.deepEqual(w.sent[1], ["PUT subscription", { endpoint: "https://push/a", keys: { p256dh: "P", auth: "A" }, tz: "Asia/Seoul", items: plain(r.planItems(MORNING)), token: "T", group: "NEW:A" }]);
+  assert.deepEqual([w.state().group, w.state().owner, w.shared], ["NEW", "A", "NEW"]);
+});
+
+test("share: 다른 기기가 만든 것이 있으면 묻고 그 시각을 쓴다", async () => {
+  const answers = () => ({ "PUT subscription": json(200, { token: "T", rev: 7, items: EVENING }) });
+  const no = world({ state: LIVE, endpoint: "https://push/a", answers: answers() });
+  no.shared = "G";
+  assert.equal(await no.app.share(async () => false), "canceled");
+  assert.deepEqual([no.sent, no.state().group], [[], ""]);
+  const yes = world({ state: LIVE, endpoint: "https://push/a", answers: answers() });
+  yes.shared = "G";
+  assert.equal(await yes.app.share(async () => true), "ok");
+  assert.deepEqual([yes.state().group, yes.state().rev, yes.state().rows.evening.minute, yes.state().rows.morning.on], ["G", 7, 1100, false]);
+  // 이 기기에서 정한 시각이 없으면 잃을 것이 없어 묻지 않는다
+  const empty = world({ state: { ...LIVE, rows: plain(r.defaultRows()) }, endpoint: "https://push/a", answers: answers() });
+  empty.shared = "G";
+  assert.equal(await empty.app.share(never), "ok");
+});
+
+test("share: 동기화하지 못하거나 서버에 닿지 못하면 바꾸지 않는다", async () => {
+  const sync = world({ state: LIVE, endpoint: "https://push/a" });
+  sync.synced = false;
+  assert.equal(await sync.app.share(never), "later");
+  const server = world({ state: LIVE, endpoint: "https://push/a", answers: { "PUT subscription": new Error("offline") } });
+  assert.equal(await server.app.share(never), "later");
+  for (const w of [sync, server]) assert.deepEqual([w.state().group, w.state().on, w.shared], ["", true, ""]);
+});
+
+test("share와 unshare: 답을 받지 못했으면 서버는 받아들였을 수 있다. 다음에 열 때 화면에 보이는 쪽으로 맞춘다", async () => {
+  for (const [state, go] of [[LIVE, (app) => app.share(async () => true)], [TOGETHER, (app) => app.unshare()]]) {
+    const w = world({ state, endpoint: "https://push/a", answers: { "PUT subscription": [new Error("the reply was lost")] } });
+    w.shared = "G";
+    assert.equal(await go(w.app), "later");
+    assert.deepEqual([w.state().group, w.state().pending], [state.group, true]);
+    await w.app.open();
+    assert.deepEqual([w.sent.at(-1)[0], w.sent.at(-1)[1].group, w.state().group, w.state().pending], ["PUT subscription", state.group ? "G:A" : undefined, state.group, false]);
+  }
+  // 서버가 거절했으면 옮기지 않은 것이 분명하다
+  const refused = world({ state: LIVE, endpoint: "https://push/a", answers: { "PUT subscription": json(400, { error: "items" }) } });
+  assert.equal(await refused.app.share(never), "refused");
+  assert.deepEqual([refused.state().group, refused.state().pending], ["", false]);
+});
+
+test("share: 묻는 동안 로그아웃했거나 계정이 바뀌었으면 앞의 계정의 시간표를 받지 않는다", async () => {
+  for (const how of [{ signedOut: true }, { account: "B" }]) {
+    const w = world({ state: LIVE, endpoint: "https://push/a" });
+    w.shared = "G";
+    assert.equal(await w.app.share(async () => { Object.assign(w, how); return true; }), "later");
+    assert.deepEqual([w.sent, w.state().group], [[], ""]);
+  }
+});
+
+test("share와 unshare: 알림이 꺼져 있으면 서버에 보내지 않고 적기만 한다", async () => {
+  const w = world({ state: { rows: MORNING } });
+  assert.equal(await w.app.share(never), "ok");
+  assert.deepEqual([w.sent, w.state().group, w.shared], [[], "NEW", "NEW"]);
+  assert.equal(await w.app.unshare(), "ok");
+  assert.deepEqual([w.sent, w.state().group, w.state().owner, w.shared], [[], "", "", "NEW"]);
+});
+
+test("unshare: 지금의 시각으로 이 기기의 시간표를 만든다", async () => {
+  const w = world({ state: TOGETHER, endpoint: "https://push/a" });
+  assert.equal(await w.app.unshare(), "ok");
+  const body = w.sent[1][1];
+  assert.deepEqual([body.group, body.token, body.items[0].minute, w.state().group], [undefined, "T", 390, ""]);
+  const no = world({ state: TOGETHER, endpoint: "https://push/a", answers: { "PUT subscription": new Error("offline") } });
+  assert.equal(await no.app.unshare(), "later");
+  assert.deepEqual([no.state().group, no.state().owner], ["G", "A"]);
+});
+
+test("turnOn: 모든 기기이면 식별자를 함께 보내고 서버의 시간표를 쓴다", async () => {
+  const w = world({ state: { rows: MORNING, group: "G", owner: "A" }, answers: { "PUT subscription": json(200, { token: "T9", rev: 7, items: EVENING }) } });
+  w.shared = "G";
+  assert.equal(await w.app.turnOn(), "ok");
+  assert.deepEqual([w.sent[1][1].group, w.state().rows.evening.minute, w.state().rows.morning.on], ["G:A", 1100, false]);
+});
+
+test("turnOn: 로그아웃했거나 다른 계정이면 앞의 계정의 시간표에 들어가지 않는다", async () => {
+  for (const how of [{ signedOut: true }, { account: "B" }]) {
+    const w = world({ state: { rows: MORNING, group: "G", owner: "A" } });
+    Object.assign(w, { shared: "G" }, how);
+    assert.equal(await w.app.turnOn(), "ok");
+    assert.deepEqual([w.sent[1][0], w.sent[1][1].group, w.state().group], ["PUT subscription", undefined, ""]);
+  }
+});
+
+test("setRows와 확인: 식별자를 함께 보낸다", async () => {
+  const w = world({ state: { ...TOGETHER, checked: null }, endpoint: "https://push/a" });
+  w.shared = "G";
+  await w.app.setRows(rowsWith({ morning: { on: true, minute: 420 } }));
+  await w.app.open();
+  await w.app.refresh();
+  assert.deepEqual(w.sent.map(([n, b]) => [n, b.group]), [["PUT plan", "G:A"], ["POST check", "G:A"], ["POST check", "G:A"]]);
+  const alone = world({ state: LIVE, endpoint: "https://push/a" });
+  await alone.app.refresh();
+  assert.deepEqual(alone.sent, []);   // 이 기기만 고치는 시간표는 화면을 열 때 다시 받을 것이 없다
+});
+
+test("setRows: 다시 등록했더니 다른 시간표면 고친 것이 적용되지 않았다고 알린다", async () => {
+  for (const answer of [json(404, { key: KEY }), json(403, { error: "group" })]) {
+    const w = world({ state: TOGETHER, endpoint: "https://push/a", answers: { "PUT plan": answer, "PUT subscription": json(200, { token: "T", rev: 7, items: EVENING }) } });
+    w.shared = "G";
+    assert.equal(await w.app.setRows(rowsWith({ morning: { on: true, minute: 420 } })), "changed");
+    assert.deepEqual([w.state().rows.evening.minute, w.state().rev], [1100, 7]);
+  }
+});
+
+test("setRows: 보고 고친 시간표가 그사이 다른 것으로 바뀌었으면 덮지 않고 알린다", async () => {
+  const LATE = rowsWith({ morning: { on: true, minute: 420 } });
+  // 두 기기가 따로 만든 식별자 가운데 남은 것으로 옮겼다
+  const moved = world({ state: TOGETHER, endpoint: "https://push/a", answers: { "PUT subscription": json(200, { token: "T", rev: 7, items: EVENING }) } });
+  moved.shared = "WON";
+  assert.equal(await moved.app.setRows(LATE), "changed");
+  assert.deepEqual([moved.names().includes("PUT plan"), moved.state().rows.evening.minute], [false, 1100]);
+  // 화면을 열 때의 확인이 다른 기기가 고친 시각을 받아 오는 중이었다
+  const gate = held(json(200, { key: KEY, rev: 9, items: EVENING }));
+  const late = world({ state: TOGETHER, endpoint: "https://push/a", answers: { "POST check": gate.answer } });
+  late.shared = "G";
+  const refreshed = late.app.refresh();
+  await tick();
+  const saved = late.app.setRows(LATE);
+  gate.open();
+  await refreshed;
+  assert.equal(await saved, "changed");
+  assert.deepEqual([late.names(), late.state().rows.evening.minute, late.state().rev], [["POST check"], 1100, 9]);
+  // 고르기 시작할 때 본 시간표를 화면이 알려 준다. 그 뒤에 바뀐 것도 알아챈다
+  const seen = world({ state: { ...TOGETHER, rows: rowsWith({ evening: { on: true } }) }, endpoint: "https://push/a" });
+  seen.shared = "G";
+  assert.equal(await seen.app.setRows(LATE, r.readState(JSON.stringify(TOGETHER))), "changed");
+  assert.deepEqual(seen.sent, []);
+});
+
+test("setRows: 이 기기만으로 바꾸는 중에 고친 시각은, 바꾸지 못했으면 다른 기기에 적용하지 않는다", async () => {
+  const gate = held(json(503, null));
+  const w = world({ state: TOGETHER, endpoint: "https://push/a", answers: { "PUT subscription": [gate.answer] } });
+  w.shared = "G";
+  const moved = w.app.unshare();
+  for (let i = 0; i < 5; i++) await tick();
+  const saved = w.app.setRows(rowsWith({ morning: { on: true, minute: 420 } }));
+  gate.open();
+  assert.deepEqual([await moved, await saved], ["later", "later"]);
+  assert.deepEqual([w.names().includes("PUT plan"), w.state().group, w.state().rows.morning.minute], [false, "G", 390]);
+});
+
+test("open: Drive의 식별자가 달라졌으면 그 시간표로 옮기고, 없어졌으면 이 기기의 것을 다시 적는다", async () => {
+  const moved = world({ state: TOGETHER, endpoint: "https://push/a", answers: { "PUT subscription": json(200, { token: "T", rev: 7, items: EVENING }) } });
+  moved.shared = "WON";
+  await moved.app.open();
+  assert.deepEqual([moved.sent[1][1].group, moved.state().group, moved.state().rows.evening.minute], ["WON:A", "WON", 1100]);
+  const lost = world({ state: TOGETHER, endpoint: "https://push/a" });
+  await lost.app.open();
+  assert.deepEqual([lost.shared, lost.sent], ["G", []]);
+  const unknown = world({ state: TOGETHER, endpoint: "https://push/a" });
+  unknown.shared = null;
+  await unknown.app.open();
+  assert.deepEqual([unknown.shared, unknown.sent, unknown.state().group], [null, [], "G"]);
+});
+
+test("settle: 로그아웃했거나 다른 계정으로 로그인했으면 쓰던 시각으로 이 기기만의 시간표를 만든다", async () => {
+  for (const how of [{ signedOut: true }, { account: "B" }, { account: "" }]) {
+    const w = world({ state: TOGETHER, endpoint: "https://push/a" });
+    Object.assign(w, { shared: "G" }, how);
+    await w.app.settle();
+    assert.deepEqual([w.sent[1][1].group, w.state().group, w.state().on, w.state().rows.morning.minute], [undefined, "", true, 390]);
+  }
+});
+
+test("setRows: 로그아웃한 뒤 이 기기만으로 바꾸지 못했으면 다른 기기의 시각을 고치지 않는다", async () => {
+  const w = world({ state: TOGETHER, endpoint: "https://push/a", answers: { "PUT subscription": new Error("offline") } });
+  w.signedOut = true;
+  assert.equal(await w.app.setRows(rowsWith({ morning: { on: true, minute: 420 } })), "later");
+  assert.equal(w.names().includes("PUT plan"), false);
+});
+
+test("옮기는 중에 앱을 닫았으면 다음에 열 때 이어서 옮긴다", async () => {
+  for (const go of [(app) => app.unshare(), (app) => app.share(async () => true)]) {
+    const w = world({ state: go.toString().includes("unshare") ? TOGETHER : LIVE, endpoint: "https://push/a", answers: { "PUT subscription": () => new Promise(() => {}) } });
+    w.shared = "G";
+    void go(w.app);
+    for (let i = 0; i < 5; i++) await tick();
+    const want = w.state().group;
+    // 앱을 다시 연다. 서버가 어느 쪽인지 알 수 없다
+    const again = world({ state: w.state(), endpoint: "https://push/a", answers: { "PUT subscription": [new Error("offline")] } });
+    again.shared = "G";
+    await again.app.open();
+    assert.equal(again.state().pending, true);
+    await again.app.open();
+    const last = again.sent.at(-1);
+    assert.deepEqual([last[0], last[1].group ?? "", again.state().group, again.state().pending], ["PUT subscription", want && `${want}:A`, want, false]);
+  }
+});
+
+test("로그아웃을 서버에 알리지 못했으면 화면은 이 기기만이고, 다른 기기의 시각을 받지도 고치지도 않는다", async () => {
+  const w = world({ state: { ...TOGETHER, checked: null }, endpoint: "https://push/a", answers: { "PUT subscription": new Error("offline"), "POST check": json(200, { key: KEY, rev: 9, items: EVENING }) } });
+  w.signedOut = true;
+  await w.app.settle();
+  assert.deepEqual([w.state().group, w.state().pending], ["", true]);
+  await w.app.open();
+  assert.equal(await w.app.setRows(rowsWith({ morning: { on: true, minute: 420 } })), "later");
+  assert.deepEqual([w.names().filter((n) => n === "POST check" || n === "PUT plan"), w.state().rows.morning.minute], [[], 390]);
+  w.answers = {};
+  await w.app.open();
+  assert.deepEqual([w.state().pending, w.state().rows.morning.minute, w.state().on], [false, 390, true]);
+});
+
+test("옮기던 일을 이어서 할 때도 식별자를 Drive에 적고, 그사이 남은 것이 있으면 그 시간표로 옮긴다", async () => {
+  // 처음 고른 기기가 Drive에 적기 전에 앱을 닫았다. 적지 않으면 다음 기기가 따로 만들어, 이 기기의 시각이 묻지 않고 바뀐다
+  const first = world({ state: { ...TOGETHER, pending: true }, endpoint: "https://push/a" });
+  await first.app.open();
+  assert.deepEqual([first.shared, first.state().pending, first.names()], ["G", false, ["GET key", "PUT subscription"]]);
+  const moved = world({ state: { ...TOGETHER, pending: true }, endpoint: "https://push/a" });
+  moved.shared = "WON";
+  await moved.app.open();
+  assert.deepEqual([moved.sent.map(([, b]) => b?.group), moved.state().group, moved.shared], [[undefined, "WON:A"], "WON", "WON"]);
+  const offline = world({ state: { ...TOGETHER, pending: true }, endpoint: "https://push/a", answers: { "PUT subscription": new Error("offline") } });
+  await offline.app.open();
+  assert.deepEqual([offline.shared, offline.state().pending], ["", true]);   // 서버에 만들지 못한 것을 다른 기기에 알리지 않는다
+});
+
+test("옮기는 중에 끄면 고르기 전으로 돌아간다. 다시 켤 때 묻지 않고 시각이 바뀌지 않는다", async () => {
+  for (const [state, go] of [[LIVE, (app) => app.share(async () => true)], [TOGETHER, (app) => app.unshare()]]) {
+    const gate = held(json(200, { token: "T", rev: 7, items: EVENING }));
+    const w = world({ state, endpoint: "https://push/a", answers: { "PUT subscription": [gate.answer] } });
+    w.shared = "G";
+    const moved = go(w.app);
+    for (let i = 0; i < 8; i++) await tick();
+    await w.app.turnOff();
+    gate.open();
+    assert.equal(await moved, "later");
+    assert.deepEqual([w.state().on, w.state().group, w.state().pending, w.state().rows.morning.minute], [false, state.group, false, 390]);
+  }
+});
+
+test("share: 처음 로그인해 동기화가 계정을 막 알아냈어도 된다", async () => {
+  const w = world({ state: LIVE, endpoint: "https://push/a" });
+  w.account = "";
+  w.synced = () => { w.account = "A"; return true; };
+  assert.equal(await w.app.share(never), "ok");
+  assert.deepEqual([w.state().owner, w.shared], ["A", "NEW"]);
+});
+
+test("setRows: 두 기기가 따로 만든 것을 하나로 합쳤어도 시각이 같으면 고친 것을 보낸다", async () => {
+  const w = world({ state: TOGETHER, endpoint: "https://push/a" });
+  w.shared = "WON";
+  assert.equal(await w.app.setRows(rowsWith({ morning: { on: true, minute: 420 } })), "ok");
+  assert.deepEqual([w.sent.at(-1)[0], w.sent.at(-1)[1].group, w.state().rows.morning.minute], ["PUT plan", "WON:A", 420]);
+});
+
+test("끄면 옮기던 일도 끝난다", async () => {
+  const w = world({ state: { ...LIVE, pending: true }, endpoint: "https://push/a" });
+  await w.app.turnOff();
+  assert.equal(w.state().pending, false);
 });
