@@ -497,7 +497,7 @@ reminders.onChange(redraw);
 // 로그인과 로그아웃, 다른 기기에서 받은 설정. 그룹을 그것에 맞춘다
 onProfileChange(() => {
   redraw();
-  if (canPush() && reminders.state().group) void reminders.settle().catch(() => {});
+  if (canPush() && (reminders.state().group || reminders.state().pending)) void reminders.settle().catch(() => {});
 });
 window.addEventListener("online", redraw);
 window.addEventListener("offline", redraw);

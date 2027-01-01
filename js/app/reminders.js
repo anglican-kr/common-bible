@@ -218,7 +218,7 @@ function readState(text) {
     on: v.on === true, lost: v.lost === true, rows: readRows(v.rows), rev: _isInt(v.rev, 0, Number.MAX_SAFE_INTEGER) ? v.rev : 0,
     token: str(v.token), endpoint: str(v.endpoint) || null, tz: str(v.tz), checked: str(v.checked) || null,
     gone: gone && str(gone.endpoint) && str(gone.token) ? { endpoint: gone.endpoint, token: gone.token, tried: str(gone.tried) } : null,
-    group: str(v.group), owner: str(v.owner),
+    group: str(v.group), owner: str(v.owner), pending: v.pending === true,
   };
 }
 
@@ -333,7 +333,7 @@ function createReminders(env) {
     const items = readItems(body.items);
     if (!items || typeof body.token !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return "later";
     const turnedOff = s.on && !state().on;   // while the server was answering
-    if (!turnedOff) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null });
+    if (!turnedOff) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false });
     if (!turnedOff && state().token === body.token) return "ok";
     // Turned off meanwhile, or the storage is full: the subscription just made must not stay.
     await Promise.all([release(), forget({ endpoint, token: body.token })]);
@@ -377,7 +377,7 @@ function createReminders(env) {
    */
   async function leave(lost) {
     const s = state(), target = s.endpoint && s.token ? { endpoint: s.endpoint, token: s.token } : s.gone;
-    put({ on: false, lost, token: "", endpoint: null, checked: null, gone: target && { ...target, tried: "" } });
+    put({ on: false, lost, token: "", endpoint: null, checked: null, pending: false, gone: target && { ...target, tried: "" } });
     if (state().on) { env.clear(); changed(); }   // the storage is full: what it holds still says on
     await Promise.all([release(), forget(target)]);
   }
@@ -389,7 +389,7 @@ function createReminders(env) {
 
   /** @param {ReminderRows} rows @returns {Promise<ReminderResult | "changed">} */
   async function sendPlan(rows) {
-    if (state().group && !(await settled())) return "later";   // signed out: the other devices' times are not this one's to change
+    if (!(await settled())) return "later";   // still on the other devices' timetable, which is not this one's to change
     const s = state();
     if (!s.on || _same(s.rows, rows)) { put({ rows }); return "ok"; }
     const { kind, body } = await call("PUT", "plan", { endpoint: s.endpoint, token: s.token, ...withGroup(s), rev: s.rev, items: planItems(rows) });
@@ -443,14 +443,14 @@ function createReminders(env) {
   /** 앱을 열 때 할 일을 한다(`openSteps`). 쓴 적이 없는 기기에서는 아무것도 보내지 않는다. */
   async function open() {
     await env.lock(async () => {
-      await settled();
+      const apart = !(await settled());   // the server may still have this device on another timetable
       const s = state(), sub = await current();
       const here = { endpoint: sub ? sub.endpoint : null, granted: env.permission() === "granted", tz: env.tz(), offset: env.offset(), today: env.today() };
       for (const step of openSteps(s, here)) {
         if (step === "off") await leave(true);
         else if (step === "release") await release();
         else if (step === "delete") await forget();
-        else if (step === "check") await check();
+        else if (step === "check") { if (!apart) await check(); }
         else await rejoin(s.rows);
       }
     });
@@ -461,15 +461,17 @@ function createReminders(env) {
 
   /**
    * 이 기기를 그 그룹의 시간표로, `group`이 빈 글이면 이 기기만의 시간표로 옮긴다. 그룹의 시간표가 이미 있으면 그것을 쓰고, 없으면 지금의
-   * 시각으로 만든다.
-   * @param {string} group @returns {Promise<ReminderResult>}
+   * 시각으로 만든다. 옮기려는 것을 먼저 적는다(`pending`). 답을 받기 전에 앱을 닫으면 서버가 어느 쪽인지 알 수 없어, 다음에 이어서 옮긴다.
+   * @param {string} group
+   * @param {boolean} [keep]  옮기지 못해도 그대로 둔다. 사용자가 고른 것이면 고르기 전으로 되돌린다
+   * @returns {Promise<ReminderResult>}
    */
-  async function move(group) {
+  async function move(group, keep = false) {
     const s = state();
-    put({ group, owner: group && env.account() });
+    put({ group, owner: group && (env.account() || s.owner), pending: s.on });
     if (!s.on) return "ok";   // the server hears of it when they are turned on
     const result = await join(s.rows);
-    if (result !== "ok" && state().on) put({ group: s.group, owner: s.owner });
+    if (result !== "ok" && !keep && state().on) put({ group: s.group, owner: s.owner, pending: s.pending });
     return result;
   }
 
@@ -480,12 +482,13 @@ function createReminders(env) {
    * @returns {Promise<boolean>}  지금의 그룹을 그대로 써도 되는지
    */
   async function settled() {
-    const { group, owner } = state();
+    const { group, owner, pending } = state();
+    if (group && (!env.linked() || (env.account() && env.account() !== owner))) return await move("", true) === "ok";
+    if (pending) return await move(group, true) === "ok";
     if (!group) return true;
-    if (!env.linked() || (env.account() && env.account() !== owner)) return await move("") === "ok";
     const shared = await env.readGroup();
     if (shared === "") await env.writeGroup(group);
-    return !shared || shared === group || await move(shared) === "ok";
+    return !shared || shared === group || await move(shared, true) === "ok";
   }
 
   /**
