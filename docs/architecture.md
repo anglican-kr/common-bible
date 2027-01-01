@@ -470,6 +470,7 @@ ADR-018 모듈 분할(2026-05-10)로 옛 단일 `app.js` 약 6,000줄이 도메�
 | `localStorage` | `bible-offline-save` | 설정 「오프라인 저장」의 스위치(`1`이면 켬, [ADR-045](decisions/045-offline-save.md) §7) | 로컬 전용 |
 | `localStorage` | `bible-debug` | 설정 「디버그 모드」의 스위치(켬 `1`, 끔 `0`. 키가 없으면 dev 호스트는 켬, 운영은 끔, [ADR-077](decisions/077-debug-switch-and-diagnostics.md) §1) | 로컬 전용 |
 | `localStorage` | `bible-reminders` | 전례독서 알림(ADR-109). 켰는지, 기도마다의 시각과 요일, 서버에 등록한 구독의 주소와 인증 토큰, 마지막으로 확인한 날 | 로컬 전용 |
+| `localStorage` | `bible-reminder-group` | 전례독서 알림의 시각을 함께 쓰는 기기들의 그룹 식별자와 그것을 만든 계정의 표시(ADR-109) | ✅ |
 | `localStorage` | `bible-auto-update` | 설정 「자동 업데이트」의 스위치(켬이면 키가 없거나 `true`, 끔이면 `0`, [ADR-067](decisions/067-auto-update.md) §3, [ADR-112](decisions/112-sync-sort-auto-update-sunset.md)) | ✅ |
 | `localStorage` | `bible-key-shortcuts` | 설정 「키보드 단축키」의 스위치(켬이면 키가 없고 끔이면 `0`, [ADR-091](decisions/091-search-screen.md) §8) | 로컬 전용 |
 | `localStorage` | `bible-sunset-place` | 설정 「해 질 때 저녁기도」의 위치 `{lat, lon, zone}`(위도와 경도는 소수 첫째 자리, `zone`은 저장할 때의 시간대 이름. 끄면 키를 지우고, 다른 기기에서 끈 것을 받으면 `false`다, [ADR-074](decisions/074-evening-prayer-at-sunset.md) §4, [ADR-112](decisions/112-sync-sort-auto-update-sunset.md) §3). 운영자 서버와 Google Analytics로 보내지 않는다 | ✅ |

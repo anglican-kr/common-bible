@@ -4,6 +4,8 @@
 푸시 서비스에 등록하지 못하고 알림 권한을 늘 거절로 답한다). `/api/push/`는 가로채 요청을 적는다. 구독의 판단과 오류마다의 처리는 유닛
 (`reminders.test.js`)이 본다."""
 
+import base64
+import hashlib
 import json
 
 import pytest
@@ -373,6 +375,138 @@ def test_a11y_reminders(app, scheme, state, permission, large):
     if permission == "granted":
         page.locator(".reminder-name").nth(0).click()
         page.locator(".reminder-name").nth(1).click()
+    v = _violations(page)
+    assert not v, f"{len(v)} violation(s):\n{_fmt(v)}"
+
+
+# ── 시각을 적용할 기기 ──
+
+ACCOUNT = "0123456789abcdef0123456789abcdef"
+GROUP = "AAAAAAAAAAAAAAAAAAAAAA"
+TEXT = ".reminder-scope-text"
+THEIRS = [{"kind": "evening", "minute": 1100, "days": 127}]
+
+
+def _shared(group=GROUP, account=ACCOUNT):
+    """Drive로 동기화한 값(`bible-reminder-group`). 식별자와 그것을 만든 계정의 표시다(reminders.js `_groupTag`)."""
+    tag = base64.urlsafe_b64encode(hashlib.sha256(f"{group}.{account}".encode()).digest()[:16]).decode().rstrip("=")
+    return f"{group}.{tag}"
+
+
+def _signed(shared=None, **more):
+    """동기화를 켠 기기. 저장된 로그인이 없어 실제 요청은 보내지 않는다."""
+    keys = {"bible-drive-sync": "1", "bible-sync-account": json.dumps({"hash": ACCOUNT}), **({"bible-reminder-group": shared} if shared else {}), **more}
+    return "".join(f"localStorage.setItem({json.dumps(k)}, {json.dumps(v)});" for k, v in keys.items())
+
+
+CONNECT = """(ok) => { window.driveSync.isAuthenticated = () => true; window.driveSync.getUserEmail = () => 'a@example.com';
+  window.driveSync.syncOnce = async () => ok; window.rebuildDriveSyncSection(); }"""
+
+
+def _pick(page, name):
+    page.get_by_role("group", name="시각을 적용할 기기").get_by_role("button", name=name).click()
+
+
+def _picked(page):
+    return page.locator(".reminder-scope .toolbar-btn[aria-pressed='true']").inner_text()
+
+
+def test_all_devices_asks_for_the_account_first(app):
+    page, sent = app("/settings/reminders", ON)
+    assert (_picked(page), page.locator(TEXT).inner_text()) == ("이 기기만", "이 기기에서만 이 시각을 씁니다.")
+    page.evaluate("() => { window.__signIns = 0; window.driveSync.signIn = () => { window.__signIns++; }; }")
+    _pick(page, "모든 기기")
+    assert page.locator(TEXT).inner_text() == "Google 계정을 연결하면 여러 기기에서 같은 시각을 쓸 수 있습니다."
+    page.locator(".reminder-scope").get_by_role("button", name="Google 계정 연결").click()
+    assert page.evaluate("() => window.__signIns") == 1
+    _pick(page, "이 기기만")
+    assert (_picked(page), page.locator(TEXT).inner_text(), sent) == ("이 기기만", "이 기기에서만 이 시각을 씁니다.", [])
+
+
+def test_the_first_device_shares_its_times(app):
+    page, sent = app("/settings/reminders", ON, extra=_signed())
+    page.evaluate(CONNECT, True)
+    _pick(page, "모든 기기")
+    page.wait_for_function("() => localStorage.getItem('bible-reminder-group') !== null")
+    assert page.locator(TEXT).inner_text().startswith("알림을 켠 모든 기기가 이 시각을 함께 씁니다.")
+    group = _stored(page)["group"]
+    assert (sent[-1][0], sent[-1][1]["group"], sent[-1][1]["items"]) == ("PUT subscription", group, ITEMS)
+    assert page.evaluate("() => localStorage.getItem('bible-reminder-group')") == _shared(group)
+    assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-bookmarks-v2')).settings.reminderGroup.v") == _shared(group)
+
+
+def test_the_next_device_is_asked_before_its_times_change(app):
+    page, sent = app("/settings/reminders", ON, extra=_signed(_shared()), answers={"PUT subscription": (200, {"token": "T", "rev": 7, "items": THEIRS})})
+    page.evaluate(CONNECT, True)
+    _pick(page, "모든 기기")
+    page.get_by_text("다른 기기에서 정한 시각이 있습니다.").wait_for()
+    page.locator(".reminder-scope").get_by_role("button", name="취소").click()
+    page.get_by_text("이 기기에서만 이 시각을 씁니다.").wait_for()
+    assert (_picked(page), sent) == ("이 기기만", [])
+    _pick(page, "모든 기기")
+    page.locator(".reminder-scope").get_by_role("button", name="바꾸기").click()
+    page.get_by_text("다음 알림은 오늘 오후 6:20 저녁기도입니다.").wait_for()
+    assert not _switch(page, "아침기도 알림").is_checked()
+    assert sent[-1][1]["group"] == GROUP
+
+
+def test_a_group_of_another_account_is_not_joined(app):
+    """한 기기에서 계정을 바꾸면 설정이 새 계정으로 합쳐진다. 앞의 계정의 기기들과 묶이면 안 된다."""
+    page, sent = app("/settings/reminders", ON, extra=_signed(_shared(account="f" * 32)))
+    page.evaluate(CONNECT, True)
+    _pick(page, "모든 기기")
+    page.wait_for_function("(old) => localStorage.getItem('bible-reminder-group') !== old", arg=_shared(account="f" * 32))
+    assert sent[-1][1]["group"] == _stored(page)["group"] != GROUP
+
+
+def test_a_failed_sync_leaves_the_choice(app):
+    page, sent = app("/settings/reminders", ON, extra=_signed())
+    page.evaluate(CONNECT, False)
+    _pick(page, "모든 기기")
+    page.get_by_text("바꾸지 못했습니다. 인터넷 연결을 확인한 뒤 다시 골라 주세요.").first.wait_for()
+    assert (_picked(page), sent) == ("이 기기만", [])
+
+
+TOGETHER = {**ON, "group": GROUP, "owner": ACCOUNT}
+
+
+def test_opening_the_screen_brings_what_another_device_changed(app):
+    page, sent = app("/settings/reminders", TOGETHER, extra=_signed(_shared()), answers={"POST check": (200, {"key": KEY, "rev": 9, "items": THEIRS})})
+    page.get_by_text("다음 알림은 오늘 오후 6:20 저녁기도입니다.").wait_for()
+    assert sent == [("POST check", {"endpoint": ON["endpoint"], "token": "T", "tz": "Asia/Seoul", "group": GROUP})]
+
+
+def test_shared_times_are_changed_only_while_notices_are_on(app):
+    """꺼진 기기는 서버의 시간표를 읽지 못한다. 켜면 불러온다."""
+    page, _ = app("/settings/reminders", {**OFF, "group": GROUP, "owner": ACCOUNT}, extra=_signed(_shared()),
+                  answers={"PUT subscription": (200, {"token": "T", "rev": 7, "items": THEIRS})})
+    page.get_by_text("알림을 켜면 모든 기기가 함께 쓰는 시각을 불러옵니다.").wait_for()
+    assert _switch(page, "아침기도 알림").is_disabled()
+    _press(page, MASTER)
+    page.get_by_text("다음 알림은 오늘 오후 6:20 저녁기도입니다.").wait_for()
+    assert _switch(page, "아침기도 알림").is_enabled()
+
+
+def test_signing_out_keeps_the_times_on_this_device(app):
+    page, sent = app("/settings/reminders", TOGETHER, extra=_signed(_shared()), answers={"POST check": (200, {"key": KEY, "rev": 4, "items": ITEMS})})
+    page.evaluate(CONNECT, True)
+    page.evaluate("""() => { localStorage.setItem('bible-drive-sync', '0'); window.driveSync.isAuthenticated = () => false;
+      window.driveSync.getUserEmail = () => null; window.rebuildDriveSyncSection(); }""")
+    page.wait_for_function("() => JSON.parse(localStorage.getItem('bible-reminders')).group === ''")
+    page.get_by_text("이 기기에서만 이 시각을 씁니다.").wait_for()
+    assert (_picked(page), _switch(page, MASTER).is_checked(), sent[-1][0], sent[-1][1]["items"]) == ("이 기기만", True, "PUT subscription", ITEMS)
+    assert "group" not in sent[-1][1]
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("asking", ["connect", "ask"])
+def test_a11y_scope(app, scheme, asking):
+    page, _ = app("/settings/reminders", ON, width=320, color_scheme=scheme, reduced_motion="reduce", extra=_signed(_shared()) if asking == "ask" else "")
+    if asking == "ask":
+        page.evaluate(CONNECT, True)
+    _pick(page, "모든 기기")
+    page.locator(".reminder-scope .profile-connect-btn:visible").wait_for()
+    assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
     v = _violations(page)
     assert not v, f"{len(v)} violation(s):\n{_fmt(v)}"
 

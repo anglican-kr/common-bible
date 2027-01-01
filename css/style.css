@@ -11932,6 +11932,22 @@ body.bm-select-active .bm-reading-folder a {
 .reminder-notice p { margin: 0; }
 .reminder-notice-title { font-weight: 700; }
 .reminder-notice .profile-connect-btn { margin-top: var(--space-3); }
+.reminder-scope { padding-block: var(--space-3); }
+.reminder-scope-text {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-xs);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.reminder-scope > .profile-connect-btn { margin-top: var(--space-3); }
+.reminder-ask {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+.reminder-ask[hidden] { display: none; }
+.reminder-cancel { min-width: 0; height: var(--touch-target); }
 .settings-row.reminder-row { display: block; }
 .reminder-head {
   display: flex;

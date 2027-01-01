@@ -510,7 +510,10 @@ function createReminders(env) {
     unshare: () => env.lock(() => move("")),
     settle: () => env.lock(settled),
     /** 다른 기기가 고친 시각을 받는다. 시각을 정하는 화면을 열 때다. */
-    refresh: () => env.lock(async () => { if (state().on && state().group && await settled()) await check(); }),
+    async refresh() {
+      const wanted = () => state().on && !!state().group;
+      if (wanted()) await env.lock(async () => { if (await settled() && wanted()) await check(); });
+    },
     turnOff: () => leave(false),
     /** @param {() => void} fn @returns {() => void} 그만 듣는 함수 */
     onChange(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
