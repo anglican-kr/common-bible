@@ -1,6 +1,7 @@
 ---
 date: 2027-01-01
 branch: chore/remove-push-test
+pr: 1383
 title: "chore: 알림 시험 단추 지우기 (anglican-kr/common-bible#1215)"
 ---
 
