@@ -96,6 +96,33 @@ export interface AudioPlayerPrefs { hidden: boolean; docked: boolean; at: null |
  * 저장할 때와 다름, `range`는 그날 일몰이 없거나 14시 전이나 21시부터다.
  */
 export interface EveningStart { minutes: number; why: "sunset" | "off" | "zone" | "range"; }
+
+// 전례독서 알림(ADR-109, js/app/reminders.js)
+export type ReminderKind = "eucharist" | "morning" | "midday" | "evening" | "compline";
+// 화면의 한 줄. `minute`은 「모든 날」의 시각, `week`와 `days`는 「요일별」의 시각과 알리는 요일(비트 0이 일요일). 시각은 자정부터의 분이다
+export interface ReminderRow { on: boolean; weekly: boolean; minute: number; days: number; week: number[]; }
+export type ReminderRows = Record<ReminderKind, ReminderRow>;
+// 서버에 보내는 줄
+export interface ReminderItem { kind: ReminderKind; minute: number; days: number; }
+export interface NextReminder { kind: ReminderKind; minute: number; ahead: number; weekday: number; }
+// 기기에 저장하는 값(설계 §9.3). `endpoint`와 `tz`는 서버에 마지막으로 등록한 것, `checked`는 마지막으로 확인한 날, `gone`은 서버에서 지우지
+// 못한 구독, `lost`는 켜 둔 알림이 꺼져 다시 켜야 하는지다. 날짜는 "YYYY-MM-DD"
+export interface ReminderState {
+  on: boolean; lost: boolean; rows: ReminderRows; rev: number; token: string;
+  endpoint: string | null; tz: string; checked: string | null;
+  gone: { endpoint: string; token: string; tried: string } | null;
+}
+// "ok" 했다, "later" 잠깐의 실패다, "absent" 알림 서비스가 없는 서버다, "refused" 받아들이지 않았다
+export type ReminderResult = "ok" | "later" | "absent" | "refused";
+// createReminders가 쓰는 브라우저의 기능. 유닛이 가짜로 바꾼다
+export interface ReminderEnv {
+  load: () => string | null; save: (text: string) => void; clear: () => void;
+  fetch: (url: string, init: RequestInit) => Promise<Pick<Response, "status" | "json"> & { headers: Pick<Headers, "get"> }>;
+  registration: () => Promise<{ pushManager: Pick<PushManager, "getSubscription" | "subscribe"> }>;
+  permission: () => NotificationPermission; requestPermission: () => Promise<NotificationPermission>;
+  lock: <T>(fn: () => Promise<T>) => Promise<T>;
+  today: () => string; tz: () => string; offset: () => string; signal: () => AbortSignal | undefined;
+}
 /**
  * 아침기도와 저녁기도 탭이 보이는 형식(ADR-059 §1). 독서만, 예식문(인쇄된 송가), 요일별 송가의 예식문이다. 주소는 차례로 쿼리 없음,
  * `rite=1`, `rite=1&canticles=1`이고, 설정을 따라 연 방문 기록에는 그때의 값을 적는다(`history.state.officeBody`).
@@ -1232,6 +1259,7 @@ export type Route =
   | { view: "bookmarks" }
   | { view: "settings" }
   | { view: "profile" }
+  | { view: "reminders" }
   | { view: "stats" }
   | { view: "churches"; churchId: string | null }
   | CalendarRoute
@@ -1692,7 +1720,7 @@ export interface AppBuild {
 }
 
 /** `ICON_PATHS`의 이름(Phosphor 아이콘, ADR-108). */
-export type IconName = "house" | "houseFill" | "bookOpen" | "bookOpenFill" | "calendarBlank" | "calendarBlankFill" | "calendarDots" | "notepad" | "notepadFill" | "magnifyingGlass" | "magnifyingGlassFill" | "magnifyingGlassPlus" | "magnifyingGlassMinus" | "cornersIn" | "caretLeft" | "caretRight" | "caretUp" | "listBullets" | "playFill" | "pauseFill" | "skipBackFill" | "skipForwardFill" | "timer" | "headphones" | "funnel" | "book" | "clockCounterClockwise" | "bookmarks" | "bookmarkSimple" | "bookmarkSimpleFill" | "folder" | "folderOpen" | "folderPlus" | "bookOpenText" | "list" | "dotsThree" | "dotsSixVerticalBold" | "check" | "checkBold" | "checkCircle" | "listChecks" | "uploadSimple" | "downloadSimple" | "share" | "trash" | "x" | "copy" | "notePencil" | "user" | "chartBar" | "gear" | "pencilSimple" | "camera" | "image" | "info" | "arrowClockwise" | "mapPin" | "phone" | "globe" | "mapTrifold";
+export type IconName = "bell" | "bellSlash" | "house" | "houseFill" | "bookOpen" | "bookOpenFill" | "calendarBlank" | "calendarBlankFill" | "calendarDots" | "notepad" | "notepadFill" | "magnifyingGlass" | "magnifyingGlassFill" | "magnifyingGlassPlus" | "magnifyingGlassMinus" | "cornersIn" | "caretLeft" | "caretRight" | "caretUp" | "listBullets" | "playFill" | "pauseFill" | "skipBackFill" | "skipForwardFill" | "timer" | "headphones" | "funnel" | "book" | "clockCounterClockwise" | "bookmarks" | "bookmarkSimple" | "bookmarkSimpleFill" | "folder" | "folderOpen" | "folderPlus" | "bookOpenText" | "list" | "dotsThree" | "dotsSixVerticalBold" | "check" | "checkBold" | "checkCircle" | "listChecks" | "uploadSimple" | "downloadSimple" | "share" | "trash" | "x" | "copy" | "notePencil" | "user" | "chartBar" | "gear" | "pencilSimple" | "camera" | "image" | "info" | "arrowClockwise" | "mapPin" | "phone" | "globe" | "mapTrifold";
 
 export interface AppHelpers {
   /** 「북.」으로 시작하는 성당(북한에 있던 성당)인가 — 축성일 줄과 소속교회 목록에서 뺀다(ADR-038 §3, ADR-041 §6). */
@@ -2721,7 +2749,7 @@ declare global {
     // `window.install.detectPlatform()` without a `declare const install`
     // redeclare conflict at the global scope.
     install?: InstallObject;
-    openInstallModal?: () => void;
+    openInstallModal?: (lead?: string) => void;
     closeInstallModal?: () => void;
     maybeShowInstallNudge?: () => void;
     maybeLeaveInAppBrowser?: () => boolean;
@@ -2729,7 +2757,8 @@ declare global {
     // UI side-effects defined in app.js. Optional because state-machine.js
     // guards each call with `typeof ... === "function"`.
     rebuildDriveSyncSection?: () => void;
-    _showSyncSnackbar?: (msg: string) => void;
+    /** `action`: 알림 줄에 두는 단추 하나. 누르면 알림 줄이 사라지고 `run`을 실행한다 */
+    _showSyncSnackbar?: (msg: string, action?: { label: string, run: () => void }) => void;
     closeSettings?: () => void;
     /** 큰 화면의 설정 팝오버를 프로필 단추 아래에 연다(settings-ui.js, ADR-092 §3). 프로필 메뉴의 「설정」과 `/settings` 주소, 전례독서 ⓘ 설명의 링크가 부른다. */
     openSettings?: (focusFirst?: boolean, returnTo?: HTMLElement | null) => void;
@@ -2750,6 +2779,12 @@ declare global {
     openProfileEdit?: (focusFirst?: boolean) => void;
     closeProfileEdit?: () => boolean;
     renderProfileView?: () => void;
+    // reminders-ui.js(ADR-109): 큰 화면의 「전례독서 알림」 팝오버와 휴대폰의 화면, 앱을 열 때의 구독 확인
+    openReminders?: (focusFirst?: boolean) => void;
+    closeReminders?: () => boolean;
+    remindersOpen?: () => boolean;
+    renderRemindersView?: () => void;
+    checkReminders?: () => void;
     closeChapterPopover?: () => void;
     // views.js — rebuilds the chapter title's ‹ › after a synced 외경 setting (ADR-099 §2)
     refreshChapterSteps?: () => void;
@@ -2849,7 +2884,7 @@ declare global {
   //   setTitle                   → views.js (Phase 7)
   //   hideAudioBar               → audio player section (Phase 7)
   function announce(msg: string): void;
-  function openInstallModal(): void;
+  function openInstallModal(lead?: string): void;
   function maybeShowInstallNudge(): void;
   // Bookmark utility helpers (Phase 6a — js/app/bookmark.js). Module-load
   // assigns these to globalThis so app.js's Phase 6b territory (UI / tree

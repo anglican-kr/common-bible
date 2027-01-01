@@ -134,7 +134,7 @@ def _close(a, b, tol=2):
 # ── 들어가고 돌아오기(ADR-092 §3, ADR-102 §1) ──
 
 def test_phone_menu_enters_stats_and_back_reopens_the_menu(browser):
-    """휴대폰: 메뉴의 「독서 여정」은 「설정」 바로 위다. 누르면 `/stats` 화면이 열리고 제목 표시줄은 「독서 여정」과 「홈」 ‹ 단추다.
+    """휴대폰: 메뉴의 「독서 여정」은 「전례독서 알림」과 「설정」의 위다. 누르면 `/stats` 화면이 열리고 제목 표시줄은 「독서 여정」과 「홈」 ‹ 단추다.
     ‹ 단추는 메뉴가 열린 홈으로 돌아오고 포커스가 「독서 여정」에 있다."""
     ctx, _ = _context(browser, reading={"counts": {"dev": {"gen": [1] * 50}}})
     try:
@@ -142,7 +142,7 @@ def test_phone_menu_enters_stats_and_back_reopens_the_menu(browser):
         _open_home(page)
         page.locator(".home-greeting .profile-btn").click()
         labels = page.locator(f"{MENU} .profile-menu-item .profile-menu-label").all_inner_texts()
-        assert labels[-2:] == ["독서 여정", "설정"]
+        assert labels[-3:] == ["독서 여정", "전례독서 알림", "설정"]
         page.locator(STATS_ITEM).click()
         page.wait_for_selector(".stats-view")
         assert page.url.endswith("/stats")

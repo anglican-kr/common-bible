@@ -6,6 +6,7 @@ import { toKey, seasonOf, seasonStarts } from "./season.js";
 import {
   makeProfileButton, initProfileMenu, refreshProfile, reopenProfileMenu, makeBackButton, hangUnderProfileButton, dialogOver, outsidePressCloser,
 } from "./profile-menu.js";
+import { makeBellButton } from "./reminders-ui.js";
 import { fontList, offlineNoteFor, chooseFont, initFonts } from "./fonts.js";
 
 // Settings panel + theme/season/font apply + launch screen. Phase 3 of the app.js modularization (ADR-018).
@@ -2427,6 +2428,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
       // has no menu to go back to, as the phone's settings screen opened from that link goes back to the link (§3).
       back.hidden = !!returnTo && returnTo !== btn;
       window.closeProfileEdit?.();
+      window.closeReminders?.();
       window.closeChapterPopover?.();
       window.closeCalendarPicker?.();
       if (document.getElementById("bookmark-drawer")?.dataset.sideMode === "popover") window.closeBookmarkDrawer?.();
@@ -2463,7 +2465,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     };
 
     document.body.appendChild(popover);
-    $settingsAnchor.appendChild(btn);
+    $settingsAnchor.append(makeBellButton(), btn);
   }
 
   // Per-name global for the mobile full-screen settings view (ADR-029 / P2), so views.js can call it as a bare

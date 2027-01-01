@@ -420,7 +420,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (closeTopmostModal(e)) return;  // all bookmark modals incl. move (bookmark-modals.js)
     // The 글자, settings and profile-editor popovers hang over the list's panel: app.js closes them first (ADR-105 §3)
-    if (window.typePopoverOpen?.() || window.settingsPopoverOpen?.() || window.profileEditOpen?.()) return;
+    if (window.typePopoverOpen?.() || window.settingsPopoverOpen?.() || window.profileEditOpen?.() || window.remindersOpen?.()) return;
     // A panel beside or over a usable screen (ADR-097 §9) is not the top layer when focus is elsewhere: a chapter picker,
     // the profile menu or a field above it takes this key (app.js), and one Escape must not close both.
     // While the list slides or fades out it is closed already: this key goes to the layer under it (ADR-097 §11).

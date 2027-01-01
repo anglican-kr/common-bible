@@ -821,9 +821,11 @@ const installOverlay = createOverlay({
   },
 });
 
-function openInstallModal() {
+/** @param {string} [lead]  왜 설치를 권하는지 맨 위에 덧붙이는 한 줄(전례독서 알림의 종, ADR-109 §7) */
+function openInstallModal(lead) {
   const platform = install.detectPlatform();
   buildInstallBody(platform);
+  if (lead) $installModalBody.prepend(el("p", { className: "install-lead" }, lead));
   installOverlay.open();
 }
 

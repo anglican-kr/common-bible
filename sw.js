@@ -59,6 +59,9 @@ const SHELL_FILES = [
   // profile-menu.js와 home.js가 import로 끌어온다(태그 없음, ADR-094).
   "/js/app/profile.js",
   "/js/app/profile-edit.js",
+  // home.js와 settings-ui.js가 import로 끌어온다(태그 없음, ADR-109 §7).
+  "/js/app/reminders-ui.js",
+  "/js/app/reminders.js",
   // settings-ui.js, views.js, lectionary.js가 import로 끌어온다(태그 없음, ADR-101).
   "/js/app/fonts.js",
   "/js/app/type-panel.js",

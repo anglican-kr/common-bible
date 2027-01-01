@@ -307,6 +307,7 @@ function parsePath() {
   if (pathname === "bible") return { view: "division", division: null };
   if (pathname === "bookmarks") return { view: "bookmarks" };
   if (pathname === "settings") return { view: "settings" };
+  if (pathname === "settings/reminders") return { view: "reminders" };
   if (pathname === "profile") return { view: "profile" };
   if (pathname === "stats") return { view: "stats" };
   // 가까운 교회 찾기(ADR-111 §8): /churches와 /churches/<식별자>. 홈 탭에 속한다. 식별자 뒤에 경로가 더 있으면 찾기 화면이다
@@ -1076,6 +1077,26 @@ async function route(opts) {
       dismissLaunchScreen();
       updatePageMeta({ title: "프로필 편집", description: `${APP_NAME} 프로필 편집` });
       window.openProfileEdit?.();
+      trackPageView(pageView);
+      return;
+    }
+
+    // 전례독서 알림(ADR-109 §7): 프로필 편집과 같이 휴대폰은 화면, 큰 화면은 프로필 단추 아래의 팝오버다.
+    if (view === "reminders") {
+      const meta = { title: "전례독서 알림", description: `${APP_NAME} 전례독서 알림` };
+      if (isMobile()) {
+        window.renderRemindersView?.();
+        dismissLaunchScreen();
+        updatePageMeta(meta);
+        trackPageView(pageView);
+        return;
+      }
+      const books = await loadBooks();
+      if (isStale()) return;
+      renderBookList(books, divisionOrder()[0]);
+      dismissLaunchScreen();
+      updatePageMeta(meta);
+      window.openReminders?.();
       trackPageView(pageView);
       return;
     }
