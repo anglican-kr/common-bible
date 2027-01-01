@@ -1,4 +1,5 @@
 ---
+pr: 1385
 date: 2027-01-01
 branch: feat/push-service-worker
 title: "feat: 푸시 메시지로 전례독서 알림 띄우기 (anglican-kr/common-bible#1215)"
