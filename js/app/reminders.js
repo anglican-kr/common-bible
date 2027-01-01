@@ -151,33 +151,42 @@ function offsetText(behind) {
  * @returns {"ok" | "absent" | "tz" | "gone" | "token" | "changed" | "refused" | "later"}
  */
 function replyKind(status, type, body) {
-  if (status === 0 || status === 429 || status >= 500) return "later";
-  if (type.startsWith("text/html")) return "absent";
-  if (status >= 200 && status < 300) return "ok";
+  if (status === 0 || status === 408 || status === 429 || status >= 500) return "later";
+  if (/^\s*text\/html/i.test(type)) return "absent";
+  if (status === 204) return "ok";
+  // A success whose body cannot be read is no success: a deletion counted as done here would drop the token it needs.
+  if (status >= 200 && status < 300) return body ? "ok" : "later";
   if (status === 404) return "gone";
-  if (status === 409) return body && body.error === "token" ? "token" : "changed";
-  return status === 400 && body && body.error === "tz" ? "tz" : "refused";
+  const error = body && body.error;
+  if (status === 409 && error === "token") return "token";
+  if (status === 409 && body && readItems(body.items) && _isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return "changed";
+  return status === 400 && error === "tz" ? "tz" : "refused";
 }
 
 /**
- * 앱을 열 때 할 일(설계 §9.2).
- * - 켜져 있을 때: "off" 권한이 없어 끈다, "subscribe" 다시 구독한다, "register" 다시 등록한다, "check" 하루에 한 번 확인한다
- * - 꺼져 있을 때: "release" 해지하지 못한 구독을 해지한다, "delete" 서버에서 지우지 못한 구독을 다시 지운다
+ * 앱을 열 때 할 일을 차례로(설계 §9.2). 없으면 빈 배열이다.
+ * - 켜져 있을 때: "off" 권한이 없어 끈다(「끌 때」와 같이 해지하고 서버에서 지운다), "subscribe" 다시 구독한다, "register" 다시 등록한다,
+ *   "check" 하루에 한 번 확인한다
+ * - 꺼져 있을 때: "release" 해지하지 못한 구독을 해지한다
+ * - 언제나: "delete" 서버에서 지우지 못한 구독을 하루에 한 번 다시 지운다. 앞의 일이 실패해도 한다
  * @param {Pick<ReminderState, "on" | "endpoint" | "tz" | "checked" | "gone">} state  기기에 저장한 값
  * @param {{ endpoint: string | null, granted: boolean, tz: string, offset: string, today: string }} here  지금 브라우저의 구독, 권한,
  *   시간대의 이름과 시차, 기기의 날짜
- * @returns {"none" | "off" | "subscribe" | "register" | "check" | "release" | "delete"}
+ * @returns {("off" | "subscribe" | "register" | "check" | "release" | "delete")[]}
  */
-function openStep(state, here) {
+function openSteps(state, here) {
+  /** @type {ReturnType<typeof openSteps>} */
+  const steps = [];
   if (!state.on) {
-    if (here.endpoint) return "release";
-    return state.gone && state.gone.tried !== here.today ? "delete" : "none";
-  }
-  if (!here.granted) return "off";
-  if (!here.endpoint) return "subscribe";
-  if (here.endpoint !== state.endpoint || (state.tz !== here.tz && state.tz !== here.offset)) return "register";
-  return state.checked === here.today ? "none" : "check";
+    if (here.endpoint) steps.push("release");
+  } else if (!here.granted) steps.push("off");
+  else if (!here.endpoint) steps.push("subscribe");
+  else if (here.endpoint !== state.endpoint || (state.tz !== here.tz && state.tz !== here.offset)) steps.push("register");
+  else if (state.checked !== here.today) steps.push("check");
+  const { gone } = state;
+  if (gone && gone.tried !== here.today && !(state.on && gone.endpoint === here.endpoint)) steps.push("delete");
+  return steps;
 }
 // ── END REMINDERS ──
 
-export { REMINDER_KINDS, defaultRows, planItems, readItems, applyItems, readRows, clockText, nextReminder, nextText, offsetText, replyKind, openStep };
+export { REMINDER_KINDS, defaultRows, planItems, readItems, applyItems, readRows, clockText, nextReminder, nextText, offsetText, replyKind, openSteps };

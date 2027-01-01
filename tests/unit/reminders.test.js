@@ -27,7 +27,7 @@ function extractBlock(name, source) {
 const NAMES = fs.readFileSync(path.resolve(__dirname, "../../js/app/office-log.js"), "utf8").match(/^const OFFICE_NAMES = .*$/m)[0];
 const ctx = vm.createContext({});
 vm.runInContext(NAMES + "\n" + extractBlock("REMINDERS", SOURCE)
-  + "\nglobalThis.__r = { defaultRows, planItems, readItems, applyItems, readRows, clockText, nextReminder, nextText, offsetText, replyKind, openStep };", ctx);
+  + "\nglobalThis.__r = { defaultRows, planItems, readItems, applyItems, readRows, clockText, nextReminder, nextText, offsetText, replyKind, openSteps };", ctx);
 const r = ctx.__r;
 const plain = (v) => JSON.parse(JSON.stringify(v));
 /** 처음 값에서 몇 줄만 바꾼 시간표. */
@@ -170,46 +170,59 @@ test("replyKind: 응답을 앱이 할 일로 나눈다(설계 §8.3의 오류 �
   const json = "application/json";
   const cases = [
     [200, json, { rev: 1, items: [] }, "ok"], [204, "", null, "ok"],
-    [200, "text/html; charset=utf-8", null, "absent"], [404, "text/html", null, "absent"],
+    // 본문을 읽지 못한 성공은 성공으로 치지 않는다. 지우기의 성공은 204뿐이다
+    [200, json, null, "later"], [200, "text/plain", null, "later"],
+    [200, "text/html; charset=utf-8", null, "absent"], [404, "text/html", null, "absent"], [200, "Text/HTML", null, "absent"],
     [400, json, { error: "tz" }, "tz"], [400, json, { error: "items" }, "refused"],
     [403, json, {}, "refused"], [404, json, { key: "B" }, "gone"],
     [409, json, { error: "token" }, "token"], [409, json, { rev: 3, items: [] }, "changed"],
+    [409, json, null, "refused"], [409, json, { rev: 3, items: "x" }, "refused"], [409, json, { rev: -1, items: [] }, "refused"],
     [422, json, { error: "confirm" }, "refused"],
-    [429, "text/html", null, "later"], [502, "text/html", null, "later"], [503, json, { error: "busy" }, "later"], [0, "", null, "later"],
+    [408, "text/html", null, "later"], [429, "text/html", null, "later"], [502, "text/html", null, "later"], [503, json, { error: "busy" }, "later"], [0, "", null, "later"],
   ];
   for (const [status, type, body, want] of cases) assert.equal(r.replyKind(status, type, body), want, `${status} ${type}`);
 });
 
 const ON = { on: true, endpoint: "https://push/a", tz: "Asia/Seoul", checked: "2027-01-03", gone: null };
 const HERE = { endpoint: "https://push/a", granted: true, tz: "Asia/Seoul", offset: "+09:00", today: "2027-01-03" };
+const steps = (state, here) => plain(r.openSteps(state, here));
 
-test("openStep: 켜져 있고 달라진 것이 없으면 하루에 한 번 확인한다", () => {
-  assert.equal(r.openStep(ON, HERE), "none");
-  assert.equal(r.openStep({ ...ON, checked: "2027-01-02" }, HERE), "check");
-  assert.equal(r.openStep({ ...ON, checked: "2027-01-09" }, HERE), "check");   // 시계를 되돌린 기기
-  assert.equal(r.openStep({ ...ON, checked: null }, HERE), "check");
+test("openSteps: 켜져 있고 달라진 것이 없으면 하루에 한 번 확인한다", () => {
+  assert.deepEqual(steps(ON, HERE), []);
+  assert.deepEqual(steps({ ...ON, checked: "2027-01-02" }, HERE), ["check"]);
+  assert.deepEqual(steps({ ...ON, checked: "2027-01-09" }, HERE), ["check"]);   // 시계를 되돌린 기기
+  assert.deepEqual(steps({ ...ON, checked: null }, HERE), ["check"]);
 });
 
-test("openStep: 구독의 주소나 시간대가 달라졌으면 그날 확인했어도 다시 등록한다", () => {
-  assert.equal(r.openStep(ON, { ...HERE, endpoint: "https://push/b" }), "register");
-  assert.equal(r.openStep(ON, { ...HERE, tz: "America/New_York", offset: "-05:00" }), "register");
+test("openSteps: 구독의 주소나 시간대가 달라졌으면 그날 확인했어도 다시 등록한다", () => {
+  assert.deepEqual(steps(ON, { ...HERE, endpoint: "https://push/b" }), ["register"]);
+  assert.deepEqual(steps(ON, { ...HERE, tz: "America/New_York", offset: "-05:00" }), ["register"]);
   // 서버가 모르는 시간대라 시차로 등록했으면 시차로 견준다
-  assert.equal(r.openStep({ ...ON, tz: "+09:00" }, HERE), "none");
-  assert.equal(r.openStep({ ...ON, tz: "+09:00" }, { ...HERE, offset: "+10:00" }), "register");
+  assert.deepEqual(steps({ ...ON, tz: "+09:00" }, HERE), []);
+  assert.deepEqual(steps({ ...ON, tz: "+09:00" }, { ...HERE, offset: "+10:00" }), ["register"]);
 });
 
-test("openStep: 구독이 없으면 다시 구독하고, 권한이 없으면 끈다", () => {
-  assert.equal(r.openStep(ON, { ...HERE, endpoint: null }), "subscribe");
-  assert.equal(r.openStep(ON, { ...HERE, granted: false }), "off");
-  assert.equal(r.openStep(ON, { ...HERE, granted: false, endpoint: null }), "off");
+test("openSteps: 구독이 없으면 다시 구독하고, 권한이 없으면 끈다", () => {
+  assert.deepEqual(steps(ON, { ...HERE, endpoint: null }), ["subscribe"]);
+  assert.deepEqual(steps(ON, { ...HERE, granted: false }), ["off"]);
+  assert.deepEqual(steps(ON, { ...HERE, granted: false, endpoint: null }), ["off"]);
 });
 
-test("openStep: 꺼져 있으면 남은 구독을 해지하고, 서버에서 지우지 못한 것은 하루에 한 번 다시 지운다", () => {
+test("openSteps: 꺼져 있으면 남은 구독을 해지하고, 서버에서 지우지 못한 것은 하루에 한 번 다시 지운다", () => {
   const off = { ...ON, on: false, checked: null };
-  const gone = { endpoint: "https://push/a", token: "T", tried: "2027-01-03" };
-  assert.equal(r.openStep(off, { ...HERE, endpoint: null }), "none");
-  assert.equal(r.openStep(off, HERE), "release");
-  assert.equal(r.openStep({ ...off, gone }, { ...HERE, endpoint: null }), "none");
-  assert.equal(r.openStep({ ...off, gone: { ...gone, tried: "2027-01-02" } }, { ...HERE, endpoint: null }), "delete");
-  assert.equal(r.openStep({ ...off, gone }, HERE), "release");
+  const gone = { endpoint: "https://push/a", token: "T", tried: "2027-01-02" };
+  const none = { ...HERE, endpoint: null };
+  assert.deepEqual(steps(off, none), []);
+  assert.deepEqual(steps(off, HERE), ["release"]);
+  assert.deepEqual(steps({ ...off, gone }, none), ["delete"]);
+  assert.deepEqual(steps({ ...off, gone: { ...gone, tried: HERE.today } }, none), []);
+  // 해지가 거듭 실패해도 서버에서 지우는 일은 막지 않는다. 그래야 알림이 멈춘다
+  assert.deepEqual(steps({ ...off, gone }, HERE), ["release", "delete"]);
+});
+
+test("openSteps: 다시 켠 뒤에도 지우지 못한 옛 구독을 지운다. 지금 쓰는 구독은 지우지 않는다", () => {
+  const gone = { endpoint: "https://push/old", token: "T", tried: "2027-01-02" };
+  assert.deepEqual(steps({ ...ON, gone }, HERE), ["delete"]);
+  assert.deepEqual(steps({ ...ON, gone, checked: null }, HERE), ["check", "delete"]);
+  assert.deepEqual(steps({ ...ON, gone: { ...gone, endpoint: "https://push/a" } }, HERE), []);
 });
