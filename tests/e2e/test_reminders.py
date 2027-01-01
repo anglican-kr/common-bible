@@ -137,7 +137,7 @@ def test_the_bell_turns_notices_on_and_off(app):
     assert bell.get_attribute("aria-pressed") == "true"
     assert sent == [("GET key", None), ("PUT subscription", {"endpoint": "https://push.example/new1", "keys": {"p256dh": "P", "auth": "A"}, "tz": "Asia/Seoul", "items": ITEMS})]
     bell.click()
-    page.get_by_text("이 기기의 알림을 껐습니다.").wait_for()
+    page.get_by_text("이 기기의 알림을 껐습니다.").first.wait_for()   # 알림 줄과 화면 낭독기의 자리
     assert bell.get_attribute("aria-pressed") == "false"
     page.wait_for_function("() => JSON.parse(localStorage.getItem('bible-reminders')).gone === null")
     assert sent[-1] == ("DELETE subscription", {"endpoint": "https://push.example/new1", "token": "T2"})
@@ -229,6 +229,18 @@ def test_a_lost_subscription_marks_the_bell(app):
     assert sent == [("DELETE subscription", {"endpoint": ON["endpoint"], "token": "T"})]
 
 
+def test_a_permission_revoked_while_the_app_is_open(app):
+    """기기의 설정에서 권한을 거두고 돌아온다. 앱을 다시 불러오지 않아도 끄고 서버에서 지운다."""
+    page, sent = app("/settings/reminders", ON)
+    page.wait_for_timeout(1_000)   # 앱을 열 때의 확인이 끝난 뒤다
+    assert _switch(page, MASTER).is_checked()
+    page.evaluate("() => { window.__push.permission = 'denied'; document.dispatchEvent(new Event('visibilitychange')); }")
+    page.locator(".reminder-notice", has_text="이 기기에서 알림이 꺼져 있습니다.").wait_for()
+    assert not _switch(page, MASTER).is_checked()
+    page.wait_for_function("() => JSON.parse(localStorage.getItem('bible-reminders')).gone === null")
+    assert _names(sent) == ["DELETE subscription"]
+
+
 # ── 화면 ──
 
 
@@ -242,6 +254,23 @@ def test_a_time_is_sent_once_the_picker_rests(app):
     page.clock.run_for(1000)
     page.wait_for_function("() => JSON.parse(localStorage.getItem('bible-reminders')).rows.morning.minute === 420")
     assert sent == [("PUT plan", {"endpoint": ON["endpoint"], "token": "T", "rev": 4, "items": [{**ITEMS[0], "minute": 420}, ITEMS[1]]})]
+
+
+def test_a_time_is_sent_when_the_app_is_left_at_once(app):
+    page, sent = app("/settings/reminders", ON)
+    _open_row(page, "아침기도")
+    page.clock.pause_at("2027-01-04T10:00:00+09:00")
+    page.get_by_label("아침기도 시각", exact=True).fill("07:00")
+    page.clock.run_for(100)
+    assert sent == []   # 고르기를 멈추기를 기다린다
+    page.evaluate("""() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange')); }""")
+    page.clock.run_for(100)
+    page.wait_for_timeout(300)
+    assert _names(sent) == ["PUT plan"]   # 멈춘 시계로도 나갔다. 0.7초를 기다리지 않는다
+    page.clock.resume()
+    page.wait_for_function("() => JSON.parse(localStorage.getItem('bible-reminders')).rows.morning.minute === 420")
+    assert _names(sent) == ["PUT plan"]
 
 
 def test_each_weekday_has_its_own_time(app):
@@ -312,6 +341,11 @@ def test_the_subscription_is_checked_once_a_day(app):
     wait_app_ready(page)
     page.wait_for_timeout(500)
     assert sent == [("POST check", {"endpoint": ON["endpoint"], "token": "T", "tz": "Asia/Seoul"})]
+    # 앱을 닫지 않고 다음 날 돌아와도 확인한다
+    page.clock.fast_forward(24 * 3600 * 1000)
+    page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+    page.wait_for_function("() => JSON.parse(localStorage.getItem('bible-reminders')).checked === '2027-01-05'")
+    assert _names(sent) == ["POST check"] * 2
 
 
 def test_a_person_who_never_used_it_sends_nothing(app):

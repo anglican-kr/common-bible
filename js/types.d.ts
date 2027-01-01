@@ -116,7 +116,7 @@ export interface ReminderState {
 export type ReminderResult = "ok" | "later" | "absent" | "refused";
 // createReminders가 쓰는 브라우저의 기능. 유닛이 가짜로 바꾼다
 export interface ReminderEnv {
-  load: () => string | null; save: (text: string) => void;
+  load: () => string | null; save: (text: string) => void; clear: () => void;
   fetch: (url: string, init: RequestInit) => Promise<Pick<Response, "status" | "json"> & { headers: Pick<Headers, "get"> }>;
   registration: () => Promise<{ pushManager: Pick<PushManager, "getSubscription" | "subscribe"> }>;
   permission: () => NotificationPermission; requestPermission: () => Promise<NotificationPermission>;

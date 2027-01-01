@@ -11927,6 +11927,8 @@ body.bm-select-active .bm-reading-folder a {
   border: 1.5px solid var(--text);
   border-radius: var(--radius-xl);
 }
+.reminder-hint a { color: inherit; text-underline-offset: 0.2em; }
+.reminder-hint a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .reminder-notice p { margin: 0; }
 .reminder-notice-title { font-weight: 700; }
 .reminder-notice .profile-connect-btn { margin-top: var(--space-3); }

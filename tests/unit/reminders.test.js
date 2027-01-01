@@ -264,8 +264,8 @@ test("sameKey: 구독의 공개 키와 서버의 공개 키를 견준다", () =>
 // 가짜 브라우저와 가짜 서버. 서버는 요청의 차례를 적고, `answer`로 응답을 바꾼다.
 
 const KEY = "-_8B";
-function world({ state = null, permission = "granted", answers = {}, endpoint = null, subscribeFails = "", unsubscribeFails = false, askFirst = "granted" } = {}) {
-  const w = { text: state && JSON.stringify(state), sent: [], made: 0, permission, answers, subscribeFails, unsubscribeFails, endpoint, today: "2027-01-03", tz: "Asia/Seoul", offset: "+09:00", key: new Uint8Array([251, 255, 1]).buffer };
+function world({ state = null, permission = "granted", answers = {}, endpoint = null, subscribeFails = "", unsubscribeFails = false, askFirst = "granted", noWorker = false } = {}) {
+  const w = { text: state && JSON.stringify(state), sent: [], kept: [], made: 0, permission, answers, subscribeFails, unsubscribeFails, noWorker, endpoint, today: "2027-01-03", tz: "Asia/Seoul", offset: "+09:00", key: new Uint8Array([251, 255, 1]).buffer };
   const sub = (url) => ({
     endpoint: url, options: { applicationServerKey: w.key },
     toJSON: () => ({ endpoint: url, expirationTime: null, keys: { p256dh: "P", auth: "A" } }),
@@ -274,21 +274,21 @@ function world({ state = null, permission = "granted", answers = {}, endpoint = 
   const ok = { "GET key": { key: KEY }, "PUT subscription": (b) => ({ token: "T" + ++w.made, rev: 1, items: b.items }), "PUT plan": (b) => ({ rev: b.rev + 1 }),
     "POST check": () => ({ key: KEY, rev: 1, items: [{ kind: "morning", minute: 400, days: 127 }] }), "DELETE subscription": null };
   w.app = r.createReminders({
-    load: () => w.text, save: (t) => { w.text = t; },
+    load: () => w.text, save: (t) => { if (!w.full) w.text = t; }, clear: () => { w.text = null; },
     fetch: async (url, init) => {
       const name = `${init.method} ${url.replace("/api/push/", "")}`, body = init.body ? JSON.parse(init.body) : undefined;
-      w.sent.push([name, body]);
+      w.sent.push([name, body]); if (init.keepalive) w.kept.push(name);
       let a = w.answers[name]; if (Array.isArray(a) && typeof a[0] !== "number") a = a.shift();   // 응답의 목록이면 하나씩, 다 쓰면 기본 응답
       if (a instanceof Error) throw a;
       if (typeof a === "function") a = await a(body);
       const [status, type, out] = a ?? [ok[name] === null ? 204 : 200, "application/json", typeof ok[name] === "function" ? ok[name](body) : ok[name]];
       return { status, headers: { get: () => type }, json: async () => { if (out === undefined) throw new Error("no body"); return plain(out); } };
     },
-    registration: async () => ({ pushManager: {
+    registration: async () => w.noWorker ? new Promise(() => {}) : ({ pushManager: {
       getSubscription: async () => (w.endpoint ? sub(w.endpoint) : null),
       subscribe: async () => { if (w.subscribeFails) throw Object.assign(new Error("subscribe"), { name: w.subscribeFails }); w.endpoint = `https://push/${++w.made}`; return sub(w.endpoint); } } }),
     permission: () => w.permission, requestPermission: async () => { if (w.permission === "default") w.permission = askFirst; return w.permission; },
-    lock: (fn) => fn(), today: () => w.today, tz: () => w.tz, offset: () => w.offset, signal: () => undefined,
+    lock: (fn) => (w.lockFails ? Promise.reject(new Error("lock")) : fn()), today: () => w.today, tz: () => w.tz, offset: () => w.offset, signal: () => undefined,
   });
   w.state = () => plain(w.app.state());
   w.names = () => w.sent.map(([name]) => name);
@@ -474,4 +474,90 @@ test("onChange: 값이 바뀔 때마다 알린다", async () => {
   let n = 0; w.app.onChange(() => { n++; });
   await w.app.turnOff();
   assert.ok(n >= 1);
+});
+
+// ── 끼어드는 일 (보안 리뷰 2027-01-01) ──
+
+/** 열어 줄 때까지 답하지 않는 응답. */
+function held(answer) { let open; const gate = new Promise((res) => { open = res; }); return { open, answer: async () => { await gate; return answer; } }; }
+const tick = () => new Promise((res) => setImmediate(res));
+
+test("turnOff: 앞선 요청을 기다리지 않고 바로 끄고 지운다. 늦게 끝난 확인이 다시 켜지 않는다", async () => {
+  const h = held(json(404, { key: KEY }));
+  const w = world({ state: { ...LIVE, checked: null }, endpoint: "https://push/a", answers: { "POST check": h.answer } });
+  const opening = w.app.open();
+  await tick();
+  const off = w.app.turnOff();
+  assert.equal(w.state().on, false);
+  await tick();
+  assert.deepEqual([w.endpoint, w.names()], [null, ["POST check", "DELETE subscription"]]);
+  h.open(); await off; await opening;
+  assert.deepEqual([w.state().on, w.endpoint, w.names().length], [false, null, 2]);
+});
+
+test("turnOff: 다시 등록하는 중에 껐으면 새로 등록된 구독도 지운다", async () => {
+  const h = held(json(200, { token: "NEW", rev: 1, items: [] }));
+  const w = world({ state: LIVE, endpoint: "https://push/b", answers: { "PUT subscription": h.answer } });
+  const opening = w.app.open();
+  await tick();
+  await w.app.turnOff();
+  h.open(); await opening;
+  assert.deepEqual([w.state().on, w.endpoint, w.state().gone], [false, null, null]);
+  assert.deepEqual(w.sent.filter(([n]) => n === "DELETE subscription").map(([, b]) => b), [{ endpoint: "https://push/a", token: "T" }, { endpoint: "https://push/b", token: "NEW" }]);
+});
+
+test("turnOff: 브라우저의 해지가 끝나지 않아도 서버에서 지우는 요청을 보낸다", async () => {
+  const w = world({ state: LIVE, endpoint: "https://push/a", noWorker: true });
+  void w.app.turnOff();
+  await tick();
+  assert.deepEqual(w.names(), ["DELETE subscription"]);
+});
+
+test("지우는 요청만 화면을 닫은 뒤에도 이어서 보낸다. 등록은 토큰을 받을 화면이 없으면 끝내지 않는다", async () => {
+  const w = world({ state: { rows: MORNING } });
+  await w.app.turnOn(); await w.app.setRows(rowsWith({ morning: { on: true, minute: 420 } })); await w.app.turnOff();
+  assert.deepEqual([w.names(), w.kept], [["GET key", "PUT subscription", "PUT plan", "DELETE subscription"], ["DELETE subscription"]]);
+});
+
+test("저장소가 가득 차도 끈 것은 꺼진다. 켤 때는 적지 못하면 켜지 않는다", async () => {
+  const off = world({ state: LIVE, endpoint: "https://push/a" });
+  off.full = true;
+  await off.app.turnOff();
+  assert.deepEqual([off.names(), off.endpoint, off.state().on], [["DELETE subscription"], null, false]);
+  const on = world({ state: { rows: MORNING } });
+  on.full = true;
+  assert.equal(await on.app.turnOn(), "later");
+  assert.deepEqual([on.state().on, on.endpoint, on.sent.at(-1)], [false, null, ["DELETE subscription", { endpoint: "https://push/1", token: "T2" }]]);
+});
+
+test("open: 적어 둔 것이 없는데 구독이 있으면 해지한다(등록하는 중에 앱을 닫았다)", async () => {
+  const w = world({ endpoint: "https://push/a" });
+  await w.app.open();
+  assert.deepEqual([w.endpoint, w.sent], [null, []]);
+});
+
+test("open: 다시 등록하는 것을 서버나 브라우저가 거절하면 끄고 다시 켜야 한다고 적는다", async () => {
+  const no = json(422, { error: "confirm" });
+  const register = world({ state: LIVE, endpoint: "https://push/b", answers: { "PUT subscription": no } });
+  const gone = world({ state: { ...LIVE, checked: null }, endpoint: "https://push/a", answers: { "POST check": json(404, { key: KEY }), "PUT subscription": no } });
+  const key = world({ state: { ...LIVE, checked: null }, endpoint: "https://push/a", subscribeFails: "NotAllowedError", answers: { "POST check": json(200, { key: "AAAA", rev: 4, items: [] }), "GET key": json(200, { key: "AAAA" }) } });
+  for (const w of [register, gone, key]) {
+    await w.app.open();
+    assert.deepEqual([w.state().on, w.state().lost, w.endpoint], [false, true, null]);
+  }
+});
+
+test("setRows: 뜻밖의 오류가 나도 다음에 고치는 것은 된다", async () => {
+  const w = world({ state: LIVE });
+  w.lockFails = true;
+  assert.equal(await w.app.setRows(rowsWith({ morning: { on: true, minute: 420 } })), "later");
+  w.lockFails = false;
+  assert.equal(await w.app.setRows(rowsWith({ morning: { on: true, minute: 430 } })), "ok");
+  assert.equal(w.state().rows.morning.minute, 430);
+});
+
+test("turnOn: 다른 창이 먼저 켰으면 그 구독을 그대로 둔다", async () => {
+  const w = world({ state: LIVE, endpoint: "https://push/a" });
+  assert.equal(await w.app.turnOn(), "ok");
+  assert.deepEqual([w.endpoint, w.names()], ["https://push/a", ["GET key"]]);
 });

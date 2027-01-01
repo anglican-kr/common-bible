@@ -20,6 +20,8 @@ const TITLE = "전례독서 알림";
 const PATH = "/settings/reminders";
 // 시각을 돌려 고르는 동안에는 값이 거듭 바뀐다. 멈춘 뒤에 보낸다
 const TIME_SETTLE_MS = 700;
+// 앱으로 돌아올 때마다의 확인 사이. 그날 확인했으면 보내는 것이 없지만, 확인이 실패하면 돌아올 때마다 다시 보내게 된다
+const CHECK_EVERY_MS = 10 * 60_000;
 
 /**
  * 알림을 켤 수 있는 곳인지(설계 §6.6). 설치한 앱에서만 켠다.
@@ -92,6 +94,7 @@ function drawBell(btn) {
 }
 
 function onBell() {
+  if (turningOn) return;
   const { on, rows } = reminders.state();
   if (on) { turnOff(); return; }
   const where = place();
@@ -139,7 +142,8 @@ const toMinute = (value) => { const m = /^(\d\d):(\d\d)/.exec(value); return m ?
 /**
  * 화면의 내용을 `target`에 그린다. 휴대폰의 화면과 큰 화면의 팝오버가 함께 쓴다. 돌려준 함수는 지금 값으로 다시 맞춘다. 요소를 새로 만들지 않아
  * 포커스와 펼친 줄이 남는다.
- * @param {HTMLElement} target @param {string} idPrefix @returns {() => void}
+ * @param {HTMLElement} target @param {string} idPrefix
+ * @returns {{ sync: () => void, flush: () => void }}  `flush`: 아직 보내지 않은 시각을 바로 보낸다
  */
 function buildScreen(target, idPrefix) {
   clearNode(target);
@@ -153,6 +157,7 @@ function buildScreen(target, idPrefix) {
   function send(wait = 0) {
     clearTimeout(timer);
     timer = window.setTimeout(async () => {
+      timer = 0;
       const mine = draft;
       if (!mine) return;
       const result = await reminders.setRows(mine);
@@ -248,10 +253,12 @@ function buildScreen(target, idPrefix) {
   const offline = el("p", { className: "reminder-hint" }, "인터넷에 연결되면 고칠 수 있습니다.");
   const foot = el("p", { className: "reminder-hint" }, "정한 시각에 기기가 꺼져 있거나 인터넷에 연결되어 있지 않으면 알림이 오지 않습니다."
     + (chromeApp() ? " Chrome을 종료했을 때도 마찬가지입니다." : ""));
+  const privacy = el("p", { className: "reminder-hint" }, "알림을 켜면 정한 시각이 운영자 서버에 저장됩니다. ",
+    el("a", { href: "/privacy.html#reminders", target: "_blank", rel: "noopener noreferrer" }, "개인정보처리방침"));
 
   target.append(notice,
     el("section", { className: "settings-section" }, masterSet, next),
-    el("section", { className: "settings-section" }, el("h2", { className: "settings-section-title", id: listId }, "기도와 시각"), list, offline, foot));
+    el("section", { className: "settings-section" }, el("h2", { className: "settings-section-title", id: listId }, "기도와 시각"), list, offline, foot, privacy));
 
   /** @param {HTMLInputElement} input @param {number} minute */
   function setTime(input, minute) {
@@ -281,7 +288,7 @@ function buildScreen(target, idPrefix) {
     master.input.checked = on || turningOn;
     // Turning off works anywhere, also without a connection (설계 §9.4).
     masterSet.disabled = turningOn || !usable;
-    list.disabled = !usable || !online;
+    list.disabled = !usable || !online || turningOn;
     offline.hidden = online || !usable;
     const coming = nextReminder(rows(), new Date());
     next.textContent = !usable ? "" : !coming ? "알림을 받을 기도를 켜고 시각을 정해 주세요."
@@ -290,7 +297,7 @@ function buildScreen(target, idPrefix) {
     for (const line of lines) line.set();
   }
   sync();
-  return sync;
+  return { sync, flush: () => { if (timer) send(); } };
 }
 
 /** Chrome으로 설치한 컴퓨터의 앱인지. Chrome을 종료하면 푸시를 받지 못한다(설계 §3.4, §3.5). Edge는 종료한 뒤에도 받는다. */
@@ -331,7 +338,7 @@ function drawNotice(notice, where, blocked, lost) {
 
 // ── 휴대폰의 `/settings/reminders` 화면 ──
 
-/** @type {{ panel: HTMLElement, sync: () => void } | null} */
+/** @type {{ panel: HTMLElement, sync: () => void, flush: () => void } | null} */
 let _view = null;
 
 function renderRemindersView() {
@@ -342,12 +349,12 @@ function renderRemindersView() {
   clearNode($app);
   const panel = el("div", { className: "settings-view reminders-view", role: "region", "aria-label": TITLE, tabindex: "-1" });
   $app.appendChild(panel);
-  _view = { panel, sync: buildScreen(panel, "reminders-view") };
+  _view = { panel, ...buildScreen(panel, "reminders-view") };
 }
 
 // ── 큰 화면의 팝오버(profile-edit.js `openProfileEdit`과 같은 구조) ──
 
-/** @type {{ panel: HTMLElement, body: HTMLElement, overlay: ReturnType<typeof window.appOverlay.createOverlay>, sync: () => void } | null} */
+/** @type {{ panel: HTMLElement, body: HTMLElement, overlay: ReturnType<typeof window.appOverlay.createOverlay>, sync: () => void, flush: () => void } | null} */
 let _popover = null;
 
 /** 상단 바의 프로필 단추. 팝오버가 그 아래에 열린다. @returns {HTMLButtonElement | null} */
@@ -385,7 +392,7 @@ function buildPopover(btn) {
     onClose: () => { openedAt = null; window.removeEventListener("resize", onResize); outside.detach(); },
   });
   window.addEventListener("font-size:change", () => { if (overlay.isOpen) hangUnderProfileButton(panel, btn); });
-  return { panel, body, overlay, sync: () => {} };
+  return { panel, body, overlay, sync: () => {}, flush: () => {} };
 }
 
 /** @param {boolean} [focusFirst] */
@@ -401,7 +408,7 @@ function openReminders(focusFirst = false) {
   window.closeChapterPopover?.();
   window.closeCalendarPicker?.();
   if (document.getElementById("bookmark-drawer")?.dataset.sideMode === "popover") window.closeBookmarkDrawer?.();
-  _popover.sync = buildScreen(body, "reminders-popover");
+  Object.assign(_popover, buildScreen(body, "reminders-popover"));
   body.scrollTop = 0;
   hangUnderProfileButton(panel, btn);
   const opener = document.activeElement;
@@ -431,8 +438,29 @@ function redraw() {
 reminders.onChange(redraw);
 window.addEventListener("online", redraw);
 window.addEventListener("offline", redraw);
-// 다음 알림의 시각이 지났거나, 기기의 설정에서 권한을 바꾸고 돌아왔다
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") redraw(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    redraw();   // the next one may have come
+    checkReminders();
+  } else {
+    _view?.flush();
+    _popover?.flush();
+  }
+});
+
+let _checkedAt = -Infinity;
+/**
+ * 이 기기의 구독을 확인한다(설계 §9.2). 앱을 열 때와 앱으로 돌아올 때다. 설치한 앱은 며칠씩 열린 채 남아, 열 때만으로는 하루 한 번이 되지 않는다.
+ * 기기의 설정에서 권한을 거두고 돌아왔으면 바로 끄고 서버에서 지운다.
+ */
+function checkReminders() {
+  if (!canPush()) return;
+  const revoked = reminders.state().on && Notification.permission !== "granted";
+  if (!revoked && Date.now() - _checkedAt < CHECK_EVERY_MS) return;
+  _checkedAt = Date.now();
+  // The worker is waited for before the lock is taken: after 「캐시 초기화」 it takes a while, and it may never come.
+  void navigator.serviceWorker.ready.then(() => reminders.open()).catch(() => {});
+}
 // 설치할 수 있는 브라우저인지가 늦게 정해진다(`beforeinstallprompt`). 처음 한 번은 지금 값으로 바로 불러 아직 그린 것이 없다
 window.install?.subscribe(redraw);
 
@@ -440,6 +468,6 @@ window.openReminders = openReminders;
 window.closeReminders = closeReminders;
 window.remindersOpen = () => !!_popover?.overlay.isOpen;
 window.renderRemindersView = renderRemindersView;
-window.checkReminders = () => { if (canPush()) void reminders.open().catch(() => {}); };
+window.checkReminders = checkReminders;
 
 export { makeBellButton };

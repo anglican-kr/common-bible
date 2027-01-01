@@ -258,7 +258,9 @@ function createReminders(env) {
   async function call(method, path, body) {
     try {
       const res = await env.fetch(`/api/push/${path}`, {
-        method, cache: "no-store", signal: env.signal(), keepalive: true,
+        method, cache: "no-store", signal: env.signal(),
+        // Only a deletion goes on after the page closes. A registration must not: the token that can delete it would be lost.
+        keepalive: method === "DELETE",
         ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
       });
       const type = res.headers.get("content-type") || "";
@@ -277,13 +279,16 @@ function createReminders(env) {
     try { await (await current())?.unsubscribe(); } catch { /* tried again when the app opens */ }
   }
 
-  /** 서버에 남은 구독을 지운다. 연결하지 못했으면 오늘 해 보았다고 적는다. */
-  async function forget() {
-    const { gone } = state();
-    if (!gone) return;
-    const { kind } = await call("DELETE", "subscription", { endpoint: gone.endpoint, token: gone.token });
+  /**
+   * 서버에 남은 구독을 지운다. 연결하지 못했으면 적어 두고 하루에 한 번 다시 지운다.
+   * @param {{ endpoint: string, token: string } | null} [target]
+   */
+  async function forget(target = state().gone) {
+    if (!target) return;
+    const { endpoint, token } = target, { kind } = await call("DELETE", "subscription", { endpoint, token });
     // "token": the server holds this endpoint with another token, so this one can never delete it.
-    put({ gone: kind === "ok" || kind === "gone" || kind === "token" ? null : { ...gone, tried: env.today() } });
+    if (kind !== "ok" && kind !== "gone" && kind !== "token") put({ gone: { endpoint, token, tried: env.today() } });
+    else if (state().gone?.token === token) put({ gone: null });
   }
 
   /**
@@ -323,8 +328,23 @@ function createReminders(env) {
     if (kind !== "ok") return kind === "later" || kind === "absent" ? kind : "refused";
     const items = readItems(body.items);
     if (!items || typeof body.token !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return "later";
-    put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null });
-    return "ok";
+    const turnedOff = s.on && !state().on;   // while the server was answering
+    if (!turnedOff) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null });
+    if (!turnedOff && state().token === body.token) return "ok";
+    // Turned off meanwhile, or the storage is full: the subscription just made must not stay.
+    await Promise.all([release(), forget({ endpoint, token: body.token })]);
+    return "later";
+  }
+
+  /**
+   * 켜 둔 알림을 다시 등록한다. 브라우저나 서버가 거절하면 끄고 다시 켜야 한다고 적는다.
+   * @param {ReminderRows} rows @param {{ fresh?: boolean }} [how] @returns {Promise<ReminderResult>}
+   */
+  async function rejoin(rows, how) {
+    if (!state().on) return "later";   // turned off while the request before this one was under way
+    const result = await join(rows, how);
+    if (result === "refused") await leave(true);
+    return result;
   }
 
   /**
@@ -338,18 +358,24 @@ function createReminders(env) {
     const answer = await asked;
     if (answer !== "granted") return answer === "denied" ? "denied" : "dismissed";
     return env.lock(async () => {
-      const result = await join(state().rows, { fresh: true, keyReply });
+      const s = state();
+      if (s.on && s.endpoint && (await current())?.endpoint === s.endpoint) return "ok";   // another window turned it on first
+      const result = await join(s.rows, { fresh: true, keyReply });
       if (result !== "ok") await release();   // no subscription the server does not know of stays behind
       return result;
     });
   }
 
-  /** @param {boolean} lost  사용자가 끈 것이 아니라 꺼진 것을 알았다 */
+  /**
+   * 끈다. 꺼진 것을 먼저 적고, 해지와 지우기를 함께 시작한다. 곧바로 앱을 닫아도 지우는 요청은 나간다. 앞선 요청을 기다리지 않으므로, 그 요청이
+   * 끝난 뒤에 켜진 것으로 적지 않는지는 `join`과 `rejoin`이 본다.
+   * @param {boolean} lost  사용자가 끈 것이 아니라 꺼진 것을 알았다
+   */
   async function leave(lost) {
-    const s = state();
-    put({ on: false, lost, token: "", endpoint: null, checked: null, gone: s.endpoint && s.token ? { endpoint: s.endpoint, token: s.token, tried: "" } : s.gone });
-    await release();
-    await forget();
+    const s = state(), target = s.endpoint && s.token ? { endpoint: s.endpoint, token: s.token } : s.gone;
+    put({ on: false, lost, token: "", endpoint: null, checked: null, gone: target && { ...target, tried: "" } });
+    if (state().on) { env.clear(); changed(); }   // the storage is full: what it holds still says on
+    await Promise.all([release(), forget(target)]);
   }
 
   /** @type {ReminderRows | null} */
@@ -364,7 +390,7 @@ function createReminders(env) {
     const { kind, body } = await call("PUT", "plan", { endpoint: s.endpoint, token: s.token, rev: s.rev, items: planItems(rows) });
     if (kind === "ok" && _isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) { put({ rows, rev: body.rev }); return "ok"; }
     if (kind === "changed") { put({ rows: applyItems(s.rows, readItems(body.items) || []), rev: body.rev }); return "changed"; }
-    if (kind === "gone" || kind === "token") return join(rows, { fresh: kind === "token" });
+    if (kind === "gone" || kind === "token") return rejoin(rows, { fresh: kind === "token" });
     return kind === "absent" || kind === "refused" ? kind : "later";
   }
 
@@ -377,13 +403,18 @@ function createReminders(env) {
     return sending ??= (async () => {
       /** @type {ReminderResult | "changed"} */
       let result = "ok";
-      while (wanted && result === "ok") {
-        const next = wanted;
-        wanted = null;
-        result = await env.lock(() => sendPlan(next));
+      try {
+        while (wanted && result === "ok") {
+          const next = wanted;
+          wanted = null;
+          result = await env.lock(() => sendPlan(next));
+        }
+      } catch {
+        result = "later";
+      } finally {
+        wanted = null;   // after a failure the screen shows the stored rows again, so what was chosen meanwhile goes too
+        sending = null;
       }
-      wanted = null;   // after a failure the screen shows the stored rows again, so what was chosen meanwhile goes too
-      sending = null;
       return result;
     })();
   }
@@ -392,16 +423,15 @@ function createReminders(env) {
   async function check() {
     const s = state(), sub = await current();
     const { kind, body } = await call("POST", "check", { endpoint: s.endpoint, token: s.token, tz: s.tz });
-    if (kind === "gone" || kind === "token") { await join(s.rows, { fresh: kind === "token" }); return; }
+    if (kind === "gone" || kind === "token") { await rejoin(s.rows, { fresh: kind === "token" }); return; }
     const items = kind === "ok" ? readItems(body.items) : null;
     if (!items || typeof body.key !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return;
-    if (sub && !sameKey(sub.options.applicationServerKey, body.key)) { await join(s.rows); return; }
+    if (sub && !sameKey(sub.options.applicationServerKey, body.key)) { await rejoin(s.rows); return; }
     put({ rows: applyItems(s.rows, items), rev: body.rev, checked: env.today() });
   }
 
-  /** 앱을 열 때 할 일을 한다(`openSteps`). 쓴 적이 없는 기기에서는 아무것도 하지 않는다. */
+  /** 앱을 열 때 할 일을 한다(`openSteps`). 쓴 적이 없는 기기에서는 아무것도 보내지 않는다. */
   async function open() {
-    if (env.load() === null) return;
     await env.lock(async () => {
       const s = state(), sub = await current();
       const here = { endpoint: sub ? sub.endpoint : null, granted: env.permission() === "granted", tz: env.tz(), offset: env.offset(), today: env.today() };
@@ -410,14 +440,14 @@ function createReminders(env) {
         else if (step === "release") await release();
         else if (step === "delete") await forget();
         else if (step === "check") await check();
-        else if (await join(s.rows) === "refused" && step === "subscribe") await leave(true);
+        else await rejoin(s.rows);
       }
     });
   }
 
   return {
     state, turnOn, setRows, open, changed,
-    turnOff: () => env.lock(() => leave(false)),
+    turnOff: () => leave(false),
     /** @param {() => void} fn @returns {() => void} 그만 듣는 함수 */
     onChange(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
   };
@@ -441,6 +471,7 @@ const reminders = createReminders({
   load: () => { try { return localStorage.getItem(KEY); } catch { return null; } },
   save: (text) => { try { localStorage.setItem(KEY, text); } catch { /* storage full or blocked: the next open registers again */ } },
   fetch: (url, init) => fetch(url, init),
+  clear: () => { try { localStorage.removeItem(KEY); } catch { /* blocked */ } },
   // `ready` never settles where no worker could be registered, and the lock below would be held for good.
   registration: () => Promise.race([
     navigator.serviceWorker.ready,
