@@ -4210,9 +4210,6 @@ html.drop-push .drop-backing {
   grid-column: 1 / -1;
   line-height: var(--leading-normal);
 }
-/* 알림 시험의 두 단추(dev 주소만, 이슈 #1215의 시험판. 확인이 끝나면 지운다) */
-.push-test-buttons { display: flex; gap: var(--space-2); }
-.push-test-buttons .settings-action-btn { min-width: 0; }
 /* 심은 동안 통계 화면의 맨 위에 「시험 기록」(dev 주소만, html[data-dev-seed]는 app.js와 설정이 둔다) */
 html[data-dev-seed] .stats-view::before {
   content: "시험 기록";
