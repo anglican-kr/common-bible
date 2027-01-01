@@ -173,7 +173,7 @@ function buildScreen(target, idPrefix) {
     // Rows chosen while this one was on its way are still waiting for their own timer.
     if (draft === mine || result !== "ok") draft = null;
     redraw();
-    if (result === "changed") say("다른 기기에서 바꾼 시각을 불러왔습니다. 다시 고쳐 주세요.");
+    if (result === "changed") say("다른 기기에서 변경한 알림 시각을 불러왔습니다. 다시 설정해 주세요.");
     else if (result !== "ok") say("저장하지 못했습니다. 다시 시도해 주세요.");
     return result === "ok";
   }
@@ -261,7 +261,7 @@ function buildScreen(target, idPrefix) {
   const listId = `${idPrefix}-list`;
   const list = el("fieldset", { className: "settings-card reminder-set", "aria-labelledby": listId }, ...lines.map((line) => line.node));
   const offline = el("p", { className: "reminder-hint" }, "인터넷에 연결되면 고칠 수 있습니다.");
-  const offShared = el("p", { className: "reminder-hint" }, "알림을 켜면 모든 기기가 함께 쓰는 시각을 불러옵니다.");
+  const offShared = el("p", { className: "reminder-hint" }, "알림을 켜면 모든 기기에 적용된 알림 시각을 불러옵니다.");
 
   // 「시각을 적용할 기기」(설계 §6.2의 3). `step`: 고르는 도중에 보이는 것
   /** @type {"" | "connect" | "ask" | "moving"} */
@@ -273,7 +273,7 @@ function buildScreen(target, idPrefix) {
   const scopeText = el("p", { className: "reminder-scope-text", role: "status" });
   const connect = el("button", { type: "button", className: "profile-connect-btn" }, "Google 계정 연결");
   connect.addEventListener("click", () => window.driveSync?.signIn());
-  const yes = el("button", { type: "button", className: "profile-connect-btn" }, "바꾸기");
+  const yes = el("button", { type: "button", className: "profile-connect-btn" }, "변경");
   const no = el("button", { type: "button", className: "settings-action-btn reminder-cancel" }, "취소");
   yes.addEventListener("click", () => answer(true));
   no.addEventListener("click", () => answer(false));
@@ -300,7 +300,7 @@ function buildScreen(target, idPrefix) {
     const result = await (all ? reminders.share(askFirst) : reminders.unshare()).catch(() => /** @type {const} */ ("later"));
     step = "";
     redraw();
-    if (result !== "ok" && result !== "canceled") say("바꾸지 못했습니다. 인터넷 연결을 확인한 뒤 다시 골라 주세요.");
+    if (result !== "ok" && result !== "canceled") say("적용할 기기를 변경하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.");
   }
   /** 다른 기기에서 정한 시각으로 바뀌어도 되는지 그 자리에서 묻는다. @returns {Promise<boolean>} */
   function askFirst() {
@@ -355,9 +355,9 @@ function buildScreen(target, idPrefix) {
     scope.set(shared);
     connect.hidden = step !== "connect";
     ask.hidden = step !== "ask";
-    scopeText.textContent = step === "connect" ? "Google 계정을 연결하면 여러 기기에서 같은 시각을 쓸 수 있습니다."
-      : step === "ask" ? "다른 기기에서 정한 시각이 있습니다. ‘모든 기기’로 바꾸면 이 기기에서 정한 시각 대신 그 시각을 씁니다."
-      : shared ? "알림을 켠 모든 기기가 이 시각을 함께 씁니다. 다른 기기의 알림은 그 기기에서 한 번 켜 주세요." : "이 기기에서만 이 시각을 씁니다.";
+    scopeText.textContent = step === "connect" ? "Google 계정을 연결하면 여러 기기에서 알림 시각을 동기화할 수 있습니다."
+      : step === "ask" ? "다른 기기에서 설정한 알림 시각이 있습니다. ‘모든 기기’로 변경하면 이 기기의 알림 시각이 그 설정으로 대체됩니다."
+      : shared ? "이 알림 시각은 알림을 켠 모든 기기에 적용됩니다. 알림은 기기마다 따로 켜야 합니다." : "이 알림 시각은 이 기기에만 적용됩니다.";
     const coming = nextReminder(rows(), new Date());
     next.textContent = !usable ? "" : !coming && !(group && !on) ? "알림을 받을 기도를 켜고 시각을 정해 주세요."
       : on && coming ? `다음 알림은 ${nextText(coming)}입니다.` : lost || turningOn ? "" : "이 기기의 알림이 꺼져 있습니다.";   // lost: the notice above says it
