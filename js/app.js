@@ -809,6 +809,14 @@ function registerServiceWorker() {
     const port = event.ports && event.ports[0];
     if (port) port.postMessage({ idle: idleForUpdate() });
   });
+  // 알림을 누르면 서비스 워커가 이 창에 주소를 보낸다(sw.js `openPath`, ADR-109). 같은 주소여도 다시 그린다. 어제 연 아침기도 화면에서
+  // 오늘의 알림을 누르면 오늘의 것이 보여야 한다.
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    const path = event.data && event.data.type === "OPEN_PATH" ? event.data.path : null;
+    if (typeof path !== "string" || !/^\/(?!\/)/.test(path)) return;
+    if (path === location.pathname + location.search) window.route();
+    else window.navigate(path);
+  });
   // Messages queue until the page starts them; the document is parsed by now, which starts them too.
   navigator.serviceWorker.startMessages?.();
 
