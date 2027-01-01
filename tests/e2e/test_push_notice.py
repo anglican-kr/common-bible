@@ -85,11 +85,14 @@ def test_the_same_address_is_drawn_again_without_a_new_history_entry(app):
     assert page.evaluate("() => history.length") == entries
 
 
-@pytest.mark.parametrize("path", ["//example.com/a", "https://example.com/", "lectionary", "", None, 5])
+@pytest.mark.parametrize("path", ["//example.com/a", "/\\example.com/a", "https://example.com/", "lectionary", "", None, 5])
 def test_an_address_that_is_not_a_path_is_ignored(app, path):
     page, worker = app
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
     worker.evaluate(SEND, {"type": "OPEN_PATH", "path": path})
     worker.evaluate(SEND, {"type": "OPEN_PATH", "path": "/search"})   # 차례대로 오므로, 이것이 처리되면 앞의 것도 처리됐다
     page.wait_for_function("() => location.pathname === '/search'")
+    assert errors == []
     page.go_back()
     page.wait_for_function("() => location.pathname === '/john/3'")

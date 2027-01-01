@@ -813,7 +813,8 @@ function registerServiceWorker() {
   // 오늘의 알림을 누르면 오늘의 것이 보여야 한다.
   navigator.serviceWorker.addEventListener("message", (event) => {
     const path = event.data && event.data.type === "OPEN_PATH" ? event.data.path : null;
-    if (typeof path !== "string" || !/^\/(?!\/)/.test(path)) return;
+    // "/\host" as well as "//host" names another site: the URL parser reads a backslash as a slash.
+    if (typeof path !== "string" || !/^\/(?![/\\])/.test(path)) return;
     if (path === location.pathname + location.search) window.route();
     else window.navigate(path);
   });
