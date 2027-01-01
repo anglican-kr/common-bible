@@ -1,6 +1,7 @@
 ---
 date: 2027-01-01
 branch: feat/reminders-all-devices
+pr: 1387
 title: "feat: 전례독서 알림의 시각을 모든 기기가 함께 쓰기 (anglican-kr/common-bible#1215)"
 ---
 
