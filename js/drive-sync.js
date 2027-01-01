@@ -97,6 +97,8 @@ localStorage.removeItem("bible-drive-silent-blocked");
 // with reduced motion there is no fade and it goes at once. The live region got its text when it came, so the fade
 // says nothing more.
 const SNACKBAR_SHOWN_MS = 3500;
+// With a button (ADR-109 §7) it stays long enough to find and press it, and does not leave while it has the focus or the pointer.
+const SNACKBAR_ACTION_MS = 10_000;
 /** @param {HTMLElement} el */
 function _leaveSnackbar(el) {
   if (!el.isConnected || el.classList.contains("leaving")) return;
@@ -107,18 +109,31 @@ function _leaveSnackbar(el) {
   el.addEventListener("transitionend", (e) => { if (e.target === el && e.propertyName === "opacity") done(); });
   setTimeout(done, ms + 100);
 }
-window._showSyncSnackbar = function (msg) {
+window._showSyncSnackbar = function (msg, action) {
   window.announce?.(msg);
   const stack = document.getElementById("notice-stack") ?? document.body;
   // The same message again (a repeated tap) restarts its 3.5 s rather than stacking a copy.
   for (const old of stack.querySelectorAll(":scope > .snackbar")) {
-    if (old.textContent === msg) old.remove();
+    // One with a button gives way to the next one: on and off in turn would stack two.
+    if (old.textContent === msg || (action && old.classList.contains("snackbar--action"))) old.remove();
   }
   const el = document.createElement("div");
   el.className = "snackbar";
   el.textContent = msg;
   stack.appendChild(el);
-  setTimeout(() => _leaveSnackbar(el), SNACKBAR_SHOWN_MS);
+  if (!action) { setTimeout(() => _leaveSnackbar(el), SNACKBAR_SHOWN_MS); return; }
+  el.classList.add("snackbar--action");
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "snackbar-btn";
+  btn.textContent = action.label;
+  btn.addEventListener("click", () => { el.remove(); action.run(); });
+  el.appendChild(btn);
+  const leave = () => {
+    if (el.matches(":hover, :focus-within")) setTimeout(leave, 1000);
+    else _leaveSnackbar(el);
+  };
+  setTimeout(leave, SNACKBAR_ACTION_MS);
 };
 
 // The one way this page reloads after another tab signed in with another account (ADR-082 §2): the machine's (found

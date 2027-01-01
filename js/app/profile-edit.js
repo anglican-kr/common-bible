@@ -553,6 +553,7 @@ function openProfileEdit(focusFirst = false) {
   }
   if (_popoverOverlay?.isOpen || !_popoverBody || !_popover) return;
   window.closeSettings?.();
+  window.closeReminders?.();
   window.closeChapterPopover?.();
   window.closeCalendarPicker?.();
   if (document.getElementById("bookmark-drawer")?.dataset.sideMode === "popover") window.closeBookmarkDrawer?.();

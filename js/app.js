@@ -91,6 +91,8 @@ document.addEventListener("keydown", (e) => {
     // The profile editor's layers (ADR-094 §4): the crop dialog, the photo menu, then the large layout's popover (ADR-105
     // §5), which hangs over any open right panel as the settings popover does: the key stops here.
     if (window.closeProfileEdit?.()) { e.stopImmediatePropagation(); return; }
+    // The large layout's reminders popover (ADR-109 §7), in the same place.
+    if (window.closeReminders?.()) { e.stopImmediatePropagation(); return; }
     // The large layout's settings popover (ADR-092 §3, #1131) hangs over any open right panel as the 글자 popover does: it
     // closes whole (not one step back to the menu), and the key stops here as above. A dialog opened over it (the
     // 「해 질 때 저녁기도」 notice) takes this key itself (bookmark.js `closeTopmostModal`), and nothing under the popover does.
@@ -977,6 +979,8 @@ window.addEventListener("DOMContentLoaded", () => {
       // 받으면 막 받은 새 파일을 바뀐 파일로 보고 지운다.
       // 열어 둔 동안의 확인은 createUpdateChecker가 부른다(`dataChecker.look`).
       void dataChecker.start();
+      // 알림을 켠 기기의 구독을 하루에 한 번 확인한다(ADR-109 §8). 쓴 적이 없으면 아무것도 보내지 않는다
+      window.checkReminders?.();
       maybeShowInstallNudge();
       if (window.driveSync) window.driveSync.initDriveSync();
       // Last: an in-app browser hands the page to the device browser (ADR-008 §7).

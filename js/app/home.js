@@ -22,6 +22,7 @@ import { _bookmarkHref, _walkBookmarks, defaultBookmarkLabel } from "./bookmark-
 import { loadChapter } from "./data-fetch.js";
 import { hideAudioBar } from "./audio-player.js";
 import { makeProfileButton, enterScreen } from "./profile-menu.js";
+import { makeBellButton } from "./reminders-ui.js";
 import { weekDays, weekLabel, weekMarksKey, officeDayOf } from "./office-log.js";
 import { currentGreetingName, onProfileChange } from "./profile.js";
 import { verseText } from "./views.js";
@@ -395,8 +396,8 @@ function setGreeting(text, greeting) {
 function buildGreeting() {
   const text = el("p", { className: "home-greeting-text" });
   const row = el("div", { className: "home-greeting" });
-  // 인사말 줄 끝의 프로필 단추(ADR-092 §1). 큰 화면은 상단 바에 같은 단추가 있어 CSS가 숨긴다
-  row.append(buildDove(), text, makeProfileButton());
+  // 인사말 줄 끝의 종(ADR-109 §7)과 프로필 단추(ADR-092 §1). 큰 화면은 상단 바에 같은 단추가 있어 CSS가 숨긴다
+  row.append(buildDove(), text, makeBellButton(), makeProfileButton());
   // The first judgment comes from the observer once the row is on the page and has a size.
   doveObserver?.observe(text);
   const saint = loadBaptismalSaint();

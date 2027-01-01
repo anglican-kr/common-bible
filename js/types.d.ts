@@ -1259,6 +1259,7 @@ export type Route =
   | { view: "bookmarks" }
   | { view: "settings" }
   | { view: "profile" }
+  | { view: "reminders" }
   | { view: "stats" }
   | { view: "churches"; churchId: string | null }
   | CalendarRoute
@@ -1719,7 +1720,7 @@ export interface AppBuild {
 }
 
 /** `ICON_PATHS`의 이름(Phosphor 아이콘, ADR-108). */
-export type IconName = "house" | "houseFill" | "bookOpen" | "bookOpenFill" | "calendarBlank" | "calendarBlankFill" | "calendarDots" | "notepad" | "notepadFill" | "magnifyingGlass" | "magnifyingGlassFill" | "magnifyingGlassPlus" | "magnifyingGlassMinus" | "cornersIn" | "caretLeft" | "caretRight" | "caretUp" | "listBullets" | "playFill" | "pauseFill" | "skipBackFill" | "skipForwardFill" | "timer" | "headphones" | "funnel" | "book" | "clockCounterClockwise" | "bookmarks" | "bookmarkSimple" | "bookmarkSimpleFill" | "folder" | "folderOpen" | "folderPlus" | "bookOpenText" | "list" | "dotsThree" | "dotsSixVerticalBold" | "check" | "checkBold" | "checkCircle" | "listChecks" | "uploadSimple" | "downloadSimple" | "share" | "trash" | "x" | "copy" | "notePencil" | "user" | "chartBar" | "gear" | "pencilSimple" | "camera" | "image" | "info" | "arrowClockwise" | "mapPin" | "phone" | "globe" | "mapTrifold";
+export type IconName = "bell" | "bellSlash" | "house" | "houseFill" | "bookOpen" | "bookOpenFill" | "calendarBlank" | "calendarBlankFill" | "calendarDots" | "notepad" | "notepadFill" | "magnifyingGlass" | "magnifyingGlassFill" | "magnifyingGlassPlus" | "magnifyingGlassMinus" | "cornersIn" | "caretLeft" | "caretRight" | "caretUp" | "listBullets" | "playFill" | "pauseFill" | "skipBackFill" | "skipForwardFill" | "timer" | "headphones" | "funnel" | "book" | "clockCounterClockwise" | "bookmarks" | "bookmarkSimple" | "bookmarkSimpleFill" | "folder" | "folderOpen" | "folderPlus" | "bookOpenText" | "list" | "dotsThree" | "dotsSixVerticalBold" | "check" | "checkBold" | "checkCircle" | "listChecks" | "uploadSimple" | "downloadSimple" | "share" | "trash" | "x" | "copy" | "notePencil" | "user" | "chartBar" | "gear" | "pencilSimple" | "camera" | "image" | "info" | "arrowClockwise" | "mapPin" | "phone" | "globe" | "mapTrifold";
 
 export interface AppHelpers {
   /** 「북.」으로 시작하는 성당(북한에 있던 성당)인가 — 축성일 줄과 소속교회 목록에서 뺀다(ADR-038 §3, ADR-041 §6). */
@@ -2748,7 +2749,7 @@ declare global {
     // `window.install.detectPlatform()` without a `declare const install`
     // redeclare conflict at the global scope.
     install?: InstallObject;
-    openInstallModal?: () => void;
+    openInstallModal?: (lead?: string) => void;
     closeInstallModal?: () => void;
     maybeShowInstallNudge?: () => void;
     maybeLeaveInAppBrowser?: () => boolean;
@@ -2756,7 +2757,8 @@ declare global {
     // UI side-effects defined in app.js. Optional because state-machine.js
     // guards each call with `typeof ... === "function"`.
     rebuildDriveSyncSection?: () => void;
-    _showSyncSnackbar?: (msg: string) => void;
+    /** `action`: 알림 줄에 두는 단추 하나. 누르면 알림 줄이 사라지고 `run`을 실행한다 */
+    _showSyncSnackbar?: (msg: string, action?: { label: string, run: () => void }) => void;
     closeSettings?: () => void;
     /** 큰 화면의 설정 팝오버를 프로필 단추 아래에 연다(settings-ui.js, ADR-092 §3). 프로필 메뉴의 「설정」과 `/settings` 주소, 전례독서 ⓘ 설명의 링크가 부른다. */
     openSettings?: (focusFirst?: boolean, returnTo?: HTMLElement | null) => void;
@@ -2777,6 +2779,12 @@ declare global {
     openProfileEdit?: (focusFirst?: boolean) => void;
     closeProfileEdit?: () => boolean;
     renderProfileView?: () => void;
+    // reminders-ui.js(ADR-109): 큰 화면의 「전례독서 알림」 팝오버와 휴대폰의 화면, 앱을 열 때의 구독 확인
+    openReminders?: (focusFirst?: boolean) => void;
+    closeReminders?: () => boolean;
+    remindersOpen?: () => boolean;
+    renderRemindersView?: () => void;
+    checkReminders?: () => void;
     closeChapterPopover?: () => void;
     // views.js — rebuilds the chapter title's ‹ › after a synced 외경 setting (ADR-099 §2)
     refreshChapterSteps?: () => void;
@@ -2876,7 +2884,7 @@ declare global {
   //   setTitle                   → views.js (Phase 7)
   //   hideAudioBar               → audio player section (Phase 7)
   function announce(msg: string): void;
-  function openInstallModal(): void;
+  function openInstallModal(lead?: string): void;
   function maybeShowInstallNudge(): void;
   // Bookmark utility helpers (Phase 6a — js/app/bookmark.js). Module-load
   // assigns these to globalThis so app.js's Phase 6b territory (UI / tree

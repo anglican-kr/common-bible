@@ -15,6 +15,7 @@
 | 설정, 디자인 시스템, CSS | `topics/design-system.md` | `DESIGN.md`(루트, 디자인의 권위), `design/responsive-composition.md`(화면 안 구성의 반응형 설계 초안, ADR-050), `design/dock-panels.md`(큰 화면의 패널을 좌우에 두는 설계, ADR-104, 1단계 구현. §15는 한쪽에 둘, ADR-106, 2단계 구현. §16은 끌어서 놓기, ADR-107, 3단계 구현), `design/seasonal-visual-system.md`(새 디자인의 값, ADR-088), `design/redesign-screens.md`(새 디자인의 화면 구성과 고칠 ADR 목록, 구현 대기) |
 | 본문 데이터, 마크업, 인용과 주석 | `topics/bible-text.md` | `common-bible-data` 저장소 README(서브모듈 `data/`) |
 | 교회력, 전례독서, 캘린더 | `topics/liturgical.md` | `design/daily-office.md`(성무일과 설계, ADR-056, ADR-057, ADR-058), `design/eucharist-rite.md`(감사성찬례 예식문 설계, 사용자 승인 2026-12-16), `archive/design/eucharist-rite-plan.md`(그 구현 계획. 데이터 파서와 앱), `archive/design/evening-prayer-at-sunset-plan.md`(해 질 때 저녁기도의 구현 계획, ADR-074, 구현 완료), `design/liturgical-engine.md`(목차), `design/liturgical-engine/01-overview.md`(§1.4 기준 지도부터), `reference/liturgical-calendar-rules.md`(기도서 원문, 알고리즘의 권위), `tests/fixtures/liturgical/README.md`(실제 연도 기대값), `design/office-days-week-line.md`(전례독서를 그날 읽은 날의 기록과 홈 히어로의 이번 주 줄, ADR-103, 사용자 승인 2026-12-24) |
+| 전례독서 알림(종, 푸시 구독) | `topics/reminders.md` | `design/prayer-reminders.md`(설계, ADR-109) |
 | 앱 뼈대, 모듈, 타입, 테스트 | `topics/platform.md` | `tests/README.md` |
 | 설치, 런치 스크린, 접근성 | `topics/install-a11y.md` | `archive/design/move-notice-plan.md`(2.4.x의 새 주소 안내 구현 계획, ADR-113. 2.4.3에서 구현을 마쳤고 3.0에는 두지 않는다) |
 | 작업 방식, 훅, CI | `workflow.md` | CLAUDE.md 「브랜치 보호」 「지식 베이스 루프」, `changes/README.md`(원장 형식), `.claude/hooks/*.sh` 머리 주석 |

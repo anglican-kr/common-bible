@@ -56,6 +56,7 @@ function menuRows(connected, installable = false) {
     ...(installable ? [{ install: /** @type {const} */ (true), label: "앱 설치" }] : []),
     ...(connected ? [] : [{ href: "/profile", label: "프로필 편집" }]),
     { href: "/stats", label: "독서 여정" },
+    { href: "/settings/reminders", label: "전례독서 알림" },
     { href: "/settings", label: "설정" },
   ];
 }
@@ -211,6 +212,7 @@ function fillMenu(panel) {
   const rowKinds = {
     "/profile": { d: ICON_PATHS.pencilSimple, wire: wireProfileEdit },
     "/stats": { d: ICON_PATHS.chartBar, wire: wireStats },
+    "/settings/reminders": { d: ICON_PATHS.bell, wire: (link) => wireMenuScreen(link, "/settings/reminders", (byKeyboard) => window.openReminders?.(byKeyboard)) },
     "/settings": { d: ICON_PATHS.gear, wire: (link) => wireMenuScreen(link, "/settings", (byKeyboard) => window.openSettings?.(byKeyboard)) },
   };
   const installable = !!window.install && window.install.detectPlatform() !== "installed";

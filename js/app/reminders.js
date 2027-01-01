@@ -429,4 +429,33 @@ function _same(a, b) {
 }
 // ── END REMINDERS ──
 
-export { REMINDER_KINDS, defaultRows, planItems, readItems, applyItems, readRows, clockText, nextReminder, nextText, offsetText, replyKind, openSteps };
+const KEY = "bible-reminders";
+// The server asks the push service to accept a welcome notice before it answers a registration.
+const WAIT_MS = 20_000;
+const WORKER_WAIT_MS = 10_000;
+
+/** 이 브라우저가 푸시를 받을 수 있는지. 아이폰은 홈 화면에 설치한 앱에서만 참이다. */
+const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+
+const reminders = createReminders({
+  load: () => { try { return localStorage.getItem(KEY); } catch { return null; } },
+  save: (text) => { try { localStorage.setItem(KEY, text); } catch { /* storage full or blocked: the next open registers again */ } },
+  fetch: (url, init) => fetch(url, init),
+  // `ready` never settles where no worker could be registered, and the lock below would be held for good.
+  registration: () => Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise((_, reject) => setTimeout(() => reject(new Error("no service worker")), WORKER_WAIT_MS)),
+  ]),
+  permission: () => Notification.permission,
+  requestPermission: () => Notification.requestPermission(),
+  // Every browser with Web Push has Web Locks. It keeps two windows of the app from registering at once.
+  lock: (fn) => navigator.locks.request(KEY, fn),
+  today: () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; },
+  tz: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+  offset: () => offsetText(new Date().getTimezoneOffset()),
+  signal: () => AbortSignal.timeout(WAIT_MS),
+});
+// 같은 기기의 다른 창이 고쳤다
+window.addEventListener("storage", (e) => { if (e.key === KEY || e.key === null) reminders.changed(); });
+
+export { reminders, canPush, REMINDER_KINDS, WEEKDAYS, planItems, planSummary, nextReminder, nextText };
