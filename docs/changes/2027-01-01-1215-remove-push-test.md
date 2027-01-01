@@ -26,5 +26,6 @@ title: "chore: 알림 시험 단추 지우기 (anglican-kr/common-bible#1215)"
 
 - `docs/design/prayer-reminders.md` §14: 1단계의 결과를 고치고 시험판 항목을 지움. 머리말의 상태, §3, §10.3도 맞춤
 - `docs/design/prayer-reminders.md` §8.2-§8.4: 서버의 구현과 맞춤
+- `docs/writing.md` 「용어」: 정보의 유출과 시스템의 침해를 표준 용어로 쓰게 함. 설계 문서와 ADR-109의 표현도 고침
 - `docs/roadmap.md`: 아이폰 확인을 마친 것으로 고침
 - `docs/topics/cache-release.md`: 소유 코드에서 `js/app/push-test.js` 지움
