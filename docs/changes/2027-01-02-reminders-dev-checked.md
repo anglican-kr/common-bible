@@ -1,6 +1,7 @@
 ---
 date: 2027-01-02
 branch: docs/reminders-dev-checked
+pr: 1388
 title: "docs: 전례독서 알림의 dev 설치와 아이폰 확인 적기 (anglican-kr/common-bible#1215)"
 ---
 
