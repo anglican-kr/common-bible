@@ -1,4 +1,5 @@
 ---
+pr: 1386
 date: 2027-01-01
 branch: feat/reminders-screen
 title: "feat: 전례독서 알림의 종과 시각을 정하는 화면 (anglican-kr/common-bible#1215)"
