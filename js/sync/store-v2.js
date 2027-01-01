@@ -47,6 +47,7 @@ const _SETTING_LS_KEYS = {
   bookmarkSort:    "bible-bookmark-sort",
   bookmarkSortDir: "bible-bookmark-sort-dir",
   sunsetPlace:     "bible-sunset-place",
+  reminderGroup:   "bible-reminder-group",   // 전례독서 알림의 「모든 기기」(reminders.js, ADR-109)
 };
 // 2026-12-26까지 기기에만 두던 설정(ADR-112 §2). 앱을 열 때 문서에 값이 없으면 옮긴다(`adoptDeviceSettings`). `sunsetPlace`는 넣지 않는다:
 // 그때까지의 위치는 Drive로 보내지 않는다고 안내하고 받은 것이라, 사용자가 다시 켜거나 다시 확인할 때부터 보낸다(ADR-112 §3).
@@ -329,6 +330,7 @@ function _emptyDoc() {
       bookmarkSort:    { v: null, _u: 0 },
       bookmarkSortDir: { v: null, _u: 0 },
       sunsetPlace:     { v: null, _u: 0 },
+      reminderGroup:   { v: null, _u: 0 },
     },
     lastRead: { v: null, _u: 0 },
   };
