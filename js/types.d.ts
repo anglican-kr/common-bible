@@ -96,6 +96,22 @@ export interface AudioPlayerPrefs { hidden: boolean; docked: boolean; at: null |
  * 저장할 때와 다름, `range`는 그날 일몰이 없거나 14시 전이나 21시부터다.
  */
 export interface EveningStart { minutes: number; why: "sunset" | "off" | "zone" | "range"; }
+
+// 전례독서 알림(ADR-109, js/app/reminders.js)
+export type ReminderKind = "eucharist" | "morning" | "midday" | "evening" | "compline";
+// 화면의 한 줄. `minute`은 「모든 날」의 시각, `week`와 `days`는 「요일별」의 시각과 알리는 요일(비트 0이 일요일). 시각은 자정부터의 분이다
+export interface ReminderRow { on: boolean; weekly: boolean; minute: number; days: number; week: number[]; }
+export type ReminderRows = Record<ReminderKind, ReminderRow>;
+// 서버에 보내는 줄
+export interface ReminderItem { kind: ReminderKind; minute: number; days: number; }
+export interface NextReminder { kind: ReminderKind; minute: number; ahead: number; weekday: number; }
+// 기기에 저장하는 값(설계 §9.3). `endpoint`와 `tz`는 서버에 마지막으로 등록한 것, `checked`는 마지막으로 확인한 날, `gone`은 서버에서 지우지
+// 못한 구독이다. 날짜는 "YYYY-MM-DD"
+export interface ReminderState {
+  on: boolean; scope: "device" | "all"; rows: ReminderRows; rev: number; token: string;
+  endpoint: string | null; tz: string; checked: string | null;
+  gone: { endpoint: string; token: string; tried: string } | null;
+}
 /**
  * 아침기도와 저녁기도 탭이 보이는 형식(ADR-059 §1). 독서만, 예식문(인쇄된 송가), 요일별 송가의 예식문이다. 주소는 차례로 쿼리 없음,
  * `rite=1`, `rite=1&canticles=1`이고, 설정을 따라 연 방문 기록에는 그때의 값을 적는다(`history.state.officeBody`).

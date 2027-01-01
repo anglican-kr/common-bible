@@ -336,5 +336,5 @@ function judgeOffice(visit) {
 export {
   OFFICE_MARK, ALL_OFFICES, DOT_OFFICES, BONUS_OFFICES, normalizeMarks,
   addOffice, officesOn, weekOf, weekDays, weekLabel, weekMarksKey, sameDay, officeDayOf, officeTargetNames, rememberTargets, pruneTargets,
-  judgeOffice,
+  judgeOffice, OFFICE_NAMES,
 };
