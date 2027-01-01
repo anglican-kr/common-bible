@@ -560,7 +560,7 @@ function loadSwFetch(hostname, onLine = true) {
   const listeners = {};
   const ctx = {
     importScripts: (url) => { if (url === "/sw-version.js") ctx.APP_VERSION = "9.9.9"; },
-    location: { hostname },
+    location: { hostname, origin: "https://" + hostname },
     navigator: { onLine },
     addEventListener: (type, fn) => { listeners[type] = fn; },
     caches: { open: async () => ({ match: async () => undefined, put: async () => {} }), match: async () => undefined },
@@ -1218,4 +1218,132 @@ test("idleAfterAsking: 답을 기다리는 사이 다시 보인 창이 있으면
   listed = 0;
   const grows = () => Promise.resolve(++listed === 1 ? [a] : [a, fakeWindow({ visibilityState: "visible" })]);
   assert.equal(await idleAfterAsking(grows, () => Promise.resolve(true)), false);
+});
+
+// ── 전례독서 알림(ADR-109, 설계 prayer-reminders.md §9.1) ─────────────────────
+// 선언형 웹 푸시를 지원하지 않는 브라우저에서만 호출된다. 아이폰은 알림을 띄우지 않은 푸시가 세 번이면 구독을 지우므로, 메시지를
+// 읽지 못해도 알림은 띄운다.
+
+function loadPushBlock() {
+  const ctx = vm.createContext({ URL, Promise });
+  vm.runInContext(extractBlock("IDLE_SWITCH", SW_SOURCE, "sw.js") + extractBlock("PUSH", SW_SOURCE, "sw.js")
+    + "\nglobalThis.__push = { pushNotice, sitePath, openPath };", ctx);
+  return ctx.__push;
+}
+const pushText = (over = {}) => JSON.stringify({ web_push: 8030, notification: {
+  title: "오전 6:30", body: "아침기도", navigate: ORIGIN + "/lectionary?office=morning", lang: "ko", tag: "morning", ...over } });
+const asPlain = (v) => JSON.parse(JSON.stringify(v));
+
+test("pushNotice: 서버가 보낸 선언형 메시지를 그대로 알림으로 바꾼다", () => {
+  const { pushNotice } = loadPushBlock();
+  assert.deepEqual(asPlain(pushNotice(pushText(), ORIGIN)), {
+    title: "오전 6:30",
+    options: { body: "아침기도", lang: "ko", tag: "morning", icon: "/assets/icons/icon-192.png", badge: "/assets/icons/badge-96.png",
+      data: { path: "/lectionary?office=morning" } },
+  });
+});
+
+test("pushNotice: 메시지가 없거나 읽지 못해도 알림은 띄운다", () => {
+  const { pushNotice } = loadPushBlock();
+  for (const text of ["", "x", "null", "5", "[]", "{}", '{"notification":null}', '{"notification":{"title":""}}', '{"notification":{"title":5}}', undefined]) {
+    const n = asPlain(pushNotice(text, ORIGIN));
+    assert.deepEqual([n.title, n.options.body, n.options.data.path], ["Via Media", "전례독서 알림이 있습니다.", "/"], String(text));
+  }
+  // 제목만 온전하면 나머지의 잘못된 값은 빈 글로 둔다
+  const n = asPlain(pushNotice(pushText({ body: 5, tag: {}, lang: null, navigate: 7 }), ORIGIN));
+  assert.deepEqual([n.title, n.options.body, n.options.tag, n.options.lang, n.options.data.path], ["오전 6:30", "", "", "ko", "/"]);
+});
+
+test("sitePath: 이 사이트의 주소만 경로로 바꾸고 나머지는 첫 화면이다", () => {
+  const { sitePath } = loadPushBlock();
+  assert.equal(sitePath(ORIGIN + "/settings/reminders", ORIGIN), "/settings/reminders");
+  assert.equal(sitePath("/lectionary?office=evening", ORIGIN), "/lectionary?office=evening");
+  for (const url of ["https://example.com/a", "http://" + new URL(ORIGIN).host + "/a", "javascript:alert(1)", "//example.com/a", ORIGIN + "//example.com/a", ORIGIN + "/\\example.com/a", "blob:" + ORIGIN + "/a",
+    "https://[", "", null, undefined, 5, {}]) {
+    assert.equal(sitePath(url, ORIGIN), "/", String(url));
+  }
+});
+
+/** 가짜 창. 받은 메시지와 앞으로 가져온 횟수를 적는다. */
+function noticeWindow({ path = "/john/3", focused = false, visibilityState = "hidden", canFocus = true } = {}) {
+  const w = { url: ORIGIN + path, focused, visibilityState, got: [], raised: 0,
+    postMessage(m) { w.got.push(asPlain(m)); },
+    async focus() { if (!canFocus) throw new Error("InvalidAccessError"); w.raised++; return w; } };
+  return w;
+}
+async function clickNotice(windows, path = "/lectionary?office=morning") {
+  const opened = [];
+  await loadPushBlock().openPath(path, { matchAll: async () => windows, openWindow: async (p) => { opened.push(p); return null; } });
+  return opened;
+}
+
+test("openPath: 열린 창이 있으면 그 창에 주소를 보내고 앞으로 가져온다", async () => {
+  const w = noticeWindow();
+  assert.deepEqual(await clickNotice([w]), []);
+  assert.deepEqual([w.got, w.raised], [[{ type: "OPEN_PATH", path: "/lectionary?office=morning" }], 1]);
+});
+
+test("openPath: 보던 창, 보이는 창, 나머지의 차례로 고른다", async () => {
+  const hidden = noticeWindow(), visible = noticeWindow({ visibilityState: "visible" }), focused = noticeWindow({ focused: true, visibilityState: "visible" });
+  await clickNotice([hidden, visible, focused]);
+  assert.deepEqual([hidden.raised, visible.raised, focused.raised], [0, 0, 1]);
+  await clickNotice([hidden, visible]);
+  assert.deepEqual([hidden.raised, visible.raised], [0, 1]);
+});
+
+test("openPath: 앱을 실행하지 않는 창만 있거나 창이 없으면 새로 연다", async () => {
+  assert.deepEqual(await clickNotice([]), ["/lectionary?office=morning"]);
+  const policy = noticeWindow({ path: "/privacy.html", visibilityState: "visible" });
+  assert.deepEqual(await clickNotice([policy]), ["/lectionary?office=morning"]);
+  assert.deepEqual(policy.got, []);
+  // 주소창에 API의 주소를 넣어 연 탭. 서비스 워커가 답하지 않아 서버의 JSON이 보인다
+  const api = noticeWindow({ path: "/api/push/health", visibilityState: "visible" });
+  assert.deepEqual(await clickNotice([api]), ["/lectionary?office=morning"]);
+  assert.deepEqual(api.got, []);
+});
+
+test("openPath: 창을 앞으로 가져오지 못하면 새로 연다", async () => {
+  assert.deepEqual(await clickNotice([noticeWindow({ canFocus: false })]), ["/lectionary?office=morning"]);
+});
+
+/** sw.js 전체를 실행하고 push와 notificationclick 처리기를 호출한다. */
+function loadSwPush() {
+  const listeners = {}, shown = [], opened = [];
+  const ctx = {
+    importScripts: (url) => { if (url === "/sw-version.js") ctx.APP_VERSION = "9.9.9"; },
+    location: { hostname: new URL(ORIGIN).hostname, origin: ORIGIN },
+    navigator: { onLine: true },
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    registration: { showNotification: async (title, options) => { shown.push(asPlain({ title, options })); } },
+    clients: { matchAll: async () => [], openWindow: async (p) => { opened.push(p); } },
+    caches: {}, Request: class {}, Response: {}, URL, Set, Promise, console,
+  };
+  ctx.self = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(SW_SOURCE, ctx, { filename: "sw.js" });
+  const fire = async (type, event) => { const waits = []; listeners[type]({ ...event, waitUntil: (p) => waits.push(p) }); assert.equal(waits.length, 1); await waits[0]; };
+  return { fire, shown, opened };
+}
+
+test("push 처리기: 온 메시지마다 알림을 하나 띄운다", async () => {
+  const sw = loadSwPush();
+  await sw.fire("push", { data: { text: () => pushText() } });
+  await sw.fire("push", { data: null });
+  await sw.fire("push", { data: { text: () => { throw new Error("unreadable"); } } });
+  assert.deepEqual(sw.shown.map((n) => n.title), ["오전 6:30", "Via Media", "Via Media"]);
+});
+
+test("notificationclick 처리기: 알림을 닫고 적어 둔 주소를 연다. 적힌 것이 없으면 첫 화면이다", async () => {
+  const sw = loadSwPush();
+  let closed = 0;
+  const close = () => { closed++; };
+  await sw.fire("notificationclick", { notification: { data: { path: "/lectionary?office=morning" }, close } });
+  await sw.fire("notificationclick", { notification: { data: null, close } });
+  await sw.fire("notificationclick", { notification: { data: { path: "https://example.com/" }, close } });
+  assert.deepEqual([sw.opened, closed], [["/lectionary?office=morning", "/", "/"], 3]);
+});
+
+test("알림의 API(/api/)는 서비스 워커가 답하지 않는다 — 셸 캐시에 넣지 않는다", () => {
+  const listener = loadSwFetch(new URL(ORIGIN).hostname);
+  for (const path of ["/api/push/key", "/api/push/health"]) assert.equal(swAnswer(listener, ORIGIN + path), null, path);
 });

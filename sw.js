@@ -153,6 +153,7 @@ const SHELL_FILES = [
   "/assets/icons/icon-192.png",
   "/assets/icons/icon-512.png",
   "/assets/icons/icon-512-maskable.png",
+  "/assets/icons/badge-96.png",
 ];
 
 // ── BEGIN CACHE_ROUTING ──
@@ -492,6 +493,14 @@ function askClientIdle(client, timeoutMs) {
 }
 
 const NOT_APP_WINDOWS = ["/privacy.html", "/js/licenses.html", "/js/map/map.html"];
+/** @param {{ url: string }} client @returns {boolean} */
+function isAppWindow(client) {
+  try {
+    const { pathname } = new URL(client.url);
+    return !NOT_APP_WINDOWS.includes(pathname) && !pathname.startsWith("/api/");   // a tab on an API address shows the server's JSON
+  } catch { return true; }
+}
+
 /**
  * Whether every app window is hidden and answers idle. `/privacy.html`, `/js/licenses.html` and the church map's frame (`/js/map/map.html`,
  * a client of its own when it is not sandboxed) do not run the app (no answer, nothing to lose), so they are left out.
@@ -501,9 +510,7 @@ const NOT_APP_WINDOWS = ["/privacy.html", "/js/licenses.html", "/js/map/map.html
  * @returns {Promise<boolean>}
  */
 function allWindowsIdle(clientList, ask) {
-  const windows = clientList.filter((c) => {
-    try { return !NOT_APP_WINDOWS.includes(new URL(c.url).pathname); } catch { return true; }
-  });
+  const windows = clientList.filter(isAppWindow);
   if (windows.some((c) => c.visibilityState !== "hidden")) return Promise.resolve(false);
   return Promise.all(windows.map((c) => ask(c).catch(() => false))).then((answers) => answers.every(Boolean));
 }
@@ -523,6 +530,76 @@ function idleAfterAsking(listWindows, ask) {
 // ── END IDLE_SWITCH ──
 
 const IDLE_REPLY_TIMEOUT_MS = 1000;
+
+// ── BEGIN PUSH ──
+// 전례독서 알림(ADR-109, 설계 docs/design/prayer-reminders.md §7.4, §9.1). 서버는 선언형 웹 푸시의 JSON을 보낸다. 그것을 지원하는
+// 브라우저(iOS 18.4, Safari 18.5, Firefox 162부터)는 여기를 거치지 않고 알림을 띄우고 연다. 나머지 브라우저에서만 아래가 호출된다.
+
+/**
+ * 이 사이트의 주소면 경로와 쿼리, 아니면 "/". 알림은 다른 사이트를 열지 않는다.
+ * @param {unknown} url @param {string} origin @returns {string}
+ */
+function sitePath(url, origin) {
+  if (typeof url !== "string" || !url) return "/";
+  try {
+    const u = new URL(url, origin);
+    // A path that starts with "//" would be read as another host by openWindow and pushState. A blob: address has this
+    // origin and no path of its own.
+    return u.origin === origin && /^\/(?!\/)/.test(u.pathname) ? u.pathname + u.search : "/";
+  } catch {
+    return "/";
+  }
+}
+
+/**
+ * 푸시 메시지를 알림의 값으로. 읽지 못해도 정해 둔 글을 돌려준다. 알림을 띄우지 않은 푸시가 이어지면 브라우저가 구독을 지운다.
+ * @param {unknown} text @param {string} origin
+ */
+function pushNotice(text, origin) {
+  const look = { icon: "/assets/icons/icon-192.png", badge: "/assets/icons/badge-96.png" };
+  /** @type {Record<string, unknown>} */
+  let n = {};
+  try { n = JSON.parse(String(text)).notification || {}; } catch { /* the fixed text below */ }
+  /** @param {unknown} v @param {string} [other] */
+  const str = (v, other = "") => (typeof v === "string" ? v : other);
+  if (!str(n.title)) return { title: "Via Media", options: { body: "전례독서 알림이 있습니다.", lang: "ko", tag: "", ...look, data: { path: "/" } } };
+  return {
+    title: str(n.title),
+    options: { body: str(n.body), lang: str(n.lang, "ko"), tag: str(n.tag), ...look, data: { path: sitePath(n.navigate, origin) } },
+  };
+}
+
+/**
+ * 알림을 눌렀을 때. 열린 창이 있으면 그 창의 라우터가 옮기게 하고 앞으로 가져온다. 창을 다시 불러오지 않으므로 재생 중인 오디오가 이어진다.
+ * @param {string} path
+ * @param {{ matchAll: (o: object) => Promise<any[]>, openWindow: (p: string) => Promise<unknown> }} clients
+ */
+async function openPath(path, clients) {
+  const windows = (await clients.matchAll({ type: "window", includeUncontrolled: true })).filter(isAppWindow);
+  const target = windows.find((c) => c.focused) || windows.find((c) => c.visibilityState === "visible") || windows[0];
+  if (target) {
+    try {
+      await target.focus();
+      target.postMessage({ type: "OPEN_PATH", path });   // app.js가 받는다
+      return;
+    } catch { /* the window could not be raised: open a new one */ }
+  }
+  await clients.openWindow(path);
+}
+// ── END PUSH ──
+
+self.addEventListener("push", (event) => {
+  let text = "";
+  try { text = event.data ? event.data.text() : ""; } catch { /* the fixed text */ }
+  const { title, options } = pushNotice(text, self.location.origin);
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const data = event.notification.data;
+  event.waitUntil(openPath(sitePath(data && data.path, self.location.origin), self.clients));
+});
 
 // Allow the client to trigger skipWaiting via postMessage,
 // or to query this SW's bundled version for the update toast.
@@ -762,6 +839,9 @@ self.addEventListener("fetch", (event) => {
   // 업데이트 모달의 릴리스 노트(ADR-075 §3): GitHub API는 네트워크로만 보낸다. 아래의 캐시 우선 갈래에 들어가면 처음 받은 답이
   // 셸 캐시에 남는다.
   if (hostname === "api.github.com") return;
+
+  // 전례독서 알림의 API(ADR-109): 늘 서버의 지금 값을 읽는다.
+  if (url.origin === self.location.origin && pathname.startsWith("/api/")) return;
 
   // 격자의 그림 목록과 그림(설계 reading-grid §8): 네트워크로만 보낸다. 앱이 사용자 자료 DB에 저장한다.
   if (isArtPath(pathname)) return;
