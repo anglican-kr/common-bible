@@ -2,8 +2,9 @@
 "use strict";
 
 // 전례독서 알림(ADR-109, 설계 docs/design/prayer-reminders.md)의 시간표와 구독의 판단. 화면의 줄과 서버의 값(§8.3)을 서로 바꾸고,
-// 다음 알림을 찾고(§6.3), 서버의 응답과 앱을 열 때 할 일을 고른다(§8.3, §9.2). Pure functions: nothing here reads storage, the
-// network or the clock on its own.
+// 다음 알림을 찾고(§6.3), 서버의 응답과 앱을 열 때 할 일을 고르고(§8.3, §9.2), 구독을 만들고 고치고 해지한다. 화면은 reminders-ui.js다.
+// The REMINDERS block reads no storage, network or clock on its own; `createReminders` gets them as an argument, and the
+// one the app uses is made at the end.
 
 import { OFFICE_NAMES } from "./office-log.js";
 
@@ -13,6 +14,8 @@ import { OFFICE_NAMES } from "./office-log.js";
 /** @typedef {import("../types.js").ReminderItem} ReminderItem */
 /** @typedef {import("../types.js").NextReminder} NextReminder */
 /** @typedef {import("../types.js").ReminderState} ReminderState */
+/** @typedef {import("../types.js").ReminderEnv} ReminderEnv */
+/** @typedef {import("../types.js").ReminderResult} ReminderResult */
 
 // ── BEGIN REMINDERS ──
 // 차례는 전례독서 화면의 탭과 같다
@@ -110,6 +113,21 @@ function clockText(minute) {
   return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}:${String(minute % 60).padStart(2, "0")}`;
 }
 
+/** 알리는 요일의 이름: 「모든 날」, 「평일」, 「주말」, 「일요일」, 「월·수·금요일」. @param {number} days @returns {string} */
+function _daysText(days) {
+  if (days === EVERY_DAY) return "모든 날";
+  if (days === 0b0111110) return "평일";
+  if (days === 0b1000001) return "주말";
+  const names = WEEKDAYS.filter((_, d) => days & (1 << d));
+  return names.map((name, i) => (i < names.length - 1 ? name[0] : name)).join("·");
+}
+
+/** 줄의 요약(설계 §6.2). 꺼 둔 줄도 켜면 쓸 시각을 보인다. @param {ReminderRow} row @returns {string} */
+function planSummary(row) {
+  const items = _itemsOf("morning", { ...row, on: true });
+  return items.map((it) => `${_daysText(it.days)} ${clockText(it.minute)}`).join(", ") || "알리지 않음";
+}
+
 /**
  * 지금부터 처음 오는 알림. `ahead`는 며칠 뒤인지, `weekday`는 알림이 오는 날의 요일이다. 켠 줄이 없으면 null이다.
  * @param {ReminderRows} rows @param {Date} now  기기의 시각 @returns {NextReminder | null}
@@ -186,6 +204,228 @@ function openSteps(state, here) {
   const { gone } = state;
   if (gone && gone.tried !== here.today && !(state.on && gone.endpoint === here.endpoint)) steps.push("delete");
   return steps;
+}
+/** 기기에 저장한 값(설계 §9.3). 없거나 깨진 칸은 처음 값으로 읽는다. @param {string | null} text @returns {ReminderState} */
+function readState(text) {
+  /** @type {any} */
+  let v = null;
+  try { v = JSON.parse(text || "null"); } catch { /* the first values */ }
+  if (!v || typeof v !== "object") v = {};
+  /** @param {unknown} s */
+  const str = (s) => (typeof s === "string" ? s : "");
+  const { gone } = v;
+  return {
+    on: v.on === true, lost: v.lost === true, rows: readRows(v.rows), rev: _isInt(v.rev, 0, Number.MAX_SAFE_INTEGER) ? v.rev : 0,
+    token: str(v.token), endpoint: str(v.endpoint) || null, tz: str(v.tz), checked: str(v.checked) || null,
+    gone: gone && str(gone.endpoint) && str(gone.token) ? { endpoint: gone.endpoint, token: gone.token, tried: str(gone.tried) } : null,
+  };
+}
+
+/** base64url로 쓴 공개 키의 바이트. @param {string} key @returns {Uint8Array<ArrayBuffer>} */
+function _keyBytes(key) {
+  return Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+}
+
+/**
+ * 구독의 공개 키가 서버의 것과 같은지. 브라우저가 키를 알려 주지 않으면 같은 것으로 본다.
+ * @param {ArrayBuffer | null | undefined} mine @param {string} key @returns {boolean}
+ */
+function sameKey(mine, key) {
+  if (!mine) return true;
+  const a = new Uint8Array(mine), b = _keyBytes(key);
+  return a.length === b.length && a.every((byte, i) => byte === b[i]);
+}
+
+/**
+ * 이 기기의 구독과 시간표를 관리한다(설계 §9.2). 값은 늘 저장소에서 다시 읽는다. 같은 기기의 다른 창이 고칠 수 있다.
+ * @param {ReminderEnv} env
+ */
+function createReminders(env) {
+  /** @type {Set<() => void>} */
+  const listeners = new Set();
+  const state = () => readState(env.load());
+  /** @param {Partial<ReminderState>} patch */
+  function put(patch) {
+    env.save(JSON.stringify({ ...state(), ...patch }));
+    changed();
+  }
+  const changed = () => { for (const fn of listeners) fn(); };
+
+  /**
+   * @param {string} method @param {string} path @param {object} [body]
+   * @returns {Promise<{ kind: ReturnType<typeof replyKind>, body: any }>}
+   */
+  async function call(method, path, body) {
+    try {
+      const res = await env.fetch(`/api/push/${path}`, {
+        method, cache: "no-store", signal: env.signal(), keepalive: true,
+        ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
+      });
+      const type = res.headers.get("content-type") || "";
+      const out = type.includes("json") ? await res.json().catch(() => null) : null;
+      return { kind: replyKind(res.status, type, out), body: out };
+    } catch {
+      return { kind: "later", body: null };   // no connection, or the time ran out
+    }
+  }
+
+  const manager = async () => (await env.registration()).pushManager;
+  const current = async () => (await manager()).getSubscription();
+
+  /** 브라우저의 구독을 해지한다. 하지 못하면 앱을 열 때 다시 한다(`openSteps`의 "release"). */
+  async function release() {
+    try { await (await current())?.unsubscribe(); } catch { /* tried again when the app opens */ }
+  }
+
+  /** 서버에 남은 구독을 지운다. 연결하지 못했으면 오늘 해 보았다고 적는다. */
+  async function forget() {
+    const { gone } = state();
+    if (!gone) return;
+    const { kind } = await call("DELETE", "subscription", { endpoint: gone.endpoint, token: gone.token });
+    // "token": the server holds this endpoint with another token, so this one can never delete it.
+    put({ gone: kind === "ok" || kind === "gone" || kind === "token" ? null : { ...gone, tried: env.today() } });
+  }
+
+  /**
+   * 브라우저에서 구독하고 서버에 등록한다. 지금의 구독을 쓸 수 있으면 그대로 쓴다.
+   * @param {ReminderRows} rows
+   * @param {{ fresh?: boolean, retry?: boolean, keyReply?: ReturnType<typeof call> }} [how]  `fresh`: 지금의 구독을 해지하고 새로
+   *   만든다. `retry`: 토큰이 어긋나면 새 구독으로 한 번 더 한다
+   * @returns {Promise<ReminderResult>}
+   */
+  async function join(rows, { fresh = false, retry = true, keyReply = call("GET", "key") } = {}) {
+    const k = await keyReply, key = k.body && k.body.key;
+    if (k.kind !== "ok") return k.kind === "later" || k.kind === "absent" ? k.kind : "refused";
+    if (typeof key !== "string") return "later";
+    /** @type {PushSubscription | null} */
+    let sub;
+    try {
+      const pm = await manager();
+      sub = await pm.getSubscription();
+      if (sub && (fresh || !sameKey(sub.options.applicationServerKey, key))) { await sub.unsubscribe(); sub = null; }
+      sub ??= await pm.subscribe({ userVisibleOnly: true, applicationServerKey: _keyBytes(key) });
+    } catch (e) {
+      // Anything but a refusal is the push service out of reach.
+      return /** @type {Error} */ (e).name === "NotAllowedError" ? "refused" : "later";
+    }
+    const { endpoint } = sub, { p256dh, auth } = /** @type {Record<string, string>} */ (sub.toJSON().keys);
+    const s = state();
+    const mine = s.endpoint === endpoint && s.token;
+    const old = mine ? null : s.endpoint && s.token ? { endpoint: s.endpoint, token: s.token } : s.gone && { endpoint: s.gone.endpoint, token: s.gone.token };
+    /** @param {string} tz */
+    const send = (tz) => call("PUT", "subscription", {
+      endpoint, keys: { p256dh, auth }, tz, items: planItems(rows), ...(mine ? { token: s.token } : {}), ...(old ? { replaces: old } : {}),
+    });
+    let tz = env.tz(), reply = await send(tz);
+    if (reply.kind === "tz") { tz = env.offset(); reply = await send(tz); }
+    const { kind, body } = reply;
+    if (kind === "token" && retry) return join(rows, { fresh: true, retry: false, keyReply: Promise.resolve(k) });
+    if (kind !== "ok") return kind === "later" || kind === "absent" ? kind : "refused";
+    const items = readItems(body.items);
+    if (!items || typeof body.token !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return "later";
+    put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null });
+    return "ok";
+  }
+
+  /**
+   * 알림을 켠다. 사용자가 누른 처리 안에서 호출한다. WebKit은 그때만 권한을 묻는다(설계 §6.4).
+   * - "denied" 거절했다  - "dismissed" 묻는 창을 그냥 닫았다  - 나머지는 `join`의 결과
+   * @returns {Promise<ReminderResult | "denied" | "dismissed">}
+   */
+  async function turnOn() {
+    if (env.permission() === "denied") return "denied";
+    const asked = env.requestPermission(), keyReply = call("GET", "key");
+    const answer = await asked;
+    if (answer !== "granted") return answer === "denied" ? "denied" : "dismissed";
+    return env.lock(async () => {
+      const result = await join(state().rows, { fresh: true, keyReply });
+      if (result !== "ok") await release();   // no subscription the server does not know of stays behind
+      return result;
+    });
+  }
+
+  /** @param {boolean} lost  사용자가 끈 것이 아니라 꺼진 것을 알았다 */
+  async function leave(lost) {
+    const s = state();
+    put({ on: false, lost, token: "", endpoint: null, checked: null, gone: s.endpoint && s.token ? { endpoint: s.endpoint, token: s.token, tried: "" } : s.gone });
+    await release();
+    await forget();
+  }
+
+  /** @type {ReminderRows | null} */
+  let wanted = null;
+  /** @type {Promise<ReminderResult | "changed"> | null} */
+  let sending = null;
+
+  /** @param {ReminderRows} rows @returns {Promise<ReminderResult | "changed">} */
+  async function sendPlan(rows) {
+    const s = state();
+    if (!s.on || _same(s.rows, rows)) { put({ rows }); return "ok"; }
+    const { kind, body } = await call("PUT", "plan", { endpoint: s.endpoint, token: s.token, rev: s.rev, items: planItems(rows) });
+    if (kind === "ok" && _isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) { put({ rows, rev: body.rev }); return "ok"; }
+    if (kind === "changed") { put({ rows: applyItems(s.rows, readItems(body.items) || []), rev: body.rev }); return "changed"; }
+    if (kind === "gone" || kind === "token") return join(rows, { fresh: kind === "token" });
+    return kind === "absent" || kind === "refused" ? kind : "later";
+  }
+
+  /**
+   * 시간표를 고친다. 켜져 있으면 서버가 받아들인 뒤에 기기에 적는다. 보내는 동안 또 고치면 마지막 것만 이어서 보낸다.
+   * @param {ReminderRows} rows @returns {Promise<ReminderResult | "changed">}
+   */
+  function setRows(rows) {
+    wanted = rows;
+    return sending ??= (async () => {
+      /** @type {ReminderResult | "changed"} */
+      let result = "ok";
+      while (wanted && result === "ok") {
+        const next = wanted;
+        wanted = null;
+        result = await env.lock(() => sendPlan(next));
+      }
+      wanted = null;   // after a failure the screen shows the stored rows again, so what was chosen meanwhile goes too
+      sending = null;
+      return result;
+    })();
+  }
+
+  /** 하루에 한 번의 확인(설계 §9.2). */
+  async function check() {
+    const s = state(), sub = await current();
+    const { kind, body } = await call("POST", "check", { endpoint: s.endpoint, token: s.token, tz: s.tz });
+    if (kind === "gone" || kind === "token") { await join(s.rows, { fresh: kind === "token" }); return; }
+    const items = kind === "ok" ? readItems(body.items) : null;
+    if (!items || typeof body.key !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return;
+    if (sub && !sameKey(sub.options.applicationServerKey, body.key)) { await join(s.rows); return; }
+    put({ rows: applyItems(s.rows, items), rev: body.rev, checked: env.today() });
+  }
+
+  /** 앱을 열 때 할 일을 한다(`openSteps`). 쓴 적이 없는 기기에서는 아무것도 하지 않는다. */
+  async function open() {
+    if (env.load() === null) return;
+    await env.lock(async () => {
+      const s = state(), sub = await current();
+      const here = { endpoint: sub ? sub.endpoint : null, granted: env.permission() === "granted", tz: env.tz(), offset: env.offset(), today: env.today() };
+      for (const step of openSteps(s, here)) {
+        if (step === "off") await leave(true);
+        else if (step === "release") await release();
+        else if (step === "delete") await forget();
+        else if (step === "check") await check();
+        else if (await join(s.rows) === "refused" && step === "subscribe") await leave(true);
+      }
+    });
+  }
+
+  return {
+    state, turnOn, setRows, open, changed,
+    turnOff: () => env.lock(() => leave(false)),
+    /** @param {() => void} fn @returns {() => void} 그만 듣는 함수 */
+    onChange(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
+  };
+}
+
+/** 두 줄 묶음의 알림이 같은지. @param {ReminderRows} a @param {ReminderRows} b */
+function _same(a, b) {
+  return JSON.stringify(planItems(a)) === JSON.stringify(planItems(b));
 }
 // ── END REMINDERS ──
 

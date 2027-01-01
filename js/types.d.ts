@@ -106,11 +106,22 @@ export type ReminderRows = Record<ReminderKind, ReminderRow>;
 export interface ReminderItem { kind: ReminderKind; minute: number; days: number; }
 export interface NextReminder { kind: ReminderKind; minute: number; ahead: number; weekday: number; }
 // 기기에 저장하는 값(설계 §9.3). `endpoint`와 `tz`는 서버에 마지막으로 등록한 것, `checked`는 마지막으로 확인한 날, `gone`은 서버에서 지우지
-// 못한 구독이다. 날짜는 "YYYY-MM-DD"
+// 못한 구독, `lost`는 켜 둔 알림이 꺼져 다시 켜야 하는지다. 날짜는 "YYYY-MM-DD"
 export interface ReminderState {
-  on: boolean; scope: "device" | "all"; rows: ReminderRows; rev: number; token: string;
+  on: boolean; lost: boolean; rows: ReminderRows; rev: number; token: string;
   endpoint: string | null; tz: string; checked: string | null;
   gone: { endpoint: string; token: string; tried: string } | null;
+}
+// "ok" 했다, "later" 잠깐의 실패다, "absent" 알림 서비스가 없는 서버다, "refused" 받아들이지 않았다
+export type ReminderResult = "ok" | "later" | "absent" | "refused";
+// createReminders가 쓰는 브라우저의 기능. 유닛이 가짜로 바꾼다
+export interface ReminderEnv {
+  load: () => string | null; save: (text: string) => void;
+  fetch: (url: string, init: RequestInit) => Promise<Pick<Response, "status" | "json"> & { headers: Pick<Headers, "get"> }>;
+  registration: () => Promise<{ pushManager: Pick<PushManager, "getSubscription" | "subscribe"> }>;
+  permission: () => NotificationPermission; requestPermission: () => Promise<NotificationPermission>;
+  lock: <T>(fn: () => Promise<T>) => Promise<T>;
+  today: () => string; tz: () => string; offset: () => string; signal: () => AbortSignal | undefined;
 }
 /**
  * 아침기도와 저녁기도 탭이 보이는 형식(ADR-059 §1). 독서만, 예식문(인쇄된 송가), 요일별 송가의 예식문이다. 주소는 차례로 쿼리 없음,
