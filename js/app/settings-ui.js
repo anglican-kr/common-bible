@@ -1385,7 +1385,7 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
 
     const checkRow = isDevHost(location.hostname) ? makeDriveCheckRow() : null;
     // dev 주소에서만: 완독 직후의 시험 기록(ADR-110). 운영에서는 줄을 만들지 않고 dev-seed.js도 불러오지 않는다
-    const seedRows = isDevHost(location.hostname) ? [...makeDevSeedRows(), makePushTestRow()] : [];
+    const seedRows = isDevHost(location.hostname) ? makeDevSeedRows() : [];
 
     const render = () => {
       hint.hidden = !input.checked;
@@ -1507,56 +1507,6 @@ window.appSettings = (/** @returns {AppSettings} */ () => {
     restore.appendChild(el("span", { className: "settings-toggle-caption dev-seed-caption", role: "status" }));
     queueMicrotask(renderDevSeed);
     return [plant, restore];
-  }
-
-  // ── 알림 시험(dev 주소만, js/app/push-test.js) ──
-  // 전례독서 알림의 아이폰 시험(이슈 #1215, 설계 docs/design/prayer-reminders.md §14의 1단계). 확인이 끝나면 지운다. 「받기」가 이 기기를
-  // 구독하고, 단추가 「복사」로 바뀌어 구독을 복사한다. 「끝내기」가 구독을 해지한다.
-  /** @returns {HTMLElement} */
-  function makePushTestRow() {
-    const row = el("div", { className: "settings-row dev-seed-row" });
-    row.dataset.pushTest = "";
-    row.appendChild(el("span", { className: "settings-label" }, "알림 시험"));
-    const btn = /** @type {HTMLButtonElement} */ (el("button", { className: "settings-action-btn", type: "button", "aria-label": "알림 시험 받기" }, "받기"));
-    const end = /** @type {HTMLButtonElement} */ (el("button", { className: "settings-action-btn", type: "button", "aria-label": "알림 시험 끝내기" }, "끝내기"));
-    const cap = el("span", { className: "settings-toggle-caption dev-seed-caption", role: "status", hidden: "" });
-    const say = (/** @type {string} */ text) => { cap.textContent = text; cap.hidden = false; };
-    let copy = "";
-    btn.addEventListener("click", async () => {
-      if (copy) {
-        try { await navigator.clipboard.writeText(copy); say("복사했습니다. Claude와의 대화에 붙여 넣어 주세요."); }
-        catch { say(copy); }   // 복사를 막은 브라우저: 글을 보여 손으로 고르게 한다
-        return;
-      }
-      btn.disabled = true;
-      try {
-        // Asked before the import: WebKit takes the request only inside the press, and a load in between may outlive it
-        const permission = "Notification" in window ? await Notification.requestPermission() : "denied";
-        const r = await (await import("./push-test.js")).subscribeForTest(permission);
-        if ("refusal" in r) { say(r.refusal); return; }
-        copy = r.text;
-        btn.textContent = "복사";
-        btn.setAttribute("aria-label", "알림 시험의 구독 복사");
-        say("구독했습니다. ‘복사’를 눌러 주세요.");
-      } catch (e) {
-        say(`구독하지 못했습니다. ${e instanceof Error ? e.message : ""}`);
-      } finally {
-        btn.disabled = false;
-      }
-    });
-    end.addEventListener("click", async () => {
-      try {
-        const ended = await (await import("./push-test.js")).endPushTest();
-        copy = "";
-        btn.textContent = "받기";
-        btn.setAttribute("aria-label", "알림 시험 받기");
-        say(ended ? "시험을 끝냈습니다. 이 기기로 알림이 오지 않습니다." : "켜 둔 시험이 없습니다.");
-      } catch { say("끝내지 못했습니다. 다시 눌러 주세요."); }
-    });
-    const buttons = el("span", { className: "push-test-buttons" });
-    buttons.append(btn, end);
-    row.append(buttons, cap);
-    return row;
   }
 
   /** @returns {HTMLElement} */
