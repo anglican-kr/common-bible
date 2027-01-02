@@ -24,7 +24,7 @@ import json
 
 import pytest
 
-from .conftest import BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, wait_app_ready
+from .conftest import BASE_URL, CLEAR_APP_STORAGE, FONT_CDN_URL, IPHONE_UA, MOBILE_VIEWPORT, wait_app_ready
 
 KST = datetime.timezone(datetime.timedelta(hours=9))
 # 대림 4주일(일요일). 그날의 절기는 대림절이다
@@ -566,9 +566,18 @@ _PLACE_SCROLLBAR = """() => {
 @pytest.fixture
 def overlay_scrollbar_browser(browser_type, browser_type_launch_args):
     """스크롤 막대를 숨기지 않고, 맥의 기본 설정처럼 스크롤할 때만 겹쳐 보이는 막대(overlay scrollbar)를 쓰는 Chromium. Playwright는 막대를 모두
-    숨기는 인자(`--hide-scrollbars`)를 기본으로 붙이므로 뺀다. 통계 차단 인자는 그대로다. 따로 띄운 브라우저라 서비스 워커는 시험이 막는다."""
+    숨기는 인자(`--hide-scrollbars`)를 기본으로 붙이므로 뺀다. 통계 차단 인자는 그대로다. 따로 띄운 브라우저라 서비스 워커는 시험이 막고, 글꼴 CDN은
+    여기서 막는다(conftest.py의 `browser`와 같다)."""
     args = [*browser_type_launch_args.get("args", []), "--enable-features=OverlayScrollbar"]
     b = browser_type.launch(**{**browser_type_launch_args, "args": args, "ignore_default_args": ["--hide-scrollbars"]})
+    new_context = b.new_context
+
+    def without_font_cdn(**kwargs):
+        ctx = new_context(**kwargs)
+        ctx.route(FONT_CDN_URL, lambda route: route.abort())
+        return ctx
+
+    b.new_context = without_font_cdn
     yield b
     b.close()
 
@@ -639,6 +648,33 @@ def test_reading_places_scrollbar_stays_wide_enough_to_grab_with_every_book(over
         ctx.close()
 
 
+@pytest.mark.only_browser("chromium")
+def test_reading_places_scrollbar_thumb_stays_filled_in_forced_colors(overlay_scrollbar_browser):
+    """고대비 모드에서는 손잡이를 글자 색으로 채워 막대의 바탕과 구분한다. 포인터를 올리거나 끄는 동안에도 채운 그대로다."""
+    ctx = overlay_scrollbar_browser.new_context(
+        viewport={"width": 1280, "height": 800}, timezone_id="Asia/Seoul", service_workers="block", forced_colors="active")
+    ctx.add_init_script(CLEAR_APP_STORAGE + _places_seed(_MANY_BOOKS))
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        page.wait_for_selector(".home-places a.home-place")
+        page.wait_for_selector("#launch-screen", state="detached")   # 시작 화면이 사라지는 동안은 색이 섞여 찍힌다
+        page.evaluate("() => { const r = document.querySelector('.home-place-list').getBoundingClientRect(); scrollBy(0, r.bottom - innerHeight / 2); }")
+        got = page.evaluate(_PLACE_SCROLLBAR)
+        x, y = got["left"] + 60, got["y"]
+        clip = {"x": x - 20, "y": y - 2, "width": 40, "height": 4}   # 손잡이의 안쪽
+        rest = page.screenshot(clip=clip)
+        page.mouse.move(x, y)
+        page.wait_for_timeout(200)
+        assert page.screenshot(clip=clip) == rest, "hover"
+        page.mouse.down()
+        page.wait_for_timeout(200)
+        assert page.screenshot(clip=clip) == rest, "active"
+        page.mouse.up()
+    finally:
+        ctx.close()
+
+
 # 왼쪽 끝과 오른쪽 끝에서 투명해지는 폭, 마스크가 막대의 자리로 남겨 두는 높이와 실제 막대의 높이
 _PLACE_FADE = """async (left) => {
   const list = document.querySelector('.home-place-list');
@@ -658,8 +694,8 @@ _PLACE_FADE = """async (left) => {
     ({"width": 874, "height": 402}, True),
 ], ids=["pc", "tablet", "pc-short", "phone-landscape"])
 def test_reading_places_fade_at_the_side_with_more_cards(overlay_scrollbar_browser, size, touch):
-    """「읽던 위치」의 카드가 화면 가운데에서 잘리면 그쪽의 끝 16px이 투명해진다(ADR-090 §5). 폭이 넓고 높이가 낮은 창은 휴대폰 배치여도 그렇다. 그쪽에 카드가 더 없으면 그대로다. 스크롤 막대는 투명해지지
-    않는다: 마스크가 막대의 높이만큼 남겨 둔다."""
+    """「읽던 위치」의 카드가 화면 가운데에서 잘리면 그쪽의 끝 16px이 투명해진다(ADR-090 §5). 폭이 넓고 높이가 낮은 창은 휴대폰 배치여도
+    그렇다. 그쪽에 카드가 더 없으면 그대로다. 스크롤 막대는 투명해지지 않는다: 마스크가 막대의 높이만큼 남겨 둔다."""
     ctx = overlay_scrollbar_browser.new_context(
         viewport=size, timezone_id="Asia/Seoul", has_touch=touch, is_mobile=touch, service_workers="block",
         **({"user_agent": IPHONE_UA} if touch else {}))

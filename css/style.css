@@ -7062,8 +7062,11 @@ html.home-view #app-header { background: var(--home-top); }
   .home-place-list::-webkit-scrollbar-thumb:hover,
   .home-place-list::-webkit-scrollbar-thumb:active { background-color: var(--text-secondary); }
   @media (forced-colors: active) {
-    /* Forced colours paint both borders; a filled thumb still tells it from the track */
-    .home-place-list::-webkit-scrollbar-thumb { background-color: CanvasText; }
+    /* Forced colours paint both borders; a filled thumb still tells it from the track. :hover and :active are named
+       because the rule above outranks the plain selector, and its colour is forced to the background's */
+    .home-place-list::-webkit-scrollbar-thumb,
+    .home-place-list::-webkit-scrollbar-thumb:hover,
+    .home-place-list::-webkit-scrollbar-thumb:active { background-color: CanvasText; }
   }
   /* Firefox has only the standard properties */
   @supports not selector(::-webkit-scrollbar) {

@@ -22,7 +22,7 @@ title: "feat: 읽던 위치에 가로 스크롤 막대와 양 끝 페이드"
 ## 검증
 
 - `node --test tests/unit/*.test.js` 4,004건과 `npm run typecheck`: 통과.
-- `test_home.py` 76건과 `test_home_refresh.py` 14건: 통과. 새 시험 12건은 스크롤 막대를 자동으로 숨기는 Chromium에서 막대가 보이는 조건과 끌기, 책이 많을 때의 손잡이 폭, 페이드가 생기는 쪽을 본다. CSS를 고치기 전에는 처음 만든 9건 가운데 막대나 페이드가 있어야 하는 네 건이 실패했다. 화면 전체의 애니메이션을 다루는(`document.getAnimations()`) 여덟 파일(`test_tabbar.py`, `test_top_bar.py`, `test_navigation.py`, `test_bookmark.py`, `test_reading_progress.py`, `test_office_log.py`, `test_lectionary_reading.py`, `test_season_background.py`)도 돌렸다. 앞의 두 파일에서 하나씩 실패해 도우미가 시간으로 움직이는 애니메이션만 멈추게 고쳤다.
+- `test_home.py` 77건과 `test_home_refresh.py` 14건: 통과. 새 시험 13건은 스크롤 막대를 자동으로 숨기는 Chromium에서 막대가 보이는 조건과 끌기, 책이 많을 때의 손잡이 폭, 고대비 모드의 손잡이, 페이드가 생기는 쪽을 본다. CSS를 고치기 전에는 처음 만든 9건 가운데 막대나 페이드가 있어야 하는 네 건이 실패했다. 화면 전체의 애니메이션을 다루는(`document.getAnimations()`) 여덟 파일(`test_tabbar.py`, `test_top_bar.py`, `test_navigation.py`, `test_bookmark.py`, `test_reading_progress.py`, `test_office_log.py`, `test_lectionary_reading.py`, `test_season_background.py`)도 돌렸다. 앞의 두 파일에서 하나씩 실패해 도우미가 시간으로 움직이는 애니메이션만 멈추게 고쳤다.
 - 1280px(라이트, 다크, 글자 24px)과 마우스를 쓰는 480px, 320px 창, 고대비 모드의 화면을 눈으로 확인했다.
 - 실제 Mac의 Safari와 Chrome에서는 확인하지 않았다.
 - Firefox 162에서 이 CSS를 쓴 시험용 페이지로 페이드를 쟀다. 처음에는 오른쪽만, 가운데에서는 양쪽, 끝에서는 왼쪽만 16px이다. 기능을 시험 설정으로 켠 Firefox 150은 `animation-range`를 적용하지 않아 결과가 달랐으나, 정식 지원(159) 전의 상태라 고치지 않았다.
@@ -42,3 +42,9 @@ title: "feat: 읽던 위치에 가로 스크롤 막대와 양 끝 페이드"
 - 책이 많으면 스크롤 막대의 손잡이가 18px까지 짧아졌다: 48px 이상으로 했다.
 - Firefox에서 오른쪽 페이드가 일찍 사라질 수 있다는 지적: Firefox 162에서 재현되지 않아 고치지 않았다(「검증」).
 - 문서의 지원 브라우저에 Firefox 159를 더하고, `DESIGN.md`에서 진행 막대와 스크롤 막대를 구분해 적었다.
+
+2회차(`/code-review high --fix`): 지적 셋.
+
+- 고대비 모드에서 포인터를 올리거나 끄는 동안 손잡이의 채움이 사라져 막대의 바탕과 구분되지 않았다: 그때도 글자 색으로 채우게 하고 시험을 더했다.
+- `test_home.py`의 시험 설명 한 줄이 지나치게 길었다: 줄을 나눴다.
+- 따로 띄운 Chromium을 쓰는 시험이 글꼴을 Google Fonts에서 실제로 받았다: 다른 시험처럼 글꼴 CDN 요청을 막았다.
