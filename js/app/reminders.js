@@ -352,6 +352,17 @@ function createReminders(env) {
   const withSunset = (rows) => sunsetToSend(rows, env.place(), env.today(), env.tz());
   /** @param {any} body  서버의 답 */
   const sunsetOf = (body) => ({ sunset: readSunset(body.sunset, env.tz()) });
+  /** 서버에 등록한 뒤 시간대가 바뀌었다. 그대로 해 지는 시각을 보내면 서버가 앞의 시간대의 도시와 견준다. @param {ReminderState} s */
+  const moved = (s) => s.tz !== env.tz() && s.tz !== env.offset();
+  /**
+   * 다른 기기가 맞춘 시간표를 답으로 처음 받았으면, 보내지 못한 이 기기의 시각을 이어서 알린다. 없으면 서버에 남은 옛 차이를 지운다.
+   * @param {object} sent  보낸 요청에 더한 것(`withSunset`)
+   */
+  async function catchUp(sent) {
+    if ("sunset" in sent || !("sunset" in withSunset(state().rows))) return;
+    put({ checked: null });
+    await check();
+  }
 
   const manager = async () => (await env.registration()).pushManager;
   const current = async () => (await manager()).getSubscription();
@@ -398,12 +409,12 @@ function createReminders(env) {
     }
     if (turnedOff()) { await release(); return "later"; }   // while the key was on its way
     const { endpoint } = sub, { p256dh, auth } = /** @type {Record<string, string>} */ (sub.toJSON().keys);
-    const s = state(), group = await withGroup(s);
+    const s = state(), group = await withGroup(s), sunset = withSunset(rows);
     const mine = s.endpoint === endpoint && s.token;
     const old = mine ? null : s.endpoint && s.token ? { endpoint: s.endpoint, token: s.token } : s.gone && { endpoint: s.gone.endpoint, token: s.gone.token };
     /** @param {string} tz */
     const send = (tz) => call("PUT", "subscription", {
-      endpoint, keys: { p256dh, auth }, tz, items: planItems(rows), ...withSunset(rows), ...group, ...(mine ? { token: s.token } : {}), ...(old ? { replaces: old } : {}),
+      endpoint, keys: { p256dh, auth }, tz, items: planItems(rows), ...sunset, ...group, ...(mine ? { token: s.token } : {}), ...(old ? { replaces: old } : {}),
     });
     let tz = env.tz(), reply = await send(tz);
     if (reply.kind === "tz") { tz = env.offset(); reply = await send(tz); }
@@ -414,7 +425,7 @@ function createReminders(env) {
     if (!items || typeof body.token !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return "later";
     const off = turnedOff();   // while the server was answering
     if (!off) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false, ...sunsetOf(body) });
-    if (!off && state().token === body.token) return "ok";
+    if (!off && state().token === body.token) { await catchUp(sunset); return "ok"; }
     // Turned off meanwhile, or the storage is full: the subscription just made must not stay.
     await Promise.all([release(), forget({ endpoint, token: body.token })]);
     return "later";
@@ -476,9 +487,14 @@ function createReminders(env) {
     if (!_same(s.rows, seen.rows)) return "changed";
     if (s.group && !seen.group) return "later";   // meant for this device only, which is back with the others
     if (!s.on || _same(s.rows, rows)) { put({ rows }); return "ok"; }
-    const { kind, body } = await call("PUT", "plan", { endpoint: s.endpoint, token: s.token, ...await withGroup(s), rev: s.rev, items: planItems(rows), ...withSunset(rows) });
+    if (moved(s)) {
+      const result = await rejoin(s.rows);
+      return result === "ok" ? sendPlan(rows, seen) : result;
+    }
+    const sunset = withSunset(rows);
+    const { kind, body } = await call("PUT", "plan", { endpoint: s.endpoint, token: s.token, ...await withGroup(s), rev: s.rev, items: planItems(rows), ...sunset });
     if (kind === "ok" && _isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) { put({ rows, rev: body.rev, ...sunsetOf(body) }); return "ok"; }
-    if (kind === "changed") { put({ rows: applyItems(s.rows, readItems(body.items) || []), rev: body.rev, ...sunsetOf(body) }); return "changed"; }
+    if (kind === "changed") { put({ rows: applyItems(s.rows, readItems(body.items) || []), rev: body.rev, ...sunsetOf(body) }); await catchUp(sunset); return "changed"; }
     // "group": the server has this subscription on another timetable. Registering again puts it on the right one.
     if (kind === "gone" || kind === "token" || (body && body.error === "group")) {
       const result = await rejoin(rows, { fresh: kind === "token" });
@@ -520,13 +536,15 @@ function createReminders(env) {
 
   /** 하루에 한 번의 확인(설계 §9.2). */
   async function check() {
-    const s = state(), sub = await current();
-    const { kind, body } = await call("POST", "check", { endpoint: s.endpoint, token: s.token, tz: s.tz, ...withSunset(s.rows), ...await withGroup(s) });
+    const s = state(), sub = await current(), sunset = withSunset(s.rows);
+    if (moved(s)) { await rejoin(s.rows); return; }
+    const { kind, body } = await call("POST", "check", { endpoint: s.endpoint, token: s.token, tz: s.tz, ...sunset, ...await withGroup(s) });
     if (kind === "gone" || kind === "token") { await rejoin(s.rows, { fresh: kind === "token" }); return; }
     const items = kind === "ok" ? readItems(body.items) : null;
     if (!items || typeof body.key !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return;
     if (sub && !sameKey(sub.options.applicationServerKey, body.key)) { await rejoin(s.rows); return; }
     put({ rows: applyItems(s.rows, items), rev: body.rev, checked: env.today(), ...sunsetOf(body) });
+    await catchUp(sunset);
   }
 
   /** 앱을 열 때 할 일을 한다(`openSteps`). 쓴 적이 없는 기기에서는 아무것도 보내지 않는다. */

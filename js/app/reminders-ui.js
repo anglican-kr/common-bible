@@ -221,11 +221,12 @@ function buildScreen(target, idPrefix) {
       if (!navigator.geolocation) return;
       const mine = _placeAsking = ++_placeTurn;
       sync();
-      navigator.geolocation.getCurrentPosition((pos) => {
+      navigator.geolocation.getCurrentPosition(async (pos) => {
+        // The switch may still be on its way to the server, and goes back when it is not saved.
+        if (_placeTurn === mine) await flush();
         if (_placeTurn !== mine) return;
         dropPlace();
-        // It may have gone back since: not saved, or changed on another device.
-        if (!(node.isConnected ? rows() : reminders.state().rows).evening.sunset) { redraw(); return; }
+        if (!reminders.state().rows.evening.sunset) { redraw(); return; }
         const had = !!window.appStorage.loadSunsetPlace();
         window.appStorage.saveSunsetPlace({ lat: pos.coords.latitude, lon: pos.coords.longitude, zone: zoneNow() });   // `onPlace` tells the server
         redraw();
@@ -592,16 +593,18 @@ let _place = placeText();
 /**
  * 설정 「해 질 때 저녁기도」의 위치가 바뀌었거나 지워졌으면 서버의 차이도 고친다. 이 기기에서 바꾼 것은 이벤트 `sunset-place`(storage.js
  * `saveSunsetPlace`)로, 다른 기기에서 바꾼 것은 동기화가 끝난 뒤에 안다.
+ * @param {boolean} [tell]  다른 창이 바꾼 것은 그 창이 서버에 알린다
  */
-function onPlace() {
+function onPlace(tell = true) {
   const before = _place;
   _place = placeText();
   if (_place === before) return;
   dropPlace();
   redraw();
-  if (canPush()) void reminders.placeChanged().then(redraw).catch(() => {});
+  if (tell && canPush()) void reminders.placeChanged().then(redraw).catch(() => {});
 }
-window.addEventListener("sunset-place", onPlace);
+window.addEventListener("sunset-place", () => onPlace());
+window.addEventListener("storage", (e) => { if (e.key === "bible-sunset-place" || e.key === null) onPlace(false); });
 window.addEventListener("online", redraw);
 window.addEventListener("offline", redraw);
 document.addEventListener("visibilitychange", () => {

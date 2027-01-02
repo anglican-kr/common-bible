@@ -36,7 +36,10 @@ function sunsetMinutes(dateKey, lat, lon, offset) {
   const rad = Math.PI / 180;
   const x = Math.cos(90.833 * rad) / (Math.cos(lat * rad) * Math.cos(decl)) - Math.tan(lat * rad) * Math.tan(decl);
   if (x > 1 || x < -1) return null;   // polar night (x > 1) or midnight sun (x < -1)
-  return Math.round(720 - 4 * (lon - Math.acos(x) / rad) - eqt + offset);
+  // The clock against the sun. West of the date line (Kiribati, Samoa) a place has a western longitude and a clock ahead of UTC;
+  // added as they are, the two would come out a whole day late.
+  const ahead = (((offset - 4 * lon + 720) % 1440) + 1440) % 1440 - 720;
+  return Math.round(720 + ahead + 4 * Math.acos(x) / rad - eqt);
 }
 
 /**

@@ -468,14 +468,20 @@ def test_a_zone_without_a_sunset_shows_the_one_set_time(app):
 HOLD_PLACE = """navigator.geolocation.getCurrentPosition = (ok) => { window.__place = () => ok({ coords: { latitude: 35.18, longitude: 129.08 } }); };"""
 
 
-@pytest.mark.parametrize("by", ["switch", "reopened", "setting", "failed"])
+@pytest.mark.parametrize("by", ["switch", "reopened", "setting", "window", "failed", "fails later"])
 def test_a_place_that_comes_after_it_was_turned_off_is_dropped(app, by):
     """위치는 15초까지 걸린다. 그사이 끄거나 위치를 지웠으면 늦게 온 위치를 저장하지 않는다."""
     answers = {**_answers(), **({"PUT plan": "fail"} if by == "failed" else {})}
-    page, _ = app("/settings/reminders", ON if by != "setting" else _following(), answers=answers)
+    page, _ = app("/settings/reminders", _following() if by in ("setting", "window") else ON, answers=answers,
+                  extra=PLACE.replace("Asia/Seoul", "Asia/Tokyo") if by == "window" else "")
+    if by == "fails later":
+        page.context.route("**/api/push/plan", lambda route: (page.wait_for_timeout(600), route.abort()))
     page.evaluate(f"() => {{ {HOLD_PLACE} }}")
     _open_row(page, "저녁기도")
-    if by == "setting":
+    if by == "window":
+        page.get_by_role("button", name=HERE).click()
+        page.evaluate("""() => { localStorage.removeItem('bible-sunset-place'); dispatchEvent(new StorageEvent('storage', { key: 'bible-sunset-place' })); }""")   # 다른 창에서 껐다
+    elif by == "setting":
         page.get_by_role("button", name=HERE).click()
         page.evaluate("() => { window.appStorage.saveSunsetPlace({ lat: 1, lon: 1, zone: 'Asia/Tokyo' }); window.appStorage.saveSunsetPlace(null); }")
     else:
@@ -491,8 +497,10 @@ def test_a_place_that_comes_after_it_was_turned_off_is_dropped(app, by):
         _press(page, FOLLOW)
     if by == "failed":
         page.locator(".snackbar", has_text="저장하지 못했습니다.").wait_for()
-    page.wait_for_timeout(300)
+    page.wait_for_timeout(0 if by == "fails later" else 300)
     page.evaluate("() => window.__place()")
+    if by == "fails later":
+        page.locator(".snackbar", has_text="저장하지 못했습니다.").wait_for()
     page.wait_for_timeout(300)
     assert page.evaluate("() => localStorage.getItem('bible-sunset-place')") is None
     assert not page.get_by_text("위치를 확인하는 중…").is_visible()

@@ -61,6 +61,12 @@ test("sunsetMinutes: 런던 여름은 시차 60분으로 21시 21분", () => {
   assert.equal(seoul.ctx.sunsetMinutes("2026-06-21", 51.5, -0.1, 60), 1281);
 });
 
+test("sunsetMinutes: 날짜변경선 서쪽의 나라에서도 그날의 시각이다", () => {
+  // 서경에 있으면서 UTC보다 앞선다. 경도와 시차를 그대로 더하면 하루가 더해진다. 서버의 rules.py와 같은 값이다
+  assert.equal(seoul.ctx.sunsetMinutes("2027-01-04", 1.87, -157.33, 840), 1114);     // 키리바시 18:34
+  assert.equal(seoul.ctx.sunsetMinutes("2027-01-04", -13.83, -171.73, 780), 1139);   // 사모아 18:59
+});
+
 test("sunsetMinutes: 백야와 극야는 null, 북쪽의 겨울은 이른 오후", () => {
   const { ctx } = seoul;
   assert.equal(ctx.sunsetMinutes("2026-06-21", 69.6, 19.0, 120), null);
