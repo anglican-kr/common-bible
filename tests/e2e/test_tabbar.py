@@ -608,11 +608,12 @@ _KEEP_AUDIO_BAR = """
   };
 })();
 """
-# `act`를 실행하고 전환이 시작된 뒤(두 프레임) 페이지의 모든 전환을 `t`ms에 멈춘다. 전환의 가운데 프레임을 그대로 잰다
+# `act`를 실행하고 전환이 시작된 뒤(두 프레임) 페이지의 모든 전환을 `t`ms에 멈춘다. 전환의 가운데 프레임을 그대로 잰다. 스크롤 위치로 움직이는
+# 것(홈의 읽던 위치의 페이드)은 시간으로 옮길 수 없어 뺀다
 _PAUSE_AT = """async ([act, t]) => {
   new Function(act)();
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  for (const a of document.getAnimations()) { a.pause(); a.currentTime = t; }
+  for (const a of document.getAnimations()) if (a.timeline === document.timeline) { a.pause(); a.currentTime = t; }
 }"""
 # 탭 바, 탭, 오디오 바에서 돌고 있는 전환의 속성과 길이, 곡선
 _DOCK_TRANSITIONS = """() => document.getAnimations()

@@ -8,7 +8,9 @@ Covers:
     홈을 보는 동안 시각이 바뀌면 단추가 바뀐다. 320×568(아이폰 SE)에서 스크롤하지 않고 단추 전체가 보인다
   - 히어로의 날짜(누르면 캘린더), 전례일의 이름과 전례색의 점(교회력 모듈을 받은 뒤 채운다), 오늘의 절기 색(`data-hero`)
   - 읽던 위치: 읽던 책의 카드가 성서 목록의 그 책과 같은 곳으로 간다. 앱에서 장을 읽으면 그 책이 먼저다. 없으면 한 줄 안내.
-    같은 줄의 카드는 책 이름의 줄 수와 관계없이 진행 막대가 카드의 아래 끝에 같은 높이로 선다(#1083)
+    같은 줄의 카드는 책 이름의 줄 수와 관계없이 진행 막대가 카드의 아래 끝에 같은 높이로 선다(#1083).
+    마우스를 쓰는 기기에서는 카드가 넘칠 때 아래에 가로 스크롤 막대가 늘 보이고, 끌면 넘어간다. 터치 기기에는 없다.
+    카드가 화면 가운데에서 잘리면 그쪽의 끝이 좁게 투명해진다
   - 최근 북마크: 저장한 때가 늦은 셋과 첫 절의 본문 한 줄, 「모두 보기」(홈에서 목록을 연다). 없으면 한 줄 안내
   - 설정 단추(작은 화면): `/settings`를 열고 홈 탭이 켜져 있다. 없앤 설정 「시작 화면」, 「읽던 페이지에서 시작」은 설정에 없다(ADR-090 §4)
   - 홈 탭: 홈에서 누르면 맨 위로. 성서 탭은 다른 탭에서 돌아오면 본 장과 그 스크롤이다(탭 기억의 나머지는 test_tabbar.py)
@@ -22,7 +24,7 @@ import json
 
 import pytest
 
-from .conftest import BASE_URL, CLEAR_APP_STORAGE, IPHONE_UA, MOBILE_VIEWPORT, wait_app_ready
+from .conftest import BASE_URL, CLEAR_APP_STORAGE, FONT_CDN_URL, IPHONE_UA, MOBILE_VIEWPORT, wait_app_ready
 
 KST = datetime.timezone(datetime.timedelta(hours=9))
 # 대림 4주일(일요일). 그날의 절기는 대림절이다
@@ -536,6 +538,196 @@ def test_reading_place_bars_line_up_at_the_card_bottom(browser, size, touch, fon
         cards = page.evaluate(_PLACE_CARDS)
         assert max(c["lines"] for c in cards) >= 3, cards
         _assert_bars_line_up(cards)
+    finally:
+        ctx.close()
+
+
+# 큰 화면(두 줄)에서도 칸을 넘치는 열두 권과, 넘치지 않는 두 권
+_MANY_BOOKS = ["gen", "exod", "lev", "num", "deut", "josh", "matt", "mark", "luke", "john", "acts", "rom"]
+_FEW_BOOKS = ["john", "gen"]
+
+
+def _places_seed(books):
+    doc = {"schemaVersion": 2, "bookmarks": {"items": {}, "tombstones": {}}, "settings": {},
+           "reading": {"counts": {"dev": {b: [1] for b in books}}}}
+    return f"localStorage.setItem('bible-bookmarks-v2', {json.dumps(json.dumps(doc))});"
+
+
+# 스크롤 막대가 차지하는 높이(가로)와 폭(세로), 옆으로 넘칠 수 있는지, 카드의 아래 끝과 막대 사이, 막대의 가운데 높이
+_PLACE_SCROLLBAR = """() => {
+  const list = document.querySelector('.home-place-list'), box = list.getBoundingClientRect();
+  const bar = list.offsetHeight - list.clientHeight;
+  const cards = Math.max(...[...list.querySelectorAll('.home-place')].map((a) => a.getBoundingClientRect().bottom));
+  return { bar, side: list.offsetWidth - list.clientWidth, overflows: list.scrollWidth > list.clientWidth,
+           gap: box.bottom - bar - cards, left: box.left, y: box.bottom - bar / 2 };
+}"""
+
+
+@pytest.fixture
+def overlay_scrollbar_browser(browser_type, browser_type_launch_args):
+    """스크롤 막대를 숨기지 않고, 맥의 기본 설정처럼 스크롤할 때만 겹쳐 보이는 막대(overlay scrollbar)를 쓰는 Chromium. Playwright는 막대를 모두
+    숨기는 인자(`--hide-scrollbars`)를 기본으로 붙이므로 뺀다. 통계 차단 인자는 그대로다. 따로 띄운 브라우저라 서비스 워커는 시험이 막고, 글꼴 CDN은
+    여기서 막는다(conftest.py의 `browser`와 같다)."""
+    args = [*browser_type_launch_args.get("args", []), "--enable-features=OverlayScrollbar"]
+    b = browser_type.launch(**{**browser_type_launch_args, "args": args, "ignore_default_args": ["--hide-scrollbars"]})
+    new_context = b.new_context
+
+    def without_font_cdn(**kwargs):
+        ctx = new_context(**kwargs)
+        ctx.route(FONT_CDN_URL, lambda route: route.abort())
+        return ctx
+
+    b.new_context = without_font_cdn
+    yield b
+    b.close()
+
+
+@pytest.mark.only_browser("chromium")
+@pytest.mark.parametrize("size,touch,books,shown", [
+    ({"width": 1280, "height": 800}, False, _MANY_BOOKS, True),
+    ({"width": 480, "height": 800}, False, _MANY_BOOKS, True),
+    ({"width": 1280, "height": 800}, False, _FEW_BOOKS, False),
+    ({"width": 402, "height": 874}, True, _MANY_BOOKS, False),
+    ({"width": 1180, "height": 820}, True, _MANY_BOOKS, False),
+], ids=["pc", "pc-narrow", "pc-fits", "phone", "tablet"])
+def test_reading_places_show_a_scrollbar_to_mouse_users(overlay_scrollbar_browser, size, touch, books, shown):
+    """마우스를 쓰는 기기에서는 「읽던 위치」의 카드가 넘치면 카드 아래에 가로 스크롤 막대가 늘 보인다(ADR-090 §5). 창의 폭과는 상관없다.
+    넘치지 않거나 터치 기기이면 없다. 막대를 끌면 카드가 옆으로 넘어간다."""
+    ctx = overlay_scrollbar_browser.new_context(
+        viewport=size, timezone_id="Asia/Seoul", has_touch=touch, is_mobile=touch, service_workers="block",
+        **({"user_agent": IPHONE_UA} if touch else {}))
+    ctx.add_init_script(CLEAR_APP_STORAGE + _places_seed(books))
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        page.wait_for_selector(".home-places a.home-place")
+        got = page.evaluate(_PLACE_SCROLLBAR)
+        assert got["overflows"] == (books is _MANY_BOOKS), got
+        assert (got["bar"] > 0) == shown, got
+        assert got["side"] == 0, got
+        if not shown:
+            return
+        assert got["gap"] >= 8, got
+        page.locator(".home-place-list").scroll_into_view_if_needed()
+        page.evaluate("() => { const r = document.querySelector('.home-place-list').getBoundingClientRect(); scrollBy(0, r.bottom - innerHeight / 2); }")
+        got = page.evaluate(_PLACE_SCROLLBAR)
+        x = got["left"] + 40
+        page.mouse.move(x, got["y"])
+        page.mouse.down()
+        page.mouse.move(x + 120, got["y"], steps=6)
+        page.mouse.up()
+        page.wait_for_function("() => document.querySelector('.home-place-list').scrollLeft > 50")
+        assert page.evaluate("location.pathname") == "/"
+    finally:
+        ctx.close()
+
+
+@pytest.mark.only_browser("chromium")
+def test_reading_places_scrollbar_stays_wide_enough_to_grab_with_every_book(overlay_scrollbar_browser):
+    """읽은 책이 일흔세 권이어도 좁은 창의 스크롤 막대 손잡이는 잡을 수 있는 폭(48px)이다. 손잡이를 누르고 있으면 그대로이고, 손잡이 밖의
+    막대를 누르면 카드가 넘어간다. 폭을 정하지 않으면 18px이라 같은 자리가 손잡이 밖이다."""
+    ctx = overlay_scrollbar_browser.new_context(
+        viewport={"width": 480, "height": 800}, timezone_id="Asia/Seoul", service_workers="block")
+    try:
+        page = ctx.new_page()
+        books = [b["id"] for b in page.request.get(f"{BASE_URL}/data/books.json").json()]
+        ctx.add_init_script(CLEAR_APP_STORAGE + _places_seed(books))
+        _open_home(page)
+        page.wait_for_selector(".home-places a.home-place")
+        assert page.locator(".home-place-list > li").count() == 73  # 목록의 75개 가운데 카드가 되는 책
+        got = page.evaluate(_PLACE_SCROLLBAR)
+        x = got["left"] + 16 + 35
+        page.mouse.move(x, got["y"])
+        page.mouse.down()
+        page.wait_for_timeout(300)
+        assert page.evaluate("document.querySelector('.home-place-list').scrollLeft") == 0
+        page.mouse.move(x + 60, got["y"], steps=6)
+        page.mouse.up()
+        page.wait_for_function("() => document.querySelector('.home-place-list').scrollLeft > 50")
+    finally:
+        ctx.close()
+
+
+@pytest.mark.only_browser("chromium")
+def test_reading_places_scrollbar_thumb_stays_filled_in_forced_colors(overlay_scrollbar_browser):
+    """고대비 모드에서는 손잡이를 글자 색으로 채워 막대의 바탕과 구분한다. 포인터를 올리거나 끄는 동안에도 채운 그대로다."""
+    ctx = overlay_scrollbar_browser.new_context(
+        viewport={"width": 1280, "height": 800}, timezone_id="Asia/Seoul", service_workers="block", forced_colors="active")
+    ctx.add_init_script(CLEAR_APP_STORAGE + _places_seed(_MANY_BOOKS))
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        page.wait_for_selector(".home-places a.home-place")
+        page.wait_for_selector("#launch-screen", state="detached")   # 시작 화면이 사라지는 동안은 색이 섞여 찍힌다
+        page.evaluate("() => { const r = document.querySelector('.home-place-list').getBoundingClientRect(); scrollBy(0, r.bottom - innerHeight / 2); }")
+        got = page.evaluate(_PLACE_SCROLLBAR)
+        x, y = got["left"] + 60, got["y"]
+        clip = {"x": x - 20, "y": y - 2, "width": 40, "height": 4}   # 손잡이의 안쪽
+        rest = page.screenshot(clip=clip)
+        right = got["left"] + page.evaluate("document.querySelector('.home-place-list').clientWidth")
+        assert page.screenshot(clip={**clip, "x": right - 60}) != rest, "track"   # 손잡이가 없는 쪽의 막대 바탕
+        page.mouse.move(x, y)
+        page.wait_for_timeout(200)
+        assert page.screenshot(clip=clip) == rest, "hover"
+        page.mouse.down()
+        page.wait_for_timeout(200)
+        assert page.screenshot(clip=clip) == rest, "active"
+        page.mouse.up()
+    finally:
+        ctx.close()
+
+
+# 왼쪽 끝과 오른쪽 끝에서 투명해지는 폭, 마스크가 막대의 자리로 남겨 두는 높이와 실제 막대의 높이
+_PLACE_FADE = """async (left) => {
+  const list = document.querySelector('.home-place-list');
+  list.scrollLeft = left === 'end' ? list.scrollWidth : left;
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const cs = getComputedStyle(list), px = (name) => parseFloat(cs.getPropertyValue(name)) || 0;
+  return { start: px('--place-fade-start'), end: px('--place-fade-end'), masked: cs.maskImage !== 'none',
+           room: px('--place-bar'), bar: list.offsetHeight - list.clientHeight };
+}"""
+
+
+@pytest.mark.only_browser("chromium")
+@pytest.mark.parametrize("size,touch", [
+    ({"width": 1280, "height": 800}, False),
+    ({"width": 1180, "height": 820}, True),
+    ({"width": 1280, "height": 580}, False),
+    ({"width": 874, "height": 402}, True),
+], ids=["pc", "tablet", "pc-short", "phone-landscape"])
+def test_reading_places_fade_at_the_side_with_more_cards(overlay_scrollbar_browser, size, touch):
+    """「읽던 위치」의 카드가 화면 가운데에서 잘리면 그쪽의 끝 16px이 투명해진다(ADR-090 §5). 폭이 넓고 높이가 낮은 창은 휴대폰 배치여도
+    그렇다. 그쪽에 카드가 더 없으면 그대로다. 스크롤 막대는 투명해지지 않는다: 마스크가 막대의 높이만큼 남겨 둔다."""
+    ctx = overlay_scrollbar_browser.new_context(
+        viewport=size, timezone_id="Asia/Seoul", has_touch=touch, is_mobile=touch, service_workers="block",
+        **({"user_agent": IPHONE_UA} if touch else {}))
+    ctx.add_init_script(CLEAR_APP_STORAGE + _places_seed(_MANY_BOOKS))
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        page.wait_for_selector(".home-places a.home-place")
+        for left, want in ((0, (0, 16)), (150, (16, 16)), ("end", (16, 0))):
+            got = page.evaluate(_PLACE_FADE, left)
+            assert abs(got["start"] - want[0]) < 0.5 and abs(got["end"] - want[1]) < 0.5, (left, got)
+            assert got["masked"] and got["room"] == got["bar"], got
+    finally:
+        ctx.close()
+
+
+@pytest.mark.only_browser("chromium")
+@pytest.mark.parametrize("size,touch,books", [
+    ({"width": 1280, "height": 800}, False, _FEW_BOOKS),
+    ({"width": 402, "height": 874}, True, _MANY_BOOKS),
+], ids=["pc-fits", "phone"])
+def test_reading_places_do_not_fade_without_a_cut_inside_the_screen(browser, size, touch, books):
+    """카드가 넘치지 않으면 투명해지는 곳이 없다. 세로로 든 휴대폰은 카드가 화면의 끝까지 이어지므로 투명하게 하지 않는다."""
+    ctx = _context(browser, size=size, touch=touch, script=_places_seed(books))
+    try:
+        page = ctx.new_page()
+        _open_home(page)
+        page.wait_for_selector(".home-places a.home-place")
+        got = page.evaluate(_PLACE_FADE, 150)
+        assert (got["start"], got["end"]) == (0, 0) or not got["masked"], got
     finally:
         ctx.close()
 
