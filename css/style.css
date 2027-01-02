@@ -12017,7 +12017,8 @@ body.bm-select-active .bm-reading-folder a {
 /* One card, two rows: this device, and whose times these are. */
 .reminder-devices > .reminder-set { padding-inline: 0; }
 .reminder-scope { padding-bottom: var(--space-3); border-top: 1px solid var(--border); }
-.reminder-scope-text {
+.reminder-scope-text,
+.reminder-sunset-text {
   margin: 0;
   font-size: var(--font-xs);
   line-height: 1.5;
@@ -12094,10 +12095,11 @@ body.bm-select-active .bm-reading-folder a {
   min-height: 3rem;
   font-size: var(--font-xs);
 }
-.reminder-body > :is(.reminder-day, .reminder-days) { margin-top: var(--space-2); }
+.reminder-body > :is(.reminder-day, .reminder-days, .reminder-sunset) { margin-top: var(--space-2); }
 .reminder-day > span:first-child { flex: 1 1 auto; }
 .reminder-day[hidden],
 .reminder-time[hidden],
+.reminder-at[hidden],
 .reminder-none[hidden] { display: none; }
 .reminder-none { color: var(--text-secondary); }
 .reminder-time {

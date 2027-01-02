@@ -120,4 +120,15 @@ const LOCATION_DENIED_HOW = Object.freeze({
   desktop: "브라우저의 사이트 설정에서 이 사이트의 위치를 허용하고 컴퓨터의 위치 서비스가 켜져 있는지 확인한 뒤",
 });
 
-export { EVENING_FALLBACK, sunsetMinutes, eveningStartOf, eveningCaption, officeTabAt, homePrayersAt, LOCATION_DENIED_HOW };
+/**
+ * 위치를 받지 못한 까닭의 알림 창(ADR-074 §3). 거부(코드 1)와 그 밖의 실패를 가른다. 설정 「해 질 때 저녁기도」와 전례독서 알림이 함께 쓴다.
+ * @param {number} code  `GeolocationPositionError.code` @param {"ios" | "android" | "desktop"} os
+ * @param {string} again  「다시 켜 주세요.」 @param {string} tail  그때까지 어떻게 되는지
+ * @returns {{ title: string, message: string }}
+ */
+function placeFailNotice(code, os, again, tail) {
+  return code === 1 ? { title: "위치가 허용되지 않았습니다", message: `${LOCATION_DENIED_HOW[os]} ${again} ${tail}` }
+    : { title: "위치를 확인하지 못했습니다", message: `잠시 뒤 ${again} ${tail}` };
+}
+
+export { placeFailNotice, EVENING_FALLBACK, sunsetMinutes, eveningStartOf, eveningCaption, officeTabAt, homePrayersAt, LOCATION_DENIED_HOW };

@@ -100,10 +100,11 @@ export interface EveningStart { minutes: number; why: "sunset" | "off" | "zone" 
 // 전례독서 알림(ADR-109, js/app/reminders.js)
 export type ReminderKind = "eucharist" | "morning" | "midday" | "evening" | "compline";
 // 화면의 한 줄. `minute`은 「모든 날」의 시각, `week`와 `days`는 「요일별」의 시각과 알리는 요일(비트 0이 일요일). 시각은 자정부터의 분이다
-export interface ReminderRow { on: boolean; weekly: boolean; minute: number; days: number; week: number[]; }
+// `sun`은 저녁기도를 해 지는 시각에 맞췄을 때만 있고, 서울의 해 지는 시각과의 차이(분)다(설계 prayer-reminders.md §5.1)
+export interface ReminderRow { on: boolean; weekly: boolean; minute: number; days: number; week: number[]; sun?: number; }
 export type ReminderRows = Record<ReminderKind, ReminderRow>;
 // 서버에 보내는 줄
-export interface ReminderItem { kind: ReminderKind; minute: number; days: number; }
+export interface ReminderItem { kind: ReminderKind; minute: number; days: number; sun?: number; }
 export interface NextReminder { kind: ReminderKind; minute: number; ahead: number; weekday: number; }
 // 기기에 저장하는 값(설계 §9.3). `endpoint`와 `tz`는 서버에 마지막으로 등록한 것, `checked`는 마지막으로 확인한 날, `gone`은 서버에서 지우지
 // 못한 구독, `lost`는 켜 둔 알림이 꺼져 다시 켜야 하는지다. 날짜는 "YYYY-MM-DD"
@@ -126,6 +127,8 @@ export interface ReminderEnv {
   permission: () => NotificationPermission; requestPermission: () => Promise<NotificationPermission>;
   lock: <T>(fn: () => Promise<T>) => Promise<T>;
   today: () => string; tz: () => string; offset: () => string; signal: () => AbortSignal | undefined;
+  // 저장한 위치의 해 지는 시각이 서울보다 몇 분 늦은지. null은 위치를 지웠다, undefined는 지금은 알 수 없다
+  sun: () => number | null | undefined;
   // 로그아웃했는지(오류로 동기화가 멈춘 것은 아니다), 지금 계정의 해시(모르면 빈 글), 지금 동기화하기
   signedOut: () => boolean; account: () => string; syncNow: () => Promise<boolean>;
   // Drive로 동기화하는 그룹 비밀값. 지금 계정에서 만든 것이 없으면 빈 글, 계정을 모르면 null. `groupId`는 서버에 보내는 그룹 식별자를 파생한다

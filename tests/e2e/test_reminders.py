@@ -66,9 +66,9 @@ def app(browser):
     """`app(path, state, ...)`가 앱을 열고 (page, 보낸 요청의 목록)을 돌려준다. `answers`는 요청마다 (상태, 본문)이다."""
     opened = []
 
-    def go(path="/", state=None, *, installed=True, permission="granted", ask="granted", worker=True, answers=None, large=False, width=None, extra="", **kwargs):
+    def go(path="/", state=None, *, installed=True, permission="granted", ask="granted", worker=True, answers=None, large=False, width=None, extra="", zone="Asia/Seoul", **kwargs):
         size = {"width": 1280, "height": 800} if large else {**MOBILE_VIEWPORT, **({"width": width} if width else {})}
-        ctx = browser.new_context(viewport=size, service_workers="block", timezone_id="Asia/Seoul", **kwargs)
+        ctx = browser.new_context(viewport=size, service_workers="block", timezone_id=zone, **kwargs)
         opened.append(ctx)
         seed = "if (!sessionStorage.__seeded) { sessionStorage.__seeded = '1';" + CLEAR_APP_STORAGE
         if state:
@@ -341,6 +341,109 @@ def test_a_change_that_is_not_saved_goes_back(app):
     page.get_by_text("저장하지 못했습니다. 다시 시도해 주세요.").first.wait_for()
     assert not _switch(page, "밤기도 알림").is_checked()
     assert not _stored(page)["rows"]["compline"]["on"]
+
+
+
+# ── 저녁기도를 해 지는 시각에 맞추기(설계 §5.1). 2027-01-04 서울의 일몰은 17시 25분이다 ──
+
+FOLLOW = "해 지는 시각에 맞추기"
+SEOUL = {"latitude": 37.5665, "longitude": 126.978}
+PLACE = "localStorage.setItem('bible-sunset-place', JSON.stringify({lat: 37.6, lon: 127, zone: 'Asia/Seoul'}));"
+AT_SUNSET = {"kind": "evening", "minute": 1080, "days": 127, "sun": 0}
+FOLLOWING = {**ON, "rows": {**ROWS, "evening": {**ROWS["evening"], "sun": 0}}}
+
+
+def _evening(page):
+    return page.locator(".reminder-row", has_text="저녁기도")
+
+
+def test_evening_follows_the_sunset_of_the_place_kept(app):
+    page, sent = app("/settings/reminders", ON, extra=PLACE)
+    _open_row(page, "저녁기도")
+    _press(page, FOLLOW)
+    page.wait_for_function("() => JSON.parse(localStorage.getItem('bible-reminders')).rows.evening.sun === 0")
+    assert sent[-1] == ("PUT plan", {"endpoint": ON["endpoint"], "token": "T", "rev": 4, "items": [ITEMS[0], AT_SUNSET]})
+    row = _evening(page)
+    assert row.locator(".reminder-summary").inner_text() == "모든 날 해 질 때 (오늘 오후 5:25)"
+    assert row.get_by_text("오늘 오후 5:25", exact=True).is_visible()
+    assert not page.get_by_label("저녁기도 시각", exact=True).is_visible()
+    assert page.get_by_text("다음 알림은 오늘 오후 5:25 저녁기도입니다.").is_visible()
+    # 요일별: 켠 요일만 「해 질 때」다
+    row.get_by_role("button", name="요일별").click()
+    _press(page, "저녁기도 일요일")
+    page.wait_for_function("() => JSON.parse(localStorage.getItem('bible-reminders')).rows.evening.days === 126")
+    assert row.get_by_text("해 질 때", exact=True).locator("visible=true").count() == 6
+    page.wait_for_timeout(300)
+    assert sent[-1][1]["items"] == [ITEMS[0], {**AT_SUNSET, "days": 126}]
+    # 끄면 정해 둔 시각으로 돌아간다
+    row.get_by_role("button", name="모든 날").click()
+    _press(page, FOLLOW)
+    page.wait_for_function("() => !('sun' in JSON.parse(localStorage.getItem('bible-reminders')).rows.evening)")
+    assert page.get_by_label("저녁기도 시각", exact=True).input_value() == "18:00"
+    page.wait_for_timeout(300)
+    assert sent[-1][1]["items"] == ITEMS
+
+
+def test_following_the_sunset_asks_for_the_place_once(app):
+    page, sent = app("/settings/reminders", ON, geolocation=SEOUL, permissions=["geolocation"])
+    _open_row(page, "저녁기도")
+    _press(page, FOLLOW)
+    page.locator(".snackbar", has_text="설정의 ‘해 질 때 저녁기도’도 켰습니다.").wait_for()
+    assert page.evaluate("() => localStorage.getItem('bible-sunset-place')") == '{"lat":37.6,"lon":127,"zone":"Asia/Seoul"}'
+    page.wait_for_timeout(300)
+    assert sent[-1][1]["items"] == [ITEMS[0], AT_SUNSET]
+    # 위치와 일몰 시각은 보내지 않는다
+    assert all(word not in json.dumps(sent) for word in ("lat", "lon", "37.", "1045"))
+
+
+def test_without_the_place_it_stays_at_the_set_time(app):
+    page, sent = app("/settings/reminders", ON)   # 헤드리스 Chromium은 허락하지 않은 위치를 거절로 답한다
+    _open_row(page, "저녁기도")
+    _press(page, FOLLOW)
+    window = page.get_by_role("alertdialog")
+    window.wait_for()
+    assert "위치가 허용되지 않았습니다" in window.inner_text() and "그때까지 정한 시각에 알립니다." in window.inner_text()
+    window.get_by_role("button", name="확인").click()
+    assert not _switch(page, FOLLOW).is_checked()
+    assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == FOLLOW
+    assert (sent, page.evaluate("() => localStorage.getItem('bible-sunset-place')")) == ([], None)
+
+
+def test_a_place_outside_korea_is_not_kept(app):
+    page, sent = app("/settings/reminders", ON, geolocation={"latitude": 14.6, "longitude": 121.0}, permissions=["geolocation"])
+    _open_row(page, "저녁기도")
+    _press(page, FOLLOW)
+    page.get_by_role("alertdialog").get_by_text("해 지는 시각에 맞출 수 없습니다").wait_for()
+    assert (sent, page.evaluate("() => localStorage.getItem('bible-sunset-place')")) == ([], None)
+
+
+def test_turning_the_setting_off_brings_the_set_time_back(app):
+    page, sent = app("/settings", FOLLOWING, extra=PLACE + "localStorage.setItem('bible-office-body', 'full');")
+    page.evaluate("() => window.appStorage.saveSunsetPlace(null)")   # 설정 「해 질 때 저녁기도」를 끌 때 부르는 함수
+    page.locator(".snackbar", has_text="저녁기도 알림 시각을 변경했습니다.").wait_for()
+    assert "모든 날 오후 6:00" in page.locator(".snackbar").inner_text()
+    assert sent == [("PUT plan", {"endpoint": ON["endpoint"], "token": "T", "rev": 4, "items": ITEMS})]
+
+
+def test_in_another_time_zone_the_set_time_is_shown(app):
+    page, _ = app("/settings/reminders", {**FOLLOWING, "tz": "America/New_York", "checked": "2027-01-03"}, extra=PLACE, zone="America/New_York")
+    _open_row(page, "저녁기도")
+    assert _evening(page).locator(".reminder-summary").inner_text() == "모든 날 오후 6:00"
+    assert not page.get_by_text(FOLLOW).is_visible()
+    assert page.get_by_label("저녁기도 시각", exact=True).is_visible()
+    assert _stored(page)["rows"]["evening"]["sun"] == 0   # 돌아오면 다시 맞춘다
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_sunset_row_fits_a_narrow_phone(app, scheme):
+    page, _ = app("/settings/reminders", FOLLOWING, extra=PLACE, width=320, color_scheme=scheme)
+    _open_row(page, "저녁기도")
+    assert page.evaluate("() => document.documentElement.scrollWidth") == 320
+    hint = page.get_by_text("위치로 계산하며 날마다 달라집니다.")
+    assert hint.bounding_box()["height"] < 30   # 한 줄
+    page.wait_for_timeout(600)
+    found = _violations(page)
+    assert not found, _fmt(found)
 
 
 def test_off_rows_change_on_this_device_only(app):

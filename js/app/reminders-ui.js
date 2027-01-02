@@ -5,12 +5,14 @@
 // 큰 화면은 상단 바(settings-ui.js). 화면은 휴대폰에서 `/settings/reminders`, 큰 화면에서 프로필 메뉴 자리의 팝오버다(프로필 편집과 같다,
 // ADR-105 §5). 구독과 시간표는 reminders.js가 맡고, 여기서는 그 값을 그리고 누름을 넘긴다.
 // Cross-module dependencies: window.appHelpers, window.appOverlay (createOverlay), window.install and window.openInstallModal
-// (install.js), window.driveSync and window._showSyncSnackbar (drive-sync.js), window.setTitle, window.hideAudioBar.
+// (install.js), window.driveSync and window._showSyncSnackbar (drive-sync.js), window.appStorage (the place of 「해 질 때 저녁기도」),
+// window.appSettings (detectOS), window.appBookmark (openNoticeModal), window.setTitle, window.hideAudioBar.
 
 import { OFFICE_NAMES } from "./office-log.js";
 import { isConnected, onProfileChange } from "./profile.js";
 import { makeBackButton, reopenProfileMenu, hangUnderProfileButton, dialogOver, outsidePressCloser, enterScreen } from "./profile-menu.js";
-import { reminders, canPush, REMINDER_KINDS, WEEKDAYS, planItems, planSummary, nextReminder, nextText } from "./reminders.js";
+import { reminders, canPush, zoneNow, sunHere, SEOUL_ZONE, REMINDER_KINDS, WEEKDAYS, planItems, planSummary, nextReminder, nextText } from "./reminders.js";
+import { placeFailNotice } from "./sunset.js";
 
 /** @typedef {import("../types.js").ReminderRows} ReminderRows */
 /** @typedef {import("../types.js").ReminderKind} ReminderKind */
@@ -62,7 +64,7 @@ async function turnOn() {
   turningOn = false;
   redraw();
   if (result === "ok") {
-    const next = nextReminder(reminders.state().rows, new Date());
+    const next = nextReminder(reminders.state().rows, new Date(), zoneNow());
     say(next ? `알림을 켰습니다.\n다음: ${nextText(next)}` : "알림을 켰습니다.", !screenShown());
   } else if (result === "denied") openTimes();   // the screen says how to allow it
   else if (result === "later") say("알림을 켜지 못했습니다. 인터넷 연결을 확인한 뒤 다시 켜 주세요.");
@@ -196,6 +198,62 @@ function buildScreen(target, idPrefix) {
     el("label", { className: "settings-toggle-label" }, el("span", { className: "settings-label" }, "이 기기에서 알림 받기"), master.node)));
   const next = el("p", { className: "reminder-hint", id: nextId });
 
+  /**
+   * 저녁기도의 「해 지는 시각에 맞추기」(설계 §5.1). 설정 「해 질 때 저녁기도」가 저장한 위치를 쓰고, 없으면 켤 때 한 번 받아 그 설정도 켠다.
+   * @returns {{ node: HTMLElement, set: (on: boolean) => void }}
+   */
+  function makeSunset() {
+    const label = "해 지는 시각에 맞추기", hintId = `${idPrefix}-sunset`;
+    const sw = makeSwitch({ label, describedBy: hintId });
+    const hint = el("p", { className: "reminder-sunset-text", role: "status", id: hintId });
+    const node = el("div", { className: "reminder-sunset" },
+      el("div", { className: "reminder-day" }, el("span", {}, label), el("label", { className: "reminder-switch" }, sw.node)), hint);
+    let asking = 0, turn = 0;   // `turn`: a press meanwhile drops the place still on its way
+    /** @param {{ title: string, message: string }} notice */
+    const failed = (notice) => {
+      sync();
+      // Only on the screen it was asked from, and never over another window (settings-ui.js `askPlace`).
+      if (!node.isConnected || !node.getClientRects().length) return;
+      if (window.appBookmark?.openNoticeModal) window.appBookmark.openNoticeModal({ ...notice, returnTo: () => (sw.input.isConnected ? sw.input : null) });
+      else say(notice.title);
+    };
+    const until = "그때까지 정한 시각에 알립니다.";
+    sw.input.addEventListener("change", () => {
+      const mine = ++turn;
+      asking = 0;
+      if (!sw.input.checked) { change("evening", { sun: undefined }); return; }
+      const known = sunHere();
+      if (typeof known === "number") { change("evening", { sun: known }); return; }
+      if (!navigator.geolocation) { failed({ title: "위치를 받을 수 없습니다", message: "이 기기에서는 위치를 받을 수 없어 정한 시각에 알립니다." }); return; }
+      asking = mine;
+      sync();
+      navigator.geolocation.getCurrentPosition((pos) => {
+        if (turn !== mine) return;
+        asking = 0;
+        const had = !!window.appStorage.loadSunsetPlace(), here = { lat: pos.coords.latitude, lon: pos.coords.longitude, zone: zoneNow() };
+        if (typeof sunHere(here) !== "number") { failed({ title: "해 지는 시각에 맞출 수 없습니다", message: "한국에서만 맞출 수 있습니다. 정한 시각에 알립니다." }); return; }
+        window.appStorage.saveSunsetPlace(here);
+        const sun = sunHere();   // from the place as it is kept, rounded
+        if (typeof sun !== "number") { sync(); return; }   // the storage is full
+        change("evening", { sun });
+        if (!had) say("설정의 ‘해 질 때 저녁기도’도 켰습니다.");
+      }, (err) => {
+        if (turn !== mine) return;
+        asking = 0;
+        failed(placeFailNotice(err.code, window.appSettings.detectOS(), "다시 켜 주세요.", until));
+      }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+    });
+    return {
+      node,
+      set(on) {
+        node.hidden = zoneNow() !== SEOUL_ZONE;
+        sw.input.checked = on || asking > 0;
+        hint.textContent = asking ? "위치를 확인하는 중…" : on ? "위치로 계산하며 날마다 달라집니다." : "";
+        hint.hidden = !hint.textContent;
+      },
+    };
+  }
+
   const lines = REMINDER_KINDS.map((kind) => {
     const name = OFFICE_NAMES[kind], bodyId = `${idPrefix}-${kind}`;
     const summary = el("span", { className: "reminder-summary" });
@@ -222,16 +280,18 @@ function buildScreen(target, idPrefix) {
       return input;
     };
     const daily = makeTime(`${name} 시각`, (minute) => change(kind, { minute }, TIME_SETTLE_MS));
-    const dailyLine = el("div", { className: "reminder-day" }, el("span", {}, "시각"), daily);
+    const dailyAt = el("span", { className: "reminder-at" });
+    const dailyLine = el("div", { className: "reminder-day" }, el("span", {}, "시각"), daily, dailyAt);
     const days = WEEKDAYS.map((day, d) => {
       const time = makeTime(`${name} ${day} 시각`, (minute) => change(kind, { week: rows()[kind].week.map((m, i) => (i === d ? minute : m)) }, TIME_SETTLE_MS));
-      const none = el("span", { className: "reminder-none" }, "알리지 않음");
+      const none = el("span", { className: "reminder-none" }, "알리지 않음"), sunset = el("span", { className: "reminder-at" }, "해 질 때");
       const onDay = makeSwitch({ label: `${name} ${day}` });
       onDay.input.addEventListener("change", () => change(kind, { days: rows()[kind].days ^ (1 << d) }));
-      return { node: el("div", { className: "reminder-day" }, el("span", {}, day), time, none, el("label", { className: "reminder-switch" }, onDay.node)), time, none, onDay };
+      return { node: el("div", { className: "reminder-day" }, el("span", {}, day), time, sunset, none, el("label", { className: "reminder-switch" }, onDay.node)), time, sunset, none, onDay };
     });
     const weeklyLines = el("div", { className: "reminder-days" }, ...days.map((x) => x.node));
-    const body = el("div", { className: "reminder-body", id: bodyId }, pair.node, dailyLine, weeklyLines);
+    const sun = kind === "evening" ? makeSunset() : null;
+    const body = el("div", { className: "reminder-body", id: bodyId }, pair.node, ...(sun ? [sun.node] : []), dailyLine, weeklyLines);
     body.hidden = true;
     open.addEventListener("click", () => {
       body.hidden = !body.hidden;
@@ -242,16 +302,22 @@ function buildScreen(target, idPrefix) {
       set() {
         const row = rows()[kind];
         sw.input.checked = row.on;
-        // Each 「평일 오전 7:00」 stays on one line; a long summary breaks between them.
-        summary.replaceChildren(...planSummary(row).split(", ").flatMap((part, i) => [i ? ", " : "", el("span", {}, part)]));
+        // Each 「평일 오전 7:00」 stays on one line; a long summary breaks between them, and before 「(오늘 …)」.
+        const said = planSummary(row, new Date(), zoneNow()), atSunset = row.sun !== undefined && zoneNow() === SEOUL_ZONE;
+        summary.replaceChildren(...said.split(/, | (?=\()/).flatMap((part, i) => [!i ? "" : atSunset ? " " : ", ", el("span", {}, part)]));
+        sun?.set(atSunset);
         pair.set(row.weekly);
         dailyLine.hidden = row.weekly;
         weeklyLines.hidden = !row.weekly;
         setTime(daily, row.minute);
+        daily.hidden = atSunset;
+        dailyAt.hidden = !atSunset;
+        dailyAt.textContent = /\((.*)\)/.exec(said)?.[1] ?? "";
         days.forEach((x, d) => {
           const on = !!(row.days & (1 << d));
           x.onDay.input.checked = on;
-          x.time.hidden = !on;
+          x.time.hidden = !on || atSunset;
+          x.sunset.hidden = !on || !atSunset;
           x.none.hidden = on;
           setTime(x.time, row.week[d]);
         });
@@ -358,7 +424,7 @@ function buildScreen(target, idPrefix) {
       : step === "ask" ? "다른 기기의 알림 시각으로 변경할까요?"
       : step === "moving" ? "처리하는 중입니다."
       : shared ? "알림을 켠 모든 기기에 적용됩니다." : "이 기기에만 적용됩니다.";
-    const coming = nextReminder(rows(), new Date());
+    const coming = nextReminder(rows(), new Date(), zoneNow());
     next.textContent = !usable ? "" : !coming && !(group && !on) ? "알림을 받을 기도를 켜고 시각을 정해 주세요."
       : on && coming ? `다음 알림은 ${nextText(coming)}입니다.` : lost || turningOn ? "" : "이 기기의 알림이 꺼져 있습니다.";   // lost: the notice above says it
     next.hidden = !next.textContent;
@@ -512,6 +578,16 @@ reminders.onChange(redraw);
 onProfileChange(() => {
   redraw();
   if (canPush() && (reminders.state().group || reminders.state().pending)) void reminders.settle().catch(() => {});
+});
+// 설정 「해 질 때 저녁기도」에서 위치를 새로 확인했거나 지웠다(storage.js `saveSunsetPlace`). 지웠으면 정한 시각으로 돌아간다
+window.addEventListener("sunset-place", () => {
+  const { on, rows: { evening } } = reminders.state(), removed = !window.appStorage.loadSunsetPlace();
+  void reminders.placeChanged().then((result) => {
+    redraw();
+    if (result === "none" || !removed || !on || !evening.on) return;
+    say(result === "ok" || result === "changed" ? `저녁기도 알림 시각을 변경했습니다.\n${planSummary(reminders.state().rows.evening, new Date(), zoneNow())}`
+      : "저녁기도 알림 시각을 변경하지 못했습니다.\n앱을 다시 열 때 변경합니다.");
+  }).catch(() => {});
 });
 window.addEventListener("online", redraw);
 window.addEventListener("offline", redraw);
