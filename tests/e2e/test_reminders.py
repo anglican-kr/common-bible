@@ -670,22 +670,55 @@ def test_the_first_device_shares_its_times(app):
     assert page.evaluate("() => JSON.parse(localStorage.getItem('bible-bookmarks-v2')).settings.reminderGroup.v") == _shared(group)
 
 
-def test_the_next_device_is_asked_before_its_times_change(app):
+APPLIED = "다른 기기의 시각을 적용했습니다."
+
+
+def _undo_note(page):
+    return page.locator(".snackbar--action", has_text=APPLIED)
+
+
+@pytest.mark.parametrize("by", ["mouse", "keyboard"])
+def test_the_next_device_takes_the_shared_times_and_can_go_back(app, by):
+    """묻지 않고 바로 바꾸고, 시각이 달라졌으면 되돌릴 수 있게 알린다(사용자 결정 2027-01-02)."""
     page, sent = app("/settings/reminders", ON, extra=_signed(_shared()), answers={"PUT subscription": (200, {"token": "T", "rev": 7, "items": THEIRS})})
     page.evaluate(CONNECT, True)
-    _press(page, EVERYWHERE)
-    page.get_by_text("다른 기기의 알림 시각으로 변경할까요?").wait_for()
-    _press(page, EVERYWHERE)   # 또 눌러도 물음이 남는다
-    assert (_picked(page), page.locator(TEXT).inner_text(), sent) == ("이 기기만", "다른 기기의 알림 시각으로 변경할까요?", [])   # 답하기 전에는 바뀐 것이 아니다
-    page.locator(".reminder-scope").get_by_role("button", name="취소").click()
-    page.get_by_text("이 기기에만 적용됩니다.").wait_for()
-    assert (_picked(page), sent) == ("이 기기만", [])
-    _press(page, EVERYWHERE)
-    page.locator(".reminder-scope").get_by_role("button", name="변경").click()
-    page.get_by_text("다음 알림은 오늘 오후 6:20 저녁기도입니다.").wait_for()
-    page.get_by_text("알림을 켠 모든 기기에 적용됩니다.").wait_for()
-    assert (_picked(page), _switch(page, "아침기도 알림").is_checked()) == ("모든 기기", False)
+    _press(page, EVERYWHERE) if by == "mouse" else _switch(page, EVERYWHERE).press("Enter")
+    _undo_note(page).wait_for()
+    assert page.locator(".reminder-scope button:visible").count() == 0
+    assert (_picked(page), page.locator(TEXT).inner_text()) == ("모든 기기", "알림을 켠 모든 기기에 적용됩니다.")
+    assert page.get_by_text("다음 알림은 오늘 오후 6:20 저녁기도입니다.").is_visible() and not _switch(page, "아침기도 알림").is_checked()
     assert sent[-1][1]["group"] == _id()
+    if by == "keyboard":
+        assert page.evaluate("() => document.activeElement.getAttribute('aria-label')") == EVERYWHERE   # 바꾸는 동안 꺼졌던 스위치로 포커스가 돌아온다
+    page.unroute("**/api/push/**")
+    page.context.route("**/api/push/subscription", lambda route: (sent.append(("undo", json.loads(route.request.post_data))),
+                       route.fulfill(status=200, content_type="application/json", body=json.dumps({"token": "T", "rev": 1, "items": ITEMS}))))
+    _undo_note(page).get_by_role("button", name="되돌리기").click()
+    page.get_by_text("이 기기에만 적용됩니다.").wait_for()
+    assert (_picked(page), _switch(page, "아침기도 알림").is_checked()) == ("이 기기만", True)
+    assert (sent[-1][1]["items"], "group" in sent[-1][1]) == (ITEMS, False)
+    assert page.get_by_text("다음 알림은 오늘 오후 6:00 저녁기도입니다.").is_visible()
+
+
+@pytest.mark.parametrize("state, theirs", [(ON, ITEMS), ({**ON, "rows": {**ROWS, "morning": _row(390), "evening": _row(1080)}}, THEIRS)], ids=["the same times", "no times here"])
+def test_nothing_is_said_when_no_time_was_lost(app, state, theirs):
+    page, _ = app("/settings/reminders", state, extra=_signed(_shared()), answers={"PUT subscription": (200, {"token": "T", "rev": 7, "items": theirs})})
+    page.evaluate(CONNECT, True)
+    _press(page, EVERYWHERE)
+    page.get_by_text("알림을 켠 모든 기기에 적용됩니다.").wait_for()
+    page.wait_for_timeout(300)
+    assert (_picked(page), page.locator(".snackbar").count()) == ("모든 기기", 0)
+
+
+def test_going_back_that_fails_keeps_the_shared_times(app):
+    page, _ = app("/settings/reminders", ON, extra=_signed(_shared()), answers={"PUT subscription": (200, {"token": "T", "rev": 7, "items": THEIRS})})
+    page.evaluate(CONNECT, True)
+    _press(page, EVERYWHERE)
+    _undo_note(page).wait_for()
+    page.context.route("**/api/push/subscription", lambda route: route.abort())
+    _undo_note(page).get_by_role("button", name="되돌리기").click()
+    page.locator(".snackbar", has_text="변경하지 못했습니다. 다시 시도해 주세요.").wait_for()
+    assert (_picked(page), page.get_by_text("다음 알림은 오늘 오후 6:20 저녁기도입니다.").is_visible()) == ("모든 기기", True)
 
 
 @pytest.mark.parametrize("old", [_shared(account="f" * 32), _shared() + ".more", _shared("A" * 21 + "B"), "{}"], ids=["another account", "longer", "not 128 bits", "broken"])
@@ -698,48 +731,6 @@ def test_a_group_that_is_not_this_accounts_is_not_joined(app, old):
     group = _stored(page)["group"]
     assert group != GROUP
     assert sent[-1][1]["group"] == _id(group)
-
-
-def test_signing_out_while_asked_takes_the_question_away(app):
-    """다른 창에서 로그아웃했다. 「변경」을 눌러도 앞의 계정의 시간표를 받지 않는다."""
-    page, sent = app("/settings/reminders", ON, extra=_signed(_shared()))
-    page.evaluate(CONNECT, True)
-    _press(page, EVERYWHERE)
-    page.get_by_text("다른 기기의 알림 시각으로 변경할까요?").wait_for()
-    page.evaluate(SIGN_OUT)
-    page.get_by_text("이 기기에만 적용됩니다.").wait_for()
-    assert (page.locator(".reminder-ask").is_visible(), _picked(page), sent) == (False, "이 기기만", [])
-
-
-@pytest.mark.parametrize("by", ["mouse", "keyboard"])
-def test_the_two_answers_have_one_shape(app, by):
-    """「변경」과 「취소」의 모서리, 높이, 글자가 같다. 포커스 테두리는 키보드로 눌렀을 때만 그린다."""
-    page, _ = app("/settings/reminders", ON, extra=_signed(_shared()), width=320)
-    page.evaluate(CONNECT, True)
-    if by == "mouse":
-        _press(page, EVERYWHERE)
-    else:
-        _switch(page, EVERYWHERE).press("Enter")
-    page.locator(".reminder-ask").wait_for()
-    look = page.locator(".reminder-ask button").evaluate_all("""(all) => all.map((b) => { const s = getComputedStyle(b), r = b.getBoundingClientRect();
-      return [s.borderRadius, s.fontSize, s.fontWeight, s.borderTopWidth, Math.round(r.height), Math.round(r.width), Math.round(r.top)]; })""")
-    assert len(look) == 2 and look[0] == look[1]
-    assert look[0][4] >= 44
-    assert page.evaluate("() => [document.activeElement.textContent, document.activeElement.matches(':focus-visible')]") == ["변경", by == "keyboard"]
-
-
-@pytest.mark.parametrize("change", ["joined", "denied"])
-def test_the_question_goes_when_there_is_nothing_left_to_ask(app, change):
-    """다른 창에서 먼저 바꿨거나, 기기의 설정에서 알림 권한을 거뒀다. 답할 수 없는 물음이 남으면 안 된다."""
-    page, _ = app("/settings/reminders", ON, extra=_signed(_shared()))
-    page.evaluate(CONNECT, True)
-    _press(page, EVERYWHERE)
-    page.get_by_text("다른 기기의 알림 시각으로 변경할까요?").wait_for()
-    other = {"group": GROUP, "owner": ACCOUNT} if change == "joined" else {"on": False, "lost": True, "token": "", "endpoint": None}
-    page.evaluate("""([state, denied]) => { if (denied) window.__push.permission = 'denied'; localStorage.setItem('bible-reminders', JSON.stringify(state));
-      window.dispatchEvent(new StorageEvent('storage', { key: 'bible-reminders' })); }""", [{**ON, **other}, change == "denied"])
-    page.locator(".reminder-ask").wait_for(state="hidden")
-    assert (_picked(page), page.locator(TEXT).inner_text()) == (("모든 기기", "알림을 켠 모든 기기에 적용됩니다.") if change == "joined" else ("이 기기만", "이 기기에만 적용됩니다."))
 
 
 def test_times_wait_while_the_devices_are_changed(app):
@@ -755,7 +746,7 @@ def test_times_wait_while_the_devices_are_changed(app):
     _press(page, EVERYWHERE)
     page.wait_for_function("() => window.__let")
     assert [(body["items"][0]["minute"], body["group"]) for name, body in sent if name == "PUT plan"] == [(430, _id())]
-    assert (_picked(page), page.locator(TEXT).inner_text()) == ("모든 기기", "처리하는 중입니다.")   # 서버가 받아들이기 전에는 바뀐 것이 아니다
+    assert (_picked(page), page.locator(TEXT).inner_text()) == ("이 기기만", "처리하는 중입니다.")   # 누른 대로 보인다. 실패하면 돌아간다
     assert (_switch(page, "아침기도 알림").is_disabled(), page.get_by_label("아침기도 시각").is_disabled()) == (True, True)
     page.evaluate("() => window.__let()")
     page.wait_for_function("() => !document.querySelector('.reminder-scope').disabled")
@@ -827,13 +818,14 @@ def test_a_sync_error_is_not_a_sign_out(app):
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-@pytest.mark.parametrize("asking", ["connect", "ask"])
-def test_a11y_scope(app, scheme, asking):
-    page, _ = app("/settings/reminders", ON, width=320, color_scheme=scheme, reduced_motion="reduce", extra=_signed(_shared()) if asking == "ask" else "")
-    if asking == "ask":
+@pytest.mark.parametrize("step", ["connect", "applied"])
+def test_a11y_scope(app, scheme, step):
+    page, _ = app("/settings/reminders", ON, width=320, color_scheme=scheme, reduced_motion="reduce", extra=_signed(_shared()) if step == "applied" else "",
+                  answers={"PUT subscription": (200, {"token": "T", "rev": 7, "items": THEIRS})})
+    if step == "applied":
         page.evaluate(CONNECT, True)
     _press(page, EVERYWHERE)
-    page.locator(".reminder-scope :is(.profile-connect-btn, .confirm-btn--fill):visible").wait_for()
+    (page.locator(".reminder-scope .profile-connect-btn") if step == "connect" else _undo_note(page)).wait_for()
     assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
     v = _violations(page)
     assert not v, f"{len(v)} violation(s):\n{_fmt(v)}"

@@ -30,7 +30,7 @@ const NAMES = fs.readFileSync(path.resolve(__dirname, "../../js/app/office-log.j
 const SUNSET = extractBlock("SUNSET", fs.readFileSync(path.resolve(__dirname, "../../js/app/sunset.js"), "utf8"));
 const ctx = vm.createContext({ JSON, atob, Uint8Array });
 vm.runInContext(NAMES + "\n" + SUNSET + "\n" + extractBlock("REMINDERS", SOURCE)
-  + "\nglobalThis.__r = { defaultRows, planItems, readItems, applyItems, readRows, clockText, nextReminder, nextText, offsetText, replyKind, openSteps, planSummary, readState, sameKey, createReminders, sunsetOn, sunsetToSend, readSunset };", ctx);
+  + "\nglobalThis.__r = { defaultRows, planItems, readItems, applyItems, readRows, clockText, nextReminder, nextText, offsetText, replyKind, openSteps, planSummary, readState, sameKey, createReminders, sunsetOn, sunsetToSend, readSunset, samePlan };", ctx);
 const r = ctx.__r;
 const plain = (v) => JSON.parse(JSON.stringify(v));
 /** 처음 값에서 몇 줄만 바꾼 시간표. */
@@ -294,7 +294,7 @@ function world({ state = null, permission = "granted", answers = {}, endpoint = 
     permission: () => w.permission, requestPermission: async () => { if (w.permission === "default") w.permission = askFirst; return w.permission; },
     signedOut: () => w.signedOut, account: () => w.account, syncNow: async () => (typeof w.synced === "function" ? w.synced() : w.synced), newGroup: () => "NEW",
     groupId: async (group, owner) => `${group}:${owner}`,
-    readGroup: async () => w.shared, writeGroup: async (id) => { w.shared = id; },
+    readGroup: async () => { const { shared } = w; w.onRead?.(); return shared; }, writeGroup: async (id) => { w.shared = id; },
     // 먼저 온 일이 끝나야 다음 일을 한다(Web Locks)
     lock: (fn) => { if (w.lockFails) return Promise.reject(new Error("lock")); const mine = queue.then(fn); queue = mine.catch(() => {}); return mine; }, today: () => w.today, tz: () => w.tz, offset: () => w.offset, signal: () => undefined,
     place: () => w.place ?? null,
@@ -852,42 +852,45 @@ test("turnOn: 다른 창이 먼저 켰으면 그 구독을 그대로 둔다", as
 
 const TOGETHER = { ...LIVE, group: "G", owner: "A" };
 const EVENING = [{ kind: "evening", minute: 1100, days: 127 }];
-const never = () => { throw new Error("묻지 않아야 한다"); };
 
 test("share: 처음 고른 기기는 식별자를 만들고 지금의 시각으로 시간표를 만든다", async () => {
   const w = world({ state: LIVE, endpoint: "https://push/a" });
-  assert.equal(await w.app.share(never), "ok");
+  assert.equal(await w.app.share(), "ok");
   assert.deepEqual(w.sent[1], ["PUT subscription", { endpoint: "https://push/a", keys: { p256dh: "P", auth: "A" }, tz: "Asia/Seoul", items: plain(r.planItems(MORNING)), token: "T", group: "NEW:A" }]);
   assert.deepEqual([w.state().group, w.state().owner, w.shared], ["NEW", "A", "NEW"]);
 });
 
-test("share: 다른 기기가 만든 것이 있으면 묻고 그 시각을 쓴다", async () => {
-  const answers = () => ({ "PUT subscription": json(200, { token: "T", rev: 7, items: EVENING }) });
-  const no = world({ state: LIVE, endpoint: "https://push/a", answers: answers() });
-  no.shared = "G";
-  assert.equal(await no.app.share(async () => false), "canceled");
-  assert.deepEqual([no.sent, no.state().group], [[], ""]);
-  const yes = world({ state: LIVE, endpoint: "https://push/a", answers: answers() });
-  yes.shared = "G";
-  assert.equal(await yes.app.share(async () => true), "ok");
-  assert.deepEqual([yes.state().group, yes.state().rev, yes.state().rows.evening.minute, yes.state().rows.morning.on], ["G", 7, 1100, false]);
-  // 이 기기에서 정한 시각이 없으면 잃을 것이 없어 묻지 않는다
-  const empty = world({ state: { ...LIVE, rows: plain(r.defaultRows()) }, endpoint: "https://push/a", answers: answers() });
-  empty.shared = "G";
-  assert.equal(await empty.app.share(never), "ok");
+test("share: 다른 기기가 만든 것이 있으면 그 시각을 쓰고, 되돌리면 앞의 시각으로 이 기기만의 시간표를 만든다", async () => {
+  const w = world({ state: LIVE, endpoint: "https://push/a", answers: { "PUT subscription": [json(200, { token: "T", rev: 7, items: EVENING })] } });
+  w.shared = "G";
+  const before = w.app.state().rows;
+  assert.equal(await w.app.share(), "ok");
+  assert.deepEqual([w.state().group, w.state().rev, w.state().rows.evening.minute, w.state().rows.morning.on], ["G", 7, 1100, false]);
+  assert.equal(r.samePlan(before, w.app.state().rows), false);
+  assert.equal(await w.app.unshare(before), "ok");
+  assert.deepEqual([w.sent.at(-1)[1].group, w.sent.at(-1)[1].items, w.state().group], [undefined, plain(r.planItems(MORNING)), ""]);
+  assert.equal(r.samePlan(before, w.app.state().rows), true);
+  // 그사이 알림을 껐으면 적기만 한다
+  const off = world({ state: { rows: rowsWith({ evening: { on: true } }), group: "G", owner: "A" } });
+  assert.equal(await off.app.unshare(before), "ok");
+  assert.deepEqual([off.sent, off.state().group, r.samePlan(before, off.app.state().rows)], [[], "", true]);
+  // 되돌리지 못하면 함께 쓰는 시각 그대로다
+  const no = world({ state: { ...TOGETHER, rows: rowsWith({ evening: { on: true } }) }, endpoint: "https://push/a", answers: { "PUT subscription": new Error("offline") } });
+  assert.equal(await no.app.unshare(before), "later");
+  assert.deepEqual([no.state().group, r.samePlan(before, no.app.state().rows)], ["G", false]);
 });
 
 test("share: 동기화하지 못하거나 서버에 닿지 못하면 바꾸지 않는다", async () => {
   const sync = world({ state: LIVE, endpoint: "https://push/a" });
   sync.synced = false;
-  assert.equal(await sync.app.share(never), "later");
+  assert.equal(await sync.app.share(), "later");
   const server = world({ state: LIVE, endpoint: "https://push/a", answers: { "PUT subscription": new Error("offline") } });
-  assert.equal(await server.app.share(never), "later");
+  assert.equal(await server.app.share(), "later");
   for (const w of [sync, server]) assert.deepEqual([w.state().group, w.state().on, w.shared], ["", true, ""]);
 });
 
 test("share와 unshare: 답을 받지 못했으면 서버는 받아들였을 수 있다. 다음에 열 때 화면에 보이는 쪽으로 맞춘다", async () => {
-  for (const [state, go] of [[LIVE, (app) => app.share(async () => true)], [TOGETHER, (app) => app.unshare()]]) {
+  for (const [state, go] of [[LIVE, (app) => app.share()], [TOGETHER, (app) => app.unshare()]]) {
     const w = world({ state, endpoint: "https://push/a", answers: { "PUT subscription": [new Error("the reply was lost")] } });
     w.shared = "G";
     assert.equal(await go(w.app), "later");
@@ -897,22 +900,23 @@ test("share와 unshare: 답을 받지 못했으면 서버는 받아들였을 수
   }
   // 서버가 거절했으면 옮기지 않은 것이 분명하다
   const refused = world({ state: LIVE, endpoint: "https://push/a", answers: { "PUT subscription": json(400, { error: "items" }) } });
-  assert.equal(await refused.app.share(never), "refused");
+  assert.equal(await refused.app.share(), "refused");
   assert.deepEqual([refused.state().group, refused.state().pending], ["", false]);
 });
 
-test("share: 묻는 동안 로그아웃했거나 계정이 바뀌었으면 앞의 계정의 시간표를 받지 않는다", async () => {
+test("share: 동기화하는 동안 로그아웃했거나 계정이 바뀌었으면 앞의 계정의 시간표를 받지 않는다", async () => {
   for (const how of [{ signedOut: true }, { account: "B" }]) {
     const w = world({ state: LIVE, endpoint: "https://push/a" });
     w.shared = "G";
-    assert.equal(await w.app.share(async () => { Object.assign(w, how); return true; }), "later");
+    w.onRead = () => Object.assign(w, how);
+    assert.equal(await w.app.share(), "later");
     assert.deepEqual([w.sent, w.state().group], [[], ""]);
   }
 });
 
 test("share와 unshare: 알림이 꺼져 있으면 서버에 보내지 않고 적기만 한다", async () => {
   const w = world({ state: { rows: MORNING } });
-  assert.equal(await w.app.share(never), "ok");
+  assert.equal(await w.app.share(), "ok");
   assert.deepEqual([w.sent, w.state().group, w.shared], [[], "NEW", "NEW"]);
   assert.equal(await w.app.unshare(), "ok");
   assert.deepEqual([w.sent, w.state().group, w.state().owner, w.shared], [[], "", "", "NEW"]);
@@ -1033,7 +1037,7 @@ test("setRows: 로그아웃한 뒤 이 기기만으로 바꾸지 못했으면 �
 });
 
 test("옮기는 중에 앱을 닫았으면 다음에 열 때 이어서 옮긴다", async () => {
-  for (const go of [(app) => app.unshare(), (app) => app.share(async () => true)]) {
+  for (const go of [(app) => app.unshare(), (app) => app.share()]) {
     const w = world({ state: go.toString().includes("unshare") ? TOGETHER : LIVE, endpoint: "https://push/a", answers: { "PUT subscription": () => new Promise(() => {}) } });
     w.shared = "G";
     void go(w.app);
@@ -1078,7 +1082,7 @@ test("옮기던 일을 이어서 할 때도 식별자를 Drive에 적고, 그사
 });
 
 test("옮기는 중에 끄면 고르기 전으로 돌아간다. 다시 켤 때 묻지 않고 시각이 바뀌지 않는다", async () => {
-  for (const [state, go] of [[LIVE, (app) => app.share(async () => true)], [TOGETHER, (app) => app.unshare()]]) {
+  for (const [state, go] of [[LIVE, (app) => app.share()], [TOGETHER, (app) => app.unshare()]]) {
     const gate = held(json(200, { token: "T", rev: 7, items: EVENING }));
     const w = world({ state, endpoint: "https://push/a", answers: { "PUT subscription": [gate.answer] } });
     w.shared = "G";
@@ -1095,7 +1099,7 @@ test("share: 처음 로그인해 동기화가 계정을 막 알아냈어도 된�
   const w = world({ state: LIVE, endpoint: "https://push/a" });
   w.account = "";
   w.synced = () => { w.account = "A"; return true; };
-  assert.equal(await w.app.share(never), "ok");
+  assert.equal(await w.app.share(), "ok");
   assert.deepEqual([w.state().owner, w.shared], ["A", "NEW"]);
 });
 
@@ -1114,7 +1118,7 @@ test("끄면 옮기던 일도 끝난다", async () => {
 
 test("끄기: 옮기거나 다시 등록하려고 공개 키를 받는 동안 껐으면 다시 켜지지 않는다", async () => {
   const ways = {
-    share: (w) => w.app.share(never), unshare: (w) => w.app.unshare(), open: (w) => w.app.open(),
+    share: (w) => w.app.share(), unshare: (w) => w.app.unshare(), open: (w) => w.app.open(),
   };
   for (const [name, go] of Object.entries(ways)) {
     const key = held(json(200, { key: KEY }));
@@ -1131,7 +1135,7 @@ test("끄기: 옮기거나 다시 등록하려고 공개 키를 받는 동안 �
 test("끄기: 토큰이 어긋나 새 구독으로 다시 등록하는 동안 껐어도 다시 켜지지 않는다", async () => {
   const first = held(json(409, { error: "token" }));
   const w = world({ state: LIVE, endpoint: "https://push/a", answers: { "PUT subscription": [first.answer] } });
-  const moving = w.app.share(never);
+  const moving = w.app.share();
   while (!w.names().includes("PUT subscription")) await tick();
   await w.app.turnOff();
   first.open();
@@ -1140,7 +1144,7 @@ test("끄기: 토큰이 어긋나 새 구독으로 다시 등록하는 동안 �
 });
 
 test("share와 settle: 서버의 답을 기다리는 동안 계정이 바뀌었으면 새 계정의 Drive에 적지 않는다", async () => {
-  for (const [state, go] of [[LIVE, (w) => w.app.share(never)], [{ ...LIVE, group: "G", owner: "A", pending: true }, (w) => w.app.settle()]]) {
+  for (const [state, go] of [[LIVE, (w) => w.app.share()], [{ ...LIVE, group: "G", owner: "A", pending: true }, (w) => w.app.settle()]]) {
     const put = held(undefined);
     const w = world({ state, endpoint: "https://push/a", answers: { "PUT subscription": async (b) => { await put.answer(); return json(200, { token: "T9", rev: 1, items: b.items }); } } });
     const moving = go(w);

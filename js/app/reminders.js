@@ -501,9 +501,9 @@ function createReminders(env) {
     if (!(await settled())) return "later";   // still on the other devices' timetable, which is not this one's to change
     const s = state();
     // `rows` is the whole timetable as the person saw it. Sent with the newer `rev`, it would undo what came in since.
-    if (!_same(s.rows, seen.rows)) return "changed";
+    if (!samePlan(s.rows, seen.rows)) return "changed";
     if (s.group && !seen.group) return "later";   // meant for this device only, which is back with the others
-    if (!s.on || _same(s.rows, rows)) { put({ rows }); return "ok"; }
+    if (!s.on || samePlan(s.rows, rows)) { put({ rows }); return "ok"; }
     if (moved(s)) {
       const result = await rejoin(s.rows);
       return result === "ok" ? savePlan(rows, seen) : result;
@@ -515,7 +515,7 @@ function createReminders(env) {
     if (kind === "gone" || kind === "token" || (body && body.error === "group")) {
       const result = await rejoin(rows, { fresh: kind === "token" });
       // The other devices' timetable was there already, and it is used instead of what was just chosen.
-      return result === "ok" && !_same(state().rows, rows) ? "changed" : result;
+      return result === "ok" && !samePlan(state().rows, rows) ? "changed" : result;
     }
     return kind === "absent" || kind === "refused" ? kind : "later";
   }
@@ -590,13 +590,14 @@ function createReminders(env) {
    * 시각으로 만든다. 옮기려는 것을 먼저 적는다(`pending`). 답을 받기 전에 앱을 닫으면 서버가 어느 쪽인지 알 수 없어, 다음에 이어서 옮긴다.
    * @param {string} group
    * @param {boolean} [keep]  옮기지 못해도 그대로 둔다. 사용자가 고른 것이면 고르기 전으로 되돌린다
+   * @param {ReminderRows} [rows]  새 시간표를 만들 때의 시각. 주지 않으면 지금의 것이다
    * @returns {Promise<ReminderResult>}
    */
-  async function move(group, keep = false) {
+  async function move(group, keep = false, rows = state().rows) {
     const s = state();
-    put({ group, owner: group && (env.account() || s.owner), pending: s.on });
+    put({ group, owner: group && (env.account() || s.owner), pending: s.on, ...(s.on ? {} : { rows }) });
     if (!s.on) return "ok";   // the server hears of it when they are turned on
-    const result = await join(s.rows);
+    const result = await join(rows);
     // "later": the reply may be all that was lost. `pending` has the next open put the server where the screen says.
     if (result !== "ok" && !keep) put({ group: s.group, owner: s.owner, pending: state().on && (s.pending || result === "later") });
     return result;
@@ -618,17 +619,15 @@ function createReminders(env) {
   }
 
   /**
-   * 「모든 기기」를 고른다. 다른 기기가 만든 시간표가 있는지 알려면 Drive와 먼저 맞춰야 한다.
-   * @param {() => Promise<boolean>} ask  이 기기의 시각이 다른 기기의 것으로 바뀌어도 되는지 묻는다
-   * @returns {Promise<ReminderResult | "canceled">}
+   * 「모든 기기」를 고른다. 다른 기기가 만든 시간표가 있으면 이 기기의 시각이 그것으로 바뀐다. 있는지 알려면 Drive와 먼저 맞춰야 한다.
+   * @returns {Promise<ReminderResult>}
    */
-  async function share(ask) {
+  async function share() {
     if (!(await env.syncNow())) return "later";
     const account = env.account(), known = await env.readGroup();
     if (known === null) return "later";
-    if (known && planItems(state().rows).length && !(await ask())) return "canceled";
     const group = known || env.newGroup();
-    // Another window may have signed out while the question was open.
+    // Another window may have signed out meanwhile.
     const result = await env.lock(async () => (env.signedOut() || env.account() !== account ? "later" : move(group)));
     if (result === "ok" && !known && env.account() === account) await env.writeGroup(group);
     return result;
@@ -636,8 +635,8 @@ function createReminders(env) {
 
   return {
     state, turnOn, setRows, open, changed, share,
-    /** 「이 기기만」을 고른다. @returns {Promise<ReminderResult>} */
-    unshare: () => env.lock(() => move("")),
+    /** 「이 기기만」을 고른다. @param {ReminderRows} [rows]  되돌릴 시각. 주지 않으면 쓰던 시각이다 @returns {Promise<ReminderResult>} */
+    unshare: (rows) => env.lock(() => move("", false, rows)),
     settle: () => env.lock(settled),
     /** 다른 기기가 고친 시각을 받는다. 시각을 정하는 화면을 열 때다. */
     async refresh() {
@@ -660,7 +659,7 @@ function createReminders(env) {
 }
 
 /** 두 줄 묶음의 알림이 같은지. @param {ReminderRows} a @param {ReminderRows} b */
-function _same(a, b) {
+function samePlan(a, b) {
   return JSON.stringify(planItems(a)) === JSON.stringify(planItems(b));
 }
 // ── END REMINDERS ──
@@ -735,4 +734,4 @@ const reminders = createReminders({
 // 같은 기기의 다른 창이 고쳤다
 window.addEventListener("storage", (e) => { if (e.key === KEY || e.key === null) reminders.changed(); });
 
-export { reminders, canPush, zoneNow, sunsetAt, REMINDER_KINDS, WEEKDAYS, planItems, planSummary, nextReminder, nextText, clockText };
+export { reminders, canPush, samePlan, zoneNow, sunsetAt, REMINDER_KINDS, WEEKDAYS, planItems, planSummary, nextReminder, nextText, clockText };
