@@ -1,7 +1,7 @@
 ---
 date: 2027-01-02
 branch: style/home-church-button-wide
-pr:
+pr: 1396
 title: "style: 큰 화면에서 가까운 교회 찾기 단추를 카드의 오른쪽 위로 옮기기 (anglican-kr/common-bible#960)"
 ---
 
