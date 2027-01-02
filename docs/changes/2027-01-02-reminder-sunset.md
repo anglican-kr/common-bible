@@ -1,7 +1,7 @@
 ---
 date: 2027-01-02
 branch: docs/reminder-sunset
-pr:
+pr: 1394
 title: "feat: 저녁기도 알림을 해 지는 시각에 맞추기 (anglican-kr/common-bible#1215)"
 ---
 
