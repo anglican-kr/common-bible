@@ -212,7 +212,7 @@ function fillMenu(panel) {
   const rowKinds = {
     "/profile": { d: ICON_PATHS.pencilSimple, wire: wireProfileEdit },
     "/stats": { d: ICON_PATHS.chartBar, wire: wireStats },
-    "/settings/reminders": { d: ICON_PATHS.bell, wire: (link) => wireMenuScreen(link, "/settings/reminders", (byKeyboard) => window.openReminders?.(byKeyboard)) },
+    "/settings/reminders": { d: ICON_PATHS.alarm, wire: (link) => wireMenuScreen(link, "/settings/reminders", (byKeyboard) => window.openReminders?.(byKeyboard)) },
     "/settings": { d: ICON_PATHS.gear, wire: (link) => wireMenuScreen(link, "/settings", (byKeyboard) => window.openSettings?.(byKeyboard)) },
   };
   const installable = !!window.install && window.install.detectPlatform() !== "installed";

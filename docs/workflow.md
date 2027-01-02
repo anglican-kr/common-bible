@@ -27,10 +27,10 @@
 
 ## 리뷰
 
-- **코드를 구현하면 PR을 열기 전에 항상 보안 리뷰를 한다**(사용자 지시 2027-01-01). Antigravity CLI(`agy`)의 Carbon 모델을 노력 `high`로 쓴다. 검토할 파일과 `git diff`를 스크래치 폴더에 복사하고 그 폴더에서 실행해 작업 폴더를 바꾸지 못하게 한다. 지적은 재현되는 것만 고치고, 결과를 원장의 「검증」에 적는다. 문서만 바꾼 PR은 하지 않는다.
+- **코드를 구현하면 PR을 열기 전에 항상 보안 리뷰를 한다**(사용자 지시 2027-01-01). Antigravity CLI(`agy`)의 Neon 모델을 노력 `high`로 쓴다(2027-01-02에 Carbon에서 바꿨다. Carbon은 사용량이 많다, 사용자 결정). 검토할 파일과 `git diff`를 스크래치 폴더에 복사하고 그 폴더에서 실행해 작업 폴더를 바꾸지 못하게 한다. 지적은 재현되는 것만 고치고, 결과를 원장의 「검증」에 적는다. 문서만 바꾼 PR은 하지 않는다.
 
   ```bash
-  agy --model gemini-4-carbon --effort high --mode plan --sandbox --output-format json -p "$(cat <요청문>)" > <결과>.json   # --disable-slash-commands를 함께 쓰면 읽기 전용(plan)이 적용되지 않는다
+  agy --model gemini-4-neon --effort high --mode plan --sandbox --output-format json -p "$(cat <요청문>)" > <결과>.json   # --disable-slash-commands를 함께 쓰면 읽기 전용(plan)이 적용되지 않는다
   ```
 
 - 리뷰를 반영한 뒤 다시 볼 때는 범위를 고친 커밋으로 좁히고(예: `6af65c2..949b160`), 확실한 것만 보며, 재현되는 것만 지적으로 받는다. 고칠 것과 넘길 것의 기준, 그리고 3회차는 없다는 것을 결과를 보기 전에 정해 사용자에게 먼저 말한다.

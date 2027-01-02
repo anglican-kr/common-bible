@@ -98,7 +98,7 @@ localStorage.removeItem("bible-drive-silent-blocked");
 // says nothing more.
 const SNACKBAR_SHOWN_MS = 3500;
 // With a button (ADR-109 §7) it stays long enough to find and press it, and does not leave while it has the focus or the pointer.
-const SNACKBAR_ACTION_MS = 10_000;
+const SNACKBAR_ACTION_MS = 5000;
 /** @param {HTMLElement} el */
 function _leaveSnackbar(el) {
   if (!el.isConnected || el.classList.contains("leaving")) return;
