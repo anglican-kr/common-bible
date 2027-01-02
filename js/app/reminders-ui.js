@@ -285,8 +285,9 @@ function buildScreen(target, idPrefix) {
   async function onScope(all) {
     if (step === "moving") return;
     if (step) {   // waiting to be connected, or for the answer
+      if (all) return;
       if (step === "ask") answer(false);
-      if (!all) step = "";
+      step = "";
       sync();
       return;
     }
@@ -313,7 +314,7 @@ function buildScreen(target, idPrefix) {
   }
   const foot = el("p", { className: "reminder-hint" }, "정한 시각에 기기가 꺼져 있거나 인터넷에 연결되어 있지 않으면 알림이 오지 않습니다."
     + (chromeApp() ? " Chrome을 종료했을 때도 마찬가지입니다." : ""));
-  const privacy = el("p", { className: "reminder-hint" }, "알림을 켜면 정한 시각이 운영자 서버에 저장됩니다. ",
+  const privacy = el("p", { className: "reminder-hint" }, "알림을 켜면 정한 시각이 서버에 저장됩니다. ",
     el("a", { href: "/privacy.html#reminders", target: "_blank", rel: "noopener noreferrer" }, "개인정보처리방침"));
 
   /** @param {HTMLInputElement} input @param {number} minute */
@@ -351,12 +352,14 @@ function buildScreen(target, idPrefix) {
     offline.hidden = online || !usable;
     offShared.hidden = !usable || !online || !group || on || turningOn;
     scopeSet.disabled = !usable || !online || turningOn || step === "moving";
-    const shared = step ? toAll : !!group;
+    // Until the server has taken the change, the choice shown is the one still in force.
+    const shared = step ? !toAll : !!group;
     scope.set(shared);
     connect.hidden = step !== "connect";
     ask.hidden = step !== "ask";
     scopeText.textContent = step === "connect" ? "Google 계정을 연결해야 합니다."
-      : step === "ask" ? "다른 기기의 알림 시각으로 변경됩니다."
+      : step === "ask" ? "다른 기기의 알림 시각으로 변경할까요?"
+      : step === "moving" ? "처리하는 중입니다."
       : shared ? "알림을 켠 모든 기기에 적용됩니다." : "이 기기에만 적용됩니다.";
     const coming = nextReminder(rows(), new Date());
     next.textContent = !usable ? "" : !coming && !(group && !on) ? "알림을 받을 기도를 켜고 시각을 정해 주세요."
