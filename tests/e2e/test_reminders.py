@@ -434,6 +434,22 @@ def test_in_another_time_zone_the_set_time_is_shown(app):
     assert _stored(page)["rows"]["evening"]["sun"] == 0   # 돌아오면 다시 맞춘다
 
 
+def test_away_the_weekdays_share_the_one_set_time(app):
+    """서버는 해 지는 시각에 맞춘 저녁기도에 정해 둔 시각 하나만 갖고 있다. 나가 있는 동안 요일마다의 시각을 보이면 그 시각에 오지 않는다."""
+    week = {**ROWS["evening"], "sun": 0, "weekly": True, "days": 62, "week": [1000 + d for d in range(7)]}
+    state = {**ON, "rows": {**ROWS, "evening": week}, "tz": "America/New_York", "checked": "2027-01-03"}
+    page, sent = app("/settings/reminders", state, extra=PLACE, zone="America/New_York")
+    _open_row(page, "저녁기도")
+    row = _evening(page)
+    assert row.locator(".reminder-summary").inner_text() == "평일 오후 6:00"
+    assert row.locator("input[type=time]").locator("visible=true").count() == 1
+    assert row.get_by_text("오후 6:00", exact=True).locator("visible=true").count() == 5
+    page.get_by_label("저녁기도 시각", exact=True).fill("19:30")
+    page.wait_for_function("() => JSON.parse(localStorage.getItem('bible-reminders')).rows.evening.minute === 1170")
+    assert sent[-1][1]["items"][1] == {"kind": "evening", "minute": 1170, "days": 62, "sun": 0}   # 집의 기기는 그대로 해 질 때다
+    assert row.locator(".reminder-summary").inner_text() == "평일 오후 7:30"
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_the_sunset_row_fits_a_narrow_phone(app, scheme):
     page, _ = app("/settings/reminders", FOLLOWING, extra=PLACE, width=320, color_scheme=scheme)

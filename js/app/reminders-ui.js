@@ -11,7 +11,7 @@
 import { OFFICE_NAMES } from "./office-log.js";
 import { isConnected, onProfileChange } from "./profile.js";
 import { makeBackButton, reopenProfileMenu, hangUnderProfileButton, dialogOver, outsidePressCloser, enterScreen } from "./profile-menu.js";
-import { reminders, canPush, zoneNow, sunHere, SEOUL_ZONE, REMINDER_KINDS, WEEKDAYS, planItems, planSummary, nextReminder, nextText } from "./reminders.js";
+import { reminders, canPush, zoneNow, sunHere, SEOUL_ZONE, REMINDER_KINDS, WEEKDAYS, planItems, planSummary, nextReminder, nextText, clockText } from "./reminders.js";
 import { placeFailNotice } from "./sunset.js";
 
 /** @typedef {import("../types.js").ReminderRows} ReminderRows */
@@ -284,7 +284,7 @@ function buildScreen(target, idPrefix) {
     const dailyLine = el("div", { className: "reminder-day" }, el("span", {}, "시각"), daily, dailyAt);
     const days = WEEKDAYS.map((day, d) => {
       const time = makeTime(`${name} ${day} 시각`, (minute) => change(kind, { week: rows()[kind].week.map((m, i) => (i === d ? minute : m)) }, TIME_SETTLE_MS));
-      const none = el("span", { className: "reminder-none" }, "알리지 않음"), sunset = el("span", { className: "reminder-at" }, "해 질 때");
+      const none = el("span", { className: "reminder-none" }, "알리지 않음"), sunset = el("span", { className: "reminder-at" });
       const onDay = makeSwitch({ label: `${name} ${day}` });
       onDay.input.addEventListener("change", () => change(kind, { days: rows()[kind].days ^ (1 << d) }));
       return { node: el("div", { className: "reminder-day" }, el("span", {}, day), time, sunset, none, el("label", { className: "reminder-switch" }, onDay.node)), time, sunset, none, onDay };
@@ -303,11 +303,12 @@ function buildScreen(target, idPrefix) {
         const row = rows()[kind];
         sw.input.checked = row.on;
         // Each 「평일 오전 7:00」 stays on one line; a long summary breaks between them, and before 「(오늘 …)」.
-        const said = planSummary(row, new Date(), zoneNow()), atSunset = row.sun !== undefined && zoneNow() === SEOUL_ZONE;
+        const said = planSummary(row, new Date(), zoneNow()), follows = row.sun !== undefined, atSunset = follows && zoneNow() === SEOUL_ZONE;
         summary.replaceChildren(...said.split(/, | (?=\()/).flatMap((part, i) => [!i ? "" : atSunset ? " " : ", ", el("span", {}, part)]));
         sun?.set(atSunset);
         pair.set(row.weekly);
-        dailyLine.hidden = row.weekly;
+        // Away from Seoul a row at sunset has one set time for all its days (설계 §5.1), so that one is shown and changed.
+        dailyLine.hidden = row.weekly && (!follows || atSunset);
         weeklyLines.hidden = !row.weekly;
         setTime(daily, row.minute);
         daily.hidden = atSunset;
@@ -316,8 +317,9 @@ function buildScreen(target, idPrefix) {
         days.forEach((x, d) => {
           const on = !!(row.days & (1 << d));
           x.onDay.input.checked = on;
-          x.time.hidden = !on || atSunset;
-          x.sunset.hidden = !on || !atSunset;
+          x.time.hidden = !on || follows;
+          x.sunset.hidden = !on || !follows;
+          x.sunset.textContent = atSunset ? "해 질 때" : clockText(row.minute);
           x.none.hidden = on;
           setTime(x.time, row.week[d]);
         });

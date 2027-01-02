@@ -62,8 +62,8 @@ const _seoulSunset = (day) => Number(sunsetMinutes(day, 37.6, 127, 540));
  * @returns {number | null | undefined}  null: 위치를 지웠다. undefined: 지금은 알 수 없다(다른 시간대에 있거나, 맞출 수 없는 곳이다)
  */
 function sunNow(place, day, zone) {
-  if (zone !== SEOUL_ZONE) return undefined;
   if (!place) return null;
+  if (zone !== SEOUL_ZONE) return undefined;
   const at = place.zone === zone ? sunsetMinutes(day, place.lat, place.lon, 540) : null;
   const sun = at === null ? null : at - _seoulSunset(day);
   return _isInt(sun, -MAX_SUN, MAX_SUN) ? /** @type {number} */ (sun) : undefined;
@@ -692,4 +692,4 @@ const reminders = createReminders({
 // 같은 기기의 다른 창이 고쳤다
 window.addEventListener("storage", (e) => { if (e.key === KEY || e.key === null) reminders.changed(); });
 
-export { reminders, canPush, zoneNow, sunHere, SEOUL_ZONE, REMINDER_KINDS, WEEKDAYS, planItems, planSummary, nextReminder, nextText, clockText, minuteOn };
+export { reminders, canPush, zoneNow, sunHere, SEOUL_ZONE, REMINDER_KINDS, WEEKDAYS, planItems, planSummary, nextReminder, nextText, clockText };

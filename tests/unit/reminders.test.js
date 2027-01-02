@@ -426,7 +426,7 @@ test("sunNow: 저장한 위치의 일몰이 서울보다 몇 분 늦은지다", 
   assert.equal(r.sunNow(null, "2027-01-04", "Asia/Seoul"), null);   // 위치를 지웠다
   // 아직 알 수 없을 때는 undefined: 다른 시간대에 있다, 다른 곳에서 저장한 위치다, 차이가 서버의 범위를 넘는다
   assert.equal(r.sunNow(SEOUL, "2027-01-04", "America/New_York"), undefined);
-  assert.equal(r.sunNow(null, "2027-01-04", "America/New_York"), undefined);
+  assert.equal(r.sunNow(null, "2027-01-04", "America/New_York"), null);   // 나가 있는 동안 지워도 바로 지운다
   assert.equal(r.sunNow({ ...SEOUL, zone: "Asia/Tokyo" }, "2027-01-04", "Asia/Seoul"), undefined);
   assert.equal(r.sunNow({ lat: 14.6, lon: 121, zone: "Asia/Seoul" }, "2027-01-04", "Asia/Seoul"), undefined);   // 마닐라
 });
