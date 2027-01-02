@@ -587,6 +587,32 @@ test("시간대가 바뀐 뒤 맞추기나 저녁기도를 끄면, 다시 등록
   }
 });
 
+test("맞추기나 저녁기도를 끄는 저장이 앞서 미룬 일을 이어서 해도 해 지는 시각을 싣지 않는다", async () => {
+  const sunset = { city: SEOUL.city, sun: 0 }, join = json(200, { token: "T", rev: 6, items: [SUNSET_ITEM], sunset });
+  const late = { pending: [{ pending: true }, {}], "signed out": [{ group: "G", owner: "A" }, { signedOut: true }], "another group": [{ group: "G", owner: "A" }, { shared: "H" }],
+    "pending and moved": [{ pending: true, tz: "America/New_York" }, {}] };
+  for (const [name, [state, here]] of Object.entries(late)) {
+    for (const rows of [rowsWith({ evening: { on: true } }), MORNING]) {
+      const w = world({ state: { ...LIVE, rows: SUNSET_ROWS, ...state }, endpoint: "https://push/a", answers: { "PUT subscription": join } });
+      Object.assign(w, { place: BUSAN, ...here });
+      assert.equal(await w.app.setRows(rows), "ok", name);
+      assert.ok(w.names().includes("PUT subscription") && w.names().at(-1) === "PUT plan", name);
+      assert.ok(w.sent.every(([, b]) => !b || !("sunset" in b)), name);
+    }
+    // 맞춘 채로 다른 기도를 고치면 보낸다
+    const on = world({ state: { ...LIVE, rows: SUNSET_ROWS, ...state }, endpoint: "https://push/a", answers: { "PUT subscription": join } });
+    Object.assign(on, { place: BUSAN, ...here });
+    await on.app.setRows({ ...SUNSET_ROWS, morning: { ...SUNSET_ROWS.morning, on: true } });
+    assert.ok(on.sent.filter(([, b]) => b).every(([, b]) => typeof b.sunset === "number"), name);
+  }
+  // 끄는 것을 저장하지 못했으면 맞춘 채이고, 다음에 앱을 열 때 이 기기의 시각을 알린다
+  const w = world({ state: { ...LIVE, rows: SUNSET_ROWS, pending: true }, endpoint: "https://push/a", answers: { "PUT subscription": join, "PUT plan": [new Error("offline")], "POST check": json(200, { key: KEY, rev: 6, items: [SUNSET_ITEM], sunset: { ...sunset, sun: -3 } }) } });
+  w.place = BUSAN;
+  assert.equal(await w.app.setRows(MORNING), "later");
+  await w.app.open();
+  assert.deepEqual([w.names().at(-1), typeof w.sent.at(-1)[1].sunset, w.state().sunset.sun], ["POST check", "number", -3]);
+});
+
 test("확인하는 동안 껐으면 해 지는 시각을 보내지도, 꺼진 기기에 적지도 않는다", async () => {
   const sunset = { city: SEOUL.city, sun: 0 }, got = json(200, { key: KEY, rev: 9, items: [SUNSET_ITEM], sunset });
   // 답을 기다리는 동안 껐다. 답에는 다른 기기가 맞춘 시간표가 있다

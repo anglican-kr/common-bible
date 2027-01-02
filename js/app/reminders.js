@@ -76,6 +76,9 @@ function sunsetOn(day, used, place, zone) {
   return (place && place.zone === zone ? _sunsetIn(day, place.lat, place.lon) : null) ?? undefined;
 }
 
+/** 해 지는 시각에 가는 알림이 있는지. 저녁기도를 꺼 두었으면 없다. @param {ReminderRows} rows */
+const _follows = (rows) => planItems(rows).some((it) => it.sunset);
+
 /**
  * 서버에 함께 보내는 이 기기의 오늘 해 지는 시각(UTC의 분). 위치가 없으면 null이고, 서버가 차이를 지운다. 다른 시간대에서 저장한 위치면 보내지
  * 않는다. 다른 기기가 여행한 곳에서 위치를 새로 확인했을 때, 집의 기기는 전의 차이를 그대로 쓴다.
@@ -83,7 +86,7 @@ function sunsetOn(day, used, place, zone) {
  * @returns {{ sunset?: number | null }}
  */
 function sunsetToSend(rows, place, day, zone) {
-  if (!planItems(rows).some((it) => it.sunset) || (place && place.zone !== zone)) return {};
+  if (!_follows(rows) || (place && place.zone !== zone)) return {};
   const minute = place && _sunsetIn(day, place.lat, place.lon);
   return { sunset: minute === null ? null : Date.parse(`${day}T00:00:00Z`) / 60_000 + minute - _offsetOn(day) };
 }
@@ -349,7 +352,17 @@ function createReminders(env) {
   const withGroup = async (s) => (s.group ? { group: await env.groupId(s.group, s.owner) } : {});
 
   /** 해 지는 시각에 맞춘 시간표면 이 기기의 오늘 해 지는 시각을 함께 보낸다. @param {ReminderRows} rows */
-  const withSunset = (rows) => sunsetToSend(rows, env.place(), env.today(), env.tz());
+  const withSunset = (rows) => (withheld ? {} : sunsetToSend(rows, env.place(), env.today(), env.tz()));
+  let withheld = false;
+  /**
+   * 맞추기나 저녁기도를 끄는 저장(`sendPlan`)이 그 전에 하는 일. 기기에는 아직 맞춘 시간표가 적혀 있어 다시 등록할 때 시각이 실린다. 어느 길로
+   * 등록하든 싣지 않게 여기서 막는다. 모두 `env.lock` 안이라 다른 일과 겹치지 않는다.
+   * @template T @param {boolean} off @param {() => Promise<T>} fn @returns {Promise<T>}
+   */
+  async function withholding(off, fn) {
+    withheld = off;
+    try { return await fn(); } finally { withheld = false; }
+  }
   /** @param {any} body  서버의 답 */
   const sunsetOf = (body) => ({ sunset: readSunset(body.sunset, env.tz()) });
   /** 서버에 등록한 뒤 시간대가 바뀌었다. 그대로 해 지는 시각을 보내면 서버가 앞의 시간대의 도시와 견준다. @param {ReminderState} s */
@@ -387,12 +400,11 @@ function createReminders(env) {
   /**
    * 브라우저에서 구독하고 서버에 등록한다. 지금의 구독을 쓸 수 있으면 그대로 쓴다.
    * @param {ReminderRows} rows
-   * @param {{ fresh?: boolean, retry?: boolean, keyReply?: ReturnType<typeof call>, wasOn?: boolean, follow?: boolean }} [how]  `fresh`: 지금의 구독을
-   *   해지하고 새로 만든다. `retry`: 토큰이 어긋나면 새 구독으로 한 번 더 한다. `wasOn`: 시작할 때 켜져 있었다. 그사이 껐으면 등록하지 않는다.
-   *   `follow`: 거짓이면 이 기기의 해 지는 시각을 보내지 않는다. 이어서 맞추기를 끄려는 것이다
+   * @param {{ fresh?: boolean, retry?: boolean, keyReply?: ReturnType<typeof call>, wasOn?: boolean }} [how]  `fresh`: 지금의 구독을
+   *   해지하고 새로 만든다. `retry`: 토큰이 어긋나면 새 구독으로 한 번 더 한다. `wasOn`: 시작할 때 켜져 있었다. 그사이 껐으면 등록하지 않는다
    * @returns {Promise<ReminderResult>}
    */
-  async function join(rows, { fresh = false, retry = true, keyReply = call("GET", "key"), wasOn = state().on, follow = true } = {}) {
+  async function join(rows, { fresh = false, retry = true, keyReply = call("GET", "key"), wasOn = state().on } = {}) {
     const turnedOff = () => wasOn && !state().on;
     const k = await keyReply, key = k.body && k.body.key;
     if (k.kind !== "ok") return k.kind === "later" || k.kind === "absent" ? k.kind : "refused";
@@ -410,7 +422,7 @@ function createReminders(env) {
     }
     if (turnedOff()) { await release(); return "later"; }   // while the key was on its way
     const { endpoint } = sub, { p256dh, auth } = /** @type {Record<string, string>} */ (sub.toJSON().keys);
-    const s = state(), group = await withGroup(s), sunset = follow ? withSunset(rows) : {};
+    const s = state(), group = await withGroup(s), sunset = withSunset(rows);
     const mine = s.endpoint === endpoint && s.token;
     const old = mine ? null : s.endpoint && s.token ? { endpoint: s.endpoint, token: s.token } : s.gone && { endpoint: s.gone.endpoint, token: s.gone.token };
     /** @param {string} tz */
@@ -420,13 +432,13 @@ function createReminders(env) {
     let tz = env.tz(), reply = await send(tz);
     if (reply.kind === "tz") { tz = env.offset(); reply = await send(tz); }
     const { kind, body } = reply;
-    if (kind === "token" && retry) return join(rows, { fresh: true, retry: false, keyReply: Promise.resolve(k), wasOn, follow });
+    if (kind === "token" && retry) return join(rows, { fresh: true, retry: false, keyReply: Promise.resolve(k), wasOn });
     if (kind !== "ok") return kind === "later" || kind === "absent" ? kind : "refused";
     const items = readItems(body.items);
     if (!items || typeof body.token !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return "later";
     const off = turnedOff();   // while the server was answering
-    if (!off) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false, ...sunsetOf(body) });
-    if (!off && state().token === body.token) { if (follow) await catchUp(sunset); return "ok"; }
+    if (!off) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: withheld && _follows(rows) ? null : env.today(), gone: null, pending: false, ...sunsetOf(body) });
+    if (!off && state().token === body.token) { await catchUp(sunset); return "ok"; }
     // Turned off meanwhile, or the storage is full: the subscription just made must not stay.
     await Promise.all([release(), forget({ endpoint, token: body.token })]);
     return "later";
@@ -434,7 +446,7 @@ function createReminders(env) {
 
   /**
    * 켜 둔 알림을 다시 등록한다. 브라우저나 서버가 거절하면 끄고 다시 켜야 한다고 적는다.
-   * @param {ReminderRows} rows @param {{ fresh?: boolean, follow?: boolean }} [how] @returns {Promise<ReminderResult>}
+   * @param {ReminderRows} rows @param {{ fresh?: boolean }} [how] @returns {Promise<ReminderResult>}
    */
   async function rejoin(rows, how) {
     if (!state().on) return "later";   // turned off while the request before this one was under way
@@ -482,14 +494,15 @@ function createReminders(env) {
 
   /** @param {ReminderRows} rows @param {ReminderState} seen @returns {Promise<ReminderResult | "changed">} */
   async function sendPlan(rows, seen) {
-    if (!(await settled())) return "later";   // still on the other devices' timetable, which is not this one's to change
+    const off = !_follows(rows);
+    if (!(await withholding(off, settled))) return "later";   // still on the other devices' timetable, which is not this one's to change
     const s = state();
     // `rows` is the whole timetable as the person saw it. Sent with the newer `rev`, it would undo what came in since.
     if (!_same(s.rows, seen.rows)) return "changed";
     if (s.group && !seen.group) return "later";   // meant for this device only, which is back with the others
     if (!s.on || _same(s.rows, rows)) { put({ rows }); return "ok"; }
     if (moved(s)) {
-      const result = await rejoin(s.rows, { follow: planItems(rows).some((it) => it.sunset) });
+      const result = await withholding(off, () => rejoin(s.rows));
       return result === "ok" ? sendPlan(rows, seen) : result;
     }
     const sunset = withSunset(rows);
@@ -634,7 +647,7 @@ function createReminders(env) {
     async placeChanged() {
       await env.lock(async () => {
         // Asked in here: the request that turns it on may still be on its way, with the place from before.
-        if (!state().on || !planItems(state().rows).some((it) => it.sunset)) return;
+        if (!state().on || !_follows(state().rows)) return;
         put({ checked: null });
         if (await settled()) await check();
       });
