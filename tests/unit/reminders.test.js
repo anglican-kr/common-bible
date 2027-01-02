@@ -831,3 +831,43 @@ test("끄면 옮기던 일도 끝난다", async () => {
   await w.app.turnOff();
   assert.equal(w.state().pending, false);
 });
+
+test("끄기: 옮기거나 다시 등록하려고 공개 키를 받는 동안 껐으면 다시 켜지지 않는다", async () => {
+  const ways = {
+    share: (w) => w.app.share(never), unshare: (w) => w.app.unshare(), open: (w) => w.app.open(),
+  };
+  for (const [name, go] of Object.entries(ways)) {
+    const key = held(json(200, { key: KEY }));
+    const w = world({ state: { ...LIVE, ...(name === "unshare" ? { group: "G", owner: "A" } : {}) }, endpoint: name === "open" ? null : "https://push/a", answers: { "GET key": key.answer } });
+    const moving = go(w);
+    while (!w.names().includes("GET key")) await tick();
+    await w.app.turnOff();
+    key.open();
+    await moving;
+    assert.deepEqual([name, w.state().on, w.endpoint, w.names().includes("PUT subscription")], [name, false, null, false]);
+  }
+});
+
+test("끄기: 토큰이 어긋나 새 구독으로 다시 등록하는 동안 껐어도 다시 켜지지 않는다", async () => {
+  const first = held(json(409, { error: "token" }));
+  const w = world({ state: LIVE, endpoint: "https://push/a", answers: { "PUT subscription": [first.answer] } });
+  const moving = w.app.share(never);
+  while (!w.names().includes("PUT subscription")) await tick();
+  await w.app.turnOff();
+  first.open();
+  await moving;
+  assert.deepEqual([w.state().on, w.endpoint, w.names().filter((n) => n === "PUT subscription").length], [false, null, 1]);
+});
+
+test("share와 settle: 서버의 답을 기다리는 동안 계정이 바뀌었으면 새 계정의 Drive에 적지 않는다", async () => {
+  for (const [state, go] of [[LIVE, (w) => w.app.share(never)], [{ ...LIVE, group: "G", owner: "A", pending: true }, (w) => w.app.settle()]]) {
+    const put = held(undefined);
+    const w = world({ state, endpoint: "https://push/a", answers: { "PUT subscription": async (b) => { await put.answer(); return json(200, { token: "T9", rev: 1, items: b.items }); } } });
+    const moving = go(w);
+    while (!w.names().includes("PUT subscription")) await tick();
+    w.account = "B";
+    put.open();
+    await moving;
+    assert.equal(w.shared, "");
+  }
+});

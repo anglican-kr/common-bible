@@ -298,11 +298,12 @@ function createReminders(env) {
   /**
    * 브라우저에서 구독하고 서버에 등록한다. 지금의 구독을 쓸 수 있으면 그대로 쓴다.
    * @param {ReminderRows} rows
-   * @param {{ fresh?: boolean, retry?: boolean, keyReply?: ReturnType<typeof call> }} [how]  `fresh`: 지금의 구독을 해지하고 새로
-   *   만든다. `retry`: 토큰이 어긋나면 새 구독으로 한 번 더 한다
+   * @param {{ fresh?: boolean, retry?: boolean, keyReply?: ReturnType<typeof call>, wasOn?: boolean }} [how]  `fresh`: 지금의 구독을
+   *   해지하고 새로 만든다. `retry`: 토큰이 어긋나면 새 구독으로 한 번 더 한다. `wasOn`: 시작할 때 켜져 있었다. 그사이 껐으면 등록하지 않는다
    * @returns {Promise<ReminderResult>}
    */
-  async function join(rows, { fresh = false, retry = true, keyReply = call("GET", "key") } = {}) {
+  async function join(rows, { fresh = false, retry = true, keyReply = call("GET", "key"), wasOn = state().on } = {}) {
+    const turnedOff = () => wasOn && !state().on;
     const k = await keyReply, key = k.body && k.body.key;
     if (k.kind !== "ok") return k.kind === "later" || k.kind === "absent" ? k.kind : "refused";
     if (typeof key !== "string") return "later";
@@ -317,6 +318,7 @@ function createReminders(env) {
       // Anything but a refusal is the push service out of reach.
       return /** @type {Error} */ (e).name === "NotAllowedError" ? "refused" : "later";
     }
+    if (turnedOff()) { await release(); return "later"; }   // while the key was on its way
     const { endpoint } = sub, { p256dh, auth } = /** @type {Record<string, string>} */ (sub.toJSON().keys);
     const s = state(), group = await withGroup(s);
     const mine = s.endpoint === endpoint && s.token;
@@ -328,13 +330,13 @@ function createReminders(env) {
     let tz = env.tz(), reply = await send(tz);
     if (reply.kind === "tz") { tz = env.offset(); reply = await send(tz); }
     const { kind, body } = reply;
-    if (kind === "token" && retry) return join(rows, { fresh: true, retry: false, keyReply: Promise.resolve(k) });
+    if (kind === "token" && retry) return join(rows, { fresh: true, retry: false, keyReply: Promise.resolve(k), wasOn });
     if (kind !== "ok") return kind === "later" || kind === "absent" ? kind : "refused";
     const items = readItems(body.items);
     if (!items || typeof body.token !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return "later";
-    const turnedOff = s.on && !state().on;   // while the server was answering
-    if (!turnedOff) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false });
-    if (!turnedOff && state().token === body.token) return "ok";
+    const off = turnedOff();   // while the server was answering
+    if (!off) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false });
+    if (!off && state().token === body.token) return "ok";
     // Turned off meanwhile, or the storage is full: the subscription just made must not stay.
     await Promise.all([release(), forget({ endpoint, token: body.token })]);
     return "later";
@@ -497,7 +499,7 @@ function createReminders(env) {
     if (group && (env.signedOut() || env.account() !== owner)) return await move("", true) === "ok";
     const shared = group && await env.readGroup(), target = shared || group;
     if ((pending || target !== group) && await move(target, true) !== "ok") return false;
-    if (group && shared === "") await env.writeGroup(group);
+    if (group && shared === "" && env.account() === owner) await env.writeGroup(group);   // another account may have signed in meanwhile
     return true;
   }
 
@@ -514,7 +516,7 @@ function createReminders(env) {
     const group = known || env.newGroup();
     // Another window may have signed out while the question was open.
     const result = await env.lock(async () => (env.signedOut() || env.account() !== account ? "later" : move(group)));
-    if (result === "ok" && !known) await env.writeGroup(group);
+    if (result === "ok" && !known && env.account() === account) await env.writeGroup(group);
     return result;
   }
 

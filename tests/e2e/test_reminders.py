@@ -507,6 +507,20 @@ def test_signing_out_while_asked_takes_the_question_away(app):
     assert (page.locator(".reminder-ask").is_visible(), _picked(page), sent) == (False, "이 기기만", [])
 
 
+@pytest.mark.parametrize("change", ["joined", "denied"])
+def test_the_question_goes_when_there_is_nothing_left_to_ask(app, change):
+    """다른 창에서 먼저 바꿨거나, 기기의 설정에서 알림 권한을 거뒀다. 답할 수 없는 물음이 남으면 안 된다."""
+    page, _ = app("/settings/reminders", ON, extra=_signed(_shared()))
+    page.evaluate(CONNECT, True)
+    _pick(page, "모든 기기")
+    page.get_by_text("다른 기기의 알림 시각으로 변경할까요?").wait_for()
+    other = {"group": GROUP, "owner": ACCOUNT} if change == "joined" else {"on": False, "lost": True, "token": "", "endpoint": None}
+    page.evaluate("""([state, denied]) => { if (denied) window.__push.permission = 'denied'; localStorage.setItem('bible-reminders', JSON.stringify(state));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'bible-reminders' })); }""", [{**ON, **other}, change == "denied"])
+    page.locator(".reminder-ask").wait_for(state="hidden")
+    assert (_picked(page), page.locator(TEXT).inner_text()) == (("모든 기기", "알림을 켠 모든 기기에 적용됩니다.") if change == "joined" else ("이 기기만", "이 기기에만 적용됩니다."))
+
+
 def test_times_wait_while_the_devices_are_changed(app):
     """「이 기기만」으로 바꾸는 동안 고친 시각이 다른 기기에 적용되면 안 된다. 고르던 시각은 먼저 저장한다."""
     page, sent = app("/settings/reminders", {**ON, "group": GROUP, "owner": ACCOUNT}, extra=_signed(_shared()), answers={"POST check": (200, {"key": KEY, "rev": 5, "items": ITEMS})})

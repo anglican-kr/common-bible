@@ -339,10 +339,11 @@ function buildScreen(target, idPrefix) {
 
   function sync() {
     if (step === "connect" && isConnected()) step = "";
-    if (step === "ask" && !isConnected()) answer(false);   // signed out in another window
     const { on, lost, group } = reminders.state(), where = place(), blocked = where === "ok" && denied(), online = navigator.onLine;
     // A browser tab shares what the installed app stored: notifications already on can be changed and turned off there too.
     const usable = on || (where === "ok" && !blocked);
+    // Nothing left to ask: signed out or changed in another window, or the permission was taken back.
+    if (step === "ask" && (!isConnected() || group || !usable)) { answer(false); return; }
     drawNotice(notice, on ? "ok" : where, blocked && !on, lost && !on && !turningOn);
     master.input.checked = on || turningOn;
     // Turning off works anywhere, also without a connection (설계 §9.4).
