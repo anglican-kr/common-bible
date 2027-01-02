@@ -293,7 +293,7 @@ function readState(text) {
     on: v.on === true, lost: v.lost === true, rows: readRows(v.rows), rev: _isInt(v.rev, 0, Number.MAX_SAFE_INTEGER) ? v.rev : 0,
     token: str(v.token), endpoint: str(v.endpoint) || null, tz: str(v.tz), checked: str(v.checked) || null,
     gone: gone && str(gone.endpoint) && str(gone.token) ? { endpoint: gone.endpoint, token: gone.token, tried: str(gone.tried) } : null,
-    group: str(v.group), owner: str(v.owner), pending: v.pending === true, ...(v.mine && typeof v.mine === "object" ? { mine: readRows(v.mine) } : {}),
+    group: str(v.group), owner: str(v.owner), pending: v.pending === true,
     ...(sunset ? { sunset } : {}),
   };
 }
@@ -434,8 +434,7 @@ function createReminders(env) {
     const items = readItems(body.items);
     if (!items || typeof body.token !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return "later";
     const off = turnedOff();   // while the server was answering
-    const now = applyItems(rows, items), before = state().mine;
-    if (!off) put({ on: true, lost: false, rows: now, mine: before && !samePlan(before, now) ? before : undefined, rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false, ...sunsetOf(body) });
+    if (!off) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false, ...sunsetOf(body) });
     if (!off && state().token === body.token) { await catchUp(sunset); return "ok"; }
     // Turned off meanwhile, or the storage is full: the subscription just made must not stay.
     await Promise.all([release(), forget({ endpoint, token: body.token })]);
@@ -507,9 +506,7 @@ function createReminders(env) {
     // `rows` is the whole timetable as the person saw it. Sent with the newer `rev`, it would undo what came in since.
     if (!samePlan(s.rows, seen.rows)) return "changed";
     if (s.group && !seen.group) return "later";   // meant for this device only, which is back with the others
-    // Off, with the others' timetable still to come: what is chosen now is what it will replace.
-    const own = !s.on && s.group && (!s.mine || samePlan(s.mine, s.rows)) && planItems(rows).length ? rows : s.mine;
-    if (!s.on || samePlan(s.rows, rows)) { put({ rows, mine: own }); return "ok"; }
+    if (!s.on || samePlan(s.rows, rows)) { put({ rows }); return "ok"; }
     if (moved(s)) {
       const result = await rejoin(s.rows);
       return result === "ok" ? savePlan(rows, seen) : result;
@@ -596,30 +593,27 @@ function createReminders(env) {
    * 시각으로 만든다. 옮기려는 것을 먼저 적는다(`pending`). 답을 받기 전에 앱을 닫으면 서버가 어느 쪽인지 알 수 없어, 다음에 이어서 옮긴다.
    * @param {string} group
    * @param {boolean} [keep]  옮기지 못해도 그대로 둔다. 사용자가 고른 것이면 고르기 전으로 되돌린다
-   * @param {ReminderRows} [rows]  새 시간표를 만들 때의 시각. 주지 않으면 지금의 것이다
    * @returns {Promise<ReminderResult>}
    */
-  async function move(group, keep = false, rows = state().rows) {
-    const s = state(), own = s.group !== group && planItems(s.rows).length ? s.rows : undefined;
-    // With the others' timetable the rows may be replaced. Alone again they are written first: closed before the reply, the next open goes on with them.
-    put({ group, owner: group && (env.account() || s.owner), pending: s.on, mine: group ? s.mine ?? own : undefined, ...(s.on && group ? {} : { rows }) });
+  async function move(group, keep = false) {
+    const s = state();
+    put({ group, owner: group && (env.account() || s.owner), pending: s.on });
     if (!s.on) return "ok";   // the server hears of it when they are turned on
-    const result = await join(rows);
+    const result = await join(s.rows);
     // "later": the reply may be all that was lost. `pending` has the next open put the server where the screen says.
-    if (result !== "ok" && !keep) put({ group: s.group, owner: s.owner, mine: s.mine, rows: s.rows, pending: state().on && (s.pending || result === "later") });
+    if (result !== "ok" && !keep) put({ group: s.group, owner: s.owner, pending: state().on && (s.pending || result === "later") });
     return result;
   }
 
   /**
    * 이 기기의 그룹을 Drive의 것과 맞춘다.
-   * - 로그아웃했거나 다른 계정으로 로그인했으면 쓰던 시각으로 이 기기만의 시간표를 만든다. 두 사람이 한 시간표를 쓰게 되지 않는다. 시각이 다른
-   *   기기의 것으로 바뀐 것을 아직 알리지 않았으면(`mine`) 앞의 시각으로 만든다.
+   * - 로그아웃했거나 다른 계정으로 로그인했으면 쓰던 시각으로 이 기기만의 시간표를 만든다. 두 사람이 한 시간표를 쓰게 되지 않는다.
    * - 두 기기가 따로 만든 식별자는 동기화가 하나만 남긴다. 그것으로 옮긴다.
    * @returns {Promise<boolean>}  지금의 그룹을 그대로 써도 되는지
    */
   async function settled() {
-    const { group, owner, pending, mine } = state();
-    if (group && (env.signedOut() || env.account() !== owner)) return await move("", true, mine) === "ok";
+    const { group, owner, pending } = state();
+    if (group && (env.signedOut() || env.account() !== owner)) return await move("", true) === "ok";
     const shared = group && await env.readGroup(), target = shared || group;
     if ((pending || target !== group) && await move(target, true) !== "ok") return false;
     if (group && shared === "" && env.account() === owner) await env.writeGroup(group);   // another account may have signed in meanwhile
@@ -645,20 +639,9 @@ function createReminders(env) {
 
   return {
     state, turnOn, setRows, open, changed, share,
-    /**
-     * 「이 기기만」을 고른다.
-     * @param {ReminderRows} [rows]  되돌릴 시각. 주지 않으면 쓰던 시각이고, 바뀐 것을 아직 알리지 않았으면 바뀌기 전의 것이다
-     * @returns {Promise<ReminderResult>}
-     */
-    unshare: (rows) => env.lock(() => move("", false, rows ?? state().mine)),
+    /** 「이 기기만」을 고른다. @returns {Promise<ReminderResult>} */
+    unshare: () => env.lock(() => move("")),
     settle: () => env.lock(settled),
-    /** 「모든 기기」를 고르기 전의 시각이 다른 기기의 것으로 바뀌었으면 그것을 한 번 돌려준다. 바뀐 것을 알리고 되돌리는 데 쓴다. */
-    takeReplaced() {
-      const { on, group, pending, mine, rows } = state();
-      if (!mine || !on || !group || pending) return null;   // not with the others yet
-      put({ mine: undefined });
-      return samePlan(mine, rows) ? null : mine;
-    },
     /** 다른 기기가 고친 시각을 받는다. 시각을 정하는 화면을 열 때다. */
     async refresh() {
       const wanted = () => state().on && !!state().group;
