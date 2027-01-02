@@ -1,6 +1,7 @@
 ---
 date: 2027-01-02
 branch: fix/reminder-ask-buttons
+pr: 1391
 title: "feat: 전례독서 알림 화면의 적용할 기기를 스위치로 바꾸고 메뉴의 차례 옮기기 (anglican-kr/common-bible#1215)"
 ---
 
