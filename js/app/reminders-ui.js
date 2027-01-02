@@ -57,25 +57,43 @@ let _placeTurn = 0, _placeAsking = 0;
 const dropPlace = () => { _placeTurn++; _placeAsking = 0; };
 
 const NOT_CHANGED = "변경하지 못했습니다. 다시 시도해 주세요.";
-let _undoing = false;   // the screen waits for it as for the switch itself
+// 「알림 시각을 모든 기기에 적용」을 바꾸는 도중에 보이는 것과, 그 스위치를 누른 쪽. 화면을 닫았다 열어도, 「되돌리기」를 눌러도 하나다
+/** @type {"" | "connect" | "moving"} */
+let _step = "";
+let _toAll = false;
+
+/**
+ * 「모든 기기」와 「이 기기만」을 바꾸는 일 하나. 도는 동안 화면이 잠긴다.
+ * @param {boolean} all @param {() => Promise<import("../types.js").ReminderResult>} run
+ */
+async function moveScope(all, run) {
+  _step = "moving";
+  _toAll = all;
+  redraw();
+  const result = await run().catch(() => /** @type {const} */ ("later"));
+  _step = "";
+  redraw();
+  return result;
+}
+
 /** 「모든 기기」를 고르기 전의 시각으로 이 기기만의 시간표를 다시 만든다. @param {ReminderRows} before */
 async function undoShare(before) {
-  if (_undoing) return;
-  _undoing = true;
-  redraw();
-  await Promise.all([_view?.flush(), _popover?.flush()]);   // a time chosen just now belongs to the devices' timetable
-  const result = await reminders.unshare(before).catch(() => /** @type {const} */ ("later"));
-  _undoing = false;
-  redraw();
+  if (_step === "moving") { sayReplaced(before); return; }   // the switch is under way: the button comes back
+  const result = await moveScope(false, async () => {
+    await Promise.all([_view?.flush(), _popover?.flush()]);   // a time chosen just now belongs to the devices' timetable
+    return reminders.unshare(before);
+  });
   if (result !== "ok") say(NOT_CHANGED, undoButton(before));   // the times from before are kept only here
 }
 /** @param {ReminderRows} before */
 const undoButton = (before) => ({ label: "되돌리기", run: () => { void undoShare(before); } });
-/** 이 기기에서 정한 시각이 다른 기기의 것으로 바뀌었으면 되돌릴 수 있게 알린다. @param {ReminderRows} before @param {string} [lead] @returns {boolean} */
-function sayReplaced(before, lead = "") {
-  if (!planItems(before).length || samePlan(before, reminders.state().rows)) return false;
-  say(`${lead}다른 기기의 시각을 적용했습니다.`, undoButton(before));
-  return true;
+/** @param {ReminderRows} before @param {string} [lead] */
+const sayReplaced = (before, lead = "") => say(`${lead}다른 기기의 시각을 적용했습니다.`, undoButton(before));
+/** 이 기기에서 정한 시각이 다른 기기의 것으로 바뀌었으면 되돌릴 수 있게 한 번 알린다. @param {string} [lead] @returns {boolean} */
+function tellReplaced(lead) {
+  const before = reminders.takeReplaced();
+  if (before) sayReplaced(before, lead);
+  return !!before;
 }
 
 /** 켜는 중이다. 권한을 묻는 창과 서버의 답을 기다린다. */
@@ -86,11 +104,10 @@ async function turnOn() {
   if (turningOn) return;
   turningOn = true;
   redraw();
-  const { unmet, rows: before } = reminders.state();
   const result = await reminders.turnOn().catch(() => /** @type {const} */ ("refused"));
   turningOn = false;
   redraw();
-  if (result === "ok" && unmet && sayReplaced(before, "알림을 켰습니다.\n")) return;
+  if (result === "ok" && tellReplaced("알림을 켰습니다.\n")) return;
   if (result === "ok") {
     const next = nextReminder(reminders.state().rows, new Date(), sunsetAt);
     say(next ? `알림을 켰습니다.\n다음: ${nextText(next)}` : "알림을 켰습니다.", !screenShown());
@@ -128,6 +145,7 @@ function onBell() {
   if (turningOn) return;
   const { on, rows, group } = reminders.state();
   if (on) { turnOff(); return; }
+  if (_step === "moving") return;
   const where = place();
   if (where === "install") window.openInstallModal?.(INSTALL_LEAD);
   else if (where === "none") say(CANNOT);
@@ -361,10 +379,8 @@ function buildScreen(target, idPrefix) {
   const offline = el("p", { className: "reminder-hint" }, "인터넷에 연결되면 고칠 수 있습니다.");
   const offShared = el("p", { className: "reminder-hint" }, "알림을 켜면 변경할 수 있습니다.");
 
-  // 「알림 시각을 모든 기기에 적용」(설계 §6.2의 2). 끄면 이 기기만이다. `step`: 바꾸는 도중에 보이는 것
-  /** @type {"" | "connect" | "moving"} */
-  let step = "";
-  let toAll = false;   // what the switch was pressed for
+  // 「알림 시각을 모든 기기에 적용」(설계 §6.2의 2). 끄면 이 기기만이다
+  if (_step === "connect") _step = "";   // asked again by another press
   const scopeId = `${idPrefix}-scope`;
   const scope = makeSwitch({ label: "알림 시각을 모든 기기에 적용", describedBy: scopeId });
   scope.input.addEventListener("change", () => { void onScope(scope.input.checked, scope.input.matches(":focus-visible")); sync(); });
@@ -377,21 +393,18 @@ function buildScreen(target, idPrefix) {
   /** @param {boolean} all @param {boolean} byKeyboard */
   async function onScope(all, byKeyboard) {
     // Under way, or waiting to be connected: a press changes nothing.
-    if (step || _undoing || all === !!reminders.state().group) return;
-    if (all && !isConnected()) { step = "connect"; return; }
-    step = "moving";
-    toAll = all;
-    sync();
-    // A time chosen just before belongs to the timetable it was chosen in. Not saved, it is gone from the screen too.
-    const saved = await flush(), before = reminders.state().rows;
-    const result = saved && await (all ? reminders.share() : reminders.unshare()).catch(() => /** @type {const} */ ("later"));
-    step = "";
-    redraw();
+    if (_step || all === !!reminders.state().group) return;
+    if (all && !isConnected()) { _step = "connect"; return; }
+    let saved = true;
+    const result = await moveScope(all, async () => {
+      // A time chosen just before belongs to the timetable it was chosen in. Not saved, it is gone from the screen too.
+      saved = await flush();
+      return !saved ? "later" : all ? reminders.share() : reminders.unshare();
+    });
     // The switch was disabled meanwhile, which drops the focus it had.
     if (byKeyboard && document.activeElement === document.body) scope.input.focus({ preventScroll: true });
-    if (!saved) return;
-    if (result !== "ok") say(NOT_CHANGED);
-    else if (all) sayReplaced(before);
+    if (result === "ok") tellReplaced();
+    else if (saved) say(NOT_CHANGED);   // not saved: that was said
   }
   const foot = el("p", { className: "reminder-hint" }, "정한 시각에 기기가 꺼져 있거나 인터넷에 연결되어 있지 않으면 알림이 오지 않습니다."
     + (chromeApp() ? " Chrome을 종료했을 때도 마찬가지입니다." : ""));
@@ -419,24 +432,24 @@ function buildScreen(target, idPrefix) {
   }
 
   function sync() {
-    if (step === "connect" && isConnected()) step = "";
+    if (_step === "connect" && isConnected()) _step = "";
     const { on, lost, group } = reminders.state(), where = place(), blocked = where === "ok" && denied(), online = navigator.onLine;
     // A browser tab shares what the installed app stored: notifications already on can be changed and turned off there too.
-    const usable = on || (where === "ok" && !blocked), moving = step === "moving" || _undoing;
+    const usable = on || (where === "ok" && !blocked), moving = _step === "moving";
     drawNotice(notice, on ? "ok" : where, blocked && !on, lost && !on && !turningOn);
     master.input.checked = on || turningOn;
     // Turning off works anywhere, also without a connection (설계 §9.4).
-    masterSet.disabled = turningOn || !usable;
+    masterSet.disabled = turningOn || !usable || (moving && !on);
     // The shared times are on the server, and only a device that is registered there can read and change them.
     list.disabled = !usable || !online || turningOn || (!!group && !on) || moving;
     offline.hidden = online || !usable;
     offShared.hidden = !usable || !online || !group || on || turningOn;
     scopeSet.disabled = !usable || !online || turningOn || moving;
     // Under way it shows what was pressed; not saved, it goes back.
-    const shared = _undoing ? false : step === "moving" ? toAll : !!group;
+    const shared = moving ? _toAll : !!group;
     scope.input.checked = shared;
-    connect.hidden = step !== "connect";
-    scopeText.textContent = step === "connect" ? "Google 계정을 연결해야 합니다."
+    connect.hidden = _step !== "connect";
+    scopeText.textContent = _step === "connect" ? "Google 계정을 연결해야 합니다."
       : moving ? "처리하는 중입니다."
       : shared ? "알림을 켠 모든 기기에 적용됩니다." : "이 기기에만 적용됩니다.";
     const coming = nextReminder(rows(), new Date(), sunsetAt);
@@ -593,7 +606,7 @@ reminders.onChange(redraw);
 onProfileChange(() => {
   redraw();
   onPlace();
-  if (canPush() && (reminders.state().group || reminders.state().pending)) void reminders.settle().catch(() => {});
+  if (canPush() && (reminders.state().group || reminders.state().pending)) void reminders.settle().then(() => tellReplaced()).catch(() => {});
 });
 const placeText = () => JSON.stringify(window.appStorage.loadSunsetPlace());
 let _place = placeText();
@@ -635,7 +648,7 @@ function checkReminders() {
   if (!revoked && Date.now() - _checkedAt < CHECK_EVERY_MS) return;
   _checkedAt = Date.now();
   // The worker is waited for before the lock is taken: after 「캐시 초기화」 it takes a while, and it may never come.
-  void navigator.serviceWorker.ready.then(() => reminders.open()).catch(() => {});
+  void navigator.serviceWorker.ready.then(() => reminders.open()).then(() => tellReplaced()).catch(() => {});
 }
 // 설치할 수 있는 브라우저인지가 늦게 정해진다(`beforeinstallprompt`). 처음 한 번은 지금 값으로 바로 불러 아직 그린 것이 없다
 window.install?.subscribe(redraw);

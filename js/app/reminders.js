@@ -293,7 +293,7 @@ function readState(text) {
     on: v.on === true, lost: v.lost === true, rows: readRows(v.rows), rev: _isInt(v.rev, 0, Number.MAX_SAFE_INTEGER) ? v.rev : 0,
     token: str(v.token), endpoint: str(v.endpoint) || null, tz: str(v.tz), checked: str(v.checked) || null,
     gone: gone && str(gone.endpoint) && str(gone.token) ? { endpoint: gone.endpoint, token: gone.token, tried: str(gone.tried) } : null,
-    group: str(v.group), owner: str(v.owner), pending: v.pending === true, ...(v.unmet === true ? { unmet: true } : {}),
+    group: str(v.group), owner: str(v.owner), pending: v.pending === true, ...(v.mine && typeof v.mine === "object" ? { mine: readRows(v.mine) } : {}),
     ...(sunset ? { sunset } : {}),
   };
 }
@@ -433,7 +433,7 @@ function createReminders(env) {
     const items = readItems(body.items);
     if (!items || typeof body.token !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return "later";
     const off = turnedOff();   // while the server was answering
-    if (!off) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false, unmet: undefined, ...sunsetOf(body) });
+    if (!off) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false, ...sunsetOf(body) });
     if (!off && state().token === body.token) { await catchUp(sunset); return "ok"; }
     // Turned off meanwhile, or the storage is full: the subscription just made must not stay.
     await Promise.all([release(), forget({ endpoint, token: body.token })]);
@@ -596,12 +596,12 @@ function createReminders(env) {
    * @returns {Promise<ReminderResult>}
    */
   async function move(group, keep = false, rows = state().rows) {
-    const s = state();
-    put({ group, owner: group && (env.account() || s.owner), pending: s.on, unmet: undefined, ...(s.on ? {} : { rows }) });
+    const s = state(), mine = !group ? undefined : s.group ? s.mine : planItems(s.rows).length ? s.rows : undefined;
+    put({ group, owner: group && (env.account() || s.owner), pending: s.on, mine, ...(s.on ? {} : { rows }) });
     if (!s.on) return "ok";   // the server hears of it when they are turned on
     const result = await join(rows);
     // "later": the reply may be all that was lost. `pending` has the next open put the server where the screen says.
-    if (result !== "ok" && !keep) put({ group: s.group, owner: s.owner, pending: state().on && (s.pending || result === "later") });
+    if (result !== "ok" && !keep) put({ group: s.group, owner: s.owner, mine: s.mine, pending: state().on && (s.pending || result === "later") });
     return result;
   }
 
@@ -626,14 +626,15 @@ function createReminders(env) {
    */
   async function share() {
     if (!(await env.syncNow())) return "later";
-    const account = env.account(), known = await env.readGroup();
-    if (known === null) return "later";
-    const group = known || env.newGroup();
-    // Another window may have signed out meanwhile.
-    const result = await env.lock(async () => (env.signedOut() || env.account() !== account ? "later" : move(group)));
-    if (result === "ok" && !known && env.account() === account) await env.writeGroup(group);
-    if (result === "ok" && known && !state().on) put({ unmet: true });   // the times change when the notices are turned on
-    return result;
+    const account = env.account();   // the first sign-in learns it from the sync
+    return env.lock(async () => {
+      if (state().group) return "ok";   // another window was first
+      const known = await env.readGroup();
+      if (known === null || env.signedOut() || env.account() !== account) return "later";
+      const group = known || env.newGroup(), result = await move(group);
+      if (result === "ok" && !known && env.account() === account) await env.writeGroup(group);
+      return result;
+    });
   }
 
   return {
@@ -641,6 +642,13 @@ function createReminders(env) {
     /** 「이 기기만」을 고른다. @param {ReminderRows} [rows]  되돌릴 시각. 주지 않으면 쓰던 시각이다 @returns {Promise<ReminderResult>} */
     unshare: (rows) => env.lock(() => move("", false, rows)),
     settle: () => env.lock(settled),
+    /** 「모든 기기」를 고르기 전의 시각이 다른 기기의 것으로 바뀌었으면 그것을 한 번 돌려준다. 바뀐 것을 알리고 되돌리는 데 쓴다. */
+    takeReplaced() {
+      const { on, group, pending, mine, rows } = state();
+      if (!mine || !on || !group || pending) return null;   // not with the others yet
+      put({ mine: undefined });
+      return samePlan(mine, rows) ? null : mine;
+    },
     /** 다른 기기가 고친 시각을 받는다. 시각을 정하는 화면을 열 때다. */
     async refresh() {
       const wanted = () => state().on && !!state().group;

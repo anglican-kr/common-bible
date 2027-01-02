@@ -292,7 +292,7 @@ function world({ state = null, permission = "granted", answers = {}, endpoint = 
       getSubscription: async () => (w.endpoint ? sub(w.endpoint) : null),
       subscribe: async () => { if (w.subscribeFails) throw Object.assign(new Error("subscribe"), { name: w.subscribeFails }); w.endpoint = `https://push/${++w.made}`; return sub(w.endpoint); } } }),
     permission: () => w.permission, requestPermission: async () => { if (w.permission === "default") w.permission = askFirst; return w.permission; },
-    signedOut: () => w.signedOut, account: () => w.account, syncNow: async () => (typeof w.synced === "function" ? w.synced() : w.synced), newGroup: () => "NEW",
+    signedOut: () => w.signedOut, account: () => w.account, syncNow: async () => (typeof w.synced === "function" ? w.synced() : w.synced), newGroup: () => w.newGroup?.() ?? "NEW",
     groupId: async (group, owner) => `${group}:${owner}`,
     readGroup: async () => { const { shared } = w; w.onRead?.(); return shared; }, writeGroup: async (id) => { w.shared = id; },
     // 먼저 온 일이 끝나야 다음 일을 한다(Web Locks)
@@ -880,22 +880,53 @@ test("share: 다른 기기가 만든 것이 있으면 그 시각을 쓰고, 되�
   assert.deepEqual([no.state().group, r.samePlan(before, no.app.state().rows)], ["G", false]);
 });
 
-test("share: 꺼 둔 기기는 켤 때 시각이 바뀐다. 그때까지 아직 바뀌지 않았다고 적어 둔다", async () => {
+test("takeReplaced: 앞의 시각은 바뀐 것을 알릴 때까지 기기에 남는다", async () => {
   const answers = { "PUT subscription": json(200, { token: "T", rev: 7, items: EVENING }) };
-  const w = world({ state: { rows: MORNING }, answers });
-  w.shared = "G";
-  assert.equal(await w.app.share(), "ok");
-  assert.deepEqual([w.sent, w.state().unmet, r.samePlan(MORNING, w.app.state().rows)], [[], true, true]);
-  assert.equal(await w.app.turnOn(), "ok");
-  assert.deepEqual([w.state().unmet, w.state().rows.evening.minute], [undefined, 1100]);
-  // 켜기 전에 되돌리거나, 처음부터 이 기기가 만든 것이면 남지 않는다
+  const mine = (w) => { const rows = w.app.takeReplaced(); return rows && plain(r.planItems(rows)); }, own = plain(r.planItems(MORNING));
+  // 켜 둔 기기는 고른 때 바뀐다. 한 번만 알린다
+  const on = world({ state: LIVE, endpoint: "https://push/a", answers });
+  on.shared = "G";
+  await on.app.share();
+  assert.deepEqual([mine(on), mine(on)], [own, null]);
+  // 꺼 둔 기기는 켤 때 바뀐다. 그때까지는 알리지 않는다
+  const off = world({ state: { rows: MORNING }, answers });
+  off.shared = "G";
+  await off.app.share();
+  assert.equal(mine(off), null);
+  await off.app.turnOn();
+  assert.deepEqual(mine(off), own);
+  // 꺼 둔 채 처음 만든 그룹의 시간표를, 켜기 전에 다른 기기가 먼저 만들었다. 그룹이 병합으로 바뀐 것도 같다
+  for (const merged of ["NEW", "H"]) {
+    const late = world({ state: { rows: MORNING }, answers });
+    await late.app.share();
+    late.shared = merged;
+    await late.app.settle();
+    await late.app.turnOn();
+    assert.deepEqual(mine(late), own, merged);
+  }
+  // 답을 받지 못했으면 이어서 옮긴 뒤에 알린다
+  const lost = world({ state: { ...TOGETHER, group: "", owner: "" }, endpoint: "https://push/a", answers: { "PUT subscription": [new Error("offline")] } });
+  lost.shared = "G";
+  assert.equal(await lost.app.share(), "later");
+  assert.equal(mine(lost), null);
+});
+
+test("takeReplaced: 시각이 그대로이거나, 정한 시각이 없거나, 되돌렸으면 알릴 것이 없다", async () => {
+  const same = world({ state: LIVE, endpoint: "https://push/a", answers: { "PUT subscription": json(200, { token: "T", rev: 7, items: plain(r.planItems(MORNING)) }) } });
+  const empty = world({ state: { ...LIVE, rows: plain(r.defaultRows()) }, endpoint: "https://push/a", answers: { "PUT subscription": json(200, { token: "T", rev: 7, items: EVENING }) } });
   const back = world({ state: { rows: MORNING } });
-  back.shared = "G";
-  await back.app.share();
+  for (const w of [same, empty, back]) { w.shared = "G"; await w.app.share(); }
   await back.app.unshare();
-  const own = world({ state: { rows: MORNING } });
-  await own.app.share();
-  assert.deepEqual([back.state().unmet, own.state().unmet], [undefined, undefined]);
+  await back.app.turnOn();
+  for (const w of [same, empty, back]) assert.equal(w.app.takeReplaced(), null);
+  assert.equal(JSON.stringify(back.state()).includes("mine"), false);
+});
+
+test("share: 두 창이 함께 골라도 그룹은 하나다", async () => {
+  const w = world({ state: LIVE, endpoint: "https://push/a" });
+  let n = 0; w.newGroup = () => `N${++n}`;
+  assert.deepEqual(await Promise.all([w.app.share(), w.app.share()]), ["ok", "ok"]);
+  assert.deepEqual([w.state().group, w.shared, w.names().filter((name) => name === "PUT subscription").length], ["N1", "N1", 1]);
 });
 
 test("모든 기기: 등록하는 요청에는 해 지는 시각을 싣지 않는다. 함께 쓰는 시간표가 맞춘 것이면 이어서 알린다", async () => {
