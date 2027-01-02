@@ -710,6 +710,39 @@ def test_nothing_is_said_when_no_time_was_lost(app, state, theirs):
     assert (_picked(page), page.locator(".snackbar").count()) == ("모든 기기", 0)
 
 
+def test_a_device_turned_on_later_can_go_back_too(app):
+    """알림을 꺼 둔 채 「모든 기기」를 골랐다. 시각은 켤 때 바뀌므로 그때 알린다."""
+    page, sent = app("/settings/reminders", OFF, extra=_signed(_shared()), answers={"PUT subscription": (200, {"token": "T", "rev": 7, "items": THEIRS})})
+    page.evaluate(CONNECT, True)
+    _press(page, EVERYWHERE)
+    page.get_by_text("알림을 켠 모든 기기에 적용됩니다.").wait_for()
+    assert (sent, page.locator(".snackbar").count()) == ([], 0)
+    _press(page, MASTER)
+    _undo_note(page).wait_for()
+    page.context.route("**/api/push/subscription", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"token": "T", "rev": 1, "items": ITEMS})))
+    _undo_note(page).get_by_role("button", name="되돌리기").click()
+    page.get_by_text("다음 알림은 오늘 오후 6:00 저녁기도입니다.").wait_for()
+    assert (_picked(page), _switch(page, MASTER).is_checked()) == ("이 기기만", True)
+    # 그다음에 껐다 켜면 알릴 것이 없다
+    _press(page, MASTER)
+    _press(page, MASTER)
+    page.locator(".snackbar", has_text="알림을 켰습니다.").wait_for()
+    assert _undo_note(page).count() == 0
+
+
+def test_nothing_else_is_changed_while_going_back(app):
+    page, _ = app("/settings/reminders", ON, extra=_signed(_shared()), answers={"PUT subscription": (200, {"token": "T", "rev": 7, "items": THEIRS})})
+    page.evaluate(CONNECT, True)
+    _press(page, EVERYWHERE)
+    _undo_note(page).wait_for()
+    page.evaluate("""() => { const real = window.fetch; window.__let = null;
+      window.fetch = (u, i) => (i?.method === 'PUT' ? new Promise((go) => { window.__let = () => go(real(u, i)); }) : real(u, i)); }""")
+    _undo_note(page).get_by_role("button", name="되돌리기").click()
+    page.wait_for_function("() => window.__let")
+    assert (_picked(page), page.locator(TEXT).inner_text()) == ("이 기기만", "처리하는 중입니다.")
+    assert _switch(page, EVERYWHERE).is_disabled() and _switch(page, "저녁기도 알림").is_disabled()
+
+
 def test_going_back_that_fails_keeps_the_shared_times(app):
     page, _ = app("/settings/reminders", ON, extra=_signed(_shared()), answers={"PUT subscription": (200, {"token": "T", "rev": 7, "items": THEIRS})})
     page.evaluate(CONNECT, True)
@@ -717,8 +750,12 @@ def test_going_back_that_fails_keeps_the_shared_times(app):
     _undo_note(page).wait_for()
     page.context.route("**/api/push/subscription", lambda route: route.abort())
     _undo_note(page).get_by_role("button", name="되돌리기").click()
-    page.locator(".snackbar", has_text="변경하지 못했습니다. 다시 시도해 주세요.").wait_for()
+    failed = page.locator(".snackbar--action", has_text="변경하지 못했습니다. 다시 시도해 주세요.")
+    failed.wait_for()
     assert (_picked(page), page.get_by_text("다음 알림은 오늘 오후 6:20 저녁기도입니다.").is_visible()) == ("모든 기기", True)
+    page.context.route("**/api/push/subscription", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"token": "T", "rev": 1, "items": ITEMS})))
+    failed.get_by_role("button", name="되돌리기").click()   # 앞의 시각은 아직 남아 있다
+    page.get_by_text("다음 알림은 오늘 오후 6:00 저녁기도입니다.").wait_for()
 
 
 @pytest.mark.parametrize("old", [_shared(account="f" * 32), _shared() + ".more", _shared("A" * 21 + "B"), "{}"], ids=["another account", "longer", "not 128 bits", "broken"])

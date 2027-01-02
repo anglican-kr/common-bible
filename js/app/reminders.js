@@ -293,7 +293,7 @@ function readState(text) {
     on: v.on === true, lost: v.lost === true, rows: readRows(v.rows), rev: _isInt(v.rev, 0, Number.MAX_SAFE_INTEGER) ? v.rev : 0,
     token: str(v.token), endpoint: str(v.endpoint) || null, tz: str(v.tz), checked: str(v.checked) || null,
     gone: gone && str(gone.endpoint) && str(gone.token) ? { endpoint: gone.endpoint, token: gone.token, tried: str(gone.tried) } : null,
-    group: str(v.group), owner: str(v.owner), pending: v.pending === true,
+    group: str(v.group), owner: str(v.owner), pending: v.pending === true, ...(v.unmet === true ? { unmet: true } : {}),
     ...(sunset ? { sunset } : {}),
   };
 }
@@ -416,7 +416,9 @@ function createReminders(env) {
     }
     if (turnedOff()) { await release(); return "later"; }   // while the key was on its way
     const { endpoint } = sub, { p256dh, auth } = /** @type {Record<string, string>} */ (sub.toJSON().keys);
-    const s = state(), group = await withGroup(s), sunset = withSunset(rows);
+    const s = state(), group = await withGroup(s);
+    // The devices' timetable may not follow the sunset, whatever this one's does: told once it is known (`catchUp`).
+    const sunset = s.group ? {} : withSunset(rows);
     const mine = s.endpoint === endpoint && s.token;
     const old = mine ? null : s.endpoint && s.token ? { endpoint: s.endpoint, token: s.token } : s.gone && { endpoint: s.gone.endpoint, token: s.gone.token };
     /** @param {string} tz */
@@ -431,7 +433,7 @@ function createReminders(env) {
     const items = readItems(body.items);
     if (!items || typeof body.token !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return "later";
     const off = turnedOff();   // while the server was answering
-    if (!off) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false, ...sunsetOf(body) });
+    if (!off) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false, unmet: undefined, ...sunsetOf(body) });
     if (!off && state().token === body.token) { await catchUp(sunset); return "ok"; }
     // Turned off meanwhile, or the storage is full: the subscription just made must not stay.
     await Promise.all([release(), forget({ endpoint, token: body.token })]);
@@ -595,7 +597,7 @@ function createReminders(env) {
    */
   async function move(group, keep = false, rows = state().rows) {
     const s = state();
-    put({ group, owner: group && (env.account() || s.owner), pending: s.on, ...(s.on ? {} : { rows }) });
+    put({ group, owner: group && (env.account() || s.owner), pending: s.on, unmet: undefined, ...(s.on ? {} : { rows }) });
     if (!s.on) return "ok";   // the server hears of it when they are turned on
     const result = await join(rows);
     // "later": the reply may be all that was lost. `pending` has the next open put the server where the screen says.
@@ -630,6 +632,7 @@ function createReminders(env) {
     // Another window may have signed out meanwhile.
     const result = await env.lock(async () => (env.signedOut() || env.account() !== account ? "later" : move(group)));
     if (result === "ok" && !known && env.account() === account) await env.writeGroup(group);
+    if (result === "ok" && known && !state().on) put({ unmet: true });   // the times change when the notices are turned on
     return result;
   }
 

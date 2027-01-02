@@ -603,7 +603,7 @@ test("맞추기나 저녁기도를 끄는 저장이 앞서 미룬 일을 이어�
     const on = world({ state: { ...LIVE, rows: SUNSET_ROWS, ...state }, endpoint: "https://push/a", answers: { "PUT subscription": join } });
     Object.assign(on, { place: BUSAN, ...here });
     await on.app.setRows({ ...SUNSET_ROWS, morning: { ...SUNSET_ROWS.morning, on: true } });
-    assert.ok(on.sent.filter(([, b]) => b).every(([, b]) => typeof b.sunset === "number"), name);
+    assert.ok(on.sent.some(([, b]) => typeof b?.sunset === "number"), name);
   }
   // 끄는 것을 저장하지 못했으면 맞춘 채이고, 다음에 앱을 열 때 이 기기의 시각을 알린다
   const w = world({ state: { ...LIVE, rows: SUNSET_ROWS, pending: true }, endpoint: "https://push/a", answers: { "PUT subscription": join, "PUT plan": [new Error("offline")], "POST check": json(200, { key: KEY, rev: 6, items: [SUNSET_ITEM], sunset: { ...sunset, sun: -3 } }) } });
@@ -878,6 +878,34 @@ test("share: 다른 기기가 만든 것이 있으면 그 시각을 쓰고, 되�
   const no = world({ state: { ...TOGETHER, rows: rowsWith({ evening: { on: true } }) }, endpoint: "https://push/a", answers: { "PUT subscription": new Error("offline") } });
   assert.equal(await no.app.unshare(before), "later");
   assert.deepEqual([no.state().group, r.samePlan(before, no.app.state().rows)], ["G", false]);
+});
+
+test("share: 꺼 둔 기기는 켤 때 시각이 바뀐다. 그때까지 아직 바뀌지 않았다고 적어 둔다", async () => {
+  const answers = { "PUT subscription": json(200, { token: "T", rev: 7, items: EVENING }) };
+  const w = world({ state: { rows: MORNING }, answers });
+  w.shared = "G";
+  assert.equal(await w.app.share(), "ok");
+  assert.deepEqual([w.sent, w.state().unmet, r.samePlan(MORNING, w.app.state().rows)], [[], true, true]);
+  assert.equal(await w.app.turnOn(), "ok");
+  assert.deepEqual([w.state().unmet, w.state().rows.evening.minute], [undefined, 1100]);
+  // 켜기 전에 되돌리거나, 처음부터 이 기기가 만든 것이면 남지 않는다
+  const back = world({ state: { rows: MORNING } });
+  back.shared = "G";
+  await back.app.share();
+  await back.app.unshare();
+  const own = world({ state: { rows: MORNING } });
+  await own.app.share();
+  assert.deepEqual([back.state().unmet, own.state().unmet], [undefined, undefined]);
+});
+
+test("모든 기기: 등록하는 요청에는 해 지는 시각을 싣지 않는다. 함께 쓰는 시간표가 맞춘 것이면 이어서 알린다", async () => {
+  const sunset = { city: SEOUL.city, sun: 0 };
+  for (const [items, want] of [[EVENING, ["GET key", "PUT subscription"]], [[SUNSET_ITEM], ["GET key", "PUT subscription", "POST check"]]]) {
+    const w = world({ state: { ...LIVE, rows: SUNSET_ROWS }, endpoint: "https://push/a", answers: { "PUT subscription": json(200, { token: "T", rev: 7, items, sunset }), "POST check": json(200, { key: KEY, rev: 7, items, sunset: { ...sunset, sun: -3 } }) } });
+    w.place = BUSAN; w.shared = "G";
+    assert.equal(await w.app.share(), "ok");
+    assert.deepEqual([w.names(), "sunset" in w.sent[1][1]], [want, false]);
+  }
 });
 
 test("share: 동기화하지 못하거나 서버에 닿지 못하면 바꾸지 않는다", async () => {

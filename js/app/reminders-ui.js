@@ -57,11 +57,25 @@ let _placeTurn = 0, _placeAsking = 0;
 const dropPlace = () => { _placeTurn++; _placeAsking = 0; };
 
 const NOT_CHANGED = "변경하지 못했습니다. 다시 시도해 주세요.";
-/** 「모든 기기」를 고르기 전의 시각으로 이 기기만의 시간표를 다시 만든다. @param {ReminderRows} rows */
-async function undoShare(rows) {
-  const result = await reminders.unshare(rows).catch(() => /** @type {const} */ ("later"));
+let _undoing = false;   // the screen waits for it as for the switch itself
+/** 「모든 기기」를 고르기 전의 시각으로 이 기기만의 시간표를 다시 만든다. @param {ReminderRows} before */
+async function undoShare(before) {
+  if (_undoing) return;
+  _undoing = true;
   redraw();
-  if (result !== "ok") say(NOT_CHANGED);
+  await Promise.all([_view?.flush(), _popover?.flush()]);   // a time chosen just now belongs to the devices' timetable
+  const result = await reminders.unshare(before).catch(() => /** @type {const} */ ("later"));
+  _undoing = false;
+  redraw();
+  if (result !== "ok") say(NOT_CHANGED, undoButton(before));   // the times from before are kept only here
+}
+/** @param {ReminderRows} before */
+const undoButton = (before) => ({ label: "되돌리기", run: () => { void undoShare(before); } });
+/** 이 기기에서 정한 시각이 다른 기기의 것으로 바뀌었으면 되돌릴 수 있게 알린다. @param {ReminderRows} before @param {string} [lead] @returns {boolean} */
+function sayReplaced(before, lead = "") {
+  if (!planItems(before).length || samePlan(before, reminders.state().rows)) return false;
+  say(`${lead}다른 기기의 시각을 적용했습니다.`, undoButton(before));
+  return true;
 }
 
 /** 켜는 중이다. 권한을 묻는 창과 서버의 답을 기다린다. */
@@ -72,9 +86,11 @@ async function turnOn() {
   if (turningOn) return;
   turningOn = true;
   redraw();
+  const { unmet, rows: before } = reminders.state();
   const result = await reminders.turnOn().catch(() => /** @type {const} */ ("refused"));
   turningOn = false;
   redraw();
+  if (result === "ok" && unmet && sayReplaced(before, "알림을 켰습니다.\n")) return;
   if (result === "ok") {
     const next = nextReminder(reminders.state().rows, new Date(), sunsetAt);
     say(next ? `알림을 켰습니다.\n다음: ${nextText(next)}` : "알림을 켰습니다.", !screenShown());
@@ -361,7 +377,7 @@ function buildScreen(target, idPrefix) {
   /** @param {boolean} all @param {boolean} byKeyboard */
   async function onScope(all, byKeyboard) {
     // Under way, or waiting to be connected: a press changes nothing.
-    if (step || all === !!reminders.state().group) return;
+    if (step || _undoing || all === !!reminders.state().group) return;
     if (all && !isConnected()) { step = "connect"; return; }
     step = "moving";
     toAll = all;
@@ -375,9 +391,7 @@ function buildScreen(target, idPrefix) {
     if (byKeyboard && document.activeElement === document.body) scope.input.focus({ preventScroll: true });
     if (!saved) return;
     if (result !== "ok") say(NOT_CHANGED);
-    else if (all && planItems(before).length && !samePlan(before, reminders.state().rows)) {
-      say("다른 기기의 시각을 적용했습니다.", { label: "되돌리기", run: () => { void undoShare(before); } });
-    }
+    else if (all) sayReplaced(before);
   }
   const foot = el("p", { className: "reminder-hint" }, "정한 시각에 기기가 꺼져 있거나 인터넷에 연결되어 있지 않으면 알림이 오지 않습니다."
     + (chromeApp() ? " Chrome을 종료했을 때도 마찬가지입니다." : ""));
@@ -408,22 +422,22 @@ function buildScreen(target, idPrefix) {
     if (step === "connect" && isConnected()) step = "";
     const { on, lost, group } = reminders.state(), where = place(), blocked = where === "ok" && denied(), online = navigator.onLine;
     // A browser tab shares what the installed app stored: notifications already on can be changed and turned off there too.
-    const usable = on || (where === "ok" && !blocked);
+    const usable = on || (where === "ok" && !blocked), moving = step === "moving" || _undoing;
     drawNotice(notice, on ? "ok" : where, blocked && !on, lost && !on && !turningOn);
     master.input.checked = on || turningOn;
     // Turning off works anywhere, also without a connection (설계 §9.4).
     masterSet.disabled = turningOn || !usable;
     // The shared times are on the server, and only a device that is registered there can read and change them.
-    list.disabled = !usable || !online || turningOn || (!!group && !on) || step === "moving";
+    list.disabled = !usable || !online || turningOn || (!!group && !on) || moving;
     offline.hidden = online || !usable;
     offShared.hidden = !usable || !online || !group || on || turningOn;
-    scopeSet.disabled = !usable || !online || turningOn || step === "moving";
+    scopeSet.disabled = !usable || !online || turningOn || moving;
     // Under way it shows what was pressed; not saved, it goes back.
-    const shared = step === "moving" ? toAll : !!group;
+    const shared = _undoing ? false : step === "moving" ? toAll : !!group;
     scope.input.checked = shared;
     connect.hidden = step !== "connect";
     scopeText.textContent = step === "connect" ? "Google 계정을 연결해야 합니다."
-      : step === "moving" ? "처리하는 중입니다."
+      : moving ? "처리하는 중입니다."
       : shared ? "알림을 켠 모든 기기에 적용됩니다." : "이 기기에만 적용됩니다.";
     const coming = nextReminder(rows(), new Date(), sunsetAt);
     next.textContent = !usable ? "" : !coming && !(group && !on) ? "알림을 받을 기도를 켜고 시각을 정해 주세요."

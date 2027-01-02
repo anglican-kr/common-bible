@@ -120,6 +120,8 @@ export interface ReminderState {
   pending: boolean;
   // 해 지는 시각에 맞춘 알림에 서버가 쓰는 기준
   sunset?: ReminderSunset;
+  // 알림을 꺼 둔 채 「모든 기기」를 골라, 시각이 아직 다른 기기의 것으로 바뀌지 않았다
+  unmet?: boolean;
 }
 // "ok" 했다, "later" 잠깐의 실패다, "absent" 알림 서비스가 없는 서버다, "refused" 받아들이지 않았다
 export type ReminderResult = "ok" | "later" | "absent" | "refused";
