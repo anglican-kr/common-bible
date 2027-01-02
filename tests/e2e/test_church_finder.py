@@ -618,14 +618,65 @@ def test_the_home_button_does_not_move_for_those_who_ask_for_less(browser):
     ctx.close()
 
 
-def test_opening_another_screen_while_the_button_grows_wins(browser):
+PRESS = "document.querySelector('.home-church-btn').click();"
+WHILE_IT_GROWS = {
+    "another screen": ("document.querySelector('.home-date').click();", "/calendar"),
+    "another screen and back": ("history.pushState({}, '', '/calendar'); history.back();", "/"),
+    "the profile menu": ("document.querySelector('.home-greeting .profile-btn').click();", "/"),
+    "the app goes to the background": ("Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange'));", "/"),
+    "the page is put away": ("window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));", "/"),
+}
+
+
+@pytest.mark.parametrize("what", WHILE_IT_GROWS)
+def test_what_comes_while_the_button_grows_wins(browser, what):
+    """늘어나는 0.3초 동안 다른 일이 생기면 옮기지 않는다. 나중에 홈으로 돌아왔을 때 저절로 옮겨 가면 안 된다."""
     ctx = _context(browser)
     page = ctx.new_page()
     _open(page, "/")
     page.locator(".home-church-btn").wait_for()
-    page.evaluate("() => { document.querySelector('.home-church-btn').click(); document.querySelector('.home-date').click(); }")
+    script, path = WHILE_IT_GROWS[what]
+    page.evaluate(f"() => {{ {PRESS} {script} }}")
     page.wait_for_timeout(700)
-    assert page.evaluate("() => location.pathname").startswith("/calendar")
+    assert page.evaluate("() => location.pathname").startswith(path) and "churches" not in page.url
+    if path == "/":
+        assert page.evaluate(BUTTON)["words"] == 0
+        page.evaluate("() => { delete document.visibilityState; }")
+        page.evaluate(f"() => {{ {PRESS} }}")   # 다시 누르면 옮긴다
+        page.wait_for_url("**/churches")
+    ctx.close()
+
+
+@pytest.mark.parametrize("motion", ["no-preference", "reduce"])
+def test_pressing_again_and_again_opens_the_finder_once(browser, motion):
+    """옮기기 시작한 뒤나 홈이 다시 그려진 뒤에 또 눌러도 방문 기록은 하나만 는다."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    page.emulate_media(reduced_motion=motion)
+    _open(page, "/")
+    page.locator(".home-church-btn").wait_for()
+    before = page.evaluate("() => history.length")
+    page.evaluate("""() => { const btn = document.querySelector('.home-church-btn'), end = performance.now() + 900;
+      const again = () => { btn.click(); document.querySelector('.home-church-btn')?.click(); if (performance.now() < end) setTimeout(again, 20); }; again();
+      setTimeout(() => window.homeScreen?.refresh?.(), 100); }""")
+    page.wait_for_selector(".church-locate-btn")
+    page.wait_for_timeout(1000)
+    assert page.evaluate("() => history.length") == before + 1
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector("#app > .home")
+    assert page.url == f"{BASE_URL}/"
+    ctx.close()
+
+
+@pytest.mark.parametrize("font", [16, 18, 24])
+def test_the_home_button_can_be_pressed_in_44px(browser, font):
+    ctx = _context(browser, size={"width": 390, "height": 700}, script=f"localStorage.setItem('bible-font-size', '{font}');")
+    page = ctx.new_page()
+    _open(page, "/")
+    page.locator(".home-church-btn").wait_for()
+    hit = page.evaluate("""() => { const a = document.querySelector('.home-church-btn'), r = a.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      return [[-21.5, 0], [21.5, 0], [0, -21.5], [0, 21.5]].map(([dx, dy]) => a.contains(document.elementFromPoint(x + dx, y + dy))); }""")
+    assert hit == [True] * 4
     ctx.close()
 
 

@@ -447,6 +447,29 @@ const CHURCH_BUTTON_LABEL = "가까운 교회 찾기";
 // 누른 뒤 화면을 옮기기까지. 늘어나는 시간(style.css `.home-church-label`, --duration-base)과 글을 보는 짧은 틈이다
 const CHURCH_OPEN_MS = 320;
 
+/** 늘어나는 중인 단추의 줄과 타이머. 홈이 그사이 다시 그려져도 하나다. @type {{ head: HTMLElement, timer: number } | null} */
+let _churchOpening = null;
+const CHURCH_LEAVE = /** @type {const} */ (["click", "popstate", "pagehide"]);
+
+/** 늘어나는 동안 다른 일이 생겼다: 다른 것을 눌렀거나, 뒤로 갔거나, 앱을 내렸다. 옮기지 않는다. */
+function cancelChurchOpening() {
+  if (!_churchOpening) return;
+  clearTimeout(_churchOpening.timer);
+  _churchOpening.head.classList.remove("home-hero-head--opening", "home-hero-head--over");
+  endChurchOpening();
+}
+function endChurchOpening() {
+  _churchOpening = null;
+  for (const type of CHURCH_LEAVE) window.removeEventListener(type, onChurchLeave, true);
+  document.removeEventListener("visibilitychange", onChurchLeave);
+}
+/** @param {Event} e */
+function onChurchLeave(e) {
+  if (e.type === "visibilitychange" && document.visibilityState !== "hidden") return;
+  if (e.type === "click" && e.target instanceof Element && e.target.closest(".home-church-btn")) return;   // the same press again
+  cancelChurchOpening();
+}
+
 /**
  * 히어로 오른쪽 위의 「가까운 교회 찾기」 단추(ADR-111 §8, 설계 church-finder §9.1). 핀 아이콘만 있는 원이고, 누르면 왼쪽으로 늘어나 이름을 보인 뒤
  * 찾기 화면을 연다(사용자 결정 2027-01-02). 앞 화면의 표시와 함께 열어(profile-menu.js `enterScreen`) 그 화면의 ‹ 단추가 홈으로 돌아간다. 홈을 그릴
@@ -459,18 +482,22 @@ function buildChurchButton() {
   a.addEventListener("click", (e) => {
     if (e.defaultPrevented || isModifiedClick(e)) return;
     e.preventDefault();
+    // Pressed again while it grows, or while the finder is on its way: the address changes before the home is gone.
+    if (_churchOpening || location.pathname === "/churches") return;
     const head = a.parentElement;
-    if (!head || head.classList.contains("home-hero-head--opening")) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { enterScreen("/churches", false); return; }
+    if (!head || window.matchMedia("(prefers-reduced-motion: reduce)").matches) { enterScreen("/churches", false); return; }
     // On a narrow screen the words need the date's room too.
     const label = /** @type {HTMLElement} */ (a.querySelector(".home-church-label > span")), date = /** @type {HTMLElement} */ (head.firstElementChild);
     head.classList.toggle("home-hero-head--over", date.offsetWidth + a.offsetWidth - label.offsetWidth + label.scrollWidth + 8 > head.clientWidth);
     head.classList.add("home-hero-head--opening");
     const from = location.href;
-    setTimeout(() => {
-      if (location.href === from) enterScreen("/churches", false);   // not when another screen was opened meanwhile
-      head.classList.remove("home-hero-head--opening", "home-hero-head--over");   // the home may be shown again as it was
-    }, CHURCH_OPEN_MS);
+    _churchOpening = { head, timer: window.setTimeout(() => {
+      if (location.href !== from) { cancelChurchOpening(); return; }   // another screen was opened by something else than a press
+      endChurchOpening();   // it stays grown until the finder takes its place
+      enterScreen("/churches", false);
+    }, CHURCH_OPEN_MS) };
+    for (const type of CHURCH_LEAVE) window.addEventListener(type, onChurchLeave, true);
+    document.addEventListener("visibilitychange", onChurchLeave);
   });
   return a;
 }

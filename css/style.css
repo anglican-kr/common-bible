@@ -6808,11 +6808,11 @@ html.home-view #app-header { background: var(--home-top); }
   white-space: nowrap;
   position: relative;
 }
-/* 44px의 누르는 영역(DESIGN.md §8): 원은 기본 글자에서 44px보다 작아 사방으로 넓힌다 */
+/* 44px의 누르는 영역(DESIGN.md §8): 원은 기본 글자에서 44px보다 작아 사방으로 넓힌다. 1px은 테두리다(`inset`은 그 안쪽부터 잰다) */
 .home-church-btn::before {
   content: "";
   position: absolute;
-  inset: min(0px, calc((2.25rem - var(--touch-target)) / 2));
+  inset: min(-1px, calc((2.25rem - var(--touch-target)) / 2 - 1px));
 }
 [data-theme="dark"] .home-church-btn {
   border-color: rgba(255, 255, 255, 0.14);
