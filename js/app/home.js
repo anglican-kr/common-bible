@@ -486,11 +486,7 @@ function buildChurchButton() {
     // Pressed again while it grows, or while the finder is on its way: the address changes before the home is gone.
     if (_churchOpening || location.pathname === "/churches") return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { enterScreen("/churches", false); return; }
-    const head = a.closest(".home-hero-head");
-    if (head) {   // on a narrow screen the words need the date's room too
-      const label = /** @type {HTMLElement} */ (a.querySelector(".home-church-label > span")), date = /** @type {HTMLElement} */ (head.firstElementChild);
-      head.classList.toggle("home-hero-head--over", date.offsetWidth + a.offsetWidth - label.offsetWidth + label.scrollWidth + 8 > head.clientWidth);
-    }
+    hideDateUnder(a);
     a.classList.add("home-church-btn--opening");
     const from = location.href;
     _churchOpening = { btn: a, timer: window.setTimeout(() => {
@@ -504,6 +500,14 @@ function buildChurchButton() {
   return a;
 }
 
+/** 늘어난 단추에 날짜의 자리도 필요하면 날짜를 숨긴다. 큰 화면의 단추는 날짜의 줄에 있지 않다. @param {HTMLElement} btn */
+function hideDateUnder(btn) {
+  const head = btn.closest(".home-hero-head");
+  if (!head) return;
+  const label = /** @type {HTMLElement} */ (btn.querySelector(".home-church-label > span")), date = /** @type {HTMLElement} */ (head.firstElementChild);
+  head.classList.toggle("home-hero-head--over", date.offsetWidth + btn.offsetWidth - label.offsetWidth + label.scrollWidth + 8 > head.clientWidth);
+}
+
 /**
  * 「가까운 교회 찾기」 단추를 화면에 맞는 줄의 끝에 둔다. 휴대폰은 날짜의 줄이고, 인사말까지 카드 안에 있는 큰 화면은 인사말의 줄이다(사용자 지시
  * 2027-01-02). CSS로만 옮기지 않는 것은 키보드로 옮겨 가는 차례도 보이는 차례와 같아야 하기 때문이다.
@@ -514,8 +518,10 @@ function placeChurchButton(home) {
   const row = home.querySelector(isLargeLayout() ? ".home-greeting" : ".home-hero-head");
   if (!btn || !row || btn.parentElement === row) return;
   const focused = document.activeElement === btn;
-  cancelChurchOpening();
+  // Pressed already, it goes on growing and opens the finder all the same.
+  btn.closest(".home-hero-head")?.classList.remove("home-hero-head--over");
   row.appendChild(btn);
+  if (btn.classList.contains("home-church-btn--opening")) hideDateUnder(btn);
   if (focused) btn.focus({ preventScroll: true });
 }
 window.matchMedia?.(LARGE_LAYOUT_QUERY).addEventListener?.("change", () => placeChurchButton($app));

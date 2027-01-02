@@ -739,6 +739,27 @@ def test_the_home_button_moves_with_the_layout_and_keeps_its_place_in_the_tab_or
     ctx.close()
 
 
+@pytest.mark.parametrize("width, then", [(1280, "redraw"), (1280, 390), (320, 1280)])
+def test_the_press_goes_on_when_the_home_is_drawn_again_or_the_layout_changes(browser, width, then):
+    """늘어나는 0.3초 동안 홈이 다시 그려지거나 창의 크기가 바뀌어도 찾기 화면을 연다. 숨긴 날짜는 줄을 떠나면 다시 보인다."""
+    ctx = _context(browser, size={"width": width, "height": 800})
+    page = ctx.new_page()
+    _open(page, "/")
+    page.locator(".home-church-btn").wait_for()
+    if then == "redraw":
+        page.evaluate("() => { const old = document.querySelector('.home'); document.querySelector('.home-church-btn').click(); window.redrawHere({ beforeEvent: false, pageView: false }); window.__drawn = old; }")
+    else:
+        page.evaluate("""() => { window.__dates = []; new MutationObserver(() => { const b = document.querySelector('.home-church-btn'), h = document.querySelector('.home-hero-head');
+          if (b && h) window.__dates.push([h.contains(b), h.classList.contains('home-hero-head--over')]); }).observe(document.querySelector('.home-top'), { subtree: true, childList: true }); }""")
+        page.evaluate("document.querySelector('.home-church-btn').click()")
+        page.set_viewport_size({"width": then, "height": 800})
+    page.wait_for_url("**/churches", timeout=3000)
+    page.wait_for_selector(".church-locate-btn")
+    if then == 1280:
+        assert page.evaluate("window.__dates.at(-1)") == [False, False]
+    ctx.close()
+
+
 def test_the_home_button_shows_its_name_to_the_mouse_and_the_keyboard(browser):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800}, service_workers="block", timezone_id="Asia/Seoul")
     ctx.add_init_script(CLEAR_APP_STORAGE)
