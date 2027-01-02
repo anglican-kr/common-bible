@@ -591,7 +591,8 @@ _RECT = """() => { const nav = document.querySelector('#header-nav').getBounding
            tab: c ? [c.left - nav.left, c.right - nav.left, c.top, c.bottom] : null, cap: [l.width, l.height],
            op: +getComputedStyle(ind).opacity, moving: ind.getAnimations().filter((a) => !(a instanceof CSSTransition)).length }; }"""
 
-_PAUSE_HEADER = """(t) => { for (const a of document.getAnimations()) if (!(a instanceof CSSTransition)) { a.pause(); a.currentTime = t; } }"""
+# 스크롤 위치로 움직이는 것(홈의 읽던 위치의 페이드)은 시간으로 옮길 수 없어 뺀다
+_PAUSE_HEADER = """(t) => { for (const a of document.getAnimations()) if (a.timeline === document.timeline && !(a instanceof CSSTransition)) { a.pause(); a.currentTime = t; } }"""
 
 
 def _liquid(page):
