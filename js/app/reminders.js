@@ -507,8 +507,9 @@ function createReminders(env) {
     // `rows` is the whole timetable as the person saw it. Sent with the newer `rev`, it would undo what came in since.
     if (!samePlan(s.rows, seen.rows)) return "changed";
     if (s.group && !seen.group) return "later";   // meant for this device only, which is back with the others
-    // Off, with the others' timetable still to come: what is chosen now is what it may replace.
-    if (!s.on || samePlan(s.rows, rows)) { put({ rows, ...(s.mine && samePlan(s.mine, s.rows) ? { mine: rows } : {}) }); return "ok"; }
+    // Off, with the others' timetable still to come: what is chosen now is what it will replace.
+    const own = !s.on && s.group && (!s.mine || samePlan(s.mine, s.rows)) && planItems(rows).length ? rows : s.mine;
+    if (!s.on || samePlan(s.rows, rows)) { put({ rows, mine: own }); return "ok"; }
     if (moved(s)) {
       const result = await rejoin(s.rows);
       return result === "ok" ? savePlan(rows, seen) : result;
@@ -644,8 +645,12 @@ function createReminders(env) {
 
   return {
     state, turnOn, setRows, open, changed, share,
-    /** 「이 기기만」을 고른다. @param {ReminderRows} [rows]  되돌릴 시각. 주지 않으면 쓰던 시각이다 @returns {Promise<ReminderResult>} */
-    unshare: (rows) => env.lock(() => move("", false, rows)),
+    /**
+     * 「이 기기만」을 고른다.
+     * @param {ReminderRows} [rows]  되돌릴 시각. 주지 않으면 쓰던 시각이고, 바뀐 것을 아직 알리지 않았으면 바뀌기 전의 것이다
+     * @returns {Promise<ReminderResult>}
+     */
+    unshare: (rows) => env.lock(() => move("", false, rows ?? state().mine)),
     settle: () => env.lock(settled),
     /** 「모든 기기」를 고르기 전의 시각이 다른 기기의 것으로 바뀌었으면 그것을 한 번 돌려준다. 바뀐 것을 알리고 되돌리는 데 쓴다. */
     takeReplaced() {

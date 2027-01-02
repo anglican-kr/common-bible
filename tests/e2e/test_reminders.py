@@ -807,7 +807,7 @@ def test_a_note_with_another_button_does_not_take_the_undo_away(app):
     _undo_note(page).wait_for()
     page.evaluate("() => window.navigate('/')")
     page.locator(".home .bell-btn, #app-header .bell-btn").locator("visible=true").first.click()
-    page.get_by_text("이 기기의 알림을 껐습니다.").wait_for()
+    page.locator(".snackbar", has_text="이 기기의 알림을 껐습니다.").wait_for()
     _undo_note(page).get_by_role("button", name="되돌리기").click()
     page.wait_for_timeout(300)
     kept = page.evaluate("() => JSON.parse(localStorage.getItem('bible-reminders'))")

@@ -956,6 +956,24 @@ test("takeReplaced: 꺼 둔 동안 고친 시각이 앞의 시각이다", async 
   assert.equal(w.app.takeReplaced().morning.minute, 430);
 });
 
+test("unshare: 바뀐 것을 알리기 전에 이 기기만으로 바꾸면 앞의 시각으로 돌아가고, 알린 뒤에는 쓰던 시각이다", async () => {
+  const shared = rowsWith({ evening: { on: true, minute: 1100 } });
+  for (const [mine, want] of [[MORNING, MORNING], [undefined, shared]]) {
+    const w = world({ state: { ...TOGETHER, rows: shared, mine }, endpoint: "https://push/a" });
+    assert.equal(await w.app.unshare(), "ok");
+    assert.deepEqual([w.sent.at(-1)[1].items, w.state().mine], [plain(r.planItems(want)), undefined]);
+  }
+});
+
+test("setRows: 고친 것을 보내기 전에 알림을 껐으면 다시 켤 때 바뀐 것을 알린다", async () => {
+  const w = world({ state: { ...TOGETHER }, endpoint: "https://push/a", answers: { "PUT subscription": [json(200, { token: "T", rev: 7, items: plain(r.planItems(MORNING)) })] } });
+  const seen = w.app.state(), later = rowsWith({ morning: { on: true, minute: 430 } });
+  await w.app.turnOff();
+  assert.equal(await w.app.setRows(later, seen), "ok");
+  assert.equal(await w.app.turnOn(), "ok");
+  assert.deepEqual([w.state().rows.morning.minute, w.app.takeReplaced()?.morning.minute], [390, 430]);
+});
+
 test("settle: 바뀐 것을 알리기 전에 로그아웃하면 앞의 시각으로 돌아간다", async () => {
   for (const on of [true, false]) {
     const w = world({ state: { ...TOGETHER, on, rows: rowsWith({ evening: { on: true, minute: 1100 } }), mine: MORNING }, endpoint: on ? "https://push/a" : null });
