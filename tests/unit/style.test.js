@@ -209,17 +209,18 @@ test("<html>과 <body>에 바로 붙인 :has()가 없다(pitfalls §47)", () => 
   for (const sel of ["html.drop-push:has(.a)", "html #app:has(~ .a)", 'html[data-theme="dark"] #app:has(.a)', "body.cites-shown .a:has(+ .b)", ":where(#sticky-group):has(~ .a)"]) assert.doesNotMatch(sel, ROOT_HAS);
 });
 
-test("글자가 있는 단추의 모서리는 --radius-btn, 고르거나 쓰는 칸은 --radius-md 하나다(DESIGN.md §5)", () => {
-  const BUTTONS = [".confirm-btn", ".profile-connect-btn", ".settings-action-btn", ".profile-edit-logout", ".profile-crop-btn", ".bm-action-btn", ".stats-retry", ".stats-save-btn",
-    ".search-pick-btn", ".search-example-btn", ".search-local-pick-btn", ".book-filter-apply", "#install-modal-body .install-cta", ".church-action", ".church-more", ".home-prayer", ".btn-group",
-    ".sheet-close", ".scope-clear-btn", ".book-filter-reset", ".search-recents-clear"];   // 마지막 넷은 마우스를 올리면 바탕이 보인다
-  const FIELDS = [".settings-select", ".profile-name-input", ".reminder-time", ".bm-form-input", ".bm-folder-combobox-btn"];
+test("글자가 있는 단추, 쓰거나 고르는 칸, 세그먼트의 바탕은 모서리가 --radius-md 하나다(DESIGN.md §5)", () => {
+  const CONTROLS = [".confirm-btn", ".profile-connect-btn", ".profile-menu-edit", ".settings-action-btn", ".profile-edit-logout", ".profile-crop-btn", ".bm-action-btn", ".stats-retry", ".stats-save-btn",
+    ".search-pick-btn", ".search-example-btn", ".search-local-pick-btn", ".book-filter-apply", "#install-modal-body .install-cta", ".church-action", ".church-more", ".home-prayer", ".home-church-btn",
+    ".state-action > a", ".audio-sheet-speed", ".audio-timer-choice", ".btn-group",
+    ".sheet-close", ".scope-clear-btn", ".book-filter-reset", ".search-recents-clear",   // 이 줄의 넷은 마우스를 올리면 바탕이 보인다
+    ".settings-select", ".profile-name-input", ".reminder-time", ".bm-form-input", ".bm-folder-combobox-btn", ".title-pick-chip", ".cal-picker-chip"];
   const radius = (/** @type {string} */ name) => [...TOP.matchAll(/(?<=^|[{}])\s*([^{}]+?)\s*\{([^{}]*)\}/g)]
     .filter((m) => m[1].split(",").some((s) => s.trim() === name)).flatMap((m) => [...m[2].matchAll(/border-radius:\s*([^;]+);/g)].map((d) => d[1].trim()));
-  assert.equal(LIGHT["--radius-btn"], "14px");
-  for (const name of BUTTONS) assert.deepEqual([name, radius(name)], [name, ["var(--radius-btn)"]]);
-  for (const name of FIELDS) assert.deepEqual([name, radius(name)], [name, ["var(--radius-md)"]]);
-  assert.doesNotMatch(TOP, /border-radius:\s*14px/);   // 값을 바로 적지 않는다
+  for (const name of CONTROLS) assert.deepEqual([name, radius(name)], [name, ["var(--radius-md)"]]);
+  // 고른 칸은 바탕의 반경에서 안쪽 여백(2px)을 뺀 값이라 두 모서리의 간격이 고르다
+  assert.deepEqual([LIGHT["--radius-md"], LIGHT["--radius"]], ["10px", "8px"]);
+  assert.deepEqual(radius(".toolbar-btn"), ["var(--radius)"]);
 });
 
 test("고르는 탭은 고른 칸이 바탕보다 밝고, 그 테두리가 칸이나 바탕과 3:1 이상이며, 두 글자가 4.5:1 이상이다", async (t) => {
