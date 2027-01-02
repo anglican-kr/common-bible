@@ -692,13 +692,81 @@ def test_the_home_button_can_be_pressed_in_44px(browser, font):
     ctx.close()
 
 
+IN_THE_CARD = """() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), b = box('.home-church-btn'), card = box('.home-top'), row = box('.home-greeting'), week = box('.home-week');
+  const words = document.createRange(); words.selectNodeContents(document.querySelector('.home-greeting-text')); const w = words.getBoundingClientRect();
+  return { top: b.top - card.top, right: card.right - b.right, inner: card.right - row.right, middle: (b.top + b.bottom) / 2 - (w.top + w.bottom) / 2, afterWords: b.left - w.right, words: w.height, week: week.top - b.bottom }; }"""
+GROWN = "() => { const s = document.querySelector('.home-church-label > span'); return s.getBoundingClientRect().width >= s.scrollWidth - 1; }"
+
+
+@pytest.mark.parametrize("name", ["바르톨로메오", "프란치스코 하비에르 마리아 막달레나", "Elizabeth Alexandra Johnson-Montgomery"])
+@pytest.mark.parametrize("width, height, font", [(1280, 800, 18), (1024, 768, 24), (820, 1180, 18), (700, 900, 24)])
+def test_the_home_button_is_in_the_top_right_corner_of_the_large_card(browser, width, height, font, name):
+    """큰 화면의 카드는 인사말 줄부터 시작한다. 단추는 그 줄의 오른쪽 끝이고(사용자 지시 2027-01-02), 늘어나도 긴 인사말을 가리거나 움직이지 않는다."""
+    ctx = _context(browser, size={"width": width, "height": height}, script=f"localStorage.setItem('bible-font-size', '{font}');")
+    page = ctx.new_page()
+    _open(page, "/")
+    page.locator(".home-church-btn").wait_for()
+    page.evaluate("(name) => { document.querySelector('.home-greeting-text').textContent = `주님께서 ${name}와 함께`; }", name)
+    page.wait_for_timeout(100)
+    at = page.evaluate(IN_THE_CARD)
+    assert abs(at["right"] - at["inner"]) < 1 and abs(at["middle"]) < 1.5 and 0 < at["top"] <= at["right"] + font and at["afterWords"] > 0 and at["week"] > 0, at
+    page.hover(".home-church-btn")
+    page.wait_for_function(GROWN)
+    grown = page.evaluate(IN_THE_CARD)
+    assert abs(grown["right"] - at["right"]) < 1 and grown["afterWords"] > 0 and grown["words"] == at["words"], grown
+    ctx.close()
+
+
+def test_the_home_button_moves_with_the_layout_and_keeps_its_place_in_the_tab_order(browser):
+    """큰 화면에서는 날짜보다 위에 있으므로 날짜보다 먼저 포커스를 받는다. 창을 좁히면 날짜의 줄로 돌아간다."""
+    ctx = _context(browser, size={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    _open(page, "/")
+    page.locator(".home-greeting .home-church-btn").wait_for()
+    page.locator(".home-church-btn").focus()
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.className") == "home-date"
+    page.keyboard.press("Shift+Tab")
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.locator(".home-hero-head .home-church-btn").wait_for()
+    assert page.evaluate("document.activeElement.className") == "home-church-btn"   # 옮겨도 포커스가 남는다
+    page.keyboard.press("Shift+Tab")
+    assert page.evaluate("document.activeElement.className") == "home-date"
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.locator(".home-greeting .home-church-btn").wait_for()
+    page.click(".home-church-btn")
+    page.wait_for_url("**/churches")
+    ctx.close()
+
+
+@pytest.mark.parametrize("width, then", [(1280, "redraw"), (1280, 390), (320, 1280)])
+def test_the_press_goes_on_when_the_home_is_drawn_again_or_the_layout_changes(browser, width, then):
+    """늘어나는 0.3초 동안 홈이 다시 그려지거나 창의 크기가 바뀌어도 찾기 화면을 연다. 숨긴 날짜는 줄을 떠나면 다시 보인다."""
+    ctx = _context(browser, size={"width": width, "height": 800})
+    page = ctx.new_page()
+    _open(page, "/")
+    page.locator(".home-church-btn").wait_for()
+    if then == "redraw":
+        page.evaluate("() => { const old = document.querySelector('.home'); document.querySelector('.home-church-btn').click(); window.redrawHere({ beforeEvent: false, pageView: false }); window.__drawn = old; }")
+    else:
+        page.evaluate("""() => { window.__dates = []; new MutationObserver(() => { const b = document.querySelector('.home-church-btn'), h = document.querySelector('.home-hero-head');
+          if (b && h) window.__dates.push([h.contains(b), h.classList.contains('home-hero-head--over')]); }).observe(document.querySelector('.home-top'), { subtree: true, childList: true }); }""")
+        page.evaluate("document.querySelector('.home-church-btn').click()")
+        page.set_viewport_size({"width": then, "height": 800})
+    page.wait_for_url("**/churches", timeout=3000)
+    page.wait_for_selector(".church-locate-btn")
+    if then == 1280:
+        assert page.evaluate("window.__dates.at(-1)") == [False, False]
+    ctx.close()
+
+
 def test_the_home_button_shows_its_name_to_the_mouse_and_the_keyboard(browser):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800}, service_workers="block", timezone_id="Asia/Seoul")
     ctx.add_init_script(CLEAR_APP_STORAGE)
     page = ctx.new_page()
     _open(page, "/")
     page.locator(".home-church-btn").wait_for()
-    for show in (lambda: page.hover(".home-church-btn"), lambda: (page.mouse.move(5, 790), page.locator(".home-date").focus(), page.keyboard.press("Tab"))):
+    for show in (lambda: page.hover(".home-church-btn"), lambda: (page.mouse.move(5, 790), page.locator(".home-date").focus(), page.keyboard.press("Shift+Tab"))):
         show()
         page.wait_for_function("() => { const s = document.querySelector('.home-church-label > span'); return s.getBoundingClientRect().width >= s.scrollWidth - 1; }")
     page.keyboard.press("Enter")

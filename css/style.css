@@ -6765,7 +6765,7 @@ html.home-view #app-header { background: var(--home-top); }
   color: var(--hero-text);
   background: linear-gradient(160deg, var(--hero-1) 0%, var(--hero-2) 52%, var(--hero-3) 100%);
 }
-/* 히어로의 첫 줄: 왼쪽의 날짜, 오른쪽 끝의 「가까운 교회 찾기」(ADR-111 §8, 설계 church-finder §9.1). 줄을 바꾸지 않는다. 위아래의 음수 여백은
+/* 히어로의 첫 줄: 왼쪽의 날짜, 휴대폰에서는 오른쪽 끝의 「가까운 교회 찾기」(ADR-111 §8, 설계 church-finder §9.1). 줄을 바꾸지 않는다. 위아래의 음수 여백은
    44px의 누르는 영역을 줄의 높이에 넣지 않는다 */
 .home-hero-head {
   display: flex;
@@ -6831,9 +6831,8 @@ html.home-view #app-header { background: var(--home-top); }
 .home-church-label > span { min-width: 0; overflow: hidden; line-height: 1.4; }
 .home-church-label > span::before,
 .home-church-label > span::after { content: ""; display: inline-block; width: var(--space-1); }
-.home-hero-head--opening .home-church-label { grid-template-columns: 1fr; opacity: 1; }
-.home-hero-head--opening .home-date { transition: opacity var(--duration-fast) ease; }
-.home-hero-head--over .home-date { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; opacity: 0; }
+.home-church-btn--opening .home-church-label { grid-template-columns: 1fr; opacity: 1; }
+.home-hero-head--over .home-date { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; opacity: 0; transition: opacity var(--duration-fast) ease; }
 .home-church-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (hover: hover) {
   .home-church-btn:hover { background: rgba(255, 255, 255, 0.8); }
@@ -7196,6 +7195,10 @@ html.home-view #app-header { background: var(--home-top); }
     background: linear-gradient(160deg, var(--hero-1) 0%, var(--hero-2) 52%, var(--hero-3) 100%);
   }
   .home-greeting :is(.bell-btn, .profile-btn) { display: none; }
+  /* 「가까운 교회 찾기」는 카드의 오른쪽 위, 인사말 줄의 끝이다(사용자 지시 2027-01-02, home.js `placeChurchButton`). 인사말은 단추가 늘어났을 때의
+     폭(10rem)까지 비워, 늘어나는 동안 글이 가리거나 줄이 바뀌지 않는다 */
+  .home-greeting { position: relative; padding-inline-end: calc(10rem + var(--space-3)); }
+  .home-greeting .home-church-btn { position: absolute; inset: 0 0 0 auto; margin-block: auto; }
   .home-hero {
     margin-top: var(--space-6);
     padding: 0;
@@ -13525,7 +13528,6 @@ a.title-step:focus-visible { background: var(--bg-card); }
     column-gap: var(--space-6);
     align-items: end;
   }
-  /* 날짜와 「가까운 교회 찾기」의 줄은 두 열에 걸쳐 늘어난다. 줄 안의 플렉스가 날짜를 글자 폭으로 두고 단추를 오른쪽 끝에 둔다 */
   .home-hero-head { grid-area: date; }
   .home-day { grid-area: day; }
   .home-prayers { grid-area: prayers; }

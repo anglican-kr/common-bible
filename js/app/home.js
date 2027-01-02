@@ -27,7 +27,7 @@ import { weekDays, weekLabel, weekMarksKey, officeDayOf } from "./office-log.js"
 import { currentGreetingName, onProfileChange } from "./profile.js";
 import { verseText } from "./views.js";
 
-const { _$, el, clearNode, chUnit, isModifiedClick, APP_NAME, icon, ICON_PATHS } = window.appHelpers;
+const { _$, el, clearNode, chUnit, isModifiedClick, APP_NAME, icon, ICON_PATHS, isLargeLayout, LARGE_LAYOUT_QUERY } = window.appHelpers;
 const { loadBaptismalSaint, loadReadingPosition, loadOfficeBody, loadOfficeCanticles, loadSunsetPlace, loadBookmarks, loadEucharistBodyOn } = window.appStorage;
 
 const $app = _$("app");
@@ -447,7 +447,7 @@ const CHURCH_BUTTON_LABEL = "가까운 교회 찾기";
 // 누른 뒤 화면을 옮기기까지. 늘어나는 시간(style.css `.home-church-label`, --duration-base)과 글을 보는 짧은 틈이다
 const CHURCH_OPEN_MS = 320;
 
-/** 늘어나는 중인 단추의 줄과 타이머. 홈이 그사이 다시 그려져도 하나다. @type {{ head: HTMLElement, timer: number } | null} */
+/** 늘어나는 중인 단추와 타이머. 홈이 그사이 다시 그려져도 하나다. @type {{ btn: HTMLElement, timer: number } | null} */
 let _churchOpening = null;
 const CHURCH_LEAVE = /** @type {const} */ (["click", "popstate", "pagehide"]);
 
@@ -455,7 +455,8 @@ const CHURCH_LEAVE = /** @type {const} */ (["click", "popstate", "pagehide"]);
 function cancelChurchOpening() {
   if (!_churchOpening) return;
   clearTimeout(_churchOpening.timer);
-  _churchOpening.head.classList.remove("home-hero-head--opening", "home-hero-head--over");
+  _churchOpening.btn.classList.remove("home-church-btn--opening");
+  _churchOpening.btn.closest(".home-hero-head")?.classList.remove("home-hero-head--over");
   endChurchOpening();
 }
 function endChurchOpening() {
@@ -484,14 +485,11 @@ function buildChurchButton() {
     e.preventDefault();
     // Pressed again while it grows, or while the finder is on its way: the address changes before the home is gone.
     if (_churchOpening || location.pathname === "/churches") return;
-    const head = a.parentElement;
-    if (!head || window.matchMedia("(prefers-reduced-motion: reduce)").matches) { enterScreen("/churches", false); return; }
-    // On a narrow screen the words need the date's room too.
-    const label = /** @type {HTMLElement} */ (a.querySelector(".home-church-label > span")), date = /** @type {HTMLElement} */ (head.firstElementChild);
-    head.classList.toggle("home-hero-head--over", date.offsetWidth + a.offsetWidth - label.offsetWidth + label.scrollWidth + 8 > head.clientWidth);
-    head.classList.add("home-hero-head--opening");
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { enterScreen("/churches", false); return; }
+    hideDateUnder(a);
+    a.classList.add("home-church-btn--opening");
     const from = location.href;
-    _churchOpening = { head, timer: window.setTimeout(() => {
+    _churchOpening = { btn: a, timer: window.setTimeout(() => {
       if (location.href !== from) { cancelChurchOpening(); return; }   // another screen was opened by something else than a press
       endChurchOpening();   // it stays grown until the finder takes its place
       enterScreen("/churches", false);
@@ -501,6 +499,32 @@ function buildChurchButton() {
   });
   return a;
 }
+
+/** 늘어난 단추에 날짜의 자리도 필요하면 날짜를 숨긴다. 큰 화면의 단추는 날짜의 줄에 있지 않다. @param {HTMLElement} btn */
+function hideDateUnder(btn) {
+  const head = btn.closest(".home-hero-head");
+  if (!head) return;
+  const label = /** @type {HTMLElement} */ (btn.querySelector(".home-church-label > span")), date = /** @type {HTMLElement} */ (head.firstElementChild);
+  head.classList.toggle("home-hero-head--over", date.offsetWidth + btn.offsetWidth - label.offsetWidth + label.scrollWidth + 8 > head.clientWidth);
+}
+
+/**
+ * 「가까운 교회 찾기」 단추를 화면에 맞는 줄의 끝에 둔다. 휴대폰은 날짜의 줄이고, 인사말까지 카드 안에 있는 큰 화면은 인사말의 줄이다(사용자 지시
+ * 2027-01-02). CSS로만 옮기지 않는 것은 키보드로 옮겨 가는 차례도 보이는 차례와 같아야 하기 때문이다.
+ * @param {Element} home
+ */
+function placeChurchButton(home) {
+  const btn = /** @type {HTMLElement | null} */ (home.querySelector(".home-church-btn"));
+  const row = home.querySelector(isLargeLayout() ? ".home-greeting" : ".home-hero-head");
+  if (!btn || !row || btn.parentElement === row) return;
+  const focused = document.activeElement === btn;
+  // Pressed already, it goes on growing and opens the finder all the same.
+  btn.closest(".home-hero-head")?.classList.remove("home-hero-head--over");
+  row.appendChild(btn);
+  if (btn.classList.contains("home-church-btn--opening")) hideDateUnder(btn);
+  if (focused) btn.focus({ preventScroll: true });
+}
+window.matchMedia?.(LARGE_LAYOUT_QUERY).addEventListener?.("change", () => placeChurchButton($app));
 
 /**
  * 히어로(ADR-090 §5, ADR-088 §2). 색은 감싸는 `.home-top`의 `data-hero`가 정한다. 큰 화면에서는 인사말까지 그 그라디언트 안에 있다.
@@ -761,6 +785,7 @@ function renderHome(books, deps) {
   below.append(buildPlaces(books), buildBookmarks(books));
   const home = el("div", { className: "home" });
   home.append(top, below);
+  placeChurchButton(home);
   $app.appendChild(home);
   // 홈은 맨 위에서 시작한다. 뒤로 가기로 돌아왔으면 그 뒤에 탭 기억이 떠날 때의 스크롤을 되살린다(tab-history.js `onRouteEnd`). 같은 주소를
   // 다시 그릴 때(동기화로 받은 값)는 보던 자리에 둔다
