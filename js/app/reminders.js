@@ -70,10 +70,10 @@ function _sunsetIn(day, lat, lon) {
  */
 function sunsetOn(day, used, place, zone) {
   if (used && used.zone === zone) {
-    const base = used.city && _sunsetIn(day, ...used.city);
-    return base === null ? null : base + used.sun;
+    const base = used.city && _sunsetIn(day, ...used.city), minute = base === null ? null : base + used.sun;
+    return _isInt(minute, 0, 1439) ? minute : null;   // past midnight in the west of a wide time zone: the server does the same
   }
-  return (place && place.zone === zone && _sunsetIn(day, place.lat, place.lon)) || undefined;
+  return (place && place.zone === zone ? _sunsetIn(day, place.lat, place.lon) : null) ?? undefined;
 }
 
 /**
@@ -611,10 +611,9 @@ function createReminders(env) {
     turnOff: () => leave(false),
     /** 위치를 새로 확인했거나 지웠다. 해 지는 시각에 맞췄으면 바로 알리고, 알리지 못하면 다음에 앱을 열 때 알린다(`checked`). */
     async placeChanged() {
-      if (!state().on) return;
       await env.lock(async () => {
         // Asked in here: the request that turns it on may still be on its way, with the place from before.
-        if (!planItems(state().rows).some((it) => it.sunset)) return;
+        if (!state().on || !planItems(state().rows).some((it) => it.sunset)) return;
         put({ checked: null });
         if (await settled()) await check();
       });

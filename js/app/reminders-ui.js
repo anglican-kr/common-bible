@@ -52,6 +52,10 @@ function openTimes() {
   else if (location.pathname !== PATH) enterScreen(PATH, false);
 }
 
+// 위치를 묻는 중인 차례(0이면 묻지 않는다). 화면을 닫았다 열어도 하나다. 그사이 끄거나 위치를 지우면 바뀌고, 늦게 온 위치는 버린다
+let _placeTurn = 0, _placeAsking = 0;
+const dropPlace = () => { _placeTurn++; _placeAsking = 0; };
+
 /** 켜는 중이다. 권한을 묻는 창과 서버의 답을 기다린다. */
 let turningOn = false;
 
@@ -211,25 +215,25 @@ function buildScreen(target, idPrefix) {
     const more = el("div", { className: "reminder-sunset-more" }, hint, here);
     const node = el("div", { className: "reminder-sunset" },
       el("div", { className: "reminder-day" }, el("span", {}, label), el("label", { className: "reminder-switch" }, sw.node)), more);
-    let asking = false, turn = 0;   // `turn`: a press meanwhile drops the place still on its way
     const known = () => window.appStorage.loadSunsetPlace()?.zone === zoneNow();
     /** @param {boolean} pressed  「내 위치로」를 눌렀다. 켤 때 받지 못한 것은 아래의 글이 말한다 */
     function ask(pressed) {
       if (!navigator.geolocation) return;
-      const mine = ++turn;
-      asking = true;
+      const mine = _placeAsking = ++_placeTurn;
       sync();
       navigator.geolocation.getCurrentPosition((pos) => {
-        if (turn !== mine) return;
-        asking = false;
+        if (_placeTurn !== mine) return;
+        dropPlace();
+        // It may have gone back since: not saved, or changed on another device.
+        if (!(node.isConnected ? rows() : reminders.state().rows).evening.sunset) { redraw(); return; }
         const had = !!window.appStorage.loadSunsetPlace();
         window.appStorage.saveSunsetPlace({ lat: pos.coords.latitude, lon: pos.coords.longitude, zone: zoneNow() });   // `onPlace` tells the server
-        sync();
+        redraw();
         if (!had) say("설정의 ‘해 질 때 저녁기도’도 켰습니다.");
       }, (err) => {
-        if (turn !== mine) return;
-        asking = false;
-        sync();
+        if (_placeTurn !== mine) return;
+        dropPlace();
+        redraw();
         // Only on the screen it was asked from (settings-ui.js `askPlace`).
         if (!pressed || !node.isConnected || !node.getClientRects().length) return;
         const notice = placeFailNotice(err.code, window.appSettings.detectOS(), "다시 눌러 주세요.", "그때까지 시간대의 대표 도시를 기준으로 알립니다.");
@@ -238,8 +242,7 @@ function buildScreen(target, idPrefix) {
       }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
     }
     sw.input.addEventListener("change", () => {
-      turn++;
-      asking = false;
+      dropPlace();
       change("evening", { sunset: sw.input.checked || undefined });
       if (sw.input.checked && !known()) ask(false);
     });
@@ -249,9 +252,9 @@ function buildScreen(target, idPrefix) {
       set(on, atSunset) {
         sw.input.checked = on;
         more.hidden = !on;
-        hint.textContent = !on ? "" : asking ? "위치를 확인하는 중…" : !atSunset ? "해 지는 시각이 없어 정한 시각에 알립니다."
+        hint.textContent = !on ? "" : _placeAsking ? "위치를 확인하는 중…" : !atSunset ? "해 지는 시각이 없어 정한 시각에 알립니다."
           : known() ? "위치로 계산하며 날마다 달라집니다." : "시간대의 대표 도시를 기준으로 합니다.";
-        here.hidden = !atSunset || asking || known() || !navigator.geolocation;
+        here.hidden = !atSunset || _placeAsking > 0 || known() || !navigator.geolocation;
       },
     };
   }
@@ -593,7 +596,10 @@ let _place = placeText();
 function onPlace() {
   const before = _place;
   _place = placeText();
-  if (_place !== before) void reminders.placeChanged().then(redraw).catch(() => {});
+  if (_place === before) return;
+  dropPlace();
+  redraw();
+  if (canPush()) void reminders.placeChanged().then(redraw).catch(() => {});
 }
 window.addEventListener("sunset-place", onPlace);
 window.addEventListener("online", redraw);

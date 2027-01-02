@@ -465,6 +465,39 @@ def test_a_zone_without_a_sunset_shows_the_one_set_time(app):
     assert _summary(page) == "평일 오후 7:30"
 
 
+HOLD_PLACE = """navigator.geolocation.getCurrentPosition = (ok) => { window.__place = () => ok({ coords: { latitude: 35.18, longitude: 129.08 } }); };"""
+
+
+@pytest.mark.parametrize("by", ["switch", "reopened", "setting", "failed"])
+def test_a_place_that_comes_after_it_was_turned_off_is_dropped(app, by):
+    """위치는 15초까지 걸린다. 그사이 끄거나 위치를 지웠으면 늦게 온 위치를 저장하지 않는다."""
+    answers = {**_answers(), **({"PUT plan": "fail"} if by == "failed" else {})}
+    page, _ = app("/settings/reminders", ON if by != "setting" else _following(), answers=answers)
+    page.evaluate(f"() => {{ {HOLD_PLACE} }}")
+    _open_row(page, "저녁기도")
+    if by == "setting":
+        page.get_by_role("button", name=HERE).click()
+        page.evaluate("() => { window.appStorage.saveSunsetPlace({ lat: 1, lon: 1, zone: 'Asia/Tokyo' }); window.appStorage.saveSunsetPlace(null); }")
+    else:
+        _press(page, FOLLOW)
+        page.wait_for_function("() => window.__place")   # 저장하지 못하면 「위치를 확인하는 중…」은 바로 사라진다
+    if by == "reopened":
+        page.evaluate("() => { window.navigate('/'); }")
+        page.locator(BELL).wait_for()
+        page.evaluate("() => { window.navigate('/settings/reminders'); }")
+        page.locator(".reminder-row").first.wait_for()
+        _open_row(page, "저녁기도")
+    if by in ("switch", "reopened"):
+        _press(page, FOLLOW)
+    if by == "failed":
+        page.locator(".snackbar", has_text="저장하지 못했습니다.").wait_for()
+    page.wait_for_timeout(300)
+    page.evaluate("() => window.__place()")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => localStorage.getItem('bible-sunset-place')") is None
+    assert not page.get_by_text("위치를 확인하는 중…").is_visible()
+
+
 @pytest.mark.parametrize("by", ["setting", "sync"])
 def test_removing_the_place_goes_on_with_the_zones_city(app, by):
     page, sent = app("/settings/reminders", _following(sun=-3), extra=PLACE, answers=_answers())

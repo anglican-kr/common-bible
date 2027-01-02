@@ -430,6 +430,8 @@ test("sunsetOn: 서버가 쓰는 대표 도시와 차이로 계산한다", () =>
   // 대표 도시가 없는 시간대와 해가 지지 않는 날에는 정해 둔 시각이다
   assert.equal(r.sunsetOn("2027-01-04", { ...SEOUL, city: null }, BUSAN, "Asia/Seoul"), null);
   assert.equal(r.sunsetOn("2027-06-21", { ...SEOUL, city: [78, 16] }, null, "Asia/Seoul"), null);
+  // 그날을 벗어나는 시각도 정해 둔 시각이다(6월의 알래스카 서쪽은 자정을 넘긴다). 서버와 같다
+  assert.deepEqual([500, -1100].map((sun) => r.sunsetOn("2027-01-04", { ...SEOUL, sun }, null, "Asia/Seoul")), [null, null]);
   // 서버의 기준을 받기 전이거나 시간대가 바뀌었으면 저장한 위치로, 그것도 없으면 모른다
   assert.equal(r.sunsetOn("2027-01-04", undefined, BUSAN, "Asia/Seoul"), 1043);
   assert.equal(r.sunsetOn("2027-01-04", SEOUL, null, "America/New_York"), undefined);
@@ -540,6 +542,19 @@ test("placeChanged: 맞추는 요청이 가는 동안 위치를 받았으면 그
   await Promise.all([saving, told]);
   assert.deepEqual(w.sent.map(([name, b]) => [name, typeof b.sunset]), [["PUT plan", "object"], ["POST check", "number"]]);
   assert.equal(w.state().sunset.sun, -3);
+});
+
+test("placeChanged: 켜는 동안 위치를 받았으면 켠 뒤에 이어서 알린다", async () => {
+  let open; const gate = new Promise((res) => { open = res; });
+  const sunset = { city: SEOUL.city, sun: 0 }, items = [SUNSET_ITEM];
+  const w = world({ state: { rows: SUNSET_ROWS }, answers: { "PUT subscription": [async () => { await gate; return json(200, { token: "T2", rev: 1, items, sunset }); }], "POST check": json(200, { key: KEY, rev: 1, items, sunset: { ...sunset, sun: -3 } }) } });
+  const on = w.app.turnOn();
+  while (!w.names().includes("PUT subscription")) await new Promise((res) => { setImmediate(res); });
+  w.place = BUSAN;
+  const told = w.app.placeChanged();
+  open();
+  await Promise.all([on, told]);
+  assert.deepEqual([w.names().at(-1), w.state().sunset.sun], ["POST check", -3]);
 });
 
 test("open: 쓴 적이 없으면 아무것도 보내지 않는다", async () => {
