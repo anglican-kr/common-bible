@@ -4001,7 +4001,7 @@ html.drop-push .drop-backing {
   display: flex;
   /* Keep the segmented group intact when the row wraps. */
   flex-shrink: 0;
-  padding: 2px;
+  padding: 0.125rem;   /* in rem, so the cells keep their share of the width at every font size */
   background: var(--segment-track);
   border-radius: var(--radius-btn);
 }
@@ -4031,7 +4031,7 @@ html.drop-push .drop-backing {
   color: var(--text-secondary);
   background: none;
   border: 1px solid transparent;
-  border-radius: var(--radius-lg);   /* the track's, less its 2px */
+  border-radius: var(--radius-lg);   /* the track's, less its padding */
   padding: 0 0.7em;
   height: 28px;
   min-width: 2.4em;
