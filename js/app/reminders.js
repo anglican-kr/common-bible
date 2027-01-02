@@ -359,7 +359,7 @@ function createReminders(env) {
    * @param {object} sent  보낸 요청에 더한 것(`withSunset`)
    */
   async function catchUp(sent) {
-    if ("sunset" in sent || !("sunset" in withSunset(state().rows))) return;
+    if (!state().on || "sunset" in sent || !("sunset" in withSunset(state().rows))) return;
     put({ checked: null });
     await check();
   }
@@ -387,11 +387,12 @@ function createReminders(env) {
   /**
    * 브라우저에서 구독하고 서버에 등록한다. 지금의 구독을 쓸 수 있으면 그대로 쓴다.
    * @param {ReminderRows} rows
-   * @param {{ fresh?: boolean, retry?: boolean, keyReply?: ReturnType<typeof call>, wasOn?: boolean }} [how]  `fresh`: 지금의 구독을
-   *   해지하고 새로 만든다. `retry`: 토큰이 어긋나면 새 구독으로 한 번 더 한다. `wasOn`: 시작할 때 켜져 있었다. 그사이 껐으면 등록하지 않는다
+   * @param {{ fresh?: boolean, retry?: boolean, keyReply?: ReturnType<typeof call>, wasOn?: boolean, follow?: boolean }} [how]  `fresh`: 지금의 구독을
+   *   해지하고 새로 만든다. `retry`: 토큰이 어긋나면 새 구독으로 한 번 더 한다. `wasOn`: 시작할 때 켜져 있었다. 그사이 껐으면 등록하지 않는다.
+   *   `follow`: 거짓이면 이 기기의 해 지는 시각을 보내지 않는다. 이어서 맞추기를 끄려는 것이다
    * @returns {Promise<ReminderResult>}
    */
-  async function join(rows, { fresh = false, retry = true, keyReply = call("GET", "key"), wasOn = state().on } = {}) {
+  async function join(rows, { fresh = false, retry = true, keyReply = call("GET", "key"), wasOn = state().on, follow = true } = {}) {
     const turnedOff = () => wasOn && !state().on;
     const k = await keyReply, key = k.body && k.body.key;
     if (k.kind !== "ok") return k.kind === "later" || k.kind === "absent" ? k.kind : "refused";
@@ -409,7 +410,7 @@ function createReminders(env) {
     }
     if (turnedOff()) { await release(); return "later"; }   // while the key was on its way
     const { endpoint } = sub, { p256dh, auth } = /** @type {Record<string, string>} */ (sub.toJSON().keys);
-    const s = state(), group = await withGroup(s), sunset = withSunset(rows);
+    const s = state(), group = await withGroup(s), sunset = follow ? withSunset(rows) : {};
     const mine = s.endpoint === endpoint && s.token;
     const old = mine ? null : s.endpoint && s.token ? { endpoint: s.endpoint, token: s.token } : s.gone && { endpoint: s.gone.endpoint, token: s.gone.token };
     /** @param {string} tz */
@@ -419,13 +420,13 @@ function createReminders(env) {
     let tz = env.tz(), reply = await send(tz);
     if (reply.kind === "tz") { tz = env.offset(); reply = await send(tz); }
     const { kind, body } = reply;
-    if (kind === "token" && retry) return join(rows, { fresh: true, retry: false, keyReply: Promise.resolve(k), wasOn });
+    if (kind === "token" && retry) return join(rows, { fresh: true, retry: false, keyReply: Promise.resolve(k), wasOn, follow });
     if (kind !== "ok") return kind === "later" || kind === "absent" ? kind : "refused";
     const items = readItems(body.items);
     if (!items || typeof body.token !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return "later";
     const off = turnedOff();   // while the server was answering
     if (!off) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false, ...sunsetOf(body) });
-    if (!off && state().token === body.token) { await catchUp(sunset); return "ok"; }
+    if (!off && state().token === body.token) { if (follow) await catchUp(sunset); return "ok"; }
     // Turned off meanwhile, or the storage is full: the subscription just made must not stay.
     await Promise.all([release(), forget({ endpoint, token: body.token })]);
     return "later";
@@ -433,7 +434,7 @@ function createReminders(env) {
 
   /**
    * 켜 둔 알림을 다시 등록한다. 브라우저나 서버가 거절하면 끄고 다시 켜야 한다고 적는다.
-   * @param {ReminderRows} rows @param {{ fresh?: boolean }} [how] @returns {Promise<ReminderResult>}
+   * @param {ReminderRows} rows @param {{ fresh?: boolean, follow?: boolean }} [how] @returns {Promise<ReminderResult>}
    */
   async function rejoin(rows, how) {
     if (!state().on) return "later";   // turned off while the request before this one was under way
@@ -488,7 +489,7 @@ function createReminders(env) {
     if (s.group && !seen.group) return "later";   // meant for this device only, which is back with the others
     if (!s.on || _same(s.rows, rows)) { put({ rows }); return "ok"; }
     if (moved(s)) {
-      const result = await rejoin(s.rows);
+      const result = await rejoin(s.rows, { follow: planItems(rows).some((it) => it.sunset) });
       return result === "ok" ? sendPlan(rows, seen) : result;
     }
     const sunset = withSunset(rows);
@@ -536,9 +537,11 @@ function createReminders(env) {
 
   /** 하루에 한 번의 확인(설계 §9.2). */
   async function check() {
-    const s = state(), sub = await current(), sunset = withSunset(s.rows);
+    const sub = await current(), group = await withGroup(state()), s = state(), sunset = withSunset(s.rows);
+    if (!s.on) return;   // turned off meanwhile, which waits for nothing. Nothing is awaited from here to the request
     if (moved(s)) { await rejoin(s.rows); return; }
-    const { kind, body } = await call("POST", "check", { endpoint: s.endpoint, token: s.token, tz: s.tz, ...sunset, ...await withGroup(s) });
+    const { kind, body } = await call("POST", "check", { endpoint: s.endpoint, token: s.token, tz: s.tz, ...sunset, ...group });
+    if (!state().on) return;
     if (kind === "gone" || kind === "token") { await rejoin(s.rows, { fresh: kind === "token" }); return; }
     const items = kind === "ok" ? readItems(body.items) : null;
     if (!items || typeof body.key !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return;

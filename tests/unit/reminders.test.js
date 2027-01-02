@@ -574,6 +574,40 @@ test("시간대가 바뀐 뒤 아직 등록하지 않았으면, 확인하거나 
   assert.deepEqual(offline.names(), ["GET key", "PUT subscription"]);
 });
 
+test("시간대가 바뀐 뒤 맞추기나 저녁기도를 끄면, 다시 등록하는 요청에도 새 곳의 시각을 싣지 않는다", async () => {
+  const sunset = { city: [37.55, 126.97], sun: 0 };
+  for (const [group, rows] of [["", rowsWith({ evening: { on: true } })], ["", MORNING], ["G", rowsWith({ evening: { on: true } })]]) {
+    const w = world({ state: { ...LIVE, rows: SUNSET_ROWS, tz: "America/New_York", group, owner: group && "A" }, endpoint: "https://push/a",
+      answers: { "PUT subscription": json(200, { token: "T", rev: 6, items: [SUNSET_ITEM], sunset }) } });
+    w.place = BUSAN; w.shared = group;
+    assert.equal(await w.app.setRows(rows), "ok");
+    assert.deepEqual(w.names(), ["GET key", "PUT subscription", "PUT plan"]);
+    assert.ok(w.sent.every(([, b]) => !b || !("sunset" in b)), group);
+    assert.equal(w.state().rows.evening.sunset, undefined);
+  }
+});
+
+test("확인하는 동안 껐으면 해 지는 시각을 보내지도, 꺼진 기기에 적지도 않는다", async () => {
+  const sunset = { city: SEOUL.city, sun: 0 }, got = json(200, { key: KEY, rev: 9, items: [SUNSET_ITEM], sunset });
+  // 답을 기다리는 동안 껐다. 답에는 다른 기기가 맞춘 시간표가 있다
+  let open; const gate = new Promise((res) => { open = res; });
+  const late = world({ state: { ...LIVE, checked: "2027-01-02" }, endpoint: "https://push/a", answers: { "POST check": async () => { await gate; return got; } } });
+  late.place = BUSAN;
+  const opening = late.app.open();
+  while (!late.names().includes("POST check")) await new Promise((res) => { setImmediate(res); });
+  const leaving = late.app.turnOff();
+  open();
+  await Promise.all([opening, leaving]);
+  assert.deepEqual([late.names().filter((n) => n === "POST check").length, late.state().on, late.state().checked, late.state().rows.evening.on], [1, false, null, false]);
+  // 위치가 바뀐 것을 알리기 전에 껐다
+  const before = world({ state: { ...LIVE, rows: SUNSET_ROWS, group: "G", owner: "A" }, endpoint: "https://push/a" });
+  before.place = BUSAN; before.shared = "G";
+  const told = before.app.placeChanged();
+  await Promise.resolve(); await Promise.resolve();
+  await Promise.all([before.app.turnOff(), told]);
+  assert.deepEqual(before.names(), ["DELETE subscription"]);
+});
+
 test("다른 기기가 맞춘 시간표를 처음 받으면 이 기기의 시각을 이어서 알린다", async () => {
   const sunset = { city: SEOUL.city, sun: 0 }, got = { rev: 9, items: [SUNSET_ITEM], sunset }, told = json(200, { key: KEY, ...got, sunset: { ...sunset, sun: -3 } });
   const check = world({ state: { ...LIVE, checked: "2027-01-02" }, endpoint: "https://push/a", answers: { "POST check": [json(200, { key: KEY, ...got }), told] } });
