@@ -1,6 +1,7 @@
 ---
 date: 2027-01-02
 branch: feat/home-places-scrollbar
+pr: 1390
 title: "feat: 읽던 위치에 가로 스크롤 막대와 양 끝 페이드"
 ---
 
