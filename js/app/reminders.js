@@ -508,10 +508,9 @@ function createReminders(env) {
       const result = await rejoin(s.rows);
       return result === "ok" ? savePlan(rows, seen) : result;
     }
-    const sunset = withSunset(rows);
-    const { kind, body } = await call("PUT", "plan", { endpoint: s.endpoint, token: s.token, ...await withGroup(s), rev: s.rev, items: planItems(rows), ...sunset });
+    const { kind, body } = await call("PUT", "plan", { endpoint: s.endpoint, token: s.token, ...await withGroup(s), rev: s.rev, items: planItems(rows), ...withSunset(rows) });
     if (kind === "ok" && _isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) { put({ rows, rev: body.rev, ...sunsetOf(body) }); return "ok"; }
-    if (kind === "changed") { put({ rows: applyItems(s.rows, readItems(body.items) || []), rev: body.rev, ...sunsetOf(body) }); await catchUp(sunset); return "changed"; }
+    if (kind === "changed") { put({ rows: applyItems(s.rows, readItems(body.items) || []), rev: body.rev, ...sunsetOf(body) }); await catchUp({}); return "changed"; }   // refused, so the sunset in it was not taken either
     // "group": the server has this subscription on another timetable. Registering again puts it on the right one.
     if (kind === "gone" || kind === "token" || (body && body.error === "group")) {
       const result = await rejoin(rows, { fresh: kind === "token" });

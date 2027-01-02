@@ -624,6 +624,18 @@ test("맞추지 않은 기기가 다른 기도를 고치다가 맞춘 시간표�
   }
 });
 
+test("시각을 실은 저장이 부딪혀 거절되면 서버가 받지 않은 것이므로 다시 알린다", async () => {
+  const sunset = { city: SEOUL.city, sun: -15 }, got = { rev: 9, items: [SUNSET_ITEM], sunset };   // 서버에 남은 옛 차이
+  for (const [place, kind] of [[BUSAN, "number"], [null, "object"]]) {
+    for (const rows of [SUNSET_ROWS, { ...SUNSET_ROWS, morning: { ...SUNSET_ROWS.morning, on: true } }]) {
+      const w = world({ state: LIVE, endpoint: "https://push/a", answers: { "PUT plan": json(409, got), "POST check": json(200, { key: KEY, ...got, sunset: { ...sunset, sun: -3 } }) } });
+      w.place = place;
+      assert.equal(await w.app.setRows(rows), "changed");
+      assert.deepEqual([w.names(), typeof w.sent[1][1].sunset, w.state().sunset.sun], [["PUT plan", "POST check"], kind, -3]);
+    }
+  }
+});
+
 test("끄는 저장이 부딪혀 맞춘 채로 남으면 그 자리에서 보내지 않고, 다음에 앱을 열 때 알린다", async () => {
   const sunset = { city: SEOUL.city, sun: 0 }, got = { rev: 9, items: [SUNSET_ITEM], sunset };
   for (const clash of [json(409, got), json(404, { key: KEY }), json(403, { error: "group" })]) {
