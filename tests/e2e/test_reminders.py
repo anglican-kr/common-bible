@@ -319,6 +319,13 @@ def test_a_cleared_time_comes_back(app):
     assert sent == []
 
 
+def test_the_time_is_as_large_as_the_words_beside_it(app):
+    page, _ = app("/settings/reminders", ON)
+    _open_row(page, "감사성찬례")
+    sizes = page.evaluate("""() => ['.reminder-time', '.reminder-none'].map((s) => { const e = [...document.querySelectorAll(s)].find((x) => x.offsetParent); return getComputedStyle(e).fontSize; })""")
+    assert sizes[0] == sizes[1]
+
+
 def test_times_changed_on_another_device_take_over(app):
     page, _ = app("/settings/reminders", ON, answers={"PUT plan": (409, {"rev": 9, "items": [{"kind": "morning", "minute": 300, "days": 127}]})})
     _press(page, "밤기도 알림")
@@ -433,30 +440,40 @@ CONNECT = """(ok) => { window.driveSync.isAuthenticated = () => true; window.dri
   window.driveSync.syncOnce = async () => ok; window.rebuildDriveSyncSection(); }"""
 
 
-def _pick(page, name):
-    page.get_by_role("group", name="시각을 적용할 기기").get_by_role("button", name=name).click()
+EVERYWHERE = "알림 시각을 모든 기기에 적용"
 
 
 def _picked(page):
-    return page.locator(".reminder-scope .toolbar-btn[aria-pressed='true']").inner_text()
+    return "모든 기기" if _switch(page, EVERYWHERE).is_checked() else "이 기기만"
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_the_two_switches_come_first_then_the_times(app, width):
+    page, _ = app("/settings/reminders", ON, width=width)
+    names = page.locator(VIEW).get_by_role("switch").evaluate_all("(all) => all.map((s) => s.getAttribute('aria-label'))")
+    assert names[:3] == [MASTER, EVERYWHERE, "감사성찬례 알림"]
+    assert page.locator(f"{VIEW} h2").all_inner_texts() == ["알림 시각"]
+    tops = page.evaluate("() => [...document.querySelectorAll('.reminder-devices .switch')].map((s) => Math.round(s.getBoundingClientRect().right))")
+    assert len(tops) == 2 and tops[0] == tops[1]   # 한 카드의 두 줄이다
+    assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
 
 
 def test_all_devices_asks_for_the_account_first(app):
     page, sent = app("/settings/reminders", ON)
     assert (_picked(page), page.locator(TEXT).inner_text()) == ("이 기기만", "이 기기에만 적용됩니다.")
     page.evaluate("() => { window.__signIns = 0; window.driveSync.signIn = () => { window.__signIns++; }; }")
-    _pick(page, "모든 기기")
+    _press(page, EVERYWHERE)
     assert (_picked(page), page.locator(TEXT).inner_text()) == ("이 기기만", "Google 계정을 연결해야 합니다.")   # 아직 바뀌지 않았다
     page.locator(".reminder-scope").get_by_role("button", name="Google 계정 연결").click()
     assert page.evaluate("() => window.__signIns") == 1
-    _pick(page, "이 기기만")
-    assert (_picked(page), page.locator(TEXT).inner_text(), sent) == ("이 기기만", "이 기기에만 적용됩니다.", [])
+    _press(page, EVERYWHERE)   # 또 눌러도 안내가 남고, 켜진 모양이 되지 않는다
+    assert (_picked(page), page.locator(TEXT).inner_text(), sent) == ("이 기기만", "Google 계정을 연결해야 합니다.", [])
 
 
 def test_the_first_device_shares_its_times(app):
     page, sent = app("/settings/reminders", ON, extra=_signed())
     page.evaluate(CONNECT, True)
-    _pick(page, "모든 기기")
+    _press(page, EVERYWHERE)
     page.wait_for_function("() => localStorage.getItem('bible-reminder-group') !== null")
     assert page.locator(TEXT).inner_text() == "알림을 켠 모든 기기에 적용됩니다."
     group = _stored(page)["group"]
@@ -469,14 +486,14 @@ def test_the_first_device_shares_its_times(app):
 def test_the_next_device_is_asked_before_its_times_change(app):
     page, sent = app("/settings/reminders", ON, extra=_signed(_shared()), answers={"PUT subscription": (200, {"token": "T", "rev": 7, "items": THEIRS})})
     page.evaluate(CONNECT, True)
-    _pick(page, "모든 기기")
+    _press(page, EVERYWHERE)
     page.get_by_text("다른 기기의 알림 시각으로 변경할까요?").wait_for()
-    _pick(page, "모든 기기")   # 또 눌러도 물음이 남는다
+    _press(page, EVERYWHERE)   # 또 눌러도 물음이 남는다
     assert (_picked(page), page.locator(TEXT).inner_text(), sent) == ("이 기기만", "다른 기기의 알림 시각으로 변경할까요?", [])   # 답하기 전에는 바뀐 것이 아니다
     page.locator(".reminder-scope").get_by_role("button", name="취소").click()
     page.get_by_text("이 기기에만 적용됩니다.").wait_for()
     assert (_picked(page), sent) == ("이 기기만", [])
-    _pick(page, "모든 기기")
+    _press(page, EVERYWHERE)
     page.locator(".reminder-scope").get_by_role("button", name="변경").click()
     page.get_by_text("다음 알림은 오늘 오후 6:20 저녁기도입니다.").wait_for()
     page.get_by_text("알림을 켠 모든 기기에 적용됩니다.").wait_for()
@@ -489,7 +506,7 @@ def test_a_group_that_is_not_this_accounts_is_not_joined(app, old):
     """앞의 계정이 만든 값이 Drive에 남아 있어도 그 기기들과 묶이면 안 된다. 깨진 값도 쓰지 않는다."""
     page, sent = app("/settings/reminders", ON, extra=_signed(old))
     page.evaluate(CONNECT, True)
-    _pick(page, "모든 기기")
+    _press(page, EVERYWHERE)
     page.wait_for_function("(old) => localStorage.getItem('bible-reminder-group') !== old", arg=old)
     group = _stored(page)["group"]
     assert group != GROUP
@@ -500,11 +517,28 @@ def test_signing_out_while_asked_takes_the_question_away(app):
     """다른 창에서 로그아웃했다. 「변경」을 눌러도 앞의 계정의 시간표를 받지 않는다."""
     page, sent = app("/settings/reminders", ON, extra=_signed(_shared()))
     page.evaluate(CONNECT, True)
-    _pick(page, "모든 기기")
+    _press(page, EVERYWHERE)
     page.get_by_text("다른 기기의 알림 시각으로 변경할까요?").wait_for()
     page.evaluate(SIGN_OUT)
     page.get_by_text("이 기기에만 적용됩니다.").wait_for()
     assert (page.locator(".reminder-ask").is_visible(), _picked(page), sent) == (False, "이 기기만", [])
+
+
+@pytest.mark.parametrize("by", ["mouse", "keyboard"])
+def test_the_two_answers_have_one_shape(app, by):
+    """「변경」과 「취소」의 모서리, 높이, 글자가 같다. 포커스 테두리는 키보드로 눌렀을 때만 그린다."""
+    page, _ = app("/settings/reminders", ON, extra=_signed(_shared()), width=320)
+    page.evaluate(CONNECT, True)
+    if by == "mouse":
+        _press(page, EVERYWHERE)
+    else:
+        _switch(page, EVERYWHERE).press("Enter")
+    page.locator(".reminder-ask").wait_for()
+    look = page.locator(".reminder-ask button").evaluate_all("""(all) => all.map((b) => { const s = getComputedStyle(b), r = b.getBoundingClientRect();
+      return [s.borderRadius, s.fontSize, s.fontWeight, s.borderTopWidth, Math.round(r.height), Math.round(r.width), Math.round(r.top)]; })""")
+    assert len(look) == 2 and look[0] == look[1]
+    assert look[0][4] >= 44
+    assert page.evaluate("() => [document.activeElement.textContent, document.activeElement.matches(':focus-visible')]") == ["변경", by == "keyboard"]
 
 
 @pytest.mark.parametrize("change", ["joined", "denied"])
@@ -512,7 +546,7 @@ def test_the_question_goes_when_there_is_nothing_left_to_ask(app, change):
     """다른 창에서 먼저 바꿨거나, 기기의 설정에서 알림 권한을 거뒀다. 답할 수 없는 물음이 남으면 안 된다."""
     page, _ = app("/settings/reminders", ON, extra=_signed(_shared()))
     page.evaluate(CONNECT, True)
-    _pick(page, "모든 기기")
+    _press(page, EVERYWHERE)
     page.get_by_text("다른 기기의 알림 시각으로 변경할까요?").wait_for()
     other = {"group": GROUP, "owner": ACCOUNT} if change == "joined" else {"on": False, "lost": True, "token": "", "endpoint": None}
     page.evaluate("""([state, denied]) => { if (denied) window.__push.permission = 'denied'; localStorage.setItem('bible-reminders', JSON.stringify(state));
@@ -531,7 +565,7 @@ def test_times_wait_while_the_devices_are_changed(app):
       window.fetch = (u, i) => (i?.method === 'PUT' && String(u).endsWith('/subscription') ? new Promise((go) => { window.__let = () => go(real(u, i)); }) : real(u, i)); }""")
     page.clock.pause_at("2027-01-04T09:11:00+09:00")   # 시각을 고른 뒤 잠깐 기다리는 타이머가 저절로 끝나지 않는다
     page.get_by_label("아침기도 시각").fill("07:10")
-    _pick(page, "이 기기만")
+    _press(page, EVERYWHERE)
     page.wait_for_function("() => window.__let")
     assert [(body["items"][0]["minute"], body["group"]) for name, body in sent if name == "PUT plan"] == [(430, _id())]
     assert (_picked(page), page.locator(TEXT).inner_text()) == ("모든 기기", "처리하는 중입니다.")   # 서버가 받아들이기 전에는 바뀐 것이 아니다
@@ -545,7 +579,7 @@ def test_times_wait_while_the_devices_are_changed(app):
 def test_a_failed_sync_leaves_the_choice(app):
     page, sent = app("/settings/reminders", ON, extra=_signed())
     page.evaluate(CONNECT, False)
-    _pick(page, "모든 기기")
+    _press(page, EVERYWHERE)
     page.get_by_text("변경하지 못했습니다. 다시 시도해 주세요.").first.wait_for()
     assert (_picked(page), sent) == ("이 기기만", [])
 
@@ -587,11 +621,11 @@ def test_the_devices_are_not_changed_when_the_last_time_could_not_be_saved(app):
     _open_row(page, "아침기도")
     page.clock.pause_at("2027-01-04T09:11:00+09:00")
     page.get_by_label("아침기도 시각").fill("07:10")
-    _pick(page, "모든 기기")
+    _press(page, EVERYWHERE)
     page.get_by_text("저장하지 못했습니다. 다시 시도해 주세요.").first.wait_for()
     page.wait_for_function("() => !document.querySelector('.reminder-scope').disabled")
     assert (_picked(page), _names(sent), _stored(page).get("group", "")) == ("이 기기만", ["PUT plan"], "")
-    _pick(page, "모든 기기")   # 지난 실패가 다음 선택을 막지 않는다
+    _press(page, EVERYWHERE)   # 지난 실패가 다음 선택을 막지 않는다
     page.wait_for_function("() => localStorage.getItem('bible-reminder-group') !== null")
     assert _names(sent)[-1] == "PUT subscription"
 
@@ -611,8 +645,8 @@ def test_a11y_scope(app, scheme, asking):
     page, _ = app("/settings/reminders", ON, width=320, color_scheme=scheme, reduced_motion="reduce", extra=_signed(_shared()) if asking == "ask" else "")
     if asking == "ask":
         page.evaluate(CONNECT, True)
-    _pick(page, "모든 기기")
-    page.locator(".reminder-scope .profile-connect-btn:visible").wait_for()
+    _press(page, EVERYWHERE)
+    page.locator(".reminder-scope :is(.profile-connect-btn, .confirm-btn--fill):visible").wait_for()
     assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
     v = _violations(page)
     assert not v, f"{len(v)} violation(s):\n{_fmt(v)}"

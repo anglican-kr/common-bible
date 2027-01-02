@@ -45,8 +45,8 @@ function aboutLines(footer) {
 }
 
 /**
- * 메뉴의 줄 묶음, 위에서부터(ADR-092 §2, ADR-102 §1): 설치할 수 있으면 「앱 설치」, 연결하지 않았으면 「프로필 편집」(머리 줄의 「편집」이 없다), 그다음 「독서 여정」,
- * 「설정」. 배지와 알림(#1015)은 「독서 여정」 위에 들어온다.
+ * 메뉴의 줄 묶음, 위에서부터(ADR-092 §2, ADR-102 §1): 설치할 수 있으면 「앱 설치」, 연결하지 않았으면 「프로필 편집」(머리 줄의 「편집」이 없다), 그다음 「전례독서 알림」(ADR-109 §7),
+ * 「독서 여정」, 「설정」. 배지와 알림(#1015)은 「독서 여정」 위에 들어온다.
  * @param {boolean} connected
  * @param {boolean} [installable]  설치하지 않은 브라우저다
  * @returns {Array<{ href: string, label: string } | { install: true, label: string }>}
@@ -55,8 +55,8 @@ function menuRows(connected, installable = false) {
   return [
     ...(installable ? [{ install: /** @type {const} */ (true), label: "앱 설치" }] : []),
     ...(connected ? [] : [{ href: "/profile", label: "프로필 편집" }]),
-    { href: "/stats", label: "독서 여정" },
     { href: "/settings/reminders", label: "전례독서 알림" },
+    { href: "/stats", label: "독서 여정" },
     { href: "/settings", label: "설정" },
   ];
 }
