@@ -208,3 +208,27 @@ test("<html>과 <body>에 바로 붙인 :has()가 없다(pitfalls §47)", () => 
     "body.cites-shown:has(.a) .b", "html.key-shortcuts-off:has(.a)", ":is(html, body):has(.a)", ":where(html):has(.a)"]) assert.match(sel, ROOT_HAS);
   for (const sel of ["html.drop-push:has(.a)", "html #app:has(~ .a)", 'html[data-theme="dark"] #app:has(.a)', "body.cites-shown .a:has(+ .b)", ":where(#sticky-group):has(~ .a)"]) assert.doesNotMatch(sel, ROOT_HAS);
 });
+
+test("글자가 있는 단추의 모서리는 --radius-btn, 고르거나 쓰는 칸은 --radius-md 하나다(DESIGN.md §5)", () => {
+  const BUTTONS = [".confirm-btn", ".profile-connect-btn", ".settings-action-btn", ".profile-edit-logout", ".profile-crop-btn", ".bm-action-btn", ".stats-retry", ".stats-save-btn",
+    ".search-pick-btn", ".search-example-btn", ".search-local-pick-btn", ".book-filter-apply", "#install-modal-body .install-cta", ".church-action", ".church-more", ".home-prayer", ".btn-group",
+    ".sheet-close", ".scope-clear-btn", ".book-filter-reset", ".search-recents-clear"];   // 마지막 넷은 마우스를 올리면 바탕이 보인다
+  const FIELDS = [".settings-select", ".profile-name-input", ".reminder-time", ".bm-form-input", ".bm-folder-combobox-btn"];
+  const radius = (/** @type {string} */ name) => [...TOP.matchAll(/(?<=^|[{}])\s*([^{}]+?)\s*\{([^{}]*)\}/g)]
+    .filter((m) => m[1].split(",").some((s) => s.trim() === name)).flatMap((m) => [...m[2].matchAll(/border-radius:\s*([^;]+);/g)].map((d) => d[1].trim()));
+  assert.equal(LIGHT["--radius-btn"], "14px");
+  for (const name of BUTTONS) assert.deepEqual([name, radius(name)], [name, ["var(--radius-btn)"]]);
+  for (const name of FIELDS) assert.deepEqual([name, radius(name)], [name, ["var(--radius-md)"]]);
+  assert.doesNotMatch(TOP, /border-radius:\s*14px/);   // 값을 바로 적지 않는다
+});
+
+test("고르는 탭은 고른 칸이 바탕보다 밝고, 그 테두리가 칸이나 바탕과 3:1 이상이며, 두 글자가 4.5:1 이상이다", async (t) => {
+  for (const { dark, season, name } of CASES) await t.test(name, () => {
+    const p = palette(dark, season), text = hex(p, "--text"), card = hex(p, "--bg-card");
+    const share = (/** @type {string} */ token) => Number(p[token].match(/var\(--text\) (\d+)%/)?.[1] ?? 0) / 100;
+    const track = mix(text, hex(p, "--bg"), share("--segment-track")), on = mix(text, card, share("--segment-on")), edge = mix(text, card, share("--segment-edge"));
+    assert.ok(luminance(on) > luminance(track), `${on} ${track}`);
+    assert.ok(Math.max(contrast(edge, on), contrast(edge, track)) >= 3, `${edge} ${on} ${track}`);
+    assert.ok(contrast(text, on) >= 4.5 && contrast(hex(p, "--text-secondary"), track) >= 4.5);
+  });
+});

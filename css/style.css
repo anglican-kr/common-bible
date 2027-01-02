@@ -91,6 +91,10 @@
   --selected-tint: color-mix(in srgb, var(--text) 12%, transparent);
   /* 마우스를 올리거나 누른 줄과 단추, 고른 칩, 방금 읽던 책의 줄의 옅은 바탕(본문 색 8%). 고른 탭의 원(--selected-tint)과 따로 둔다 */
   --hover-tint: color-mix(in srgb, var(--text) 8%, transparent);
+  /* The segmented choice (.btn-group): its track, the chosen cell, and that cell's edge. */
+  --segment-track: color-mix(in srgb, var(--text) 4%, var(--bg));
+  --segment-on: var(--bg-card);
+  --segment-edge: color-mix(in srgb, var(--text) 50%, var(--bg-card));
   /* 떠 있는 층(탭 바, 검색 원형, 오디오 바, 선택 바)의 반투명 유리(ADR-088 §6). 바탕(--bg)에 흰색 50%를 섞은 색이라 절기 종이의 색조를
      따르고 바탕보다 조금 밝다. 불투명도 62%라 뒤의 절기 색과 본문 글이 흐리게 비친다(사용자 결정 2026-12-25 「D」, 이슈 #1201). 다크도 --bg에서
      만든다(아래) */
@@ -130,6 +134,7 @@
   --radius: 8px;
   --radius-md: 10px;
   --radius-lg: 12px;
+  --radius-btn: 14px;     /* every button with words; a low one (28px) comes out as a pill */
   --radius-modal: 20px;   /* 가운데의 창. 시트와 팝오버와 같은 20px(seasonal-visual-system.md 「모양」, ADR-095 §2) */
   --radius-xl: 16px;
   --radius-pill: 999px;
@@ -275,6 +280,8 @@
   --paper: #232229;
   --launch-cross: #faf8f5;
   --bg-card: #2e2d35;
+  --segment-track: var(--bg);
+  --segment-on: color-mix(in srgb, var(--text) 16%, var(--bg-card));   /* lighter than the track, as in light */
   --text: #d3cec6;
   --text-secondary: #b5ada1;
   --text-tertiary: #9d958b;
@@ -788,7 +795,7 @@ html.vv-shifted :is(#diag-modal, #update-modal, #install-modal, #bm-save-modal, 
   color: var(--on-solid);
   background: var(--solid);
   border: none;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-btn);
   cursor: pointer;
 }
 @media (hover: hover) {
@@ -1169,7 +1176,7 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel, #reminders-panel) { tr
   min-height: 48px;
   padding: var(--space-2) var(--space-4);
   border: 1.5px solid var(--solid);
-  border-radius: 14px;
+  border-radius: var(--radius-btn);
   background: var(--solid);
   color: var(--on-solid);
   font: inherit;
@@ -1219,7 +1226,7 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel, #reminders-panel) { tr
 .church-more {
   justify-content: center;
   border: 1.5px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-btn);
 }
 .church-fold-title { margin: 0; font: inherit; }
 /* 꺾쇠는 이름 앞에 둔다: 교회의 줄은 오른쪽 끝의 꺾쇠가 「열기」라서, 접는 줄과 헷갈리지 않는다 */
@@ -1548,7 +1555,7 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel, #reminders-panel) { tr
   min-height: 44px;
   padding: 0 var(--space-4);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-btn);
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -1604,7 +1611,7 @@ html.vv-shifted :is(#settings-panel, #profile-edit-panel, #reminders-panel) { tr
   min-height: 44px;
   padding: 0 var(--space-4);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-btn);
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -3283,7 +3290,7 @@ html.drop-push .drop-backing {
   min-height: var(--touch-target);
   padding: 0 var(--space-2);
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-btn);
   background: none;
   color: var(--text-secondary);
   font-family: inherit;
@@ -3756,7 +3763,7 @@ html.drop-push .drop-backing {
   min-height: 48px;
   box-sizing: border-box;
   padding: var(--space-2) var(--space-4);
-  border-radius: 14px;
+  border-radius: var(--radius-btn);
   font-family: inherit;
   font-size: var(--font-base);
   font-weight: 600;
@@ -3870,11 +3877,9 @@ html.drop-push .drop-backing {
   justify-content: center;
   min-width: 0;
   height: 28px;
-  border-block: 1px solid var(--border);
-  background: var(--bg-card);
   color: var(--text);
   font-size: var(--font-xs);
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
@@ -3947,7 +3952,7 @@ html.drop-push .drop-backing {
   color: var(--text);
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-md);
   height: 28px;
   /* Same width as the rows' 11rem segment groups (ADR-041 §9). iOS Safari doesn't draw text-overflow on a <select>
      and clips with no "…"; kept as is (사용자 결정 2026-11-19). */
@@ -3970,7 +3975,7 @@ html.drop-push .drop-backing {
   color: var(--accent);
   background: none;
   border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-btn);
   padding: 0 0.8em;
   cursor: pointer;
   height: 28px;
@@ -3990,18 +3995,19 @@ html.drop-push .drop-backing {
   }
 }
 
+/* A segmented choice: one rounded track, and the chosen one is a card lying on it (사용자 결정 2027-01-02. Before, square cells
+   with the chosen one filled dark, which weighed more than the switches beside it). */
 .btn-group {
   display: flex;
   /* Keep the segmented group intact when the row wraps. */
   flex-shrink: 0;
-}
-
-.btn-group .toolbar-btn {
-  border-radius: 0;
+  padding: 0.125rem;   /* in rem, so the cells keep their share of the width at every font size */
+  background: var(--segment-track);
+  border-radius: var(--radius-btn);
 }
 
 /* Settings: every .btn-group has the same width so the rows share a right edge, and its buttons split it equally.
-   Grid, not flex: the buttons after the first have no left border, and flex:1 would leave them 1px narrower. */
+   Grid, not flex: flex:1 shares out what the words leave, so a longer word would get a wider cell. */
 .settings-popover .settings-row > .btn-group,
 .settings-view .settings-row > .btn-group,
 #type-sheet .settings-row > .btn-group {
@@ -4018,26 +4024,14 @@ html.drop-push .drop-backing {
   min-width: 0;
 }
 
-.btn-group .toolbar-btn + .toolbar-btn {
-  border-left: none;
-}
-
-.btn-group .toolbar-btn:first-child {
-  border-radius: var(--radius-xs) 0 0 var(--radius-xs);
-}
-
-.btn-group .toolbar-btn:last-child {
-  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
-}
-
 .toolbar-btn {
   font-family: inherit;
   font-size: var(--font-xs);
   font-weight: 400;
   color: var(--text-secondary);
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);   /* the track's, less its padding */
   padding: 0 0.7em;
   height: 28px;
   min-width: 2.4em;
@@ -4051,17 +4045,19 @@ html.drop-push .drop-backing {
 }
 
 @media (hover: hover) {
-  .toolbar-btn:hover:not(:disabled) {
-    background: var(--accent);
-    color: var(--bg);
-    border-color: var(--accent);
+  .toolbar-btn:hover:not(:disabled, [aria-pressed="true"]) {
+    background: var(--hover-tint);
+    color: var(--text);
   }
 }
 
+/* The edge is 3:1 or more against the cell (light) or the track (dark), so the choice does not rest on the shadow and the weight alone (WCAG 1.4.11). */
 .toolbar-btn[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--bg);
-  border-color: var(--accent);
+  background: var(--segment-on);
+  color: var(--text);
+  font-weight: 600;
+  border-color: var(--segment-edge);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
 }
 
 .toolbar-btn:disabled {
@@ -5221,7 +5217,7 @@ a.search-tab:active { opacity: 0.7; }
   margin: var(--space-1) 0;
   padding: 0 var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-btn);
   background: var(--bg-card);
   color: var(--text);
   font-family: inherit;
@@ -5250,7 +5246,7 @@ a.search-tab:active { opacity: 0.7; }
   min-height: var(--touch-target);
   padding: 0 var(--space-2);
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-btn);
   background: none;
   color: var(--text-secondary);
   font-family: inherit;
@@ -5294,7 +5290,7 @@ a.search-tab:active { opacity: 0.7; }
   border: none;
   padding: var(--space-1) var(--space-2);
   cursor: pointer;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-btn);
 }
 
 @media (hover: hover) {
@@ -5493,7 +5489,7 @@ a.search-tab:active { opacity: 0.7; }
   border: none;
   padding: var(--space-1) var(--space-2);
   cursor: pointer;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-btn);
 }
 
 @media (hover: hover) {
@@ -5644,7 +5640,7 @@ a.search-tab:active { opacity: 0.7; }
   color: var(--bg);
   background: var(--accent);
   border: none;
-  border-radius: var(--radius);
+  border-radius: var(--radius-btn);
   cursor: pointer;
   transition: opacity var(--duration-fast);
 }
@@ -6069,7 +6065,7 @@ a.search-tab:active { opacity: 0.7; }
   background: var(--accent);
   color: var(--bg);
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--radius-btn);
   font-size: var(--font-base);
   cursor: pointer;
 }
@@ -6260,7 +6256,7 @@ a.search-tab:active { opacity: 0.7; }
   min-height: var(--touch-target);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-btn);
   background: var(--bg-card);
   color: var(--text);
   text-align: left;
@@ -6583,7 +6579,7 @@ a.search-page:active,
   background: var(--accent);
   color: var(--bg);
   border: none;
-  border-radius: var(--radius);
+  border-radius: var(--radius-btn);
   font-family: inherit;
   font-size: var(--font-sm);
   font-weight: 500;
@@ -6860,7 +6856,7 @@ html.home-view #app-header { background: var(--home-top); }
   place-items: center;
   min-height: 3rem;
   padding: var(--space-2);
-  border-radius: 14px;
+  border-radius: var(--radius-btn);
   background: var(--solid);
   color: var(--on-solid);
   font-size: var(--font-base);
@@ -11029,7 +11025,7 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   /* The card colour, so the row's hover tint behind them leaves their text readable (#1072). */
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-btn);
   cursor: pointer;
   color: var(--text-secondary);
   transition: background var(--duration-instant), color var(--duration-instant);
@@ -11107,7 +11103,7 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   font-size: var(--font-base);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   background: var(--bg);
   color: var(--text);
   outline: none;
@@ -11129,7 +11125,7 @@ body.bm-select-active .bm-folder-read-btn { display: none; }
   font-size: var(--font-base);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   background: var(--bg);
   color: var(--text);
   outline: none;
@@ -12117,7 +12113,7 @@ body.bm-select-active .bm-reading-folder a {
   color: var(--text);
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-md);
   -webkit-appearance: none;
   appearance: none;
 }
@@ -12245,7 +12241,7 @@ body.bm-select-active .bm-reading-folder a {
   color: var(--text);
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
 }
 .profile-name-input:focus-visible {
   outline: 2px solid var(--accent);
@@ -12258,9 +12254,9 @@ body.bm-select-active .bm-reading-folder a {
   padding: var(--space-2) var(--space-4);
   font-family: inherit;
   font-size: var(--font-base);
-  text-align: left;
+  text-align: center;
   background: var(--bg-card);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-btn);
   cursor: pointer;
 }
 .profile-edit-logout:focus-visible {
@@ -12399,7 +12395,7 @@ body.bm-select-active .bm-reading-folder a {
   color: var(--text);
   background: none;
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-btn);
   cursor: pointer;
 }
 .profile-crop-btn--primary {
