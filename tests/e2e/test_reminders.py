@@ -791,10 +791,27 @@ def test_a_time_changed_meanwhile_does_not_take_the_undo_away(app):
     _open_row(page, "아침기도")
     page.get_by_label("아침기도 시각").fill("07:10")
     page.wait_for_timeout(1000)   # sent, and waiting for the move
+    page.get_by_label("아침기도 시각").fill("07:20")   # and once more
+    page.wait_for_timeout(1000)
     answer()
     _undo_note(page).wait_for()
     page.wait_for_timeout(700)
     assert _undo_note(page).is_visible() and page.locator(".snackbar").count() == 1
+
+
+def test_a_note_with_another_button_does_not_take_the_undo_away(app):
+    """화면 아래의 알림은 단추가 있는 것을 하나만 둔다. 종을 눌러 끈 알림에는 「시각 정하기」가 있다."""
+    page, answer = _half_moved(app)
+    page.evaluate("() => window.navigate('/settings/reminders')")
+    answer()
+    _undo_note(page).wait_for()
+    page.evaluate("() => window.navigate('/')")
+    page.locator(".home .bell-btn, #app-header .bell-btn").locator("visible=true").first.click()
+    page.get_by_text("이 기기의 알림을 껐습니다.").wait_for()
+    _undo_note(page).get_by_role("button", name="되돌리기").click()
+    page.wait_for_timeout(300)
+    kept = page.evaluate("() => JSON.parse(localStorage.getItem('bible-reminders'))")
+    assert kept["rows"]["morning"]["on"] and not kept["group"] and not kept["on"], kept
 
 
 def test_nothing_else_is_changed_while_going_back(app):

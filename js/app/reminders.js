@@ -417,6 +417,7 @@ function createReminders(env) {
     if (turnedOff()) { await release(); return "later"; }   // while the key was on its way
     const { endpoint } = sub, { p256dh, auth } = /** @type {Record<string, string>} */ (sub.toJSON().keys);
     const s = state(), group = await withGroup(s);
+    if (s.group && (env.signedOut() || env.account() !== s.owner)) return "later";   // signed out while the key was on its way
     // The devices' timetable may not follow the sunset, whatever this one's does: told once it is known (`catchUp`).
     const sunset = s.group ? {} : withSunset(rows);
     const mine = s.endpoint === endpoint && s.token;
@@ -433,7 +434,8 @@ function createReminders(env) {
     const items = readItems(body.items);
     if (!items || typeof body.token !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return "later";
     const off = turnedOff();   // while the server was answering
-    if (!off) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false, ...sunsetOf(body) });
+    const now = applyItems(rows, items), before = state().mine;
+    if (!off) put({ on: true, lost: false, rows: now, mine: before && !samePlan(before, now) ? before : undefined, rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false, ...sunsetOf(body) });
     if (!off && state().token === body.token) { await catchUp(sunset); return "ok"; }
     // Turned off meanwhile, or the storage is full: the subscription just made must not stay.
     await Promise.all([release(), forget({ endpoint, token: body.token })]);
@@ -505,7 +507,8 @@ function createReminders(env) {
     // `rows` is the whole timetable as the person saw it. Sent with the newer `rev`, it would undo what came in since.
     if (!samePlan(s.rows, seen.rows)) return "changed";
     if (s.group && !seen.group) return "later";   // meant for this device only, which is back with the others
-    if (!s.on || samePlan(s.rows, rows)) { put({ rows }); return "ok"; }
+    // Off, with the others' timetable still to come: what is chosen now is what it may replace.
+    if (!s.on || samePlan(s.rows, rows)) { put({ rows, ...(s.mine && samePlan(s.mine, s.rows) ? { mine: rows } : {}) }); return "ok"; }
     if (moved(s)) {
       const result = await rejoin(s.rows);
       return result === "ok" ? savePlan(rows, seen) : result;
@@ -608,13 +611,14 @@ function createReminders(env) {
 
   /**
    * 이 기기의 그룹을 Drive의 것과 맞춘다.
-   * - 로그아웃했거나 다른 계정으로 로그인했으면 쓰던 시각으로 이 기기만의 시간표를 만든다. 두 사람이 한 시간표를 쓰게 되지 않는다.
+   * - 로그아웃했거나 다른 계정으로 로그인했으면 쓰던 시각으로 이 기기만의 시간표를 만든다. 두 사람이 한 시간표를 쓰게 되지 않는다. 시각이 다른
+   *   기기의 것으로 바뀐 것을 아직 알리지 않았으면(`mine`) 앞의 시각으로 만든다.
    * - 두 기기가 따로 만든 식별자는 동기화가 하나만 남긴다. 그것으로 옮긴다.
    * @returns {Promise<boolean>}  지금의 그룹을 그대로 써도 되는지
    */
   async function settled() {
-    const { group, owner, pending } = state();
-    if (group && (env.signedOut() || env.account() !== owner)) return await move("", true) === "ok";
+    const { group, owner, pending, mine } = state();
+    if (group && (env.signedOut() || env.account() !== owner)) return await move("", true, mine) === "ok";
     const shared = group && await env.readGroup(), target = shared || group;
     if ((pending || target !== group) && await move(target, true) !== "ok") return false;
     if (group && shared === "" && env.account() === owner) await env.writeGroup(group);   // another account may have signed in meanwhile

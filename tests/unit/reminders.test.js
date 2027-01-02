@@ -941,6 +941,40 @@ test("unshare: 되돌리는 답을 받기 전에 앱을 닫아도 앞의 시각�
   assert.deepEqual([next.sent.at(-1)[1].items, next.sent.at(-1)[1].group, next.state().pending], [plain(r.planItems(MORNING)), undefined, false]);
 });
 
+test("takeReplaced: 바뀌지 않은 시각을 이 기기에서 고친 것은 바뀐 것이 아니다", async () => {
+  const w = world({ state: { ...LIVE, group: "G", owner: "A", pending: true, mine: MORNING }, endpoint: "https://push/a", answers: { "PUT subscription": [json(200, { token: "T", rev: 1, items: plain(r.planItems(MORNING)) })] } });
+  const later = rowsWith({ morning: { on: true, minute: 430 } });
+  assert.equal(await w.app.setRows(later), "ok");   // 이어서 옮긴 뒤에 저장한다
+  assert.deepEqual([w.state().rows.morning.minute, w.app.takeReplaced()], [430, null]);
+});
+
+test("takeReplaced: 꺼 둔 동안 고친 시각이 앞의 시각이다", async () => {
+  const w = world({ state: { ...LIVE, on: false, token: "", endpoint: null, group: "G", owner: "A", mine: MORNING }, answers: { "PUT subscription": [json(200, { token: "T", rev: 7, items: EVENING })] } });
+  const later = rowsWith({ morning: { on: true, minute: 430 } });
+  assert.equal(await w.app.setRows(later), "ok");
+  assert.equal(await w.app.turnOn(), "ok");
+  assert.equal(w.app.takeReplaced().morning.minute, 430);
+});
+
+test("settle: 바뀐 것을 알리기 전에 로그아웃하면 앞의 시각으로 돌아간다", async () => {
+  for (const on of [true, false]) {
+    const w = world({ state: { ...TOGETHER, on, rows: rowsWith({ evening: { on: true, minute: 1100 } }), mine: MORNING }, endpoint: on ? "https://push/a" : null });
+    w.signedOut = true;
+    await w.app.settle();
+    assert.deepEqual([w.state().group, plain(r.planItems(r.readRows(w.state().rows))), w.state().mine], ["", plain(r.planItems(MORNING)), undefined]);
+    if (on) assert.deepEqual(w.sent.at(-1)[1].items, plain(r.planItems(MORNING)));
+  }
+});
+
+test("share: 등록하기 직전에 로그아웃했거나 계정이 바뀌었으면 앞의 계정의 시간표에 등록하지 않는다", async () => {
+  for (const how of [{ signedOut: true }, { account: "B" }]) {
+    const w = world({ state: LIVE, endpoint: "https://push/a", answers: { "GET key": [() => { Object.assign(w, how); return json(200, { key: "-_8B" }); }] } });
+    w.shared = "G";
+    assert.equal(await w.app.share(), "later");
+    assert.deepEqual([w.names().includes("PUT subscription"), w.state().group], [false, ""]);
+  }
+});
+
 test("share: 앞의 창이 옮기다 닫혔으면 이어서 옮긴 뒤에 됐다고 한다", async () => {
   const half = { ...LIVE, group: "G", owner: "A", pending: true };
   const ok = world({ state: half, endpoint: "https://push/a" });

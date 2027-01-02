@@ -41,9 +41,20 @@ const denied = () => canPush() && Notification.permission === "denied";
 const CANNOT = "이 브라우저에서는 알림을 받을 수 없습니다.";
 const INSTALL_LEAD = "앱을 설치하면 전례독서 알림을 받을 수 있습니다.";
 
-/** @param {string} text @param {boolean | { label: string, run: () => void }} [button]  참이면 「시각 정하기」 단추를 함께 보인다 */
-function say(text, button = false) {
-  window._showSyncSnackbar?.(text, button === true ? { label: "시각 정하기", run: openTimes } : button || undefined);
+// 「되돌리기」가 있는 알림이 이때까지 보인다
+let _undoUntil = 0;
+const undoShown = () => Date.now() < _undoUntil;
+/**
+ * 화면 아래에 알린다. 단추가 있는 알림은 하나만 보이므로(drive-sync.js) 「되돌리기」가 보이는 동안에는 단추를 두지 않는다.
+ * @param {string} text @param {boolean} [times]  참이면 「시각 정하기」 단추를 함께 보인다
+ */
+function say(text, times = false) {
+  window._showSyncSnackbar?.(text, times && !undoShown() ? { label: "시각 정하기", run: openTimes } : undefined);
+}
+/** 「되돌리기」 단추와 함께 알린다. @param {string} text @param {ReminderRows} before */
+function offerUndo(text, before) {
+  _undoUntil = Date.now() + 5000;
+  window._showSyncSnackbar?.(text, { label: "되돌리기", run: () => { _undoUntil = 0; void undoShare(before); } });
 }
 
 /** 시각을 정하는 화면을 연다. 휴대폰의 ‹ 단추는 보던 화면으로 돌아간다. */
@@ -57,6 +68,7 @@ let _placeTurn = 0, _placeAsking = 0;
 const dropPlace = () => { _placeTurn++; _placeAsking = 0; };
 
 const NOT_CHANGED = "변경하지 못했습니다. 다시 시도해 주세요.";
+const APPLIED = "다른 기기의 시각을 적용했습니다.";
 // 「알림 시각을 모든 기기에 적용」을 바꾸는 도중에 보이는 것과, 그 스위치를 누른 쪽. 화면을 닫았다 열어도, 「되돌리기」를 눌러도 하나다
 /** @type {"" | "connect" | "moving"} */
 let _step = "";
@@ -78,28 +90,21 @@ async function moveScope(all, run) {
 
 /** 「모든 기기」를 고르기 전의 시각으로 이 기기만의 시간표를 다시 만든다. @param {ReminderRows} before */
 async function undoShare(before) {
-  if (_step === "moving") { sayReplaced(before); return; }   // the switch is under way: the button comes back
+  if (_step === "moving") { offerUndo(APPLIED, before); return; }   // the switch is under way: the button comes back
   const result = await moveScope(false, async () => {
     await Promise.all([_view?.flush(), _popover?.flush()]);   // a time chosen just now belongs to the devices' timetable
     return reminders.unshare(before);
   });
-  if (result !== "ok") say(NOT_CHANGED, undoButton(before));   // the times from before are kept only here
+  if (result !== "ok") offerUndo(NOT_CHANGED, before);   // the times from before are kept only here
 }
-/** @param {ReminderRows} before */
-const undoButton = (before) => ({ label: "되돌리기", run: () => { void undoShare(before); } });
-/** @param {ReminderRows} before @param {string} [lead] */
-const sayReplaced = (before, lead = "") => say(`${lead}다른 기기의 시각을 적용했습니다.`, undoButton(before));
-let _told = 0;   // how many times it was told
 /**
  * 이 기기에서 정한 시각이 다른 기기의 것으로 바뀌었으면 되돌릴 수 있게 한 번 알린다. 앱이 보이지 않으면 기기에 둔 채 돌아왔을 때 알린다.
  * @param {string} [lead] @returns {boolean}
  */
-function tellReplaced(lead) {
+function tellReplaced(lead = "") {
   const before = document.visibilityState === "visible" && reminders.takeReplaced();
-  if (!before) return false;
-  _told++;
-  sayReplaced(before, lead);
-  return true;
+  if (before) offerUndo(lead + APPLIED, before);
+  return !!before;
 }
 
 /** 켜는 중이다. 권한을 묻는 창과 서버의 답을 기다린다. */
@@ -205,7 +210,7 @@ function buildScreen(target, idPrefix) {
   // 고르고 아직 적지 않은 시간표. 서버가 받아들이기 전에도 고른 대로 보인다
   /** @type {ReminderRows | null} */
   let draft = null;
-  let base = reminders.state(), told = _told;   // what the draft was made from
+  let base = reminders.state();   // what the draft was made from
   let timer = 0;
   let posted = Promise.resolve(true);
   const rows = () => draft ?? reminders.state().rows;
@@ -224,13 +229,11 @@ function buildScreen(target, idPrefix) {
     if (!mine) return true;
     const result = await reminders.setRows(mine, base);
     base = reminders.state();
-    tellReplaced();
-    const undo = told !== _told;   // told here or by what ran before this: no other note takes the button away
-    told = _told;
     // Rows chosen while this one was on its way are still waiting for their own timer.
     if (draft === mine || result !== "ok") draft = null;
     redraw();
-    if (undo) return result === "ok";
+    tellReplaced();
+    if (result === "changed" && undoShown()) return false;   // that note says it
     if (result === "changed") say("다른 기기에서 알림 시각을 변경했습니다.\n다시 설정해 주세요.");
     else if (result !== "ok") say("저장하지 못했습니다. 다시 시도해 주세요.");
     return result === "ok";
@@ -238,7 +241,7 @@ function buildScreen(target, idPrefix) {
   /** @param {ReminderKind} kind @param {Partial<ReminderRows[ReminderKind]>} patch @param {number} [wait] */
   function change(kind, patch, wait) {
     const now = rows();
-    if (!draft) { base = reminders.state(); told = _told; }
+    if (!draft) base = reminders.state();
     draft = { ...now, [kind]: { ...now[kind], ...patch } };
     sync();
     send(wait);
