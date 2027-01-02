@@ -416,7 +416,10 @@ function createReminders(env) {
     }
     if (turnedOff()) { await release(); return "later"; }   // while the key was on its way
     const { endpoint } = sub, { p256dh, auth } = /** @type {Record<string, string>} */ (sub.toJSON().keys);
-    const s = state(), group = await withGroup(s), sunset = withSunset(rows);
+    const s = state(), group = await withGroup(s);
+    if (s.group && (env.signedOut() || env.account() !== s.owner)) return "later";   // signed out while the key was on its way
+    // The devices' timetable may not follow the sunset, whatever this one's does: told once it is known (`catchUp`).
+    const sunset = s.group ? {} : withSunset(rows);
     const mine = s.endpoint === endpoint && s.token;
     const old = mine ? null : s.endpoint && s.token ? { endpoint: s.endpoint, token: s.token } : s.gone && { endpoint: s.gone.endpoint, token: s.gone.token };
     /** @param {string} tz */
@@ -501,9 +504,9 @@ function createReminders(env) {
     if (!(await settled())) return "later";   // still on the other devices' timetable, which is not this one's to change
     const s = state();
     // `rows` is the whole timetable as the person saw it. Sent with the newer `rev`, it would undo what came in since.
-    if (!_same(s.rows, seen.rows)) return "changed";
+    if (!samePlan(s.rows, seen.rows)) return "changed";
     if (s.group && !seen.group) return "later";   // meant for this device only, which is back with the others
-    if (!s.on || _same(s.rows, rows)) { put({ rows }); return "ok"; }
+    if (!s.on || samePlan(s.rows, rows)) { put({ rows }); return "ok"; }
     if (moved(s)) {
       const result = await rejoin(s.rows);
       return result === "ok" ? savePlan(rows, seen) : result;
@@ -515,7 +518,7 @@ function createReminders(env) {
     if (kind === "gone" || kind === "token" || (body && body.error === "group")) {
       const result = await rejoin(rows, { fresh: kind === "token" });
       // The other devices' timetable was there already, and it is used instead of what was just chosen.
-      return result === "ok" && !_same(state().rows, rows) ? "changed" : result;
+      return result === "ok" && !samePlan(state().rows, rows) ? "changed" : result;
     }
     return kind === "absent" || kind === "refused" ? kind : "later";
   }
@@ -618,20 +621,20 @@ function createReminders(env) {
   }
 
   /**
-   * 「모든 기기」를 고른다. 다른 기기가 만든 시간표가 있는지 알려면 Drive와 먼저 맞춰야 한다.
-   * @param {() => Promise<boolean>} ask  이 기기의 시각이 다른 기기의 것으로 바뀌어도 되는지 묻는다
-   * @returns {Promise<ReminderResult | "canceled">}
+   * 「모든 기기」를 고른다. 다른 기기가 만든 시간표가 있으면 이 기기의 시각이 그것으로 바뀐다. 있는지 알려면 Drive와 먼저 맞춰야 한다.
+   * @returns {Promise<ReminderResult>}
    */
-  async function share(ask) {
+  async function share() {
     if (!(await env.syncNow())) return "later";
-    const account = env.account(), known = await env.readGroup();
-    if (known === null) return "later";
-    if (known && planItems(state().rows).length && !(await ask())) return "canceled";
-    const group = known || env.newGroup();
-    // Another window may have signed out while the question was open.
-    const result = await env.lock(async () => (env.signedOut() || env.account() !== account ? "later" : move(group)));
-    if (result === "ok" && !known && env.account() === account) await env.writeGroup(group);
-    return result;
+    const account = env.account();   // the first sign-in learns it from the sync
+    return env.lock(async () => {
+      const known = await env.readGroup();
+      if (known === null || env.signedOut() || env.account() !== account) return "later";
+      if (state().group) return await settled() ? "ok" : "later";   // another window was first, and may have been closed halfway
+      const group = known || env.newGroup(), result = await move(group);
+      if (result === "ok" && !known && env.account() === account) await env.writeGroup(group);
+      return result;
+    });
   }
 
   return {
@@ -660,7 +663,7 @@ function createReminders(env) {
 }
 
 /** 두 줄 묶음의 알림이 같은지. @param {ReminderRows} a @param {ReminderRows} b */
-function _same(a, b) {
+function samePlan(a, b) {
   return JSON.stringify(planItems(a)) === JSON.stringify(planItems(b));
 }
 // ── END REMINDERS ──
@@ -735,4 +738,4 @@ const reminders = createReminders({
 // 같은 기기의 다른 창이 고쳤다
 window.addEventListener("storage", (e) => { if (e.key === KEY || e.key === null) reminders.changed(); });
 
-export { reminders, canPush, zoneNow, sunsetAt, REMINDER_KINDS, WEEKDAYS, planItems, planSummary, nextReminder, nextText, clockText };
+export { reminders, canPush, samePlan, zoneNow, sunsetAt, REMINDER_KINDS, WEEKDAYS, planItems, planSummary, nextReminder, nextText, clockText };
