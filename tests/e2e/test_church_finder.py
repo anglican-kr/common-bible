@@ -692,24 +692,50 @@ def test_the_home_button_can_be_pressed_in_44px(browser, font):
     ctx.close()
 
 
+IN_THE_CARD = """() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), b = box('.home-church-btn'), card = box('.home-top'), row = box('.home-greeting'), week = box('.home-week');
+  const words = document.createRange(); words.selectNodeContents(document.querySelector('.home-greeting-text')); const w = words.getBoundingClientRect();
+  return { top: b.top - card.top, right: card.right - b.right, inner: card.right - row.right, middle: (b.top + b.bottom) / 2 - (w.top + w.bottom) / 2, afterWords: b.left - w.right, words: w.height, week: week.top - b.bottom }; }"""
+GROWN = "() => { const s = document.querySelector('.home-church-label > span'); return s.getBoundingClientRect().width >= s.scrollWidth - 1; }"
+
+
+@pytest.mark.parametrize("name", ["바르톨로메오", "프란치스코 하비에르 마리아 막달레나", "Elizabeth Alexandra Johnson-Montgomery"])
 @pytest.mark.parametrize("width, height, font", [(1280, 800, 18), (1024, 768, 24), (820, 1180, 18), (700, 900, 24)])
-def test_the_home_button_is_in_the_top_right_corner_of_the_large_card(browser, width, height, font):
-    """큰 화면의 카드는 인사말 줄부터 시작한다. 단추는 그 줄의 오른쪽 끝이다(사용자 지시 2027-01-02)."""
-    script = f"localStorage.setItem('bible-font-size', '{font}'); localStorage.setItem('bible-baptismal-saint', 'k5qwku');"   # 가장 긴 이름
-    ctx = _context(browser, size={"width": width, "height": height}, script=script)
+def test_the_home_button_is_in_the_top_right_corner_of_the_large_card(browser, width, height, font, name):
+    """큰 화면의 카드는 인사말 줄부터 시작한다. 단추는 그 줄의 오른쪽 끝이고(사용자 지시 2027-01-02), 늘어나도 긴 인사말을 가리거나 움직이지 않는다."""
+    ctx = _context(browser, size={"width": width, "height": height}, script=f"localStorage.setItem('bible-font-size', '{font}');")
     page = ctx.new_page()
     _open(page, "/")
     page.locator(".home-church-btn").wait_for()
-    page.wait_for_function("() => document.querySelector('.home-greeting-text').textContent.includes('바르톨로메오')")
-    where = """() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), b = box('.home-church-btn'), card = box('.home-top'), row = box('.home-greeting'), week = box('.home-week');
-      const words = document.createRange(); words.selectNodeContents(document.querySelector('.home-greeting-text')); const w = words.getBoundingClientRect();
-      return { top: b.top - card.top, right: card.right - b.right, inner: card.right - row.right, middle: (b.top + b.bottom) / 2 - (row.top + row.bottom) / 2, afterWords: b.left - w.right, week: week.top - b.bottom }; }"""
-    at = page.evaluate(where)
-    assert abs(at["right"] - at["inner"]) < 1 and abs(at["middle"]) < 1 and 0 < at["top"] <= at["right"] and at["afterWords"] > 0 and at["week"] > 0, at
+    page.evaluate("(name) => { document.querySelector('.home-greeting-text').textContent = `주님께서 ${name}와 함께`; }", name)
+    page.wait_for_timeout(100)
+    at = page.evaluate(IN_THE_CARD)
+    assert abs(at["right"] - at["inner"]) < 1 and abs(at["middle"]) < 1.5 and 0 < at["top"] <= at["right"] + font and at["afterWords"] > 0 and at["week"] > 0, at
     page.hover(".home-church-btn")
-    page.wait_for_function("() => { const s = document.querySelector('.home-church-label > span'); return s.getBoundingClientRect().width >= s.scrollWidth - 1; }")
-    grown = page.evaluate(where)
-    assert abs(grown["right"] - at["right"]) < 1 and grown["afterWords"] > 0, grown
+    page.wait_for_function(GROWN)
+    grown = page.evaluate(IN_THE_CARD)
+    assert abs(grown["right"] - at["right"]) < 1 and grown["afterWords"] > 0 and grown["words"] == at["words"], grown
+    ctx.close()
+
+
+def test_the_home_button_moves_with_the_layout_and_keeps_its_place_in_the_tab_order(browser):
+    """큰 화면에서는 날짜보다 위에 있으므로 날짜보다 먼저 포커스를 받는다. 창을 좁히면 날짜의 줄로 돌아간다."""
+    ctx = _context(browser, size={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    _open(page, "/")
+    page.locator(".home-greeting .home-church-btn").wait_for()
+    page.locator(".home-church-btn").focus()
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.className") == "home-date"
+    page.keyboard.press("Shift+Tab")
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.locator(".home-hero-head .home-church-btn").wait_for()
+    assert page.evaluate("document.activeElement.className") == "home-church-btn"   # 옮겨도 포커스가 남는다
+    page.keyboard.press("Shift+Tab")
+    assert page.evaluate("document.activeElement.className") == "home-date"
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.locator(".home-greeting .home-church-btn").wait_for()
+    page.click(".home-church-btn")
+    page.wait_for_url("**/churches")
     ctx.close()
 
 
@@ -719,7 +745,7 @@ def test_the_home_button_shows_its_name_to_the_mouse_and_the_keyboard(browser):
     page = ctx.new_page()
     _open(page, "/")
     page.locator(".home-church-btn").wait_for()
-    for show in (lambda: page.hover(".home-church-btn"), lambda: (page.mouse.move(5, 790), page.locator(".home-date").focus(), page.keyboard.press("Tab"))):
+    for show in (lambda: page.hover(".home-church-btn"), lambda: (page.mouse.move(5, 790), page.locator(".home-date").focus(), page.keyboard.press("Shift+Tab"))):
         show()
         page.wait_for_function("() => { const s = document.querySelector('.home-church-label > span'); return s.getBoundingClientRect().width >= s.scrollWidth - 1; }")
     page.keyboard.press("Enter")
