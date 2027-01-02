@@ -1,6 +1,7 @@
 ---
 date: 2027-01-02
 branch: style/button-corners
+pr: 1392
 title: "style: 글자가 있는 단추의 모서리를 하나로 맞추고 고르는 탭을 부드럽게 바꾸기 (anglican-kr/common-bible#1215)"
 ---
 
