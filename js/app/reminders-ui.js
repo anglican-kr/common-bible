@@ -192,7 +192,7 @@ function buildScreen(target, idPrefix) {
   const nextId = `${idPrefix}-next`;
   const master = makeSwitch({ label: "이 기기에서 알림 받기", describedBy: nextId });
   master.input.addEventListener("change", () => { if (master.input.checked) void turnOn(); else turnOff(); sync(); });
-  const masterSet = el("fieldset", { className: "settings-card reminder-set" }, el("div", { className: "settings-row settings-toggle-row" },
+  const masterSet = el("fieldset", { className: "reminder-set" }, el("div", { className: "settings-row settings-toggle-row" },
     el("label", { className: "settings-toggle-label" }, el("span", { className: "settings-label" }, "이 기기에서 알림 받기"), master.node)));
   const next = el("p", { className: "reminder-hint", id: nextId });
 
@@ -263,53 +263,49 @@ function buildScreen(target, idPrefix) {
   const offline = el("p", { className: "reminder-hint" }, "인터넷에 연결되면 고칠 수 있습니다.");
   const offShared = el("p", { className: "reminder-hint" }, "알림을 켜면 변경할 수 있습니다.");
 
-  // 「시각을 적용할 기기」(설계 §6.2의 3). `step`: 고르는 도중에 보이는 것
+  // 「알림 시각을 모든 기기에 적용」(설계 §6.2의 2). 끄면 이 기기만이다. `step`: 바꾸는 도중에 보이는 것
   /** @type {"" | "connect" | "ask" | "moving"} */
   let step = "";
-  let toAll = false;   // which of the two was pressed
+  let toAll = false;   // what the switch was pressed for
   /** @type {(yes: boolean) => void} */
   let answer = () => {};
-  const scope = makePair("시각을 적용할 기기", ["이 기기만", "모든 기기"], (all) => void onScope(all));
-  const scopeText = el("p", { className: "reminder-scope-text", role: "status" });
+  const scopeId = `${idPrefix}-scope`;
+  const scope = makeSwitch({ label: "알림 시각을 모든 기기에 적용", describedBy: scopeId });
+  scope.input.addEventListener("change", () => { void onScope(scope.input.checked, scope.input.matches(":focus-visible")); sync(); });
+  const scopeText = el("p", { className: "reminder-scope-text", role: "status", id: scopeId });
   const connect = el("button", { type: "button", className: "profile-connect-btn" }, "Google 계정 연결");
   connect.addEventListener("click", () => window.driveSync?.signIn());
-  const yes = el("button", { type: "button", className: "profile-connect-btn" }, "변경");
-  const no = el("button", { type: "button", className: "settings-action-btn reminder-cancel" }, "취소");
+  const yes = el("button", { type: "button", className: "confirm-btn confirm-btn--fill" }, "변경");
+  const no = el("button", { type: "button", className: "confirm-btn confirm-btn--outline" }, "취소");
   yes.addEventListener("click", () => answer(true));
   no.addEventListener("click", () => answer(false));
-  const ask = el("div", { className: "reminder-ask" }, yes, no);
-  const scopeId = `${idPrefix}-scope`;
-  const scopeSet = el("fieldset", { className: "settings-card reminder-set reminder-scope", "aria-labelledby": scopeId }, scope.node, scopeText, connect, ask);
+  const ask = el("div", { className: "reminder-ask", role: "group", "aria-labelledby": scopeId }, yes, no);
+  const scopeSet = el("fieldset", { className: "reminder-set reminder-scope" }, el("div", { className: "settings-row settings-toggle-row" },
+    el("label", { className: "settings-toggle-label" }, el("span", { className: "settings-label" }, "알림 시각을 모든 기기에 적용"), scope.node)), scopeText, connect, ask);
 
-  /** @param {boolean} all */
-  async function onScope(all) {
-    if (step === "moving") return;
-    if (step) {   // waiting to be connected, or for the answer
-      if (all) return;
-      if (step === "ask") answer(false);
-      step = "";
-      sync();
-      return;
-    }
-    if (all === !!reminders.state().group) return;
+  /** @param {boolean} all @param {boolean} byKeyboard */
+  async function onScope(all, byKeyboard) {
+    // Under way, or waiting to be connected or for the answer: the switch still shows what is in force, so a press asks the same again.
+    if (step || all === !!reminders.state().group) return;
     toAll = all;
-    if (all && !isConnected()) { step = "connect"; sync(); return; }
+    if (all && !isConnected()) { step = "connect"; return; }
     step = "moving";
     sync();
     // A time chosen just before belongs to the timetable it was chosen in. Not saved, it is gone from the screen too.
     if (!(await flush())) { step = ""; redraw(); return; }
-    const result = await (all ? reminders.share(askFirst) : reminders.unshare()).catch(() => /** @type {const} */ ("later"));
+    const result = await (all ? reminders.share(() => askFirst(byKeyboard)) : reminders.unshare()).catch(() => /** @type {const} */ ("later"));
     step = "";
     redraw();
     if (result !== "ok" && result !== "canceled") say("변경하지 못했습니다. 다시 시도해 주세요.");
   }
-  /** 다른 기기에서 정한 시각으로 바뀌어도 되는지 그 자리에서 묻는다. @returns {Promise<boolean>} */
-  function askFirst() {
+  /** 다른 기기에서 정한 시각으로 바뀌어도 되는지 그 자리에서 묻는다. @param {boolean} byKeyboard @returns {Promise<boolean>} */
+  function askFirst(byKeyboard) {
     step = "ask";
     return new Promise((resolve) => {
       answer = (ok) => { answer = () => {}; step = "moving"; sync(); resolve(ok); };
       sync();
-      yes.focus({ preventScroll: true });
+      // The pressed switch was disabled meanwhile, so the browser would ring this one after a tap too.
+      yes.focus({ preventScroll: true, focusVisible: byKeyboard });
     });
   }
   const foot = el("p", { className: "reminder-hint" }, "정한 시각에 기기가 꺼져 있거나 인터넷에 연결되어 있지 않으면 알림이 오지 않습니다."
@@ -355,7 +351,7 @@ function buildScreen(target, idPrefix) {
     scopeSet.disabled = !usable || !online || turningOn || step === "moving";
     // Until the server has taken the change, the choice shown is the one still in force.
     const shared = step ? !toAll : !!group;
-    scope.set(shared);
+    scope.input.checked = shared;
     connect.hidden = step !== "connect";
     ask.hidden = step !== "ask";
     scopeText.textContent = step === "connect" ? "Google 계정을 연결해야 합니다."
@@ -370,9 +366,8 @@ function buildScreen(target, idPrefix) {
   }
   sync();   // before it is on the page, so a screen reader does not hear the lines it fills in as news
   target.append(notice,
-    el("section", { className: "settings-section" }, masterSet, next),
-    el("section", { className: "settings-section" }, el("h2", { className: "settings-section-title", id: listId }, "기도와 시각"), list, offline, offShared),
-    el("section", { className: "settings-section" }, el("h2", { className: "settings-section-title", id: scopeId }, "시각을 적용할 기기"), scopeSet, foot, privacy));
+    el("section", { className: "settings-section" }, el("div", { className: "settings-card reminder-devices" }, masterSet, scopeSet), next),
+    el("section", { className: "settings-section" }, el("h2", { className: "settings-section-title", id: listId }, "알림 시각"), list, offline, offShared, foot, privacy));
   void reminders.refresh().catch(() => {});   // what another device changed
   return { sync, flush };
 }

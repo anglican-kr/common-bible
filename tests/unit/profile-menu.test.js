@@ -55,17 +55,17 @@ test("aboutLines: 데이터 버전을 모르면 데이터 줄이 없다", () => 
   assert.deepEqual(plain(F.aboutLines(footer)).data, []);
 });
 
-test("menuRows: 「독서 여정」, 「전례독서 알림」, 「설정」의 차례이고 연결한 사람과 연결하지 않은 사람 모두에게 있다(ADR-102 §1, ADR-109 §7)", () => {
+test("menuRows: 「전례독서 알림」, 「독서 여정」, 「설정」의 차례이고 연결한 사람과 연결하지 않은 사람 모두에게 있다(ADR-102 §1, ADR-109 §7)", () => {
   const rows = (connected) => JSON.parse(JSON.stringify(F.menuRows(connected)));
-  assert.deepEqual(rows(true), [{ href: "/stats", label: "독서 여정" }, { href: "/settings/reminders", label: "전례독서 알림" }, { href: "/settings", label: "설정" }]);
+  assert.deepEqual(rows(true), [{ href: "/settings/reminders", label: "전례독서 알림" }, { href: "/stats", label: "독서 여정" }, { href: "/settings", label: "설정" }]);
   assert.deepEqual(rows(false), [
-    { href: "/profile", label: "프로필 편집" }, { href: "/stats", label: "독서 여정" }, { href: "/settings/reminders", label: "전례독서 알림" }, { href: "/settings", label: "설정" },
+    { href: "/profile", label: "프로필 편집" }, { href: "/settings/reminders", label: "전례독서 알림" }, { href: "/stats", label: "독서 여정" }, { href: "/settings", label: "설정" },
   ]);
 });
 
 test("menuRows: 설치할 수 있으면 「앱 설치」가 맨 위, 「프로필 편집」 위다(ADR-092 §2)", () => {
   const rows = (connected) => JSON.parse(JSON.stringify(F.menuRows(connected, true)));
   assert.deepEqual(rows(false)[0], { install: true, label: "앱 설치" });
-  assert.deepEqual(rows(false).map((r) => r.label), ["앱 설치", "프로필 편집", "독서 여정", "전례독서 알림", "설정"]);
-  assert.deepEqual(rows(true).map((r) => r.label), ["앱 설치", "독서 여정", "전례독서 알림", "설정"]);
+  assert.deepEqual(rows(false).map((r) => r.label), ["앱 설치", "프로필 편집", "전례독서 알림", "독서 여정", "설정"]);
+  assert.deepEqual(rows(true).map((r) => r.label), ["앱 설치", "전례독서 알림", "독서 여정", "설정"]);
 });
