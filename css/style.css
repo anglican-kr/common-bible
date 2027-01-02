@@ -7196,6 +7196,15 @@ html.home-view #app-header { background: var(--home-top); }
     background: linear-gradient(160deg, var(--hero-1) 0%, var(--hero-2) 52%, var(--hero-3) 100%);
   }
   .home-greeting :is(.bell-btn, .profile-btn) { display: none; }
+  /* 「가까운 교회 찾기」는 카드의 오른쪽 위, 인사말 줄의 끝이다(사용자 지시 2027-01-02). 날짜의 줄에 두면 카드의 가운데쯤에 온다. 인사말은 원의
+     자리를 비우고, 두 줄이 되어도 단추는 첫 줄에 맞는다 */
+  .home-top { position: relative; }
+  .home-greeting { padding-inline-end: calc(2.25rem + var(--space-3)); }
+  .home-church-btn {
+    position: absolute;
+    top: calc(var(--space-6) + (max(var(--touch-target), 1.3 * var(--font-lg)) - 2.25rem) / 2);
+    right: var(--space-8);
+  }
   .home-hero {
     margin-top: var(--space-6);
     padding: 0;

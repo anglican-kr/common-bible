@@ -692,6 +692,27 @@ def test_the_home_button_can_be_pressed_in_44px(browser, font):
     ctx.close()
 
 
+@pytest.mark.parametrize("width, height, font", [(1280, 800, 18), (1024, 768, 24), (820, 1180, 18), (700, 900, 24)])
+def test_the_home_button_is_in_the_top_right_corner_of_the_large_card(browser, width, height, font):
+    """큰 화면의 카드는 인사말 줄부터 시작한다. 단추는 그 줄의 오른쪽 끝이다(사용자 지시 2027-01-02)."""
+    script = f"localStorage.setItem('bible-font-size', '{font}'); localStorage.setItem('bible-baptismal-saint', 'k5qwku');"   # 가장 긴 이름
+    ctx = _context(browser, size={"width": width, "height": height}, script=script)
+    page = ctx.new_page()
+    _open(page, "/")
+    page.locator(".home-church-btn").wait_for()
+    page.wait_for_function("() => document.querySelector('.home-greeting-text').textContent.includes('바르톨로메오')")
+    where = """() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), b = box('.home-church-btn'), card = box('.home-top'), row = box('.home-greeting'), week = box('.home-week');
+      const words = document.createRange(); words.selectNodeContents(document.querySelector('.home-greeting-text')); const w = words.getBoundingClientRect();
+      return { top: b.top - card.top, right: card.right - b.right, inner: card.right - row.right, middle: (b.top + b.bottom) / 2 - (row.top + row.bottom) / 2, afterWords: b.left - w.right, week: week.top - b.bottom }; }"""
+    at = page.evaluate(where)
+    assert abs(at["right"] - at["inner"]) < 1 and abs(at["middle"]) < 1 and 0 < at["top"] <= at["right"] and at["afterWords"] > 0 and at["week"] > 0, at
+    page.hover(".home-church-btn")
+    page.wait_for_function("() => { const s = document.querySelector('.home-church-label > span'); return s.getBoundingClientRect().width >= s.scrollWidth - 1; }")
+    grown = page.evaluate(where)
+    assert abs(grown["right"] - at["right"]) < 1 and grown["afterWords"] > 0, grown
+    ctx.close()
+
+
 def test_the_home_button_shows_its_name_to_the_mouse_and_the_keyboard(browser):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800}, service_workers="block", timezone_id="Asia/Seoul")
     ctx.add_init_script(CLEAR_APP_STORAGE)
