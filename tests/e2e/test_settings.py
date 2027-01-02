@@ -266,8 +266,8 @@ def test_mobile_settings_view_has_the_same_sections(browser):
 
 
 SEGMENT_WIDTHS = """(root) => [...document.querySelector(root).querySelectorAll('.settings-row > .btn-group')].map((g) => {
-  const box = g.getBoundingClientRect();
-  return { right: box.right, width: box.width, buttons: [...g.children].map((b) => b.getBoundingClientRect().width) };
+  const box = g.getBoundingClientRect(), s = getComputedStyle(g);
+  return { right: box.right, width: box.width, inner: box.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), buttons: [...g.children].map((b) => b.getBoundingClientRect().width) };
 })"""
 
 
@@ -296,7 +296,7 @@ def test_segment_groups_share_width_and_buttons_divide_it_equally(browser):
             assert len({g["right"] for g in groups}) == 1, groups
             for g in groups:
                 assert max(g["buttons"]) - min(g["buttons"]) < 0.1, g   # 소수점 아래 반올림만 남는다
-                assert abs(sum(g["buttons"]) - g["width"]) < 0.1, g
+                assert abs(sum(g["buttons"]) - g["inner"]) < 0.1, g
         finally:
             ctx.close()
 
