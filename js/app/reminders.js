@@ -7,6 +7,7 @@
 // one the app uses is made at the end.
 
 import { OFFICE_NAMES } from "./office-log.js";
+import { sunsetMinutes } from "./sunset.js";
 
 /** @typedef {import("../types.js").ReminderKind} ReminderKind */
 /** @typedef {import("../types.js").ReminderRow} ReminderRow */
@@ -15,6 +16,8 @@ import { OFFICE_NAMES } from "./office-log.js";
 /** @typedef {import("../types.js").NextReminder} NextReminder */
 /** @typedef {import("../types.js").ReminderState} ReminderState */
 /** @typedef {import("../types.js").ReminderEnv} ReminderEnv */
+/** @typedef {import("../types.js").ReminderSunset} ReminderSunset */
+/** @typedef {import("../types.js").SunsetPlace} SunsetPlace */
 /** @typedef {import("../types.js").ReminderResult} ReminderResult */
 
 // ── BEGIN REMINDERS ──
@@ -41,9 +44,69 @@ function _isInt(v, low, high) {
   return Number.isInteger(v) && Number(v) >= low && Number(v) <= high;
 }
 
+// ── 저녁기도를 해 지는 시각에 맞추기(설계 §5.1) ──
+// 기준은 기기의 시간대의 대표 도시이고 서버가 정한다. 위치를 저장한 기기는 그곳의 오늘 해 지는 시각을 서버로 보내고, 서버는 대표 도시와의
+// 차이만 적는다. 위치는 보내지 않는다. 화면의 시각은 서버가 쓰는 것(대표 도시와 차이)으로 똑같이 계산한다
+
+/** @param {Date} d  기기의 시각 @returns {string} "YYYY-MM-DD" */
+function dayKey(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** 그날 정오에 기기의 시각이 UTC보다 앞선 분. @param {string} day */
+const _offsetOn = (day) => -new Date(`${day}T12:00:00`).getTimezoneOffset();
+
+/** 그날 그곳에서 해 지는 기기의 시각. 지지 않으면 null이다. @param {string} day @param {number} lat @param {number} lon @returns {number | null} */
+function _sunsetIn(day, lat, lon) {
+  const minute = sunsetMinutes(day, lat, lon, _offsetOn(day));
+  return minute !== null && _isInt(minute, 0, 1439) ? minute : null;
+}
+
+/**
+ * 해 지는 시각에 맞춘 알림이 그날 가는 시각.
+ * @param {string} day @param {ReminderSunset | undefined} used  서버가 쓰는 기준 @param {SunsetPlace | null} place  설정 「해 질 때 저녁기도」가
+ *   저장한 위치 @param {string} zone  기기의 시간대
+ * @returns {number | null | undefined}  null: 그날은 정해 둔 시각에 간다. undefined: 서버의 기준을 아직 받지 않았다
+ */
+function sunsetOn(day, used, place, zone) {
+  if (used && used.zone === zone) {
+    const base = used.city && _sunsetIn(day, ...used.city), minute = base === null ? null : base + used.sun;
+    return _isInt(minute, 0, 1439) ? minute : null;   // past midnight in the west of a wide time zone: the server does the same
+  }
+  return (place && place.zone === zone ? _sunsetIn(day, place.lat, place.lon) : null) ?? undefined;
+}
+
+/** 해 지는 시각에 가는 알림이 있는지. 저녁기도를 꺼 두었으면 없다. @param {ReminderRows} rows */
+const _follows = (rows) => planItems(rows).some((it) => it.sunset);
+
+/**
+ * 서버에 함께 보내는 이 기기의 오늘 해 지는 시각(UTC의 분). 위치가 없으면 null이고, 서버가 차이를 지운다. 다른 시간대에서 저장한 위치면 보내지
+ * 않는다. 다른 기기가 여행한 곳에서 위치를 새로 확인했을 때, 집의 기기는 전의 차이를 그대로 쓴다.
+ * @param {ReminderRows} rows @param {SunsetPlace | null} place @param {string} day @param {string} zone
+ * @returns {{ sunset?: number | null }}
+ */
+function sunsetToSend(rows, place, day, zone) {
+  if (!_follows(rows) || (place && place.zone !== zone)) return {};
+  const minute = place && _sunsetIn(day, place.lat, place.lon);
+  return { sunset: minute === null ? null : Date.parse(`${day}T00:00:00Z`) / 60_000 + minute - _offsetOn(day) };
+}
+
+/** 서버가 알린 기준. 맞추지 않은 시간표이거나 약속과 다르면 없다. @param {any} v @param {string} zone @returns {ReminderSunset | undefined} */
+function readSunset(v, zone) {
+  if (!v || !_isInt(v.sun, -1439, 1439)) return undefined;
+  const { city, sun } = v;
+  if (city === null) return { zone, city, sun };
+  const ok = Array.isArray(city) && city.length === 2 && city.every(Number.isFinite) && Math.abs(city[0]) <= 90 && Math.abs(city[1]) <= 180;
+  return ok ? { zone, city: [city[0], city[1]], sun } : undefined;
+}
+
 /** @param {ReminderKind} kind @param {ReminderRow} row @returns {ReminderItem[]} */
 function _itemsOf(kind, row) {
   if (!row.on) return [];
+  if (row.sunset) {
+    const days = row.weekly ? row.days : EVERY_DAY;
+    return days ? [{ kind, minute: row.minute, days, sunset: true }] : [];
+  }
   if (!row.weekly) return [{ kind, minute: row.minute, days: EVERY_DAY }];
   /** @type {Map<number, number>} */
   const days = new Map();
@@ -70,7 +133,8 @@ function readItems(v) {
     if (!it || !REMINDER_KINDS.includes(it.kind) || !_isInt(it.minute, 0, 1439) || !_isInt(it.days, 1, EVERY_DAY)) return null;
     if ((used[it.kind] || 0) & it.days) return null;
     used[it.kind] = (used[it.kind] || 0) | it.days;
-    items.push({ kind: it.kind, minute: it.minute, days: it.days });
+    if ("sunset" in it && (it.sunset !== true || it.kind !== "evening" || v.filter((other) => other?.kind === it.kind).length > 1)) return null;
+    items.push({ kind: it.kind, minute: it.minute, days: it.days, ...(it.sunset ? { sunset: true } : {}) });
   }
   return items;
 }
@@ -83,9 +147,11 @@ function readItems(v) {
 function applyItems(rows, items) {
   const next = { ...rows };
   for (const kind of REMINDER_KINDS) {
-    const row = rows[kind], mine = items.filter((it) => it.kind === kind).sort((a, b) => a.minute - b.minute);
-    if (!mine.length) next[kind] = { ...row, on: false };
-    else if (JSON.stringify(_itemsOf(kind, row)) === JSON.stringify(mine)) next[kind] = row;
+    const mine = items.filter((it) => it.kind === kind).sort((a, b) => a.minute - b.minute), sunset = mine[0]?.sunset;
+    if (!mine.length) { next[kind] = { ...rows[kind], on: false }; continue; }
+    const { sunset: _, ...row } = rows[kind];
+    if (JSON.stringify(_itemsOf(kind, rows[kind])) === JSON.stringify(mine)) next[kind] = rows[kind];
+    else if (sunset) next[kind] = { ...row, on: true, weekly: mine[0].days !== EVERY_DAY, minute: mine[0].minute, days: mine[0].days, sunset };
     else if (mine[0].days === EVERY_DAY) next[kind] = { ...row, on: true, weekly: false, minute: mine[0].minute };
     else {
       const week = row.week.map((minute, d) => mine.find((it) => it.days & (1 << d))?.minute ?? minute);
@@ -102,7 +168,7 @@ function readRows(v) {
     const row = v && v[kind];
     if (!row || typeof row.on !== "boolean" || typeof row.weekly !== "boolean" || !_isInt(row.minute, 0, 1439) || !_isInt(row.days, 0, EVERY_DAY)) continue;
     if (!Array.isArray(row.week) || row.week.length !== 7 || !row.week.every((/** @type {unknown} */ m) => _isInt(m, 0, 1439))) continue;
-    rows[kind] = { on: row.on, weekly: row.weekly, minute: row.minute, days: row.days, week: [...row.week] };
+    rows[kind] = { on: row.on, weekly: row.weekly, minute: row.minute, days: row.days, week: [...row.week], ...(kind === "evening" && row.sunset === true ? { sunset: true } : {}) };
   }
   return rows;
 }
@@ -122,20 +188,29 @@ function _daysText(days) {
   return names.map((name, i) => (i < names.length - 1 ? name[0] : name)).join("·");
 }
 
-/** 줄의 요약(설계 §6.2). 꺼 둔 줄도 켜면 쓸 시각을 보인다. @param {ReminderRow} row @returns {string} */
-function planSummary(row) {
-  const items = _itemsOf("morning", { ...row, on: true });
+/**
+ * 줄의 요약(설계 §6.2). 꺼 둔 줄도 켜면 쓸 시각을 보인다. 해 지는 시각에 맞춘 줄은 「모든 날 해 질 때 (오늘 오후 5:24)」다.
+ * @param {ReminderRow} row @param {number} [weekday]  오늘의 요일 @param {number | null} [sunset]  오늘의 해 지는 시각(`sunsetOn`) @returns {string}
+ */
+function planSummary(row, weekday = 0, sunset) {
+  const items = _itemsOf("evening", { ...row, on: true });
+  if (row.sunset && sunset !== null && items.length) {
+    return `${_daysText(items[0].days)} 해 질 때${sunset !== undefined && items[0].days & (1 << weekday) ? ` (오늘 ${clockText(sunset)})` : ""}`;
+  }
   return items.map((it) => `${_daysText(it.days)} ${clockText(it.minute)}`).join(", ") || "알리지 않음";
 }
 
 /**
  * 지금부터 처음 오는 알림. `ahead`는 며칠 뒤인지, `weekday`는 알림이 오는 날의 요일이다. 켠 줄이 없으면 null이다.
- * @param {ReminderRows} rows @param {Date} now  기기의 시각 @returns {NextReminder | null}
+ * @param {ReminderRows} rows @param {Date} now  기기의 시각 @param {(day: string) => number | null | undefined} [sunset]  그날의 해 지는 시각
+ * @returns {NextReminder | null}
  */
-function nextReminder(rows, now) {
-  const items = planItems(rows), passed = now.getHours() * 60 + now.getMinutes();
+function nextReminder(rows, now, sunset = () => null) {
+  const plan = planItems(rows), passed = now.getHours() * 60 + now.getMinutes();
   for (let ahead = 0; ahead <= 7; ahead++) {
     const weekday = (now.getDay() + ahead) % 7;
+    const day = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + ahead));
+    const items = plan.map((it) => (it.sunset ? { ...it, minute: sunset(day) ?? it.minute } : it));
     const due = items.filter((it) => {
       const day = it.kind === "compline" && it.minute < NIGHT_END ? (weekday + 6) % 7 : weekday;
       return it.days & (1 << day) && (ahead > 0 || it.minute > passed);
@@ -213,12 +288,13 @@ function readState(text) {
   if (!v || typeof v !== "object") v = {};
   /** @param {unknown} s */
   const str = (s) => (typeof s === "string" ? s : "");
-  const { gone } = v;
+  const { gone } = v, sunset = v.sunset && readSunset(v.sunset, str(v.sunset.zone));
   return {
     on: v.on === true, lost: v.lost === true, rows: readRows(v.rows), rev: _isInt(v.rev, 0, Number.MAX_SAFE_INTEGER) ? v.rev : 0,
     token: str(v.token), endpoint: str(v.endpoint) || null, tz: str(v.tz), checked: str(v.checked) || null,
     gone: gone && str(gone.endpoint) && str(gone.token) ? { endpoint: gone.endpoint, token: gone.token, tried: str(gone.tried) } : null,
     group: str(v.group), owner: str(v.owner), pending: v.pending === true,
+    ...(sunset ? { sunset } : {}),
   };
 }
 
@@ -275,6 +351,26 @@ function createReminders(env) {
   /** 모든 기기의 시간표면 그룹 식별자를 함께 보낸다(설계 §8.2). @param {ReminderState} s */
   const withGroup = async (s) => (s.group ? { group: await env.groupId(s.group, s.owner) } : {});
 
+  /** 해 지는 시각에 맞춘 시간표면 이 기기의 오늘 해 지는 시각을 함께 보낸다. @param {ReminderRows} rows */
+  const withSunset = (rows) => (withheld ? {} : sunsetToSend(rows, env.place(), env.today(), env.tz()));
+  let withheld = false;
+  /** @param {any} body  서버의 답 */
+  const sunsetOf = (body) => ({ sunset: readSunset(body.sunset, env.tz()) });
+  /** 서버에 등록한 뒤 시간대가 바뀌었다. 그대로 해 지는 시각을 보내면 서버가 앞의 시간대의 도시와 견준다. @param {ReminderState} s */
+  const moved = (s) => s.tz !== env.tz() && s.tz !== env.offset();
+  /**
+   * 다른 기기가 맞춘 시간표를 답으로 처음 받았으면, 보내지 못한 이 기기의 시각을 이어서 알린다. 없으면 서버에 남은 옛 차이를 지운다.
+   * @param {object} sent  보낸 요청에 더한 것(`withSunset`)
+   */
+  async function catchUp(sent) {
+    const { on, rows } = state();
+    if (!on || !_follows(rows) || "sunset" in sent) return;
+    if (!withheld && !("sunset" in withSunset(rows))) return;   // a place from another time zone
+    put({ checked: null });
+    if (withheld) return;   // told when the app opens next, if it still follows the sunset
+    await check();
+  }
+
   const manager = async () => (await env.registration()).pushManager;
   const current = async () => (await manager()).getSubscription();
 
@@ -320,12 +416,12 @@ function createReminders(env) {
     }
     if (turnedOff()) { await release(); return "later"; }   // while the key was on its way
     const { endpoint } = sub, { p256dh, auth } = /** @type {Record<string, string>} */ (sub.toJSON().keys);
-    const s = state(), group = await withGroup(s);
+    const s = state(), group = await withGroup(s), sunset = withSunset(rows);
     const mine = s.endpoint === endpoint && s.token;
     const old = mine ? null : s.endpoint && s.token ? { endpoint: s.endpoint, token: s.token } : s.gone && { endpoint: s.gone.endpoint, token: s.gone.token };
     /** @param {string} tz */
     const send = (tz) => call("PUT", "subscription", {
-      endpoint, keys: { p256dh, auth }, tz, items: planItems(rows), ...group, ...(mine ? { token: s.token } : {}), ...(old ? { replaces: old } : {}),
+      endpoint, keys: { p256dh, auth }, tz, items: planItems(rows), ...sunset, ...group, ...(mine ? { token: s.token } : {}), ...(old ? { replaces: old } : {}),
     });
     let tz = env.tz(), reply = await send(tz);
     if (reply.kind === "tz") { tz = env.offset(); reply = await send(tz); }
@@ -335,8 +431,8 @@ function createReminders(env) {
     const items = readItems(body.items);
     if (!items || typeof body.token !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return "later";
     const off = turnedOff();   // while the server was answering
-    if (!off) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false });
-    if (!off && state().token === body.token) return "ok";
+    if (!off) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false, ...sunsetOf(body) });
+    if (!off && state().token === body.token) { await catchUp(sunset); return "ok"; }
     // Turned off meanwhile, or the storage is full: the subscription just made must not stay.
     await Promise.all([release(), forget({ endpoint, token: body.token })]);
     return "later";
@@ -390,17 +486,31 @@ function createReminders(env) {
   /** @type {Promise<ReminderResult | "changed"> | null} */
   let sending = null;
 
-  /** @param {ReminderRows} rows @param {ReminderState} seen @returns {Promise<ReminderResult | "changed">} */
+  /**
+   * 시간표를 서버에 저장한다. 맞추기나 저녁기도를 끄는 저장이면 끝날 때까지 해 지는 시각을 보내지 않는다. 기기에는 아직 맞춘 시간표가 적혀 있어,
+   * 저장하기 전이나 부딪힌 뒤에 다시 등록하면 시각이 실린다. 모두 `env.lock` 안이라 다른 일과 겹치지 않는다.
+   * @param {ReminderRows} rows @param {ReminderState} seen @returns {Promise<ReminderResult | "changed">}
+   */
   async function sendPlan(rows, seen) {
+    withheld = _follows(state().rows) && !_follows(rows);
+    try { return await savePlan(rows, seen); } finally { withheld = false; }
+  }
+
+  /** @param {ReminderRows} rows @param {ReminderState} seen @returns {Promise<ReminderResult | "changed">} */
+  async function savePlan(rows, seen) {
     if (!(await settled())) return "later";   // still on the other devices' timetable, which is not this one's to change
     const s = state();
     // `rows` is the whole timetable as the person saw it. Sent with the newer `rev`, it would undo what came in since.
     if (!_same(s.rows, seen.rows)) return "changed";
     if (s.group && !seen.group) return "later";   // meant for this device only, which is back with the others
     if (!s.on || _same(s.rows, rows)) { put({ rows }); return "ok"; }
-    const { kind, body } = await call("PUT", "plan", { endpoint: s.endpoint, token: s.token, ...await withGroup(s), rev: s.rev, items: planItems(rows) });
-    if (kind === "ok" && _isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) { put({ rows, rev: body.rev }); return "ok"; }
-    if (kind === "changed") { put({ rows: applyItems(s.rows, readItems(body.items) || []), rev: body.rev }); return "changed"; }
+    if (moved(s)) {
+      const result = await rejoin(s.rows);
+      return result === "ok" ? savePlan(rows, seen) : result;
+    }
+    const { kind, body } = await call("PUT", "plan", { endpoint: s.endpoint, token: s.token, ...await withGroup(s), rev: s.rev, items: planItems(rows), ...withSunset(rows) });
+    if (kind === "ok" && _isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) { put({ rows, rev: body.rev, ...sunsetOf(body) }); return "ok"; }
+    if (kind === "changed") { put({ rows: applyItems(s.rows, readItems(body.items) || []), rev: body.rev, ...sunsetOf(body) }); await catchUp({}); return "changed"; }   // refused, so the sunset in it was not taken either
     // "group": the server has this subscription on another timetable. Registering again puts it on the right one.
     if (kind === "gone" || kind === "token" || (body && body.error === "group")) {
       const result = await rejoin(rows, { fresh: kind === "token" });
@@ -442,13 +552,17 @@ function createReminders(env) {
 
   /** 하루에 한 번의 확인(설계 §9.2). */
   async function check() {
-    const s = state(), sub = await current();
-    const { kind, body } = await call("POST", "check", { endpoint: s.endpoint, token: s.token, tz: s.tz, ...await withGroup(s) });
+    const sub = await current(), group = await withGroup(state()), s = state(), sunset = withSunset(s.rows);
+    if (!s.on) return;   // turned off meanwhile, which waits for nothing. Nothing is awaited from here to the request
+    if (moved(s)) { await rejoin(s.rows); return; }
+    const { kind, body } = await call("POST", "check", { endpoint: s.endpoint, token: s.token, tz: s.tz, ...sunset, ...group });
+    if (!state().on) return;
     if (kind === "gone" || kind === "token") { await rejoin(s.rows, { fresh: kind === "token" }); return; }
     const items = kind === "ok" ? readItems(body.items) : null;
     if (!items || typeof body.key !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return;
     if (sub && !sameKey(sub.options.applicationServerKey, body.key)) { await rejoin(s.rows); return; }
-    put({ rows: applyItems(s.rows, items), rev: body.rev, checked: env.today() });
+    put({ rows: applyItems(s.rows, items), rev: body.rev, checked: env.today(), ...sunsetOf(body) });
+    await catchUp(sunset);
   }
 
   /** 앱을 열 때 할 일을 한다(`openSteps`). 쓴 적이 없는 기기에서는 아무것도 보내지 않는다. */
@@ -531,6 +645,15 @@ function createReminders(env) {
       if (wanted()) await env.lock(async () => { if (await settled() && wanted()) await check(); });
     },
     turnOff: () => leave(false),
+    /** 위치를 새로 확인했거나 지웠다. 해 지는 시각에 맞췄으면 바로 알리고, 알리지 못하면 다음에 앱을 열 때 알린다(`checked`). */
+    async placeChanged() {
+      await env.lock(async () => {
+        // Asked in here: the request that turns it on may still be on its way, with the place from before.
+        if (!state().on || !_follows(state().rows)) return;
+        put({ checked: null });
+        if (await settled()) await check();
+      });
+    },
     /** @param {() => void} fn @returns {() => void} 그만 듣는 함수 */
     onChange(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
   };
@@ -564,6 +687,10 @@ async function _groupHash(use, group, account) {
   return _b64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${use}.${group}.${account}`))).slice(0, 16));
 }
 
+const zoneNow = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** 해 지는 시각에 맞춘 알림이 그날 가는 시각(`sunsetOn`). @param {string} [day] */
+const sunsetAt = (day = dayKey(new Date())) => sunsetOn(day, reminders.state().sunset, window.appStorage.loadSunsetPlace(), zoneNow());
+
 const reminders = createReminders({
   load: () => { try { return localStorage.getItem(KEY); } catch { return null; } },
   save: (text) => { try { localStorage.setItem(KEY, text); } catch { /* storage full or blocked: the next open registers again */ } },
@@ -578,8 +705,9 @@ const reminders = createReminders({
   requestPermission: () => Notification.requestPermission(),
   // Every browser with Web Push has Web Locks. It keeps two windows of the app from registering at once.
   lock: (fn) => navigator.locks.request(KEY, fn),
-  today: () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; },
-  tz: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+  today: () => dayKey(new Date()),
+  tz: zoneNow,
+  place: () => window.appStorage.loadSunsetPlace(),
   offset: () => offsetText(new Date().getTimezoneOffset()),
   signal: () => AbortSignal.timeout(WAIT_MS),
   // Signing out takes the email too. The flag alone also goes to "0" when sync stops on an error (state-machine.js).
@@ -607,4 +735,4 @@ const reminders = createReminders({
 // 같은 기기의 다른 창이 고쳤다
 window.addEventListener("storage", (e) => { if (e.key === KEY || e.key === null) reminders.changed(); });
 
-export { reminders, canPush, REMINDER_KINDS, WEEKDAYS, planItems, planSummary, nextReminder, nextText };
+export { reminders, canPush, zoneNow, sunsetAt, REMINDER_KINDS, WEEKDAYS, planItems, planSummary, nextReminder, nextText, clockText };

@@ -1021,6 +1021,7 @@ window.appStorage = (/** @returns {AppStorage} */ () => {
       else localStorage.removeItem(SUNSET_PLACE_KEY);
       window.syncStoreV2?.saveSetting("sunsetPlace", kept);
       if (window.driveSync) window.driveSync.scheduleUpload();
+      window.dispatchEvent(new Event("sunset-place"));   // 해 지는 시각에 맞춘 알림(reminders-ui.js)이 따라간다
     } catch { /* quota / private mode */ }
   }
 

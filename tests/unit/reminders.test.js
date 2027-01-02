@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+process.env.TZ = "Asia/Seoul";   // 해 지는 시각은 기기의 시차로 계산한다. CI는 UTC다
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SOURCE = fs.readFileSync(path.resolve(__dirname, "../../js/app/reminders.js"), "utf8");
 
@@ -25,9 +26,11 @@ function extractBlock(name, source) {
 
 // 기도의 이름은 office-log.js의 것을 쓴다. 그 줄을 그대로 읽어 온다.
 const NAMES = fs.readFileSync(path.resolve(__dirname, "../../js/app/office-log.js"), "utf8").match(/^const OFFICE_NAMES = .*$/m)[0];
+// 해 지는 시각의 계산은 sunset.js의 것을 쓴다
+const SUNSET = extractBlock("SUNSET", fs.readFileSync(path.resolve(__dirname, "../../js/app/sunset.js"), "utf8"));
 const ctx = vm.createContext({ JSON, atob, Uint8Array });
-vm.runInContext(NAMES + "\n" + extractBlock("REMINDERS", SOURCE)
-  + "\nglobalThis.__r = { defaultRows, planItems, readItems, applyItems, readRows, clockText, nextReminder, nextText, offsetText, replyKind, openSteps, planSummary, readState, sameKey, createReminders };", ctx);
+vm.runInContext(NAMES + "\n" + SUNSET + "\n" + extractBlock("REMINDERS", SOURCE)
+  + "\nglobalThis.__r = { defaultRows, planItems, readItems, applyItems, readRows, clockText, nextReminder, nextText, offsetText, replyKind, openSteps, planSummary, readState, sameKey, createReminders, sunsetOn, sunsetToSend, readSunset };", ctx);
 const r = ctx.__r;
 const plain = (v) => JSON.parse(JSON.stringify(v));
 /** 처음 값에서 몇 줄만 바꾼 시간표. */
@@ -294,6 +297,7 @@ function world({ state = null, permission = "granted", answers = {}, endpoint = 
     readGroup: async () => w.shared, writeGroup: async (id) => { w.shared = id; },
     // 먼저 온 일이 끝나야 다음 일을 한다(Web Locks)
     lock: (fn) => { if (w.lockFails) return Promise.reject(new Error("lock")); const mine = queue.then(fn); queue = mine.catch(() => {}); return mine; }, today: () => w.today, tz: () => w.tz, offset: () => w.offset, signal: () => undefined,
+    place: () => w.place ?? null,
   });
   w.state = () => plain(w.app.state());
   w.names = () => w.sent.map(([name]) => name);
@@ -408,6 +412,282 @@ test("setRows: 보내지 못하면 적지 않는다. 서버에 구독이 없으�
   const gone = world({ state: LIVE, endpoint: "https://push/a", answers: { "PUT plan": json(404, { key: KEY }) } });
   assert.equal(await gone.app.setRows(rowsWith({ morning: { on: true, minute: 420 } })), "ok");
   assert.deepEqual([gone.names(), gone.sent[2][1].endpoint, gone.sent[2][1].items[0].minute], [["PUT plan", "GET key", "PUT subscription"], "https://push/a", 420]);
+});
+
+// ── 저녁기도를 해 지는 시각에 맞추기(설계 §5.1) ──
+
+const SEOUL = { zone: "Asia/Seoul", city: [37.55, 126.97], sun: 0 };   // 서버가 알리는 기준. 2027-01-04 서울의 일몰은 17시 26분이다
+const BUSAN = { lat: 35.2, lon: 129.1, zone: "Asia/Seoul" };           // 저장한 위치. 그날 17시 23분이다
+const SUNSET_ROWS = rowsWith({ evening: { on: true, sunset: true } });
+const SUNSET_ITEM = { kind: "evening", minute: 1080, days: 127, sunset: true };
+/** 기기의 시각(서울)을 UTC의 분으로. */
+const utc = (text) => Date.parse(`${text}+09:00`) / 60_000;
+
+test("sunsetOn: 서버가 쓰는 대표 도시와 차이로 계산한다", () => {
+  assert.equal(r.sunsetOn("2027-01-04", SEOUL, null, "Asia/Seoul"), 1046);
+  assert.equal(r.sunsetOn("2027-01-04", { ...SEOUL, sun: -12 }, BUSAN, "Asia/Seoul"), 1034);
+  assert.equal(r.sunsetOn("2027-06-21", SEOUL, null, "Asia/Seoul"), 1196);
+  // 대표 도시가 없는 시간대와 해가 지지 않는 날에는 정해 둔 시각이다
+  assert.equal(r.sunsetOn("2027-01-04", { ...SEOUL, city: null }, BUSAN, "Asia/Seoul"), null);
+  assert.equal(r.sunsetOn("2027-06-21", { ...SEOUL, city: [78, 16] }, null, "Asia/Seoul"), null);
+  // 그날을 벗어나는 시각도 정해 둔 시각이다(6월의 알래스카 서쪽은 자정을 넘긴다). 서버와 같다
+  assert.deepEqual([500, -1100].map((sun) => r.sunsetOn("2027-01-04", { ...SEOUL, sun }, null, "Asia/Seoul")), [null, null]);
+  // 서버의 기준을 받기 전이거나 시간대가 바뀌었으면 저장한 위치로, 그것도 없으면 모른다
+  assert.equal(r.sunsetOn("2027-01-04", undefined, BUSAN, "Asia/Seoul"), 1043);
+  assert.equal(r.sunsetOn("2027-01-04", SEOUL, null, "America/New_York"), undefined);
+  assert.equal(r.sunsetOn("2027-01-04", undefined, BUSAN, "America/New_York"), undefined);
+});
+
+test("sunsetToSend: 저장한 위치의 오늘 해 지는 시각만 UTC의 분으로 보낸다", () => {
+  const send = (rows, place, zone = "Asia/Seoul") => plain(r.sunsetToSend(rows, place, "2027-01-04", zone));
+  assert.deepEqual(send(SUNSET_ROWS, BUSAN), { sunset: utc("2027-01-04T17:23:00") });
+  assert.deepEqual(send(SUNSET_ROWS, null), { sunset: null });                    // 위치를 쓰지 않는다. 서버가 차이를 지운다
+  assert.deepEqual(send(SUNSET_ROWS, { ...BUSAN, lat: 89 }), { sunset: null });   // 그곳에서는 해가 지지 않는다
+  assert.deepEqual(send(SUNSET_ROWS, BUSAN, "America/New_York"), {});             // 다른 시간대에서 저장한 위치다. 서버의 차이를 그대로 둔다
+  // 맞추지 않았거나 저녁기도를 껐으면 아무것도 보내지 않는다
+  assert.deepEqual([send(MORNING, BUSAN), send(rowsWith({ evening: { sunset: true } }), BUSAN)], [{}, {}]);
+});
+
+test("readSunset: 약속과 다른 기준은 쓰지 않는다", () => {
+  assert.deepEqual(plain(r.readSunset({ city: [37.55, 126.97], sun: -3 }, "Asia/Seoul")), { ...SEOUL, sun: -3 });
+  assert.deepEqual(plain(r.readSunset({ city: null, sun: 0 }, "UTC")), { zone: "UTC", city: null, sun: 0 });
+  for (const v of [undefined, null, {}, { city: [1, 2] }, { city: "x", sun: 1 }, { city: [1], sun: 1 }, { city: [91, 0], sun: 1 }, { city: [1, null], sun: 1 }, { city: null, sun: "1" }, { city: null, sun: 1440 }]) {
+    assert.equal(r.readSunset(v, "Asia/Seoul"), undefined, JSON.stringify(v));
+  }
+});
+
+test("planItems와 readItems: 해 지는 시각에 맞춘 저녁기도는 한 줄이고 정해 둔 시각도 보낸다", () => {
+  assert.deepEqual(plain(r.planItems(SUNSET_ROWS)), [SUNSET_ITEM]);
+  const week = [1, 2, 3, 4, 5, 6, 7].map((n) => 1000 + n);
+  assert.deepEqual(plain(r.planItems(rowsWith({ evening: { on: true, sunset: true, weekly: true, days: 62, week } }))), [{ ...SUNSET_ITEM, days: 62 }]);
+  assert.deepEqual(plain(r.planItems(rowsWith({ evening: { on: true, sunset: true, weekly: true, days: 0 } }))), []);
+  assert.deepEqual(plain(r.readItems([SUNSET_ITEM])), [SUNSET_ITEM]);
+  for (const bad of [{ ...SUNSET_ITEM, sunset: false }, { ...SUNSET_ITEM, sunset: 1 }, { ...SUNSET_ITEM, kind: "morning" }]) assert.equal(r.readItems([bad]), null, JSON.stringify(bad));
+  assert.equal(r.readItems([{ ...SUNSET_ITEM, days: 1 }, { kind: "evening", minute: 1000, days: 2 }]), null);
+});
+
+test("applyItems: 다른 기기가 맞추거나 시각을 정한 것을 옮긴다", () => {
+  const on = plain(r.applyItems(rowsWith({ evening: { on: true, minute: 1100 } }), [SUNSET_ITEM])).evening;
+  assert.deepEqual([on.sunset, on.weekly, on.minute], [true, false, 1080]);
+  const days = plain(r.applyItems(r.defaultRows(), [{ ...SUNSET_ITEM, days: 62 }])).evening;
+  assert.deepEqual([days.on, days.sunset, days.weekly, days.days], [true, true, true, 62]);
+  const off = plain(r.applyItems(SUNSET_ROWS, [{ kind: "evening", minute: 1090, days: 127 }])).evening;
+  assert.deepEqual(["sunset" in off, off.minute], [false, 1090]);
+  assert.equal(r.applyItems(SUNSET_ROWS, []).evening.sunset, true);   // 꺼 둔 줄은 맞춘 것을 기억한다
+});
+
+test("readRows: 저녁기도만 맞출 수 있다", () => {
+  assert.equal(r.readRows(SUNSET_ROWS).evening.sunset, true);
+  for (const sunset of [false, 1, null, "true"]) assert.equal("sunset" in r.readRows(rowsWith({ evening: { sunset } })).evening, false, String(sunset));
+  assert.equal("sunset" in r.readRows(rowsWith({ morning: { sunset: true } })).morning, false);
+});
+
+test("nextReminder와 planSummary: 그날의 해 지는 시각을 보인다", () => {
+  const { evening } = SUNSET_ROWS, on = (day) => r.sunsetOn(day, SEOUL, null, "Asia/Seoul");
+  assert.deepEqual(plain(r.nextReminder(SUNSET_ROWS, at(4, 9), on)), { kind: "evening", minute: 1046, ahead: 0, weekday: 1 });
+  assert.deepEqual(plain(r.nextReminder(SUNSET_ROWS, at(4, 17, 26), on)), { kind: "evening", minute: 1047, ahead: 1, weekday: 2 });
+  assert.equal(r.nextReminder(SUNSET_ROWS, at(4, 9), () => null).minute, 1080);
+  assert.equal(r.planSummary(evening, 1, 1046), "모든 날 해 질 때 (오늘 오후 5:26)");
+  const weekdays = { ...evening, weekly: true, days: 62 };
+  assert.equal(r.planSummary(weekdays, 1, 1046), "평일 해 질 때 (오늘 오후 5:26)");
+  assert.equal(r.planSummary(weekdays, 0, 1046), "평일 해 질 때");   // 일요일에는 알리지 않는다
+  assert.equal(r.planSummary({ ...weekdays, days: 0 }, 1, 1046), "알리지 않음");
+  assert.equal(r.planSummary(evening, 1, undefined), "모든 날 해 질 때");   // 아직 모른다
+  assert.equal(r.planSummary(weekdays, 1, null), "평일 오후 6:00");   // 오늘은 정해 둔 시각이다
+});
+
+test("맞춘 시간표는 등록, 고치기, 확인 때 오늘의 시각을 함께 보내고 서버의 기준을 적는다", async () => {
+  const sunset = { city: [37.55, 126.97], sun: -3 }, kept = { ...SEOUL, sun: -3 }, at23 = Date.parse("2027-01-03T17:23:00+09:00") / 60_000;
+  const on = world({ state: { rows: SUNSET_ROWS }, answers: { "PUT subscription": json(200, { token: "T2", rev: 1, items: [SUNSET_ITEM], sunset }) } });
+  on.place = BUSAN;
+  assert.equal(await on.app.turnOn(), "ok");
+  assert.deepEqual([on.sent[1][1].sunset, on.state().sunset], [at23, kept]);
+  const plan = world({ state: LIVE, endpoint: "https://push/a", answers: { "PUT plan": json(200, { rev: 5, sunset }) } });
+  plan.place = BUSAN;
+  assert.equal(await plan.app.setRows(SUNSET_ROWS), "ok");
+  assert.deepEqual([plan.sent[0][1].sunset, plan.sent[0][1].items, plan.state().sunset], [at23, [SUNSET_ITEM], kept]);
+  const check = world({ state: { ...LIVE, rows: SUNSET_ROWS, checked: "2027-01-02" }, endpoint: "https://push/a", answers: { "POST check": json(200, { key: KEY, rev: 4, items: [SUNSET_ITEM], sunset }) } });
+  await check.app.open();
+  assert.deepEqual([check.sent[0][1].sunset, check.state().sunset, check.state().rows.evening.sunset], [null, kept, true]);
+  // 정한 시각으로 돌리면 보내지도 적지도 않는다
+  assert.equal(await plan.app.setRows(rowsWith({ evening: { on: true } })).then(() => "sunset" in plan.sent[1][1]), false);
+  // 위도와 경도는 어느 요청에도 없다
+  assert.doesNotMatch(JSON.stringify([on.sent, plan.sent, check.sent]), /35\.2|129\.1|"lat|"lon/);
+});
+
+test("placeChanged: 위치가 바뀌거나 지워지면 바로 확인하고, 실패하면 다음에 앱을 열 때 한다", async () => {
+  const follow = { ...LIVE, rows: SUNSET_ROWS }, reply = json(200, { key: KEY, rev: 4, items: [SUNSET_ITEM], sunset: { city: SEOUL.city, sun: 0 } });
+  const w = world({ state: follow, endpoint: "https://push/a", answers: { "POST check": [new Error("offline"), reply] } });
+  await w.app.placeChanged();
+  assert.deepEqual([w.names(), w.sent[0][1].sunset, w.state().checked, w.state().rows.evening.sunset], [["POST check"], null, null, true]);
+  await w.app.open();
+  assert.deepEqual([w.names(), w.state().checked], [["POST check", "POST check"], "2027-01-03"]);
+  // 맞추지 않았거나 꺼 둔 기기에서는 아무것도 보내지 않는다
+  for (const state of [LIVE, { rows: SUNSET_ROWS }, { ...follow, rows: rowsWith({ morning: { on: true }, evening: { sunset: true } }) }]) {
+    const quiet = world({ state, endpoint: state.endpoint ?? null });
+    await quiet.app.placeChanged();
+    assert.deepEqual(quiet.sent, []);
+  }
+});
+
+test("placeChanged: 맞추는 요청이 가는 동안 위치를 받았으면 그 뒤에 이어서 알린다", async () => {
+  let open; const gate = new Promise((res) => { open = res; });
+  const sunset = { city: SEOUL.city, sun: 0 };
+  const w = world({ state: LIVE, endpoint: "https://push/a", answers: { "PUT plan": [async () => { await gate; return json(200, { rev: 5, sunset }); }], "POST check": json(200, { key: KEY, rev: 5, items: [SUNSET_ITEM], sunset: { ...sunset, sun: -3 } }) } });
+  const saving = w.app.setRows(SUNSET_ROWS);
+  await new Promise((res) => { setImmediate(res); });
+  w.place = BUSAN;
+  const told = w.app.placeChanged();
+  open();
+  await Promise.all([saving, told]);
+  assert.deepEqual(w.sent.map(([name, b]) => [name, typeof b.sunset]), [["PUT plan", "object"], ["POST check", "number"]]);
+  assert.equal(w.state().sunset.sun, -3);
+});
+
+test("placeChanged: 켜는 동안 위치를 받았으면 켠 뒤에 이어서 알린다", async () => {
+  let open; const gate = new Promise((res) => { open = res; });
+  const sunset = { city: SEOUL.city, sun: 0 }, items = [SUNSET_ITEM];
+  const w = world({ state: { rows: SUNSET_ROWS }, answers: { "PUT subscription": [async () => { await gate; return json(200, { token: "T2", rev: 1, items, sunset }); }], "POST check": json(200, { key: KEY, rev: 1, items, sunset: { ...sunset, sun: -3 } }) } });
+  const on = w.app.turnOn();
+  while (!w.names().includes("PUT subscription")) await new Promise((res) => { setImmediate(res); });
+  w.place = BUSAN;
+  const told = w.app.placeChanged();
+  open();
+  await Promise.all([on, told]);
+  assert.deepEqual([w.names().at(-1), w.state().sunset.sun], ["POST check", -3]);
+});
+
+test("시간대가 바뀐 뒤 아직 등록하지 않았으면, 확인하거나 고치기 전에 새 시간대로 등록한다", async () => {
+  // 옛 시간대와 새 곳의 해 지는 시각이 섞이면 서버가 몇 시간 어긋난 차이를 적는다
+  const sunset = { city: [37.55, 126.97], sun: -3 }, answers = () => ({ "PUT subscription": json(200, { token: "T", rev: 6, items: [SUNSET_ITEM], sunset }), "PUT plan": json(200, { rev: 7, sunset }) });
+  const state = { ...LIVE, rows: SUNSET_ROWS, tz: "America/New_York", sunset: { zone: "America/New_York", city: [40.71, -74.01], sun: 0 } };
+  const moved = world({ state, endpoint: "https://push/a", answers: answers() });
+  moved.place = BUSAN;
+  await moved.app.placeChanged();
+  assert.deepEqual([moved.names(), moved.sent[1][1].tz, moved.state().tz, moved.state().sunset.zone], [["GET key", "PUT subscription"], "Asia/Seoul", "Asia/Seoul", "Asia/Seoul"]);
+  const edit = world({ state, endpoint: "https://push/a", answers: answers() });
+  edit.place = BUSAN;
+  assert.equal(await edit.app.setRows({ ...SUNSET_ROWS, morning: { ...SUNSET_ROWS.morning, on: true } }), "ok");
+  assert.deepEqual([edit.names(), edit.sent[2][1].rev, edit.sent[2][1].items.length], [["GET key", "PUT subscription", "PUT plan"], 6, 2]);
+  const offline = world({ state, endpoint: "https://push/a", answers: { "PUT subscription": new Error("offline") } });
+  assert.equal(await offline.app.setRows(MORNING), "later");
+  assert.deepEqual(offline.names(), ["GET key", "PUT subscription"]);
+});
+
+test("시간대가 바뀐 뒤 맞추기나 저녁기도를 끄면, 다시 등록하는 요청에도 새 곳의 시각을 싣지 않는다", async () => {
+  const sunset = { city: [37.55, 126.97], sun: 0 };
+  for (const [group, rows] of [["", rowsWith({ evening: { on: true } })], ["", MORNING], ["G", rowsWith({ evening: { on: true } })]]) {
+    const w = world({ state: { ...LIVE, rows: SUNSET_ROWS, tz: "America/New_York", group, owner: group && "A" }, endpoint: "https://push/a",
+      answers: { "PUT subscription": json(200, { token: "T", rev: 6, items: [SUNSET_ITEM], sunset }) } });
+    w.place = BUSAN; w.shared = group;
+    assert.equal(await w.app.setRows(rows), "ok");
+    assert.deepEqual(w.names(), ["GET key", "PUT subscription", "PUT plan"]);
+    assert.ok(w.sent.every(([, b]) => !b || !("sunset" in b)), group);
+    assert.equal(w.state().rows.evening.sunset, undefined);
+  }
+});
+
+test("맞추기나 저녁기도를 끄는 저장이 앞서 미룬 일을 이어서 해도 해 지는 시각을 싣지 않는다", async () => {
+  const sunset = { city: SEOUL.city, sun: 0 }, join = json(200, { token: "T", rev: 6, items: [SUNSET_ITEM], sunset });
+  const late = { pending: [{ pending: true }, {}], "signed out": [{ group: "G", owner: "A" }, { signedOut: true }], "another group": [{ group: "G", owner: "A" }, { shared: "H" }],
+    "pending and moved": [{ pending: true, tz: "America/New_York" }, {}] };
+  for (const [name, [state, here]] of Object.entries(late)) {
+    for (const rows of [rowsWith({ evening: { on: true } }), MORNING]) {
+      const w = world({ state: { ...LIVE, rows: SUNSET_ROWS, ...state }, endpoint: "https://push/a", answers: { "PUT subscription": join } });
+      Object.assign(w, { place: BUSAN, ...here });
+      assert.equal(await w.app.setRows(rows), "ok", name);
+      assert.ok(w.names().includes("PUT subscription") && w.names().at(-1) === "PUT plan", name);
+      assert.ok(w.sent.every(([, b]) => !b || !("sunset" in b)), name);
+    }
+    // 맞춘 채로 다른 기도를 고치면 보낸다
+    const on = world({ state: { ...LIVE, rows: SUNSET_ROWS, ...state }, endpoint: "https://push/a", answers: { "PUT subscription": join } });
+    Object.assign(on, { place: BUSAN, ...here });
+    await on.app.setRows({ ...SUNSET_ROWS, morning: { ...SUNSET_ROWS.morning, on: true } });
+    assert.ok(on.sent.filter(([, b]) => b).every(([, b]) => typeof b.sunset === "number"), name);
+  }
+  // 끄는 것을 저장하지 못했으면 맞춘 채이고, 다음에 앱을 열 때 이 기기의 시각을 알린다
+  const w = world({ state: { ...LIVE, rows: SUNSET_ROWS, pending: true }, endpoint: "https://push/a", answers: { "PUT subscription": join, "PUT plan": [new Error("offline")], "POST check": json(200, { key: KEY, rev: 6, items: [SUNSET_ITEM], sunset: { ...sunset, sun: -3 } }) } });
+  w.place = BUSAN;
+  assert.equal(await w.app.setRows(MORNING), "later");
+  await w.app.open();
+  assert.deepEqual([w.names().at(-1), typeof w.sent.at(-1)[1].sunset, w.state().sunset.sun], ["POST check", "number", -3]);
+});
+
+test("맞추지 않은 기기가 다른 기도를 고치다가 맞춘 시간표를 받으면 이 기기의 시각을 알린다", async () => {
+  const sunset = { city: SEOUL.city, sun: 0 }, got = { rev: 6, items: [SUNSET_ITEM], sunset };
+  for (const state of [{ pending: true }, { tz: "America/New_York" }]) {
+    const w = world({ state: { ...LIVE, group: "G", owner: "A", ...state }, endpoint: "https://push/a",
+      answers: { "PUT subscription": json(200, { token: "T", ...got }), "POST check": json(200, { key: KEY, ...got, sunset: { ...sunset, sun: -3 } }) } });
+    w.place = BUSAN; w.shared = "G";
+    assert.equal(await w.app.setRows(rowsWith({ morning: { on: true, minute: 420 } })), "changed");
+    assert.deepEqual([w.names().at(-1), typeof w.sent.at(-1)[1].sunset, w.state().sunset.sun], ["POST check", "number", -3]);
+  }
+});
+
+test("시각을 실은 저장이 부딪혀 거절되면 서버가 받지 않은 것이므로 다시 알린다", async () => {
+  const sunset = { city: SEOUL.city, sun: -15 }, got = { rev: 9, items: [SUNSET_ITEM], sunset };   // 서버에 남은 옛 차이
+  for (const [place, kind] of [[BUSAN, "number"], [null, "object"]]) {
+    for (const rows of [SUNSET_ROWS, { ...SUNSET_ROWS, morning: { ...SUNSET_ROWS.morning, on: true } }]) {
+      const w = world({ state: LIVE, endpoint: "https://push/a", answers: { "PUT plan": json(409, got), "POST check": json(200, { key: KEY, ...got, sunset: { ...sunset, sun: -3 } }) } });
+      w.place = place;
+      assert.equal(await w.app.setRows(rows), "changed");
+      assert.deepEqual([w.names(), typeof w.sent[1][1].sunset, w.state().sunset.sun], [["PUT plan", "POST check"], kind, -3]);
+    }
+  }
+});
+
+test("끄는 저장이 부딪혀 맞춘 채로 남으면 그 자리에서 보내지 않고, 다음에 앱을 열 때 알린다", async () => {
+  const sunset = { city: SEOUL.city, sun: 0 }, got = { rev: 9, items: [SUNSET_ITEM], sunset };
+  for (const clash of [json(409, got), json(404, { key: KEY }), json(403, { error: "group" })]) {
+    const w = world({ state: { ...LIVE, rows: SUNSET_ROWS, group: "G", owner: "A" }, endpoint: "https://push/a",
+      answers: { "PUT plan": clash, "PUT subscription": json(200, { token: "T", ...got }), "POST check": json(200, { key: KEY, ...got }) } });
+    w.place = BUSAN; w.shared = "G";
+    assert.equal(await w.app.setRows(rowsWith({ evening: { on: true } })), "changed");
+    assert.ok(w.sent.every(([, b]) => !b || !("sunset" in b)));
+    assert.deepEqual([w.state().rows.evening.sunset, w.state().checked], [true, null]);
+    await w.app.open();
+    assert.deepEqual([w.names().at(-1), typeof w.sent.at(-1)[1].sunset], ["POST check", "number"]);
+  }
+});
+
+test("확인하는 동안 껐으면 해 지는 시각을 보내지도, 꺼진 기기에 적지도 않는다", async () => {
+  const sunset = { city: SEOUL.city, sun: 0 }, got = json(200, { key: KEY, rev: 9, items: [SUNSET_ITEM], sunset });
+  // 답을 기다리는 동안 껐다. 답에는 다른 기기가 맞춘 시간표가 있다
+  let open; const gate = new Promise((res) => { open = res; });
+  const late = world({ state: { ...LIVE, checked: "2027-01-02" }, endpoint: "https://push/a", answers: { "POST check": async () => { await gate; return got; } } });
+  late.place = BUSAN;
+  const opening = late.app.open();
+  while (!late.names().includes("POST check")) await new Promise((res) => { setImmediate(res); });
+  const leaving = late.app.turnOff();
+  open();
+  await Promise.all([opening, leaving]);
+  assert.deepEqual([late.names().filter((n) => n === "POST check").length, late.state().on, late.state().checked, late.state().rows.evening.on], [1, false, null, false]);
+  // 위치가 바뀐 것을 알리기 전에 껐다
+  const before = world({ state: { ...LIVE, rows: SUNSET_ROWS, group: "G", owner: "A" }, endpoint: "https://push/a" });
+  before.place = BUSAN; before.shared = "G";
+  const told = before.app.placeChanged();
+  await Promise.resolve(); await Promise.resolve();
+  await Promise.all([before.app.turnOff(), told]);
+  assert.deepEqual(before.names(), ["DELETE subscription"]);
+});
+
+test("다른 기기가 맞춘 시간표를 처음 받으면 이 기기의 시각을 이어서 알린다", async () => {
+  const sunset = { city: SEOUL.city, sun: 0 }, got = { rev: 9, items: [SUNSET_ITEM], sunset }, told = json(200, { key: KEY, ...got, sunset: { ...sunset, sun: -3 } });
+  const check = world({ state: { ...LIVE, checked: "2027-01-02" }, endpoint: "https://push/a", answers: { "POST check": [json(200, { key: KEY, ...got }), told] } });
+  const join = world({ state: { rows: MORNING }, answers: { "PUT subscription": json(200, { token: "T2", ...got }), "POST check": told } });
+  const clash = world({ state: LIVE, endpoint: "https://push/a", answers: { "PUT plan": json(409, got), "POST check": told } });
+  for (const w of [check, join, clash]) w.place = BUSAN;
+  await check.app.open();
+  await join.app.turnOn();
+  assert.equal(await clash.app.setRows(rowsWith({ morning: { on: true, minute: 420 } })), "changed");
+  for (const w of [check, join, clash]) {
+    const [name, body] = w.sent.at(-1);
+    assert.deepEqual([name, typeof body.sunset, w.state().sunset.sun, w.names().filter((n) => n === name).length], ["POST check", "number", -3, w === check ? 2 : 1]);
+  }
+  // 위치를 지운 기기면 서버에 남은 옛 차이를 지운다
+  const none = world({ state: { ...LIVE, checked: "2027-01-02" }, endpoint: "https://push/a", answers: { "POST check": [json(200, { key: KEY, ...got, sunset: { ...sunset, sun: -9 } }), json(200, { key: KEY, ...got })] } });
+  await none.app.open();
+  assert.deepEqual([none.sent.map(([, b]) => b.sunset), none.state().sunset.sun], [[undefined, null], 0]);
 });
 
 test("open: 쓴 적이 없으면 아무것도 보내지 않는다", async () => {
