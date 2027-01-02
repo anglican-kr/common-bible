@@ -7079,8 +7079,9 @@ html.home-view #app-header { background: var(--home-top); }
 /* 카드가 화면 가운데에서 잘리면 카드가 더 있는 쪽의 끝을 16px까지 투명하게 한다(ADR-090 §5). 큰 화면과, 폭은 넓고 높이가 낮은 창이나 가로로 든
    휴대폰이 그렇다. 세로로 든 휴대폰은 카드가 화면 끝까지 이어져 투명해지지 않는다(`--place-fade`가 0).
    The list's own scroll position drives each side: it grows over the first 16px scrolled away from that end, and with no
-   overflow the timeline is inactive, so nothing fades. 16px is also the list's scroll-padding, so a snapped or focused card
-   stops clear of the fade. The second mask layer keeps the scrollbar whole. Browsers without scroll-driven animations
+   overflow the timeline is inactive, so nothing fades. 16px is also the list's scroll-padding, so a card snapped to the
+   start stops clear of the fade (Chromium does not scroll a focused card that is partly in view, so that one may stay cut).
+   The second mask layer keeps the scrollbar whole. Browsers without scroll-driven animations
    (Safari before 26, Firefox before 159) cut the cards straight. */
 @supports (animation-timeline: scroll()) {
   .home-place-list {

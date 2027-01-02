@@ -664,6 +664,8 @@ def test_reading_places_scrollbar_thumb_stays_filled_in_forced_colors(overlay_sc
         x, y = got["left"] + 60, got["y"]
         clip = {"x": x - 20, "y": y - 2, "width": 40, "height": 4}   # 손잡이의 안쪽
         rest = page.screenshot(clip=clip)
+        right = got["left"] + page.evaluate("document.querySelector('.home-place-list').clientWidth")
+        assert page.screenshot(clip={**clip, "x": right - 60}) != rest, "track"   # 손잡이가 없는 쪽의 막대 바탕
         page.mouse.move(x, y)
         page.wait_for_timeout(200)
         assert page.screenshot(clip=clip) == rest, "hover"
@@ -707,7 +709,7 @@ def test_reading_places_fade_at_the_side_with_more_cards(overlay_scrollbar_brows
         for left, want in ((0, (0, 16)), (150, (16, 16)), ("end", (16, 0))):
             got = page.evaluate(_PLACE_FADE, left)
             assert abs(got["start"] - want[0]) < 0.5 and abs(got["end"] - want[1]) < 0.5, (left, got)
-            assert got["room"] == got["bar"], got
+            assert got["masked"] and got["room"] == got["bar"], got
     finally:
         ctx.close()
 
