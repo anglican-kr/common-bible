@@ -579,18 +579,28 @@ reminders.onChange(redraw);
 // 로그인과 로그아웃, 다른 기기에서 받은 설정. 그룹을 그것에 맞춘다
 onProfileChange(() => {
   redraw();
+  onPlace();
   if (canPush() && (reminders.state().group || reminders.state().pending)) void reminders.settle().catch(() => {});
 });
-// 설정 「해 질 때 저녁기도」에서 위치를 새로 확인했거나 지웠다(storage.js `saveSunsetPlace`). 지웠으면 정한 시각으로 돌아간다
-window.addEventListener("sunset-place", () => {
-  const { on, rows: { evening } } = reminders.state(), removed = !window.appStorage.loadSunsetPlace();
+const placeText = () => JSON.stringify(window.appStorage.loadSunsetPlace());
+let _place = placeText();
+/**
+ * 설정 「해 질 때 저녁기도」의 위치가 바뀌었거나 지워졌으면 저녁기도의 알림이 따라간다. 지워졌으면 정한 시각으로 돌아간다. 이 기기에서 바꾼 것은
+ * 이벤트 `sunset-place`(storage.js `saveSunsetPlace`)로, 다른 기기에서 바꾼 것은 동기화가 끝난 뒤에 안다.
+ */
+function onPlace() {
+  const before = _place;
+  _place = placeText();
+  if (_place === before) return;
+  const { on, rows: { evening } } = reminders.state(), removed = _place === "null";
   void reminders.placeChanged().then((result) => {
     redraw();
     if (result === "none" || !removed || !on || !evening.on) return;
-    say(result === "ok" || result === "changed" ? `저녁기도 알림 시각을 변경했습니다.\n${planSummary(reminders.state().rows.evening, new Date(), zoneNow())}`
+    say(result === "ok" ? `저녁기도 알림 시각을 변경했습니다.\n${planSummary(reminders.state().rows.evening, new Date(), zoneNow())}`
       : "저녁기도 알림 시각을 변경하지 못했습니다.\n앱을 다시 열 때 변경합니다.");
   }).catch(() => {});
-});
+}
+window.addEventListener("sunset-place", onPlace);
 window.addEventListener("online", redraw);
 window.addEventListener("offline", redraw);
 document.addEventListener("visibilitychange", () => {

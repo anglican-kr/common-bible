@@ -425,6 +425,13 @@ def test_turning_the_setting_off_brings_the_set_time_back(app):
     assert sent == [("PUT plan", {"endpoint": ON["endpoint"], "token": "T", "rev": 4, "items": ITEMS})]
 
 
+def test_a_place_removed_by_sync_brings_the_set_time_back(app):
+    page, sent = app("/", FOLLOWING, extra=PLACE)
+    page.evaluate("() => { localStorage.removeItem('bible-sunset-place'); window.rebuildDriveSyncSection(); }")   # 다른 기기에서 설정을 껐다
+    page.locator(".snackbar", has_text="저녁기도 알림 시각을 변경했습니다.").wait_for()
+    assert [(name, body["items"]) for name, body in sent] == [("PUT plan", ITEMS)]
+
+
 def test_in_another_time_zone_the_set_time_is_shown(app):
     page, _ = app("/settings/reminders", {**FOLLOWING, "tz": "America/New_York", "checked": "2027-01-03"}, extra=PLACE, zone="America/New_York")
     _open_row(page, "저녁기도")

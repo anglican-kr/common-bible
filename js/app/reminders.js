@@ -272,7 +272,7 @@ function readState(text) {
     on: v.on === true, lost: v.lost === true, rows: readRows(v.rows), rev: _isInt(v.rev, 0, Number.MAX_SAFE_INTEGER) ? v.rev : 0,
     token: str(v.token), endpoint: str(v.endpoint) || null, tz: str(v.tz), checked: str(v.checked) || null,
     gone: gone && str(gone.endpoint) && str(gone.token) ? { endpoint: gone.endpoint, token: gone.token, tried: str(gone.tried) } : null,
-    group: str(v.group), owner: str(v.owner), pending: v.pending === true,
+    group: str(v.group), owner: str(v.owner), pending: v.pending === true, ...(v.noSun === true ? { noSun: true } : {}),
   };
 }
 
@@ -357,6 +357,7 @@ function createReminders(env) {
    * @returns {Promise<ReminderResult>}
    */
   async function join(rows, { fresh = false, retry = true, keyReply = call("GET", "key"), wasOn = state().on } = {}) {
+    rows = atSunset(rows, 2);   // a difference from a place removed since is not registered again
     const turnedOff = () => wasOn && !state().on;
     const k = await keyReply, key = k.body && k.body.key;
     if (k.kind !== "ok") return k.kind === "later" || k.kind === "absent" ? k.kind : "refused";
@@ -421,7 +422,7 @@ function createReminders(env) {
       await settled();   // signed out since 「모든 기기」 was chosen: not into that account's timetable
       const s = state();
       if (s.on && s.endpoint && (await current())?.endpoint === s.endpoint) return "ok";   // another window turned it on first
-      const result = await join(atSunset(s.rows, 1), { fresh: true, keyReply });
+      const result = await join(s.rows, { fresh: true, keyReply });
       if (result !== "ok") await release();   // no subscription the server does not know of stays behind
       return result;
     });
@@ -459,7 +460,7 @@ function createReminders(env) {
     if (kind === "gone" || kind === "token" || (body && body.error === "group")) {
       const result = await rejoin(rows, { fresh: kind === "token" });
       // The other devices' timetable was there already, and it is used instead of what was just chosen.
-      return result === "ok" && !_same(state().rows, rows) ? "changed" : result;
+      return result === "ok" && !_same(state().rows, atSunset(rows, 2)) ? "changed" : result;
     }
     return kind === "absent" || kind === "refused" ? kind : "later";
   }
@@ -495,21 +496,28 @@ function createReminders(env) {
   }
 
   /**
-   * 해 지는 시각에 맞춘 줄을 지금 위치의 차이로 고친다. 위치를 지웠으면 정해 둔 시각으로 돌린다. 고칠 것이 없으면 받은 것 그대로다.
+   * 해 지는 시각에 맞춘 줄을 지금 위치의 차이로 고친다. 위치를 지웠으면 정해 둔 시각으로 돌린다. 고칠 것이 없으면 받은 것 그대로다. 그룹의
+   * 시간표는 위치를 아직 동기화받지 못한 기기도 쓰므로, 위치가 지워진 것을 이 기기가 보았을 때만(`noSun`) 돌린다.
    * @param {ReminderRows} rows @param {number} least  이만큼(분)은 달라져야 고친다
    */
   function atSunset(rows, least) {
     const { evening } = rows;
     if (evening.sun === undefined) return rows;
-    const sun = env.sun();
-    if (sun === null) return { ...rows, evening: _withoutSun(evening) };
+    const sun = env.sun(), { group, noSun } = state();
+    if (sun === null) return group && !noSun ? rows : { ...rows, evening: _withoutSun(evening) };
     return sun === undefined || Math.abs(sun - evening.sun) < least ? rows : { ...rows, evening: { ...evening, sun } };
   }
 
   /** @param {number} least @returns {Promise<ReminderResult | "changed">} */
   async function follow(least) {
-    const s = state(), rows = atSunset(s.rows, least);
-    return rows === s.rows ? "ok" : sendPlan(rows, s);
+    const once = () => {
+      const s = state(), rows = atSunset(s.rows, least);
+      return rows === s.rows ? /** @type {const} */ ("ok") : sendPlan(rows, s);
+    };
+    let result = await once();
+    if (result === "changed") result = await once();   // another device changed it first: again from what it has now
+    if (result === "ok" && state().noSun) put({ noSun: undefined });
+    return result;
   }
 
   /** 하루에 한 번의 확인(설계 §9.2). */
@@ -606,7 +614,11 @@ function createReminders(env) {
     },
     turnOff: () => leave(false),
     /** 위치를 새로 확인했거나 지웠다. 저녁기도를 해 지는 시각에 맞추지 않았으면 "none"이다. */
-    placeChanged: async () => (state().rows.evening.sun === undefined ? /** @type {const} */ ("none") : env.lock(() => follow(1))),
+    async placeChanged() {
+      if (state().rows.evening.sun === undefined) return /** @type {const} */ ("none");
+      put({ noSun: env.sun() === null || undefined });   // kept until the server has taken it
+      return env.lock(() => follow(1));
+    },
     /** @param {() => void} fn @returns {() => void} 그만 듣는 함수 */
     onChange(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
   };
@@ -660,11 +672,7 @@ const reminders = createReminders({
   lock: (fn) => navigator.locks.request(KEY, fn),
   today: () => _dayKey(new Date()),
   tz: zoneNow,
-  sun: () => {
-    const sun = sunHere();
-    // 그룹의 시간표는 위치를 아직 동기화받지 못한 기기도 쓴다. 사용자가 설정을 끈 것(`false`, ADR-112 §1)과 구별한다
-    return sun === null && reminders.state().group && window.syncStoreV2?.loadLocal()?.settings?.sunsetPlace?.v !== false ? undefined : sun;
-  },
+  sun: () => sunHere(),
   offset: () => offsetText(new Date().getTimezoneOffset()),
   signal: () => AbortSignal.timeout(WAIT_MS),
   // Signing out takes the email too. The flag alone also goes to "0" when sync stops on an error (state-machine.js).

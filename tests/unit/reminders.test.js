@@ -525,6 +525,41 @@ test("placeChanged: 보내지 못하면 그대로이고, 다음에 앱을 열 �
   assert.equal("sun" in w.state().rows.evening, false);
 });
 
+test("모든 기기: 위치를 아직 받지 못한 기기는 함께 쓰는 시간표를 되돌리지 않는다. 위치가 지워진 것을 본 기기만 돌린다", async () => {
+  const shared = { ...LIVE, rows: SUNSET_ROWS, group: "G", owner: "A" };
+  const fresh = world({ state: shared, endpoint: "https://push/a" });
+  fresh.shared = "G"; fresh.sun = null;
+  await fresh.app.open();
+  assert.deepEqual([fresh.sent, fresh.state().rows.evening.sun], [[], -12]);
+  // 지워진 것을 보았는데 보내지 못했으면 적어 두고, 다음에 열 때 돌린다
+  const w = world({ state: shared, endpoint: "https://push/a", answers: { "PUT plan": [new Error("offline")] } });
+  w.shared = "G"; w.sun = null;
+  assert.equal(await w.app.placeChanged(), "later");
+  assert.deepEqual([w.state().noSun, w.state().rows.evening.sun], [true, -12]);
+  await w.app.open();
+  assert.deepEqual([w.state().noSun, w.state().rows.evening.sun], [undefined, undefined]);
+  // 그 뒤에 다른 기기가 다시 맞췄으면 그대로 둔다
+  w.today = "2027-01-04"; w.answers = { "POST check": json(200, { key: KEY, rev: 9, items: [SUNSET_ITEM] }) };
+  await w.app.open();
+  assert.equal(w.state().rows.evening.sun, -12);
+  assert.equal(w.names().filter((name) => name === "PUT plan").length, 2);
+});
+
+test("placeChanged: 그사이 다른 기기가 시간표를 고쳤으면 그것에서 다시 돌린다", async () => {
+  const later = json(409, { rev: 9, items: [{ kind: "morning", minute: 400, days: 127 }, SUNSET_ITEM] });
+  const w = world({ state: { ...LIVE, rows: SUNSET_ROWS }, endpoint: "https://push/a", answers: { "PUT plan": [later] } });
+  w.sun = null;
+  assert.equal(await w.app.placeChanged(), "ok");
+  assert.deepEqual(w.sent[1][1], { endpoint: "https://push/a", token: "T", rev: 9, items: [{ kind: "morning", minute: 400, days: 127 }, { kind: "evening", minute: 1080, days: 127 }] });
+});
+
+test("open: 다시 등록할 때도 지운 위치의 차이를 보내지 않는다", async () => {
+  const w = world({ state: { ...LIVE, rows: SUNSET_ROWS, tz: "America/New_York" }, endpoint: "https://push/a" });
+  w.sun = null;
+  await w.app.open();
+  assert.deepEqual(w.sent.map(([name, b]) => [name, b?.items]), [["GET key", undefined], ["PUT subscription", [{ kind: "evening", minute: 1080, days: 127 }]]]);
+});
+
 test("open: 쓴 적이 없으면 아무것도 보내지 않는다", async () => {
   const w = world();
   await w.app.open();

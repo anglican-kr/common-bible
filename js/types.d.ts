@@ -116,6 +116,8 @@ export interface ReminderState {
   group: string; owner: string;
   // 다른 시간표로 옮기는 중이고 서버가 받아들였는지 아직 모른다
   pending: boolean;
+  // 위치가 지워진 것을 보았고, 저녁기도를 정해 둔 시각으로 돌린 것을 서버가 아직 받지 않았다
+  noSun?: boolean;
 }
 // "ok" 했다, "later" 잠깐의 실패다, "absent" 알림 서비스가 없는 서버다, "refused" 받아들이지 않았다
 export type ReminderResult = "ok" | "later" | "absent" | "refused";
