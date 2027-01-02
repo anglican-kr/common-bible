@@ -147,6 +147,26 @@ def test_the_bell_turns_notices_on_and_off(app):
     assert page.locator(".snackbar--action").count() == 1   # 켠 알림 줄의 자리에 뜬다
 
 
+def test_the_notice_with_a_button_stays_five_seconds_and_longer_while_pointed_at(app):
+    page, _ = app("/", OFF)
+    page.clock.pause_at("2027-01-04T09:11:00+09:00")
+    page.locator(BELL).click()
+    staying = page.locator(".snackbar--action:not(.leaving)")
+    staying.wait_for()
+    page.clock.run_for(4900)
+    assert staying.count() == 1
+    page.get_by_role("button", name="시각 정하기").focus()   # 누르려는 동안에는 사라지지 않는다
+    page.clock.run_for(3000)
+    assert staying.count() == 1
+    page.evaluate("() => document.activeElement.blur()")
+    page.clock.run_for(1000)
+    assert staying.count() == 0
+    page.locator(BELL).click()   # 끈다
+    staying.wait_for()
+    page.clock.run_for(5000)
+    assert staying.count() == 0
+
+
 def test_the_notice_opens_the_times_and_back_returns_home(app):
     page, _ = app("/", OFF)
     page.locator(BELL).click()
