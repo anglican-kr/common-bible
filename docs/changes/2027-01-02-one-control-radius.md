@@ -1,7 +1,7 @@
 ---
 date: 2027-01-02
 branch: style/one-control-radius
-pr:
+pr: 1393
 title: "style: 단추와 탭의 모서리를 선택 상자와 같게 맞추기 (anglican-kr/common-bible#1215)"
 ---
 
