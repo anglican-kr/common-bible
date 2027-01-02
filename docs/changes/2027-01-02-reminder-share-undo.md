@@ -1,7 +1,7 @@
 ---
 date: 2027-01-02
 branch: feat/reminder-share-undo
-pr:
+pr: 1397
 title: "feat: 알림 시각을 모든 기기에 적용할 때 묻지 않고 바로 적용하기 (anglican-kr/common-bible#1215)"
 ---
 
