@@ -6995,8 +6995,22 @@ html.home-view #app-header { background: var(--home-top); }
   color: var(--text-secondary);
   font-size: var(--font-sm);
 }
+/* 카드가 잘리는 쪽의 끝에서 투명해지는 폭(아래 큰 화면). Registered so the scroll-driven animation can interpolate them. */
+@property --place-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --place-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes place-fade-start { to { --place-fade-start: var(--space-4); } }
+@keyframes place-fade-end { from { --place-fade-end: var(--space-4); } }
 /* 휴대폰은 옆으로 넘기는 한 줄이다. 카드는 화면 끝까지 넘어가 다음 카드가 조금 보인다 */
 .home-place-list {
+  --place-bar: 0px; /* the scrollbar's height */
   display: flex;
   gap: var(--space-3);
   margin: 0 calc(-1 * var(--space-4));
@@ -7010,6 +7024,48 @@ html.home-view #app-header { background: var(--home-top); }
   flex: 0 0 auto;
   width: 8.5rem;
   scroll-snap-align: start;
+}
+/* 마우스를 쓰는 기기는 카드가 넘칠 때 아래에 가로 스크롤 막대를 늘 보인다(ADR-090 §5). 옆으로 더 있는 줄 모르거나 마우스로 옆으로 넘기는
+   방법을 모르는 사람이 있다. 터치 기기는 손가락으로 넘기므로 앱 전체 규칙대로 숨긴다. */
+@media (hover: hover) and (pointer: fine) {
+  /* Drawn with ::-webkit-scrollbar, not scrollbar-width: thin as elsewhere: a Mac (and any system with overlay
+     scrollbars) hides a standard scrollbar until the list scrolls, while this one always takes its own space. It applies
+     only while both standard properties are auto. */
+  .home-place-list {
+    --place-bar: 12px;
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  .home-place-list::-webkit-scrollbar {
+    display: block;
+    height: var(--place-bar);
+  }
+  .home-place-list::-webkit-scrollbar-track,
+  .home-place-list::-webkit-scrollbar-thumb {
+    /* 6px drawn, 12px to grab */
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+  .home-place-list::-webkit-scrollbar-track {
+    /* The list reaches the window's edges; the track keeps to the cards' line */
+    margin-inline: calc(var(--space-4) - 3px);
+    background-color: color-mix(in srgb, var(--text) 10%, transparent);
+  }
+  .home-place-list::-webkit-scrollbar-thumb { background-color: var(--text-tertiary); }
+  .home-place-list::-webkit-scrollbar-thumb:hover,
+  .home-place-list::-webkit-scrollbar-thumb:active { background-color: var(--text-secondary); }
+  @media (forced-colors: active) {
+    /* Forced colours paint both borders; a filled thumb still tells it from the track */
+    .home-place-list::-webkit-scrollbar-thumb { background-color: CanvasText; }
+  }
+  /* Firefox has only the standard properties */
+  @supports not selector(::-webkit-scrollbar) {
+    .home-place-list {
+      scrollbar-width: thin;
+      scrollbar-color: var(--text-tertiary) transparent;
+    }
+  }
 }
 .home-place {
   display: flex;
@@ -7123,6 +7179,23 @@ html.home-view #app-header { background: var(--home-top); }
     grid-auto-columns: 8.5rem;
     margin: 0;
     padding: var(--space-1) 0 var(--space-3);
+  }
+  .home-place-list::-webkit-scrollbar-track { margin-inline: -3px; }
+  /* 카드가 화면 가운데에서 잘리므로, 카드가 더 있는 쪽의 끝 16px을 투명하게 한다(ADR-090 §5). 휴대폰은 카드가 화면 끝까지 이어져 두지 않는다.
+     The list's own scroll position drives each side: it grows over the first 16px scrolled away from that end, and with no
+     overflow the timeline is inactive, so nothing fades. 16px is also the list's scroll-padding, so a snapped or focused card
+     stops clear of the fade. The second mask layer keeps the scrollbar whole. Browsers without scroll-driven animations
+     (Safari before 26) cut the cards straight. */
+  @supports (animation-timeline: scroll()) {
+    .home-place-list {
+      mask:
+        linear-gradient(to right, transparent, #000 var(--place-fade-start), #000 calc(100% - var(--place-fade-end)), transparent)
+          top / 100% calc(100% - var(--place-bar)) no-repeat,
+        linear-gradient(#000, #000) bottom / 100% var(--place-bar) no-repeat;
+      animation: place-fade-start linear both, place-fade-end linear both;
+      animation-timeline: scroll(self inline);
+      animation-range: 0 var(--space-4), calc(100% - var(--space-4)) 100%;
+    }
   }
 }
 

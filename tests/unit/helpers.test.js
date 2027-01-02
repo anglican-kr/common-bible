@@ -1285,7 +1285,7 @@ test("hover: every :hover rule sits inside @media (hover: hover) or (pointer: fi
   // Hover rules that reveal a control with no other way to reach it by touch would stay unguarded and be listed here.
   // None: the bookmark rows' hover edit/delete pair is display: none where touch swipes instead (ADR-050 §3).
   const allowed = [];
-  const guards = ["@media (hover: hover)", "@media (pointer: fine)"];
+  const guards = ["@media (hover: hover)", "@media (pointer: fine)", "@media (hover: hover) and (pointer: fine)"];
   // No CSS nesting in this file: a `{` opens an at-rule block or a style rule, and a style rule holds no braces.
   const stack = [];
   const unguarded = [];
