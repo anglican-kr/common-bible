@@ -1,6 +1,7 @@
 ---
 date: 2027-01-02
 branch: fix/reminder-scope-pending
+pr: 1389
 title: "fix: 전례독서 알림의 적용할 기기와 메뉴 아이콘이 혼동되지 않게 하기 (anglican-kr/common-bible#1215)"
 ---
 
