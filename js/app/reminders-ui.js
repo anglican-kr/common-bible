@@ -89,11 +89,17 @@ async function undoShare(before) {
 const undoButton = (before) => ({ label: "되돌리기", run: () => { void undoShare(before); } });
 /** @param {ReminderRows} before @param {string} [lead] */
 const sayReplaced = (before, lead = "") => say(`${lead}다른 기기의 시각을 적용했습니다.`, undoButton(before));
-/** 이 기기에서 정한 시각이 다른 기기의 것으로 바뀌었으면 되돌릴 수 있게 한 번 알린다. @param {string} [lead] @returns {boolean} */
+let _told = 0;   // how many times it was told
+/**
+ * 이 기기에서 정한 시각이 다른 기기의 것으로 바뀌었으면 되돌릴 수 있게 한 번 알린다. 앱이 보이지 않으면 기기에 둔 채 돌아왔을 때 알린다.
+ * @param {string} [lead] @returns {boolean}
+ */
 function tellReplaced(lead) {
-  const before = reminders.takeReplaced();
-  if (before) sayReplaced(before, lead);
-  return !!before;
+  const before = document.visibilityState === "visible" && reminders.takeReplaced();
+  if (!before) return false;
+  _told++;
+  sayReplaced(before, lead);
+  return true;
 }
 
 /** 켜는 중이다. 권한을 묻는 창과 서버의 답을 기다린다. */
@@ -199,7 +205,7 @@ function buildScreen(target, idPrefix) {
   // 고르고 아직 적지 않은 시간표. 서버가 받아들이기 전에도 고른 대로 보인다
   /** @type {ReminderRows | null} */
   let draft = null;
-  let base = reminders.state();   // what the draft was made from
+  let base = reminders.state(), told = _told;   // what the draft was made from
   let timer = 0;
   let posted = Promise.resolve(true);
   const rows = () => draft ?? reminders.state().rows;
@@ -218,10 +224,13 @@ function buildScreen(target, idPrefix) {
     if (!mine) return true;
     const result = await reminders.setRows(mine, base);
     base = reminders.state();
+    tellReplaced();
+    const undo = told !== _told;   // told here or by what ran before this: no other note takes the button away
+    told = _told;
     // Rows chosen while this one was on its way are still waiting for their own timer.
     if (draft === mine || result !== "ok") draft = null;
     redraw();
-    if (tellReplaced()) return result === "ok";   // the move was finished on the way
+    if (undo) return result === "ok";
     if (result === "changed") say("다른 기기에서 알림 시각을 변경했습니다.\n다시 설정해 주세요.");
     else if (result !== "ok") say("저장하지 못했습니다. 다시 시도해 주세요.");
     return result === "ok";
@@ -229,7 +238,7 @@ function buildScreen(target, idPrefix) {
   /** @param {ReminderKind} kind @param {Partial<ReminderRows[ReminderKind]>} patch @param {number} [wait] */
   function change(kind, patch, wait) {
     const now = rows();
-    if (!draft) base = reminders.state();
+    if (!draft) { base = reminders.state(); told = _told; }
     draft = { ...now, [kind]: { ...now[kind], ...patch } };
     sync();
     send(wait);
@@ -631,6 +640,7 @@ window.addEventListener("offline", redraw);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
     redraw();   // the next one may have come
+    tellReplaced();
     checkReminders();
   } else {
     _view?.flush();

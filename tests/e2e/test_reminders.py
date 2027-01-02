@@ -752,6 +752,51 @@ def test_times_that_change_later_are_told_too(app, by):
     assert page.get_by_text("다음 알림은 오늘 오후 6:20 저녁기도입니다.").is_visible()
 
 
+def _half_moved(app):
+    """「모든 기기」를 고른 뒤 답을 받지 못한 기기다. 지금부터의 등록은 시험이 답할 때까지 기다린다."""
+    half = {**ON, "group": GROUP, "owner": ACCOUNT, "pending": True, "mine": ROWS}
+    page, _ = app("/", half, extra=_signed(_shared()), answers={"PUT subscription": "fail", "POST check": (200, {"key": KEY, "rev": 7, "items": THEIRS})})
+    page.evaluate(CONNECT, True)
+    page.wait_for_timeout(300)
+    waiting = []
+    page.context.route("**/api/push/subscription", lambda route: waiting.append(route))
+
+    def answer():
+        for _ in range(50):
+            if waiting:
+                break
+            page.wait_for_timeout(50)
+        waiting.pop(0).fulfill(status=200, content_type="application/json", body=json.dumps({"token": "T", "rev": 7, "items": THEIRS}))
+    return page, answer
+
+
+def test_times_that_change_while_the_app_is_away_are_told_on_return(app):
+    """보이지 않는 동안 5초짜리 알림을 띄우면 앞의 시각을 되돌릴 기회가 없다."""
+    page, answer = _half_moved(app)
+    page.evaluate("() => window.navigate('/settings/reminders')")
+    page.evaluate("""() => { window.__seen = 'hidden'; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__seen });
+      document.dispatchEvent(new Event('visibilitychange')); }""")
+    answer()
+    page.get_by_text("다음 알림은 오늘 오후 6:20 저녁기도입니다.").wait_for()
+    page.wait_for_timeout(300)
+    assert _undo_note(page).count() == 0
+    page.evaluate("() => { window.__seen = 'visible'; document.dispatchEvent(new Event('visibilitychange')); }")
+    _undo_note(page).wait_for()
+
+
+def test_a_time_changed_meanwhile_does_not_take_the_undo_away(app):
+    """화면을 열 때 이어서 옮기는 동안 시각을 고쳤다. 되돌리기의 알림을 다른 알림이 덮지 않는다."""
+    page, answer = _half_moved(app)
+    page.evaluate("() => window.navigate('/settings/reminders')")
+    _open_row(page, "아침기도")
+    page.get_by_label("아침기도 시각").fill("07:10")
+    page.wait_for_timeout(1000)   # sent, and waiting for the move
+    answer()
+    _undo_note(page).wait_for()
+    page.wait_for_timeout(700)
+    assert _undo_note(page).is_visible() and page.locator(".snackbar").count() == 1
+
+
 def test_nothing_else_is_changed_while_going_back(app):
     page, _ = app("/settings/reminders", ON, extra=_signed(_shared()), answers={"PUT subscription": (200, {"token": "T", "rev": 7, "items": THEIRS})})
     page.evaluate(CONNECT, True)
