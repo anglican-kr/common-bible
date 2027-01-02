@@ -354,15 +354,6 @@ function createReminders(env) {
   /** 해 지는 시각에 맞춘 시간표면 이 기기의 오늘 해 지는 시각을 함께 보낸다. @param {ReminderRows} rows */
   const withSunset = (rows) => (withheld ? {} : sunsetToSend(rows, env.place(), env.today(), env.tz()));
   let withheld = false;
-  /**
-   * 맞추기나 저녁기도를 끄는 저장(`sendPlan`)이 그 전에 하는 일. 기기에는 아직 맞춘 시간표가 적혀 있어 다시 등록할 때 시각이 실린다. 어느 길로
-   * 등록하든 싣지 않게 여기서 막는다. 모두 `env.lock` 안이라 다른 일과 겹치지 않는다.
-   * @template T @param {boolean} off @param {() => Promise<T>} fn @returns {Promise<T>}
-   */
-  async function withholding(off, fn) {
-    withheld = off;
-    try { return await fn(); } finally { withheld = false; }
-  }
   /** @param {any} body  서버의 답 */
   const sunsetOf = (body) => ({ sunset: readSunset(body.sunset, env.tz()) });
   /** 서버에 등록한 뒤 시간대가 바뀌었다. 그대로 해 지는 시각을 보내면 서버가 앞의 시간대의 도시와 견준다. @param {ReminderState} s */
@@ -372,8 +363,11 @@ function createReminders(env) {
    * @param {object} sent  보낸 요청에 더한 것(`withSunset`)
    */
   async function catchUp(sent) {
-    if (!state().on || "sunset" in sent || !("sunset" in withSunset(state().rows))) return;
+    const { on, rows } = state();
+    if (!on || !_follows(rows) || "sunset" in sent) return;
+    if (!withheld && !("sunset" in withSunset(rows))) return;   // a place from another time zone
     put({ checked: null });
+    if (withheld) return;   // told when the app opens next, if it still follows the sunset
     await check();
   }
 
@@ -437,7 +431,7 @@ function createReminders(env) {
     const items = readItems(body.items);
     if (!items || typeof body.token !== "string" || !_isInt(body.rev, 0, Number.MAX_SAFE_INTEGER)) return "later";
     const off = turnedOff();   // while the server was answering
-    if (!off) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: withheld && _follows(rows) ? null : env.today(), gone: null, pending: false, ...sunsetOf(body) });
+    if (!off) put({ on: true, lost: false, rows: applyItems(rows, items), rev: body.rev, token: body.token, endpoint, tz, checked: env.today(), gone: null, pending: false, ...sunsetOf(body) });
     if (!off && state().token === body.token) { await catchUp(sunset); return "ok"; }
     // Turned off meanwhile, or the storage is full: the subscription just made must not stay.
     await Promise.all([release(), forget({ endpoint, token: body.token })]);
@@ -492,18 +486,27 @@ function createReminders(env) {
   /** @type {Promise<ReminderResult | "changed"> | null} */
   let sending = null;
 
-  /** @param {ReminderRows} rows @param {ReminderState} seen @returns {Promise<ReminderResult | "changed">} */
+  /**
+   * 시간표를 서버에 저장한다. 맞추기나 저녁기도를 끄는 저장이면 끝날 때까지 해 지는 시각을 보내지 않는다. 기기에는 아직 맞춘 시간표가 적혀 있어,
+   * 저장하기 전이나 부딪힌 뒤에 다시 등록하면 시각이 실린다. 모두 `env.lock` 안이라 다른 일과 겹치지 않는다.
+   * @param {ReminderRows} rows @param {ReminderState} seen @returns {Promise<ReminderResult | "changed">}
+   */
   async function sendPlan(rows, seen) {
-    const off = !_follows(rows);
-    if (!(await withholding(off, settled))) return "later";   // still on the other devices' timetable, which is not this one's to change
+    withheld = _follows(state().rows) && !_follows(rows);
+    try { return await savePlan(rows, seen); } finally { withheld = false; }
+  }
+
+  /** @param {ReminderRows} rows @param {ReminderState} seen @returns {Promise<ReminderResult | "changed">} */
+  async function savePlan(rows, seen) {
+    if (!(await settled())) return "later";   // still on the other devices' timetable, which is not this one's to change
     const s = state();
     // `rows` is the whole timetable as the person saw it. Sent with the newer `rev`, it would undo what came in since.
     if (!_same(s.rows, seen.rows)) return "changed";
     if (s.group && !seen.group) return "later";   // meant for this device only, which is back with the others
     if (!s.on || _same(s.rows, rows)) { put({ rows }); return "ok"; }
     if (moved(s)) {
-      const result = await withholding(off, () => rejoin(s.rows));
-      return result === "ok" ? sendPlan(rows, seen) : result;
+      const result = await rejoin(s.rows);
+      return result === "ok" ? savePlan(rows, seen) : result;
     }
     const sunset = withSunset(rows);
     const { kind, body } = await call("PUT", "plan", { endpoint: s.endpoint, token: s.token, ...await withGroup(s), rev: s.rev, items: planItems(rows), ...sunset });

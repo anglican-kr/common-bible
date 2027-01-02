@@ -613,6 +613,31 @@ test("맞추기나 저녁기도를 끄는 저장이 앞서 미룬 일을 이어�
   assert.deepEqual([w.names().at(-1), typeof w.sent.at(-1)[1].sunset, w.state().sunset.sun], ["POST check", "number", -3]);
 });
 
+test("맞추지 않은 기기가 다른 기도를 고치다가 맞춘 시간표를 받으면 이 기기의 시각을 알린다", async () => {
+  const sunset = { city: SEOUL.city, sun: 0 }, got = { rev: 6, items: [SUNSET_ITEM], sunset };
+  for (const state of [{ pending: true }, { tz: "America/New_York" }]) {
+    const w = world({ state: { ...LIVE, group: "G", owner: "A", ...state }, endpoint: "https://push/a",
+      answers: { "PUT subscription": json(200, { token: "T", ...got }), "POST check": json(200, { key: KEY, ...got, sunset: { ...sunset, sun: -3 } }) } });
+    w.place = BUSAN; w.shared = "G";
+    assert.equal(await w.app.setRows(rowsWith({ morning: { on: true, minute: 420 } })), "changed");
+    assert.deepEqual([w.names().at(-1), typeof w.sent.at(-1)[1].sunset, w.state().sunset.sun], ["POST check", "number", -3]);
+  }
+});
+
+test("끄는 저장이 부딪혀 맞춘 채로 남으면 그 자리에서 보내지 않고, 다음에 앱을 열 때 알린다", async () => {
+  const sunset = { city: SEOUL.city, sun: 0 }, got = { rev: 9, items: [SUNSET_ITEM], sunset };
+  for (const clash of [json(409, got), json(404, { key: KEY }), json(403, { error: "group" })]) {
+    const w = world({ state: { ...LIVE, rows: SUNSET_ROWS, group: "G", owner: "A" }, endpoint: "https://push/a",
+      answers: { "PUT plan": clash, "PUT subscription": json(200, { token: "T", ...got }), "POST check": json(200, { key: KEY, ...got }) } });
+    w.place = BUSAN; w.shared = "G";
+    assert.equal(await w.app.setRows(rowsWith({ evening: { on: true } })), "changed");
+    assert.ok(w.sent.every(([, b]) => !b || !("sunset" in b)));
+    assert.deepEqual([w.state().rows.evening.sunset, w.state().checked], [true, null]);
+    await w.app.open();
+    assert.deepEqual([w.names().at(-1), typeof w.sent.at(-1)[1].sunset], ["POST check", "number"]);
+  }
+});
+
 test("확인하는 동안 껐으면 해 지는 시각을 보내지도, 꺼진 기기에 적지도 않는다", async () => {
   const sunset = { city: SEOUL.city, sun: 0 }, got = json(200, { key: KEY, rev: 9, items: [SUNSET_ITEM], sunset });
   // 답을 기다리는 동안 껐다. 답에는 다른 기기가 맞춘 시간표가 있다
