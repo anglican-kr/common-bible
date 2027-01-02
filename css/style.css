@@ -6827,7 +6827,8 @@ html.home-view #app-header { background: var(--home-top); }
   opacity: 0;
   transition: grid-template-columns var(--duration-base) var(--ease-standard), opacity var(--duration-base) var(--ease-standard);
 }
-.home-church-label > span { min-width: 0; overflow: hidden; }
+/* `overflow: hidden` cuts at the line box: the button's line-height of 1 took the tops off the words in some fonts. */
+.home-church-label > span { min-width: 0; overflow: hidden; line-height: 1.4; }
 .home-church-label > span::before,
 .home-church-label > span::after { content: ""; display: inline-block; width: var(--space-1); }
 .home-hero-head--opening .home-church-label { grid-template-columns: 1fr; opacity: 1; }

@@ -668,6 +668,18 @@ def test_pressing_again_and_again_opens_the_finder_once(browser, motion):
     ctx.close()
 
 
+def test_the_words_of_the_home_button_are_not_cut(browser):
+    """글을 숨기려고 넘치는 것을 자른다. 줄 높이가 글자 크기와 같으면 글꼴에 따라 윗부분이 잘린다."""
+    ctx = _context(browser)
+    page = ctx.new_page()
+    _open(page, "/")
+    page.locator(".home-church-btn").wait_for()
+    room = page.evaluate("""() => { const s = document.querySelector('.home-church-label > span'), c = getComputedStyle(s), b = document.querySelector('.home-church-btn').getBoundingClientRect(), r = s.getBoundingClientRect();
+      return { line: parseFloat(c.lineHeight) / parseFloat(c.fontSize), off: (r.top + r.bottom) / 2 - (b.top + b.bottom) / 2 }; }""")
+    assert room["line"] >= 1.3 and abs(room["off"]) < 0.6, room
+    ctx.close()
+
+
 @pytest.mark.parametrize("font", [16, 18, 24])
 def test_the_home_button_can_be_pressed_in_44px(browser, font):
     ctx = _context(browser, size={"width": 390, "height": 700}, script=f"localStorage.setItem('bible-font-size', '{font}');")
