@@ -221,6 +221,7 @@ function buildScreen(target, idPrefix) {
     // Rows chosen while this one was on its way are still waiting for their own timer.
     if (draft === mine || result !== "ok") draft = null;
     redraw();
+    if (tellReplaced()) return result === "ok";   // the move was finished on the way
     if (result === "changed") say("다른 기기에서 알림 시각을 변경했습니다.\n다시 설정해 주세요.");
     else if (result !== "ok") say("저장하지 못했습니다. 다시 시도해 주세요.");
     return result === "ok";
@@ -462,7 +463,7 @@ function buildScreen(target, idPrefix) {
   target.append(notice,
     el("section", { className: "settings-section" }, el("div", { className: "settings-card reminder-devices" }, masterSet, scopeSet), next),
     el("section", { className: "settings-section" }, el("h2", { className: "settings-section-title", id: listId }, "알림 시각"), list, offline, offShared, foot, privacy));
-  void reminders.refresh().catch(() => {});   // what another device changed
+  void reminders.refresh().then(() => tellReplaced()).catch(() => {});   // what another device changed
   return { sync, flush };
 }
 
@@ -621,7 +622,7 @@ function onPlace(tell = true) {
   if (_place === before) return;
   dropPlace();
   redraw();
-  if (tell && canPush()) void reminders.placeChanged().then(redraw).catch(() => {});
+  if (tell && canPush()) void reminders.placeChanged().then(() => { redraw(); tellReplaced(); }).catch(() => {});
 }
 window.addEventListener("sunset-place", () => onPlace());
 window.addEventListener("storage", (e) => { if (e.key === "bible-sunset-place" || e.key === null) onPlace(false); });

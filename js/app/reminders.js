@@ -596,12 +596,13 @@ function createReminders(env) {
    * @returns {Promise<ReminderResult>}
    */
   async function move(group, keep = false, rows = state().rows) {
-    const s = state(), mine = !group ? undefined : s.group ? s.mine : planItems(s.rows).length ? s.rows : undefined;
-    put({ group, owner: group && (env.account() || s.owner), pending: s.on, mine, ...(s.on ? {} : { rows }) });
+    const s = state(), own = s.group !== group && planItems(s.rows).length ? s.rows : undefined;
+    // With the others' timetable the rows may be replaced. Alone again they are written first: closed before the reply, the next open goes on with them.
+    put({ group, owner: group && (env.account() || s.owner), pending: s.on, mine: group ? s.mine ?? own : undefined, ...(s.on && group ? {} : { rows }) });
     if (!s.on) return "ok";   // the server hears of it when they are turned on
     const result = await join(rows);
     // "later": the reply may be all that was lost. `pending` has the next open put the server where the screen says.
-    if (result !== "ok" && !keep) put({ group: s.group, owner: s.owner, mine: s.mine, pending: state().on && (s.pending || result === "later") });
+    if (result !== "ok" && !keep) put({ group: s.group, owner: s.owner, mine: s.mine, rows: s.rows, pending: state().on && (s.pending || result === "later") });
     return result;
   }
 
@@ -628,9 +629,9 @@ function createReminders(env) {
     if (!(await env.syncNow())) return "later";
     const account = env.account();   // the first sign-in learns it from the sync
     return env.lock(async () => {
-      if (state().group) return "ok";   // another window was first
       const known = await env.readGroup();
       if (known === null || env.signedOut() || env.account() !== account) return "later";
+      if (state().group) return await settled() ? "ok" : "later";   // another window was first, and may have been closed halfway
       const group = known || env.newGroup(), result = await move(group);
       if (result === "ok" && !known && env.account() === account) await env.writeGroup(group);
       return result;

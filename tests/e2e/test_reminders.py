@@ -730,6 +730,28 @@ def test_a_device_turned_on_later_can_go_back_too(app):
     assert _undo_note(page).count() == 0
 
 
+@pytest.mark.parametrize("by", ["opening the screen", "changing a time"])
+def test_times_that_change_later_are_told_too(app, by):
+    """「모든 기기」를 고른 뒤 답을 받지 못했다. 시각은 다음에 이어서 옮길 때 바뀐다."""
+    half = {**ON, "group": GROUP, "owner": ACCOUNT, "pending": True, "mine": ROWS}
+    taken = {"token": "T", "rev": 7, "items": THEIRS}
+    page, _ = app("/", half, extra=_signed(_shared()), answers={"PUT subscription": "fail", "POST check": (200, {"key": KEY, "rev": 7, "items": THEIRS})})
+    page.evaluate(CONNECT, True)
+    page.wait_for_timeout(300)
+    if by == "changing a time":
+        page.evaluate("() => window.navigate('/settings/reminders')")
+        _open_row(page, "아침기도")
+        page.wait_for_timeout(300)
+    page.context.route("**/api/push/subscription", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(taken)))
+    if by == "opening the screen":
+        page.evaluate("() => window.navigate('/settings/reminders')")
+    else:
+        page.get_by_label("아침기도 시각").fill("07:10")
+    _undo_note(page).wait_for()
+    assert page.locator(".snackbar").count() == 1
+    assert page.get_by_text("다음 알림은 오늘 오후 6:20 저녁기도입니다.").is_visible()
+
+
 def test_nothing_else_is_changed_while_going_back(app):
     page, _ = app("/settings/reminders", ON, extra=_signed(_shared()), answers={"PUT subscription": (200, {"token": "T", "rev": 7, "items": THEIRS})})
     page.evaluate(CONNECT, True)

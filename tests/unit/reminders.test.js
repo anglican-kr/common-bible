@@ -922,6 +922,34 @@ test("takeReplaced: 시각이 그대로이거나, 정한 시각이 없거나, �
   assert.equal(JSON.stringify(back.state()).includes("mine"), false);
 });
 
+test("takeReplaced: 켜 둔 두 기기가 따로 만든 그룹이 합쳐져 시각이 바뀌어도 알린다", async () => {
+  const w = world({ state: LIVE, endpoint: "https://push/a", answers: { "PUT subscription": [json(200, { token: "T", rev: 1, items: plain(r.planItems(MORNING)) }), json(200, { token: "T", rev: 7, items: EVENING })] } });
+  assert.equal(await w.app.share(), "ok");
+  assert.equal(w.app.takeReplaced(), null);   // 이 기기가 만든 것이라 그대로다
+  w.shared = "H";   // 동기화가 다른 기기의 것을 남겼다
+  await w.app.settle();
+  assert.deepEqual([w.state().group, plain(r.planItems(w.app.takeReplaced()))], ["H", plain(r.planItems(MORNING))]);
+});
+
+test("unshare: 되돌리는 답을 받기 전에 앱을 닫아도 앞의 시각으로 이어서 등록한다", async () => {
+  let asked; const gone = new Promise((res) => { asked = res; });
+  const w = world({ state: { ...TOGETHER, rows: rowsWith({ evening: { on: true, minute: 1100 } }) }, endpoint: "https://push/a", answers: { "PUT subscription": [() => { asked(); return new Promise(() => {}); }] } });
+  void w.app.unshare(r.readRows(MORNING));
+  await gone;
+  const next = world({ state: JSON.parse(w.text), endpoint: "https://push/a" });   // 다시 연 앱
+  await next.app.open();
+  assert.deepEqual([next.sent.at(-1)[1].items, next.sent.at(-1)[1].group, next.state().pending], [plain(r.planItems(MORNING)), undefined, false]);
+});
+
+test("share: 앞의 창이 옮기다 닫혔으면 이어서 옮긴 뒤에 됐다고 한다", async () => {
+  const half = { ...LIVE, group: "G", owner: "A", pending: true };
+  const ok = world({ state: half, endpoint: "https://push/a" });
+  assert.equal(await ok.app.share(), "ok");
+  assert.deepEqual([ok.names(), ok.state().pending, ok.shared], [["GET key", "PUT subscription"], false, "G"]);
+  const no = world({ state: half, endpoint: "https://push/a", answers: { "PUT subscription": new Error("offline") } });
+  assert.equal(await no.app.share(), "later");
+});
+
 test("share: 두 창이 함께 골라도 그룹은 하나다", async () => {
   const w = world({ state: LIVE, endpoint: "https://push/a" });
   let n = 0; w.newGroup = () => `N${++n}`;
