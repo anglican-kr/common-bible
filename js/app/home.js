@@ -442,47 +442,38 @@ function fillPrayers(box, now) {
   for (const p of want) box.appendChild(el("a", { className: "home-prayer", href: p.href, "data-prayer": p.tab }, p.label));
 }
 
-// 「가까운 교회 찾기」 단추의 이름(ADR-111 §8). 글이 날짜와 한 줄에 들어가지 않으면 아이콘만 남고, 그때도 읽는 이름은 이것이다
+// 「가까운 교회 찾기」 단추의 이름(ADR-111 §8). 평소에는 아이콘만 보이고, 그때도 읽는 이름은 이것이다
 const CHURCH_BUTTON_LABEL = "가까운 교회 찾기";
+// 누른 뒤 화면을 옮기기까지. 늘어나는 시간(style.css `.home-church-label`, --duration-base)과 글을 보는 짧은 틈이다
+const CHURCH_OPEN_MS = 320;
 
 /**
- * 히어로 오른쪽 위의 「가까운 교회 찾기」 단추(ADR-111 §8, 설계 church-finder §9.1). 알약 모양에 핀 아이콘과 글이다. 누르면 찾기 화면을 앞 화면의
- * 표시와 함께 연다(profile-menu.js `enterScreen`): 그 화면의 ‹ 단추가 홈으로 돌아간다. 홈을 그릴 때 교회의 자료를 받지 않는다.
+ * 히어로 오른쪽 위의 「가까운 교회 찾기」 단추(ADR-111 §8, 설계 church-finder §9.1). 핀 아이콘만 있는 원이고, 누르면 왼쪽으로 늘어나 이름을 보인 뒤
+ * 찾기 화면을 연다(사용자 결정 2027-01-02). 앞 화면의 표시와 함께 열어(profile-menu.js `enterScreen`) 그 화면의 ‹ 단추가 홈으로 돌아간다. 홈을 그릴
+ * 때 교회의 자료를 받지 않는다.
  * @returns {HTMLElement}
  */
 function buildChurchButton() {
   const a = el("a", { className: "home-church-btn", href: "/churches", "aria-label": CHURCH_BUTTON_LABEL },
-    icon(ICON_PATHS.mapPin, "home-church-icon"), el("span", { className: "home-church-label", "aria-hidden": "true" }, CHURCH_BUTTON_LABEL));
+    icon(ICON_PATHS.mapPin, "home-church-icon"), el("span", { className: "home-church-label", "aria-hidden": "true" }, el("span", {}, CHURCH_BUTTON_LABEL)));
   a.addEventListener("click", (e) => {
     if (e.defaultPrevented || isModifiedClick(e)) return;
     e.preventDefault();
-    enterScreen("/churches", false);
+    const head = a.parentElement;
+    if (!head || head.classList.contains("home-hero-head--opening")) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { enterScreen("/churches", false); return; }
+    // On a narrow screen the words need the date's room too.
+    const label = /** @type {HTMLElement} */ (a.querySelector(".home-church-label > span")), date = /** @type {HTMLElement} */ (head.firstElementChild);
+    head.classList.toggle("home-hero-head--over", date.offsetWidth + a.offsetWidth - label.offsetWidth + label.scrollWidth + 8 > head.clientWidth);
+    head.classList.add("home-hero-head--opening");
+    const from = location.href;
+    setTimeout(() => {
+      if (location.href === from) enterScreen("/churches", false);   // not when another screen was opened meanwhile
+      head.classList.remove("home-hero-head--opening", "home-hero-head--over");   // the home may be shown again as it was
+    }, CHURCH_OPEN_MS);
   });
   return a;
 }
-
-/**
- * 날짜와 단추가 한 줄에 들어가지 않으면(폭 320px, 큰 글자) 단추의 글을 숨긴다. 글을 보인 채로 재야 숨긴 뒤의 넓어진 줄로 다시 보이게 판정하지 않는다.
- * @param {HTMLElement} head
- */
-function fitChurchButton(head) {
-  if (!head.isConnected) return;
-  head.classList.remove("home-hero-head--icon-only");
-  head.classList.toggle("home-hero-head--icon-only", head.scrollWidth > head.clientWidth + 1);
-}
-
-// The row's width changes with the window and the font size setting; a web font that arrives late changes the text's width.
-const churchFitObserver = typeof ResizeObserver === "function"
-  ? new ResizeObserver((entries) => {
-    for (const { target } of entries) {
-      if (target.isConnected) fitChurchButton(/** @type {HTMLElement} */ (target));
-      else churchFitObserver?.unobserve(target);
-    }
-  })
-  : null;
-document.fonts?.addEventListener?.("loadingdone", () => {
-  for (const head of document.querySelectorAll(".home-hero-head")) fitChurchButton(/** @type {HTMLElement} */ (head));
-});
 
 /**
  * 히어로(ADR-090 §5, ADR-088 §2). 색은 감싸는 `.home-top`의 `data-hero`가 정한다. 큰 화면에서는 인사말까지 그 그라디언트 안에 있다.
@@ -494,7 +485,6 @@ function buildHero(now, heroDay) {
   const date = el("a", { className: "home-date", href: "/calendar" }, homeDateLabel(now));
   date.appendChild(el("span", { className: "home-date-chevron", "aria-hidden": "true" }, "»"));
   const head = el("div", { className: "home-hero-head" }, date, buildChurchButton());
-  churchFitObserver?.observe(head);
   const dot = el("span", { className: "home-day-dot lit-swatch", hidden: "" });
   const name = el("span", { className: "home-day-name" });
   const day = el("p", { className: "home-day" });

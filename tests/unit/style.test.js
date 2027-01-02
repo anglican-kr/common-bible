@@ -211,7 +211,7 @@ test("<html>과 <body>에 바로 붙인 :has()가 없다(pitfalls §47)", () => 
 
 test("글자가 있는 단추, 쓰거나 고르는 칸, 세그먼트의 바탕은 모서리가 --radius-md 하나다(DESIGN.md §5)", () => {
   const CONTROLS = [".confirm-btn", ".profile-connect-btn", ".profile-menu-edit", ".settings-action-btn", ".profile-edit-logout", ".profile-crop-btn", ".bm-action-btn", ".stats-retry", ".stats-save-btn",
-    ".search-pick-btn", ".search-example-btn", ".search-local-pick-btn", ".book-filter-apply", "#install-modal-body .install-cta", ".church-action", ".church-more", ".home-prayer", ".home-church-btn",
+    ".search-pick-btn", ".search-example-btn", ".search-local-pick-btn", ".book-filter-apply", "#install-modal-body .install-cta", ".church-action", ".church-more", ".home-prayer",
     ".state-action > a", ".audio-sheet-speed", ".audio-timer-choice", ".btn-group",
     ".sheet-close", ".scope-clear-btn", ".book-filter-reset", ".search-recents-clear",   // 이 줄의 넷은 마우스를 올리면 바탕이 보인다
     ".settings-select", ".profile-name-input", ".reminder-time", ".bm-form-input", ".bm-folder-combobox-btn", ".title-pick-chip", ".cal-picker-chip"];

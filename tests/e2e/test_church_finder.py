@@ -526,13 +526,11 @@ def test_data_not_loaded_shows_the_failure_and_retry(browser):
 
 
 def test_small_screen_largest_font_fits(browser):
-    """폭 320px, 가장 큰 글자(24)에서 히어로의 단추는 아이콘만 남고(누르는 영역 44px), 홈과 찾기 화면, 교회 화면이 옆으로 넘치지 않는다."""
+    """폭 320px, 가장 큰 글자(24)에서 히어로의 단추를 누르는 영역이 44px이고, 홈과 찾기 화면, 교회 화면이 옆으로 넘치지 않는다."""
     ctx = _context(browser, size={"width": 320, "height": 568}, script="localStorage.setItem('bible-font-size', '24');")
     page = ctx.new_page()
     _open(page, "/")
     page.locator(".home-church-btn").wait_for()
-    page.locator(".home-hero-head--icon-only").wait_for()
-    assert page.locator(".home-church-label").is_hidden()
     box = page.evaluate("""() => { const a = document.querySelector('.home-church-btn'); const r = a.getBoundingClientRect();
       const b = getComputedStyle(a, '::before');
       return { w: Math.max(r.width, parseFloat(b.width) || 0), h: Math.max(r.height, parseFloat(b.height) || 0) }; }""")
@@ -578,14 +576,70 @@ def test_map_buttons_side_by_side_when_wide_and_stacked_when_narrow(browser):
         ctx.close()
 
 
-def test_wide_phone_keeps_the_label(browser):
-    """폭 390px의 기본 글자에서는 단추에 글이 보인다."""
+BUTTON = """() => { const b = document.querySelector('.home-church-btn').getBoundingClientRect(), h = document.querySelector('.home-hero-head').getBoundingClientRect(),
+  s = document.querySelector('.home-church-label > span'), d = document.querySelector('.home-date');
+  return { width: b.width, height: b.height, gapRight: Math.round(h.right - b.right), left: b.left - h.left, words: s.getBoundingClientRect().width, all: s.scrollWidth,
+    date: d.getBoundingClientRect().right, button: b.left, dateShown: getComputedStyle(d).opacity, over: document.documentElement.scrollWidth - innerWidth }; }"""
+
+
+@pytest.mark.parametrize("width, font", [(390, 18), (320, 18), (320, 24)])
+def test_the_home_button_grows_to_the_left_then_opens_the_finder(browser, width, font):
+    """평소에는 아이콘만 있는 원이다. 누르면 오른쪽 끝은 그대로 왼쪽으로 늘어나 이름을 보인 뒤 옮긴다(사용자 결정 2027-01-02)."""
+    ctx = _context(browser, size={"width": width, "height": 700}, script=f"localStorage.setItem('bible-font-size', '{font}');")
+    page = ctx.new_page()
+    _open(page, "/")
+    page.locator(".home-church-btn").wait_for()
+    rest = page.evaluate(BUTTON)
+    assert abs(rest["width"] - rest["height"]) < 1 and rest["words"] == 0 and rest["gapRight"] == 0, rest
+    page.evaluate("() => { window.__enter = window.route; window.route = () => { window.__grown = (%s)(); window.route = window.__enter; window.route(); }; }" % BUTTON)
+    page.click(".home-church-btn")
+    page.click(".home-church-btn", force=True, no_wait_after=True)   # 두 번 눌러도 한 번 옮긴다
+    page.wait_for_selector(".church-locate-btn")
+    grown = page.evaluate("() => window.__grown")
+    assert grown["words"] >= grown["all"] - 1 or grown["left"] < 1, grown   # 가장 큰 글자에서만 줄을 다 쓰고도 모자란다
+    assert grown["gapRight"] == 0 and grown["left"] >= 0 and grown["over"] <= 0, grown
+    assert font == 24 or grown["words"] >= grown["all"] - 1, grown
+    assert grown["date"] <= grown["button"] or grown["dateShown"] == "0", grown
+    page.click("#page-title .title-back-btn")
+    page.wait_for_selector("#app > .home")
+    assert page.url == f"{BASE_URL}/"
+    page.wait_for_timeout(400)
+    assert page.evaluate(BUTTON)["words"] == 0   # 돌아온 홈에서는 다시 원이다
+    ctx.close()
+
+
+def test_the_home_button_does_not_move_for_those_who_ask_for_less(browser):
+    ctx = _context(browser)
+    page = ctx.new_page()
+    page.emulate_media(reduced_motion="reduce")
+    _open(page, "/")
+    page.locator(".home-church-btn").wait_for()
+    assert page.evaluate("() => { document.querySelector('.home-church-btn').click(); return location.pathname; }") == "/churches"
+    ctx.close()
+
+
+def test_opening_another_screen_while_the_button_grows_wins(browser):
     ctx = _context(browser)
     page = ctx.new_page()
     _open(page, "/")
     page.locator(".home-church-btn").wait_for()
-    page.wait_for_timeout(300)
-    assert page.locator(".home-church-label").is_visible()
+    page.evaluate("() => { document.querySelector('.home-church-btn').click(); document.querySelector('.home-date').click(); }")
+    page.wait_for_timeout(700)
+    assert page.evaluate("() => location.pathname").startswith("/calendar")
+    ctx.close()
+
+
+def test_the_home_button_shows_its_name_to_the_mouse_and_the_keyboard(browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, service_workers="block", timezone_id="Asia/Seoul")
+    ctx.add_init_script(CLEAR_APP_STORAGE)
+    page = ctx.new_page()
+    _open(page, "/")
+    page.locator(".home-church-btn").wait_for()
+    for show in (lambda: page.hover(".home-church-btn"), lambda: (page.mouse.move(5, 790), page.locator(".home-date").focus(), page.keyboard.press("Tab"))):
+        show()
+        page.wait_for_function("() => { const s = document.querySelector('.home-church-label > span'); return s.getBoundingClientRect().width >= s.scrollWidth - 1; }")
+    page.keyboard.press("Enter")
+    page.wait_for_url("**/churches")
     ctx.close()
 
 
