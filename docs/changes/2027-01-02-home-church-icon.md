@@ -1,7 +1,7 @@
 ---
 date: 2027-01-02
 branch: feat/home-church-icon
-pr:
+pr: 1395
 title: "feat: 홈의 가까운 교회 찾기를 누르면 늘어나는 아이콘 단추로 바꾸기 (anglican-kr/common-bible#960)"
 ---
 
